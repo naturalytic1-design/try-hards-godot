@@ -79,6 +79,8 @@ var _best_label: Label
 var _status_label: Label
 var _preload_index := 0
 var _preload_deadline := 0.0
+var _deadline_set := false # Review F4: the deadline starts on the first LOADING frame, not in _ready (startup eats the budget before the first frame runs).
+var _last_hitch_log := -100.0 # Review F4: the HITCH warning is rate-limited to 1/s (it fired on every llvmpipe frame and buried real warnings).
 var _spawning_bots := false
 var _last_frame_ms := 0.0
 
@@ -92,8 +94,11 @@ func _ready() -> void:
 	if _touch_ui != null:
 		_touch_ui.visible = false
 	# Preload behind the menu, one file per frame, 5 s timeout.
+	# The deadline is set in _ready only as a fallback; the real
+	# deadline starts on the first LOADING frame (Review F4: _ready
+	# runs after the arena + rig load, so a deadline set there is
+	# already nearly expired when loading starts — 0/8, 1/8, 2/8).
 	state = GameState.LOADING
-	_preload_deadline = Time.get_ticks_msec() / 1000.0 + GameConfig.ASSET_LOAD_TIMEOUT_SECS
 	_set_status("Loading characters… 0/%d" % CHARACTER_FILES.size())
 
 func _build_menu() -> void:
@@ -407,15 +412,22 @@ func _process(_delta: float) -> void:
 			_end_match()
 			return
 
-	# Hitch logger: any frame over 25 ms, with context.
+	# Hitch logger: any frame over 25 ms, with context. Rate-limited
+	# to one warning a second (Review F4: on llvmpipe every frame is
+	# >25 ms, so it fired 59 times in ~33 s and buried real warnings).
 	var frame_ms: float = _delta * 1000.0
-	if frame_ms > GameConfig.HITCH_LOG_MS:
+	var now_s: float = Time.get_ticks_msec() / 1000.0
+	if frame_ms > GameConfig.HITCH_LOG_MS and now_s - _last_hitch_log >= 1.0:
+		_last_hitch_log = now_s
 		push_warning("[TryHards] HITCH %.1f ms in state %d (files %d/%d)" % [frame_ms, state, files_loaded, CHARACTER_FILES.size()])
 	_last_frame_ms = frame_ms
 
 	# Preload: one character file per frame, 5 s timeout.
 	if state == GameState.LOADING:
 		var now: float = Time.get_ticks_msec() / 1000.0
+		if not _deadline_set:
+			_deadline_set = true
+			_preload_deadline = now + GameConfig.ASSET_LOAD_TIMEOUT_SECS
 		if _preload_index < CHARACTER_FILES.size() and now < _preload_deadline:
 			_preload_one(CHARACTER_FILES[_preload_index])
 			_preload_index += 1

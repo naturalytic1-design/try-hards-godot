@@ -140,7 +140,7 @@ func _bake_navmesh(root: Node3D) -> void:
 	root.add_child(region)
 	var nav := NavigationMesh.new()
 	nav.cell_size = 0.3
-	nav.cell_height = 0.2
+	nav.cell_height = 0.25 # Review F4: matches the navigation map's cell height (0.2 vs 0.25 warned on every run).
 	nav.agent_height = 1.8
 	nav.agent_radius = 0.4
 	nav.agent_max_climb = 0.4

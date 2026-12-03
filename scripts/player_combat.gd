@@ -25,7 +25,8 @@ var ammo_in_mag := 30
 var spare_mags := 999 # FFA: unlimited spare
 var grenades := 1 # 1 grenade per life
 var health := GameConfig.MAX_HEALTH
-var kills := 0 # bot kills this match (score); grenade kills do not count yet
+var kills := 0 # bot kills this match (score); gun, knife and grenade kills all count (Review F9).
+var ammo_by_weapon: Dictionary = {} # Review F5: the mag each weapon holds, so swapping cannot refill it. Keyed by WeaponKind; a weapon never fired yet starts full.
 var deaths := 0 # times the player died this match (Pass 3 answer: stats row)
 var shots := 0 # shots fired this match (Pass 3 answer: accuracy)
 var hits := 0 # shots that hit a damageable collider (Pass 3 answer: accuracy)
@@ -70,11 +71,14 @@ func can_fire() -> bool:
 	return not is_dead and not is_reloading and _draw_timer <= 0.0 and _yy_fire_delay <= 0.0 \
 		and not movement.is_tac_sprinting and ammo_in_mag > 0
 
-func try_fire(held: bool) -> void:
+func try_fire(held: bool, pressed: bool = false) -> void:
 	if not held or not can_fire() or _fire_timer > 0.0:
 		return
 	var def: Dictionary = WeaponDefs.for_kind(current_weapon)
-	if not def["automatic"] and not held:
+	# Review F5: a semi-auto weapon fires only on the rising edge of
+	# the FIRE button. Every call site used to pass held=true, so the
+	# old `not held` guard was dead code and the Glock fired full-auto.
+	if not def["automatic"] and not pressed:
 		return
 	_fire_timer = def["interval_secs"]
 	ammo_in_mag -= 1 # PROPERTY: firing lowers ammo by exactly 1.
@@ -137,8 +141,14 @@ func _fire_hitscan(def: Dictionary) -> void:
 			_on_kill()
 		hit_confirmed.emit(dmg, head, killed)
 
-## One place counts a kill (gun + knife share it): the score is the
-## number of bots this combat has killed this match.
+## Grenade kills count (Review F9): the thrower's combat is passed
+## in init, and a kill is reported back to it (_on_kill + the
+## hitmarker) instead of silently leaving the score at 0.
+func register_grenade_hit(dmg: float, killed: bool) -> void:
+	hits += 1
+	if killed:
+		_on_kill()
+	hit_confirmed.emit(dmg, false, killed)
 func _on_kill() -> void:
 	kills += 1
 	score_changed.emit(kills)
@@ -180,7 +190,15 @@ func swap_weapon() -> void:
 	var tmp: int = current_weapon
 	current_weapon = previous_weapon
 	previous_weapon = tmp
-	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"] # per-weapon mags tracked in build phase
+	# Review F5: the mag travels with the weapon. Swapping away stores
+	# the rounds left; swapping back restores them (a weapon never
+	# fired yet starts full). The old code refilled to a full mag on
+	# every swap — fire one round, swap twice, never reload.
+	ammo_by_weapon[previous_weapon] = ammo_in_mag
+	if ammo_by_weapon.has(current_weapon):
+		ammo_in_mag = int(ammo_by_weapon[current_weapon])
+	else:
+		ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
 	_draw_timer = WeaponDefs.for_kind(current_weapon)["draw_secs"]
 	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
 
@@ -273,6 +291,7 @@ func _respawn() -> void:
 	is_dead = false
 	health = GameConfig.MAX_HEALTH
 	grenades = 1
+	ammo_by_weapon.clear() # a fresh life starts with full mags
 	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
 	# Combat is a child of the player — move the PLAYER (movement), not
 	# this node, or the combat node would teleport off the player.

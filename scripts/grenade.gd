@@ -49,5 +49,12 @@ func _explode() -> void:
 		var dist: float = global_position.distance_to((collider as Node3D).global_position)
 		var dmg: float = GameConfig.GRENADE_DAMAGE * (1.0 - dist / GameConfig.GRENADE_RADIUS)
 		if dmg > 0.0:
-			collider.apply_damage(dmg, false, global_position)
+			# Review F9: report the result back to the thrower's
+			# combat — a grenade kill counts, shows the hitmarker and
+			# credits accuracy, like a gun kill. The thrower hurting
+			# itself is not a kill for it (its own apply_damage
+			# handles its death).
+			var killed: bool = collider.apply_damage(dmg, false, global_position)
+			if _thrower != null and _thrower.has_method("register_grenade_hit") and collider != _thrower:
+				_thrower.register_grenade_hit(dmg, killed)
 	queue_free()

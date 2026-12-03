@@ -7,7 +7,7 @@ Personal licence could never be obtained, so the engine changed — see
 `.100x/decisions.tsv`). Android ARM64, landscape, package
 `com.tryhards.game`, min SDK 26, target SDK 36.
 
-![Gameplay — menu, PLAY, arena, two bots ahead, gun and HUD](out/screenshot.png)
+![Menu — TRY HARDS, PLAY, match setup, arena keep behind (stable copy; every demo run overwrites out/screenshot.png)](out/screenshot-readme.png)
 
 ## Play
 
@@ -32,14 +32,18 @@ export GODOT=~/workspace/tools/godot/Godot_v4.7.2-stable_linux.x86_64
 export ANDROID_HOME=~/workspace/tools/android-sdk
 export JAVA_HOME=~/workspace/tools/jdk17/jdk-17.0.21.1+2
 
-# 1. Tests (GUT, headless) — 17 tests, all 6 Properties from .100x/project.md.
+# 1. Tests (GUT, headless) — 28 tests, all 6 Properties from .100x/project.md.
 $GODOT --headless -d -s addons/gut/gut_cmdln.gd -gdir=res://test \
   -gjunit_xml_file=res://test/junit.xml -gexit
 
 # 2. Headless demo + screenshot (Xvfb, software rendering).
 xvfb-run -a --server-args="-screen 0 1920x1080x24" \
   $GODOT --path . -- --demo --quit-secs 10 --tick
-# Screenshot: out/screenshot.png
+# Screenshot: out/screenshot.png — overwritten by EVERY demo run, so the
+# image above is the stable copy out/screenshot-readme.png. The run ends
+# with engine exit-leak ERROR lines (resources still in use at exit);
+# that is Godot exit noise, not a game error. The check is SCRIPT ERROR:
+# grep the run log for it — it must be empty.
 
 # 3. Android APK (prebuilt export, DEBUG — signs with the debug keystore;
 #    a release export fails: no release keystore is configured. Release
@@ -59,17 +63,22 @@ bash tools/verify_apk.sh ./out/try-hards.apk
   `character_animation.gd` (AnimationTree + BlendSpace1D + filtered
   OneShot upper-body layer), `arena_builder.gd` (72 m courtyard),
   `touch_ui.gd` (follow-thumb joystick + HUD), `menu_controller.gd`
-  (menu/loading/playing, 5 s asset timeout, bots one per frame),
+  (menu/loading/playing, 60 s asset warm-up safety net, bots one per
+  frame),
   `bot_controller.gd` / `bot_spawner.gd` (4 fixed-pattern bots, now with
   return fire), `tracer_pool.gd` (pooled fake tracers, shared player +
   bots), `viewmodel.gd` (procedural gun, recoil, ADS, headbob, muzzle flash),
   `twist_driver.gd` (twist bones), `game_config.gd` (every tunable),
   `weapon_defs.gd` / `weapon_resource.gd` / `feel_preset.gd`.
 - `assets/characters/` — the 72-joint rig + 83 clips (Cinevva 44 +
-  Mixamo 16 + dive/mantle/transitions/ads-diagonals; weapon-clips 9 are
-  on a different skeleton and need a BoneMap retarget — still open).
-  `extra_library.tres` is the merged library (tools/merge_animations.gd).
-- `test/` — GUT logic tests (17 tests, all 6 Properties).
+  Mixamo 16 + dive/mantle/transitions/ads-diagonals). The 9 weapon
+  clips are retargeted WITHOUT a BoneMap (the weapon GLB already holds
+  a Mixamo SmartRig) in `assets/characters/weapon_library.tres` and
+  wired as Fire/Reload/Swap/Knife/Grenade OneShots; the ADS locomotion
+  clips (ads_idle/ads_walk) run as a second BlendSpace1D behind a
+  Blend2. Still unwired: ads_strafe + weapon/tac_sprint (2D branch /
+  unmeasured ground speed — next asks).
+- `test/` — GUT logic tests (28 tests, all 6 Properties).
 - `tools/` — `measure_clip_speeds.py` (clip ground speeds),
   `merge_animations.gd`, `verify_extra_library.gd`, `verify_apk.sh`.
 - `docs/` — `clip-speeds.md`, `clip-inventory.md`.
@@ -88,9 +97,6 @@ bash tools/verify_apk.sh ./out/try-hards.apk
   template defaults to 24; fixing it needs the Gradle-build export path
   (JDK 17 is now installed under ~/workspace/tools/jdk17/ — the Gradle
   build is unblocked, just not run yet).
-- No rifle ADS/reload/grenade/knife clips on the rig (pistol only);
-  weapon actions are procedural (viewmodel kick, muzzle flash, HUD)
-  until the weapon-clips BoneMap retarget lands (attempt in progress).
 - Dummies on the east wall are visual targets (no damage handler yet);
   the bots are the shootable targets.
 - IAP (GodotGooglePlayBilling) is deferred — it forces the Gradle-build

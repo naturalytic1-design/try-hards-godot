@@ -59,13 +59,15 @@ var _stick := Vector2.ZERO # -1..1.15, the single MoveInput
 var _jump_held := false
 var _crouch_held := false
 var _fire_held := false
+var _fire_edge := false # Review F5: the rising edge of the FIRE button — a semi-auto weapon fires only on it.
+var _prev_mouse_fire := false
 var _grenade_hold_start := -1.0
 var _stick_touch := -1
 var _aim_touch := -1
 var _aim_last := Vector2.ZERO
 var _prev_r := false
 var _prev_q := false
-var _stick_base_pos := Vector2(-780.0, -360.0) # centre-relative, reference space
+var _stick_base_pos := Vector2(-780.0, 360.0) # centre-relative, reference space — BOTTOM-left (Review F1: -360 was the TOP row, under the KILLS label).
 var _scale := 1.0
 
 var _aim_area: Control
@@ -271,7 +273,9 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	_hud_root.add_child(btn)
 	match label:
 		"FIRE":
-			btn.button_down.connect(func() -> void: _fire_held = true)
+			btn.button_down.connect(func() -> void:
+				_fire_held = true
+				_fire_edge = true) # Review F5: the press edge, for semi-auto weapons.
 			btn.button_up.connect(func() -> void: _fire_held = false)
 		"JUMP":
 			btn.button_down.connect(func() -> void: _jump_held = true)
@@ -370,24 +374,35 @@ func _ads_sensitivity_mult() -> float:
 	return ADS_SENS_FALLBACK if (combat != null and combat.is_ads) else 1.0
 
 # --- Joystick: follow-thumb, base recentres on first touch ---
+## One place begins a stick touch (Review F1): the base control's
+## gui_input AND the AimArea both call this, so a thumb landing
+## anywhere in the left half moves the player — not only a tap on
+## the 280 px base. The base recentres where the thumb lands,
+## clamped to the left half so it never covers the buttons.
+func _begin_stick(screen_pos: Vector2, index: int) -> void:
+	if _stick_touch != -1:
+		return
+	_stick_touch = index
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var ref := Vector2((screen_pos.x - vp.x / 2.0) / _scale, (screen_pos.y - vp.y / 2.0) / _scale)
+	ref.x = clampf(ref.x, -820.0, -140.0)
+	ref.y = clampf(ref.y, -400.0, 400.0)
+	_stick_base_pos = ref
+	_stick_base.position = _to_screen(ref) - _stick_base.size / 2.0
+	_update_stick(screen_pos)
+
+func _end_stick() -> void:
+	_stick_touch = -1
+	_stick = Vector2.ZERO
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+
 func _on_stick_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed and _stick_touch == -1:
-			_stick_touch = touch.index
-			# Recentre the base where the thumb lands, clamped to the
-			# left half so it never covers the buttons.
-			var vp: Vector2 = get_viewport().get_visible_rect().size
-			var ref := Vector2((touch.position.x - vp.x / 2.0) / _scale, (touch.position.y - vp.y / 2.0) / _scale)
-			ref.x = clampf(ref.x, -820.0, -140.0)
-			ref.y = clampf(ref.y, -400.0, 400.0)
-			_stick_base_pos = ref
-			_stick_base.position = _to_screen(ref) - _stick_base.size / 2.0
-			_update_stick(touch.position)
+			_begin_stick(touch.position, touch.index)
 		elif not touch.pressed and touch.index == _stick_touch:
-			_stick_touch = -1
-			_stick = Vector2.ZERO
-			_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+			_end_stick()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == _stick_touch:
@@ -406,17 +421,30 @@ func _update_stick(screen_pos: Vector2) -> void:
 	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0 + knob_local
 
 # --- Aim: right-thumb drag ---
+## A touch in the LEFT half is a stick touch, not aim (Review F1:
+## the AimArea is full-screen, so a bottom-left thumb used to aim
+## instead of moving — the stick was only grabbable on its base).
+## The stick base + buttons sit above the AimArea, so a touch on
+## them never reaches here; only free-area touches arrive.
 func _on_aim_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed and _aim_touch == -1:
+			var vp: Vector2 = get_viewport().get_visible_rect().size
+			if touch.position.x < vp.x / 2.0 and _stick_touch == -1:
+				_begin_stick(touch.position, touch.index)
+				return
 			_aim_touch = touch.index
 			_aim_last = touch.position
 		elif not touch.pressed and touch.index == _aim_touch:
 			_aim_touch = -1
+		elif not touch.pressed and touch.index == _stick_touch:
+			_end_stick()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
-		if drag.index == _aim_touch:
+		if drag.index == _stick_touch:
+			_update_stick(drag.position)
+		elif drag.index == _aim_touch:
 			_apply_aim_delta(drag.position - _aim_last)
 			_aim_last = drag.position
 
@@ -463,8 +491,15 @@ func _physics_process(_delta: float) -> void:
 	movement.jump_held = _jump_held or Input.is_physical_key_pressed(KEY_SPACE)
 	movement.crouch_held = _crouch_held or Input.is_physical_key_pressed(KEY_C)
 	movement.sprint_held = stick.length() > STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT)
-	if _fire_held or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		combat.try_fire(true)
+	# Review F5: the FIRE press edge (button + mouse). A semi-auto
+	# weapon fires once per press; an automatic weapon fires while
+	# held. The edge is consumed here, one frame only.
+	var mouse_fire: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var mouse_edge: bool = mouse_fire and not _prev_mouse_fire
+	_prev_mouse_fire = mouse_fire
+	if _fire_held or mouse_fire:
+		combat.try_fire(true, _fire_edge or mouse_edge)
+	_fire_edge = false
 	# One-frame keyboard edges (rising edge only — holding Q must not
 	# swap every frame, holding R must not restart the reload).
 	var r_down: bool = Input.is_physical_key_pressed(KEY_R)

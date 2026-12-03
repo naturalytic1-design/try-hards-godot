@@ -124,7 +124,7 @@ const ARENA_HALF := 36.0 # walled courtyard, 72 m across
 const PLATFORM_HEIGHT := 2.6
 
 # --- Loading / match-start budgets ---
-const ASSET_LOAD_TIMEOUT_SECS := 5.0
+const ASSET_LOAD_TIMEOUT_SECS := 60.0 # Review F4: the warm-up safety net. Was 5.0, but one character preload (load + instantiate a rig GLB) takes seconds under software rendering, so a 5 s wall-clock deadline starved the warm-up at 1/8 files. On a phone the whole warm-up is 8 frames (<1 s), so 60 s never triggers there — it only stops a truly stuck load from hanging the menu.
 const BOT_SPAWN_STAGGER_SECS := 0.0
 const MAX_SPAWNS_PER_FRAME := 1
 const HITCH_LOG_MS := 25.0

@@ -144,7 +144,16 @@ func _try_shoot() -> void:
 	if hit["collider"] == target_player:
 		target_combat.apply_damage(BOT_SHOT_DAMAGE, false, global_position)
 
+var _hide_frames := 2 # Review F3: frames to stay hidden after spawn, so the bind pose is never on screen.
+
 func _process(delta: float) -> void:
+	# Review F3: the AnimationTree drives the pose in _process, so
+	# the first two frames are the ones that take over from the bind
+	# pose. Unhide only after them.
+	if _hide_frames > 0:
+		_hide_frames -= 1
+		if _hide_frames == 0:
+			visible = true
 	if health <= 0.0:
 		_down_timer -= delta
 		if _down_timer <= 0.0:

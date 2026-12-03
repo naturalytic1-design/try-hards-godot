@@ -203,7 +203,11 @@ func _build_tree() -> void:
 	for point in LOCOMOTION_POINTS:
 		var anim_name: String = point[0]
 		if anim_library_has(anim_name):
-			locomotion.add_blend_point(_anim_node(anim_name), point[1])
+			# Review F4: pass the name as the 4th argument, or the
+			# engine warns "No name provided, using safe index as
+			# reference" on every tree build (setting it after the
+			# add is too late — the warning fires at add time).
+			locomotion.add_blend_point(_anim_node(anim_name), point[1], -1, anim_name)
 		else:
 			push_warning("[TryHards] CharacterAnimation: missing locomotion clip: %s" % anim_name)
 	# INTERPOLATED (default): smooth gait blending between points.
@@ -227,7 +231,7 @@ func _build_tree() -> void:
 		_has_ads = true
 		var ads_locomotion := AnimationNodeBlendSpace1D.new()
 		for point in ADS_POINTS:
-			ads_locomotion.add_blend_point(_anim_node(String(point[0])), float(point[1]))
+			ads_locomotion.add_blend_point(_anim_node(String(point[0])), float(point[1]), -1, String(point[0])) # Review F4: name the point at add time (see above).
 		alive.add_node("AdsLocomotion", ads_locomotion)
 		var ads_blend := AnimationNodeBlend2.new()
 		alive.add_node("AdsBlend", ads_blend)

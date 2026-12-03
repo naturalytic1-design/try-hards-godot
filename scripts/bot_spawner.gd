@@ -3,11 +3,15 @@ class_name BotSpawner
 extends Node3D
 
 const BOTS := [
-	[Vector3(0.0, 0.9, 13.0), 180.0, BotController.BotPattern.WALK],
+	[Vector3(0.0, 0.9, 16.0), 180.0, BotController.BotPattern.WALK],
 	[Vector3(-3.0, 0.9, 22.0), 90.0, BotController.BotPattern.STRAFE],
 	[Vector3(6.0, 0.9, 21.0), -90.0, BotController.BotPattern.RUN],
-	[Vector3(-2.0, 0.9, 9.5), 180.0, BotController.BotPattern.CROUCH],
+	[Vector3(-2.0, 0.9, 15.0), 180.0, BotController.BotPattern.CROUCH],
 ]
+# Review F3: WALK was at z 13 and CROUCH at z 9.5 — both inside or
+# on the edge of the keep ramp footprint (x -2..2, z 6..12, top edge
+# y ~2.0), so they read as standing on the ramp. Both now spawn
+# clear of it, on the courtyard floor.
 
 var bot_scene: PackedScene # assigned by main.gd (the bot prefab)
 var target_player: Node3D = null # set by main.gd (the PlayerMovement)
@@ -26,6 +30,11 @@ func spawn_next() -> bool:
 	var spec: Array = BOTS[spawned_count]
 	var bot: BotController = bot_scene.instantiate() as BotController
 	add_child(bot)
+	bot.name = "Bot%d" % (spawned_count + 1) # Review F10: named, so the TICK log reads Bot1..Bot4, not @CharacterBody3D@117.
+	# Review F3: a bot shows its bind/T-pose until the AnimationTree
+	# has driven one frame. Spawn hidden; the bot unhides itself after
+	# its first two _process frames (BotController._hide_frames).
+	bot.visible = false
 	bot.init_bot(spec[2], spec[0], spec[1])
 	bot.target_player = target_player
 	bot.target_combat = target_combat

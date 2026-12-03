@@ -165,7 +165,7 @@ func _process(delta: float) -> void:
 			if _spawner != null and not _spawner.spawned_bots.is_empty():
 				var parts: Array[String] = []
 				for b in _spawner.spawned_bots:
-					parts.append("%s(%.1f,%.1f)" % [b.name, b.global_position.x, b.global_position.z])
+					parts.append("%s(%.1f,%.1f,%.1f)" % [b.name, b.global_position.x, b.global_position.y, b.global_position.z]) # Review F10: Y included, so the log proves bots stay on the ground.
 				print("  BOTS: " + " ".join(parts))
 	# Adaptive quality (Depth 2, CODM lesson): while PLAYING, if the 5 s
 	# average frame rate is under 45, step the graphics down one level
@@ -209,16 +209,42 @@ func _process(delta: float) -> void:
 			_touch_ui.demo_mode = true
 			_touch_ui.demo_stick = Vector2.ZERO
 		if _movement != null and _movement.view_rig != null:
-			_movement.view_rig.rotation.y = 0.2 * sin(_demo_t * 0.6)
-		# Demo fires once a second (the walk bot is roughly ahead): this
-		# exercises combat, the tracer and the hitmarker in the run log.
+			# Review F6: aim at the nearest live bot, so the demo
+			# actually shoots one. The old sway (0.2*sin) fired at
+			# empty courtyard and every run ended KILLS 0 — the
+			# "shoot a bot" half of the must-not-break was proven
+			# only by a unit test, never by a run of the game.
+			var target: Node3D = _nearest_bot()
+			if target != null:
+				var d: Vector3 = target.global_position - _movement.global_position
+				_movement.view_rig.rotation.y = atan2(-d.x, -d.z)
+				_movement.view_rig.rotation.x = 0.0
+			else:
+				_movement.view_rig.rotation.y = 0.2 * sin(_demo_t * 0.6)
+		# Demo fires twice a second (was once): with 34 damage a bot
+		# needs 3 hits, and at 1/s the run ended before a kill landed.
 		_demo_fire_t += delta
-		if _demo_fire_t >= 1.0 and _combat != null:
+		if _demo_fire_t >= 0.5 and _combat != null:
 			_demo_fire_t = 0.0
-			_combat.try_fire(true)
+			_combat.try_fire(true, true)
 	if _demo_t > 2.0 and not _demo_shot:
 		_demo_shot = true
 		_save_screenshot()
+
+func _nearest_bot() -> Node3D:
+	# Review F6: the closest live bot to the player, or null.
+	if _spawner == null or _movement == null:
+		return null
+	var best: Node3D = null
+	var best_d := INF
+	for b in _spawner.spawned_bots:
+		if b.health <= 0.0:
+			continue
+		var d: float = _movement.global_position.distance_squared_to(b.global_position)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
 
 func _schedule_shot() -> void:
 	# --shot-at N (Pass 3): screenshot at N seconds instead of 3.0, so
@@ -361,7 +387,11 @@ func _build_player() -> PlayerMovement:
 		player.rotation = Vector3(0.0, 0.0, 0.0) # facing north (-Z)
 		return player
 	player.global_position = ArenaBuilder.random_spawn()
-	player.rotation = Vector3(0.0, PI, 0.0)
+	# Review F7: the menu camera is the player's camera, and facing
+	# south (PI) shows the blank south wall + the empty south yard.
+	# Face north (-Z) toward the keep, so the first screen is the
+	# arena, not a void.
+	player.rotation = Vector3(0.0, 0.0, 0.0)
 	return player
 
 func _build_viewmodel(camera: Camera3D) -> Node:

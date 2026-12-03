@@ -84,6 +84,15 @@ func test_reload_refills_mag() -> void:
 # --- Postcondition: a bot hit lowers health by the weapon damage ---
 func test_bot_hit_lowers_health_by_weapon_damage() -> void:
 	var bot := BotController.new()
+	# A capsule, like the bot template in main.gd builds — without
+	# it the grenade's shape query finds no body to damage.
+	var bshape := CollisionShape3D.new()
+	var bcap := CapsuleShape3D.new()
+	bcap.radius = 0.4
+	bcap.height = 1.8
+	bshape.shape = bcap
+	bshape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(bshape)
 	add_child_autofree(bot)
 	var def: Dictionary = WeaponDefs.for_kind(WeaponDefs.WeaponKind.AK)
 	var dmg: float = WeaponDefs.damage_at(def, 0.0) # point blank: full 34
@@ -340,6 +349,9 @@ func test_match_initial_state_in_range() -> void:
 	assert_true(menu.match_time_left >= 0.0 and menu.match_time_left <= GameConfig.MATCH_LENGTH_SECS, "the timer starts inside [0, match_length]")
 	# Drive the warm-up to its deadline (the deadline is wall time, so
 	# the test moves it to the past) — the menu must reach MENU.
+	# The deadline is set on the first LOADING frame (Review F4), so
+	# the test marks it set first, or the frame would overwrite it.
+	menu._deadline_set = true
 	menu._preload_deadline = 0.0
 	menu._process(0.016)
 	assert_eq(menu.state, MenuController.GameState.MENU, "after the warm-up the menu is in MENU")
@@ -361,3 +373,108 @@ func test_can_fire_refuses_empty_mag() -> void:
 	assert_false(c.can_fire(), "an empty mag cannot fire")
 	c.ammo_in_mag = 1
 	assert_true(c.can_fire(), "one round left can fire")
+
+# --- Review F1: a bottom-left thumb moves, it does not aim ---
+func test_left_half_touch_routes_to_stick() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var touch := TouchUI.new()
+	touch.combat = c
+	touch.movement = m
+	add_child_autofree(touch)
+	# The rest position is bottom-left, not under the KILLS label.
+	assert_eq(touch._stick_base_pos, Vector2(-780.0, 360.0), "the stick rests bottom-left")
+	# A press at the bottom-left (200, 900) arrives on the AimArea
+	# (the base is a 280 px control at the rest position, not here).
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = Vector2(200.0, 900.0)
+	touch._on_aim_gui_input(press)
+	assert_eq(touch._stick_touch, 0, "a left-half touch grabs the stick, not aim")
+	assert_eq(touch._aim_touch, -1, "aim did not grab the left-half touch")
+	# A drag toward the top of the screen moves the player forward.
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = Vector2(200.0, 800.0)
+	touch._on_aim_gui_input(drag)
+	assert_true(touch._stick.y > 0.0, "dragging up from the thumb origin moves forward")
+	var release := InputEventScreenTouch.new()
+	release.index = 0
+	release.pressed = false
+	release.position = Vector2(200.0, 800.0)
+	touch._on_aim_gui_input(release)
+	assert_eq(touch._stick_touch, -1, "releasing the thumb frees the stick")
+	# A press on the right half still aims.
+	var aim_press := InputEventScreenTouch.new()
+	aim_press.index = 1
+	aim_press.pressed = true
+	aim_press.position = Vector2(1500.0, 500.0)
+	touch._on_aim_gui_input(aim_press)
+	assert_eq(touch._aim_touch, 1, "a right-half touch aims")
+	assert_eq(touch._stick_touch, -1, "a right-half touch does not grab the stick")
+
+# --- Review F5: swapping keeps each weapon's mag; the Glock is semi-auto ---
+func test_swap_keeps_each_weapons_mag() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.previous_weapon = WeaponDefs.WeaponKind.GLOCK # the default previous is the MP5; this test swaps AK <-> Glock.
+	assert_eq(c.ammo_in_mag, 30, "AK starts full")
+	c._fire_timer = 0.0
+	c.try_fire(true, true)
+	assert_eq(c.ammo_in_mag, 29, "one AK round fired")
+	c._draw_timer = 0.0
+	c.swap_weapon() # to the Glock
+	assert_eq(c.current_weapon, WeaponDefs.WeaponKind.GLOCK, "swapped to the Glock")
+	assert_eq(c.ammo_in_mag, 20, "the Glock starts full")
+	c._draw_timer = 0.0
+	c._fire_timer = 0.0
+	c.try_fire(true, true)
+	assert_eq(c.ammo_in_mag, 19, "one Glock round fired")
+	c._draw_timer = 0.0
+	c.swap_weapon() # back to the AK
+	assert_eq(c.current_weapon, WeaponDefs.WeaponKind.AK, "swapped back to the AK")
+	assert_eq(c.ammo_in_mag, 29, "the AK kept its 29 rounds — swapping does not refill")
+
+func test_glock_fires_only_on_press_edge() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.current_weapon = WeaponDefs.WeaponKind.GLOCK
+	c.previous_weapon = WeaponDefs.WeaponKind.AK
+	c.ammo_in_mag = 20
+	c._fire_timer = 0.0
+	c.try_fire(true, false) # held, no press edge
+	assert_eq(c.ammo_in_mag, 20, "holding FIRE does not fire the semi-auto Glock")
+	c._fire_timer = 0.0
+	c.try_fire(true, true) # the press edge
+	assert_eq(c.ammo_in_mag, 19, "one press fires one round")
+	c._fire_timer = 0.0
+	c.try_fire(true, false) # still held, no new press
+	assert_eq(c.ammo_in_mag, 19, "holding FIRE after the press fires nothing more")
+
+# --- Review F9: a grenade kill counts ---
+func test_grenade_kill_counts() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var bot := BotController.new()
+	# A capsule, like the bot template in main.gd builds — without
+	# it the grenade's shape query finds no body to damage.
+	var bshape := CollisionShape3D.new()
+	var bcap := CapsuleShape3D.new()
+	bcap.radius = 0.4
+	bcap.height = 1.8
+	bshape.shape = bcap
+	bshape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(bshape)
+	add_child_autofree(bot)
+	bot.global_position = Vector3(0.0, 0.9, 5.0)
+	bot.apply_damage(50.0, false, Vector3.ZERO) # 50 health left; a centre grenade does 98
+	var g := Grenade.new()
+	add_child_autofree(g)
+	g.global_position = Vector3(0.0, 0.9, 5.0)
+	g.init(Vector3.ZERO, c)
+	await get_tree().physics_frame # let the bodies register before the shape query
+	g._explode()
+	assert_eq(bot.health, 0.0, "the grenade killed the bot")
+	assert_eq(c.kills, 1, "the grenade kill counts on the score")
+	assert_eq(c.hits, 1, "the grenade hit credits accuracy")
