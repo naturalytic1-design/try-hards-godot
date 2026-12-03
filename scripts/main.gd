@@ -15,6 +15,7 @@ extends Node3D
 
 const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
 const EXTRA_LIBRARY_PATH := "res://assets/characters/extra_library.tres"
+const WEAPON_LIBRARY_PATH := "res://assets/characters/weapon_library.tres"
 const FEEL_PATH := "res://resources/feel_arcade.tres"
 const VIEWMODEL_SCRIPT_PATH := "res://scripts/viewmodel.gd"
 
@@ -27,6 +28,7 @@ var _spawner: BotSpawner
 var _demo := false
 var _demo_t := 0.0
 var _demo_shot := false
+var _demo_fire_t := 0.0
 var _tick_t := 0.0
 var _elapsed := 0.0
 
@@ -45,11 +47,20 @@ func _ready() -> void:
 	_movement = _build_player()
 	_combat = _movement.get_node("PlayerCombat") as PlayerCombat
 
+	# One shared tracer pool (player + all bots draw fake tracers from it).
+	var _tracer_pool := TracerPool.new()
+	_tracer_pool.name = "TracerPool"
+	add_child(_tracer_pool)
+	_combat.tracer_pool = _tracer_pool
+
 	# Bots: one template PackedScene, spawned one per frame after PLAY.
 	_spawner = BotSpawner.new()
 	_spawner.name = "BotSpawner"
 	add_child(_spawner)
 	_spawner.bot_scene = _build_bot_template()
+	_spawner.target_player = _movement
+	_spawner.target_combat = _combat
+	_spawner.tracer_pool = _tracer_pool
 
 	# Touch HUD (hidden until PLAY) + menu (built in code, overlays all).
 	_touch_ui = TouchUI.new()
@@ -86,9 +97,12 @@ func _process(delta: float) -> void:
 				if _movement.character_anim != null:
 					tree_state = _movement.character_anim.current_tree_state()
 					blend = _movement.character_anim.current_blend()
-			print("TICK t=%.1f player=%s speed=%.2f tree=%s blend=%.2f fps=%d" % [
+			print("TICK t=%.1f player=%s speed=%.2f tree=%s blend=%.2f fps=%d health=%.0f kills=%d ammo=%d" % [
 				_elapsed, _movement.global_position if _movement != null else Vector3.ZERO,
-				spd, tree_state, blend, Engine.get_frames_per_second()])
+				spd, tree_state, blend, Engine.get_frames_per_second(),
+				_combat.health if _combat != null else -1.0,
+				_combat.kills if _combat != null else -1,
+				_combat.ammo_in_mag if _combat != null else -1])
 			if _spawner != null and not _spawner.spawned_bots.is_empty():
 				var parts: Array[String] = []
 				for b in _spawner.spawned_bots:
@@ -110,6 +124,12 @@ func _process(delta: float) -> void:
 			_touch_ui.demo_stick = Vector2.ZERO
 		if _movement != null and _movement.view_rig != null:
 			_movement.view_rig.rotation.y = 0.2 * sin(_demo_t * 0.6)
+		# Demo fires once a second (the walk bot is roughly ahead): this
+		# exercises combat, the tracer and the hitmarker in the run log.
+		_demo_fire_t += delta
+		if _demo_fire_t >= 1.0 and _combat != null:
+			_demo_fire_t = 0.0
+			_combat.try_fire(true)
 	if _demo_t > 2.0 and not _demo_shot:
 		_demo_shot = true
 		_save_screenshot()
@@ -152,6 +172,12 @@ func _extra_library() -> AnimationLibrary:
 	push_warning("[TryHards] No extra animation library yet (merge tool has not run) — rig clips only.")
 	return null
 
+func _weapon_library() -> AnimationLibrary:
+	if FileAccess.file_exists(WEAPON_LIBRARY_PATH):
+		return load(WEAPON_LIBRARY_PATH) as AnimationLibrary
+	push_warning("[TryHards] No weapon animation library yet (retarget tool has not run) — fire/reload/swap/knife/grenade are viewmodel-only.")
+	return null
+
 func _build_player() -> PlayerMovement:
 	var player := PlayerMovement.new()
 	player.name = "Player"
@@ -189,7 +215,7 @@ func _build_player() -> PlayerMovement:
 	if rig_scene == null:
 		push_error("[TryHards] Main: could not load rig: %s" % RIG_PATH)
 	else:
-		anim.setup(rig_scene, _extra_library())
+		anim.setup(rig_scene, _extra_library(), _weapon_library())
 		# Mixamo/Cinevva rigs face +Z; the body faces -Z, so turn the mesh.
 		var rig: Node = anim.get_child(0)
 		if rig is Node3D:
@@ -322,7 +348,7 @@ func _build_bot_template() -> PackedScene:
 	bot.add_child(anim)
 	var rig_scene: PackedScene = load(RIG_PATH)
 	if rig_scene != null:
-		anim.setup(rig_scene, _extra_library())
+		anim.setup(rig_scene, _extra_library(), _weapon_library())
 		var rig: Node = anim.get_child(0)
 		if rig is Node3D:
 			(rig as Node3D).rotation.y = PI

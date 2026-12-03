@@ -115,10 +115,17 @@ func _run() -> void:
 				return
 			for i in range(skeleton.get_bone_count()):
 				main_bones[skeleton.get_bone_name(i)] = true
-			# Path from the main rig's AnimationPlayer to its Skeleton3D.
-			# Track paths in the merged library are relative to the player
-			# that owns the library, so this is the rewrite target.
-			main_skel_path = player.get_path_to(skeleton)
+			# Path from the AnimationPlayer's ROOT NODE to its Skeleton3D.
+			# Animation track node paths resolve against root_node (default
+			# the player's parent — the rig root), NOT against the player
+			# itself. player.get_path_to(skeleton) gives
+			# '../SmartRigArmature/Skeleton3D', which the AnimationMixer
+			# cannot resolve — every merged clip played FROZEN (found by
+			# the weapon-retarget track: 432 unresolved-track warnings,
+			# 0.04 deg max bone move). The correct form is
+			# 'SmartRigArmature/Skeleton3D:<bone>'.
+			var root_node: Node = player.get_node(player.root_node)
+			main_skel_path = root_node.get_path_to(skeleton)
 			print("[merge_animations] Main rig: %d bones, skeleton path from player: %s"
 				% [skeleton.get_bone_count(), str(main_skel_path)])
 			print("[merge_animations] Main rig AnimationPlayer exposes %d clips: %s"

@@ -47,6 +47,7 @@ const COL_OK := Color(0.22, 0.85, 0.54)
 var state: int = GameState.MENU
 var files_loaded := 0
 var match_time_left := GameConfig.MATCH_LENGTH_SECS # 5:00 match timer (HUD); clamps at 0, never below.
+var _last_timer_second := -1 # HUD updates only when the second changes
 
 var _spawner: BotSpawner
 var _touch_ui: TouchUI
@@ -178,6 +179,11 @@ func _process(_delta: float) -> void:
 	# At 0 the match ends: back to the menu, bots reset, timer refilled.
 	if state == GameState.PLAYING:
 		match_time_left = maxf(0.0, match_time_left - _delta)
+		var shown_second: int = int(ceil(match_time_left))
+		if shown_second != _last_timer_second:
+			_last_timer_second = shown_second
+			if _touch_ui != null:
+				_touch_ui.set_timer(match_time_left)
 		if match_time_left <= 0.0:
 			_end_match()
 			return
@@ -198,9 +204,13 @@ func _process(_delta: float) -> void:
 			_set_status("Loading characters… %d/%d" % [files_loaded, CHARACTER_FILES.size()])
 		else:
 			if files_loaded < CHARACTER_FILES.size():
-				for i in range(files_loaded, CHARACTER_FILES.size()):
-					push_error("[TryHards] MISSING character file, starting without it: %s" % CHARACTER_FILES[i])
-				_set_status("Started with %d/%d character files — see log." % [files_loaded, CHARACTER_FILES.size()])
+				# Warm-up cut short (the demo PLAYs at 0.5 s, a phone user
+				# taps PLAY when ready) — NOT a missing file: _preload_one
+				# already errors by name if a file is truly absent, and
+				# the rig loads on demand anyway. Downgraded from ERROR
+				# (it used to read as 6 missing files in every demo log).
+				push_warning("[TryHards] Character warm-up stopped at %d/%d files — the rest load on demand." % [files_loaded, CHARACTER_FILES.size()])
+				_set_status("Started with %d/%d character files warmed — see log." % [files_loaded, CHARACTER_FILES.size()])
 			else:
 				_set_status("Ready — tap PLAY.")
 			state = GameState.MENU

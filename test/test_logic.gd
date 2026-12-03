@@ -192,3 +192,40 @@ func test_grenade_fuse_explodes_once() -> void:
 	assert_true(g._exploded, "grenade explodes after its 2.5 s fuse")
 	g._physics_process(3.0)
 	assert_true(g._exploded, "a spent grenade does not explode twice")
+
+# --- Score: a kill increments the score by exactly 1 (Ask 5) ---
+func test_kill_increments_score() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	assert_eq(c.kills, 0, "score starts at 0")
+	c._on_kill()
+	assert_eq(c.kills, 1, "one kill = score 1")
+	c._on_kill()
+	assert_eq(c.kills, 2, "two kills = score 2")
+
+# --- Bots: no target, no shot (Build-stage return fire guard) ---
+func test_bot_without_target_never_shoots_player() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var bot := BotController.new()
+	add_child_autofree(bot)
+	bot.global_position = Vector3(0.0, 0.0, 2.0)
+	# No target assigned: 5 s of sim must never touch the player.
+	for i in 300:
+		bot._physics_process(1.0 / 60.0)
+	assert_eq(c.health, 100.0, "a target-less bot never hurts the player")
+
+# --- Bots: a bot with a target at 2 m hits the player for exactly 5 ---
+func test_bot_with_target_damages_player() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var bot := BotController.new()
+	add_child_autofree(bot)
+	bot.global_position = Vector3(0.0, 0.0, 2.0)
+	bot.target_player = m
+	bot.target_combat = c
+	await get_tree().physics_frame # register the bodies before the raycast
+	var hp_before: float = c.health
+	bot._try_shoot()
+	assert_lt(c.health, hp_before, "a bot shot at 2 m hits the player")
+	assert_eq(c.health, hp_before - BotController.BOT_SHOT_DAMAGE, "bot damage is exactly 5")

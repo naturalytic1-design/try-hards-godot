@@ -60,6 +60,10 @@ var _last_blend := -1.0
 var _last_speed := -1.0
 var _has_fire := false
 var _has_reload := false
+var _has_reload_rifle := false
+var _has_swap := false
+var _has_knife := false
+var _has_grenade := false
 var _has_mantle := false
 
 # Locomotion blend points: animation name -> ground speed (m/s).
@@ -80,9 +84,13 @@ const P_BLEND := "parameters/Alive/Locomotion/blend_position"
 const P_TIMESCALE := "parameters/Alive/TimeScale/scale"
 const P_FIRE_REQ := "parameters/Alive/FireShot/request"
 const P_RELOAD_REQ := "parameters/Alive/ReloadShot/request"
+const P_RELOAD_RIFLE_REQ := "parameters/Alive/ReloadRifleShot/request"
+const P_SWAP_REQ := "parameters/Alive/SwapShot/request"
+const P_KNIFE_REQ := "parameters/Alive/KnifeShot/request"
+const P_GRENADE_REQ := "parameters/Alive/GrenadeShot/request"
 const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
 
-func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null) -> void:
+func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapon_library: AnimationLibrary = null) -> void:
 	# Instantiate the rig (Skeleton3D + meshes + its own AnimationPlayer
 	# holding the GLB's clips) under this node.
 	var rig: Node = rig_scene.instantiate()
@@ -98,6 +106,8 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null) -> vo
 		return
 	if extra_library != null:
 		anim_player.add_animation_library("extra", extra_library)
+	if weapon_library != null:
+		anim_player.add_animation_library("weapon", weapon_library)
 	# Twist driver runs after the animation, every frame.
 	twist_driver = TwistDriver.new()
 	twist_driver.name = "TwistDriver"
@@ -191,10 +201,16 @@ func _build_tree() -> void:
 		push_warning("[TryHards] CharacterAnimation: upper-body filter empty — OneShots will be full-body (glTF padding trap)")
 
 	var last_layer := "TimeScale"
-	# Fire OneShot — only when a real fire clip exists on the rig.
-	if anim_library_has("Pistol Fire"):
+	# Fire OneShot — the rifle clip is "weapon/hipfire" (retargeted weapon
+	# library); "Pistol Fire" is in NO source GLB, kept only as a fallback.
+	var fire_clip := ""
+	if anim_library_has("weapon/hipfire"):
+		fire_clip = "weapon/hipfire"
+	elif anim_library_has("Pistol Fire"):
+		fire_clip = "Pistol Fire"
+	if fire_clip != "":
 		_has_fire = true
-		alive.add_node("Fire", _anim_node("Pistol Fire"))
+		alive.add_node("Fire", _anim_node(fire_clip))
 		var fire_shot := AnimationNodeOneShot.new()
 		fire_shot.fadein_time = 0.08
 		fire_shot.fadeout_time = 0.15
@@ -222,6 +238,51 @@ func _build_tree() -> void:
 		last_layer = "ReloadShot"
 	else:
 		push_warning("[TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped")
+
+	# Rifle Reload OneShot — "weapon/reload" (AK/MP5). Same chain position
+	# as the pistol reload; play_reload(is_rifle) picks which one fires.
+	if anim_library_has("weapon/reload"):
+		_has_reload_rifle = true
+		alive.add_node("ReloadRifle", _anim_node("weapon/reload"))
+		var reload_rifle_shot := AnimationNodeOneShot.new()
+		reload_rifle_shot.fadein_time = 0.1
+		reload_rifle_shot.fadeout_time = 0.15
+		reload_rifle_shot.filter_enabled = true
+		reload_rifle_shot.filters = upper_filters
+		alive.add_node("ReloadRifleShot", reload_rifle_shot)
+		alive.connect_node("ReloadRifleShot", 0, last_layer)
+		alive.connect_node("ReloadRifleShot", 1, "ReloadRifle")
+		last_layer = "ReloadRifleShot"
+
+	# Swap / Knife / Grenade OneShots — the weapon library's one-shot
+	# action clips, all upper-body filtered like fire/reload.
+	var action_clips := {
+		"Swap": "weapon/weapon_swap",
+		"Knife": "weapon/knife_swing",
+		"Grenade": "weapon/grenade_throw",
+	}
+	for action_name in action_clips:
+		var clip: String = action_clips[action_name]
+		if not anim_library_has(clip):
+			continue
+		match action_name:
+			"Swap":
+				_has_swap = true
+			"Knife":
+				_has_knife = true
+			"Grenade":
+				_has_grenade = true
+		alive.add_node(action_name, _anim_node(clip))
+		var action_shot := AnimationNodeOneShot.new()
+		action_shot.fadein_time = 0.08
+		action_shot.fadeout_time = 0.15
+		action_shot.filter_enabled = true
+		action_shot.filters = upper_filters
+		var shot_name: String = str(action_name) + "Shot"
+		alive.add_node(shot_name, action_shot)
+		alive.connect_node(shot_name, 0, last_layer)
+		alive.connect_node(shot_name, 1, action_name)
+		last_layer = shot_name
 
 	# Mantle OneShot — FULL body (the whole body climbs), no filter.
 	if anim_library_has("mantle"):
@@ -350,21 +411,28 @@ func play_fire() -> void:
 	if _has_fire:
 		anim_tree.set(P_FIRE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
-func play_reload() -> void:
-	if _has_reload:
+func play_reload(is_rifle: bool = false) -> void:
+	# Rifle (AK/MP5) reloads play the weapon-library clip; the pistol
+	# (Glock) keeps Cinevva's "Pistol Reload". Falls back to whichever
+	# reload exists if the other is missing.
+	if is_rifle and _has_reload_rifle:
+		anim_tree.set(P_RELOAD_RIFLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	elif _has_reload:
 		anim_tree.set(P_RELOAD_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	elif _has_reload_rifle:
+		anim_tree.set(P_RELOAD_RIFLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_swap() -> void:
-	# No swap clip on the rig — viewmodel + HUD carry the swap.
-	pass
+	if _has_swap:
+		anim_tree.set(P_SWAP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_knife() -> void:
-	# No knife clip on the rig — viewmodel + HUD carry the knife.
-	pass
+	if _has_knife:
+		anim_tree.set(P_KNIFE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_grenade() -> void:
-	# No grenade clip on the rig — viewmodel + HUD carry the throw.
-	pass
+	if _has_grenade:
+		anim_tree.set(P_GRENADE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_death() -> void:
 	_travel("Dead")

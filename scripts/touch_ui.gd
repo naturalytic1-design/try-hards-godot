@@ -73,12 +73,24 @@ var _stick_knob: Control
 var _ammo_label: Label
 var _health_label: Label
 var _health_bar: ColorRect
+var _score_label: Label
+var _timer_label: Label
 var _crosshair: Label
+var _hitmarker: Label
+var _hitmarker_timer := 0.0
 var _hud_root: Control
 
 func _ready() -> void:
 	layer = 10
 	_build_hud()
+
+## Hitmarker (one-frame hit feedback, Ask 12): visible for 0.12 s after
+## a confirmed hit, red on a kill.
+func _process(delta: float) -> void:
+	if _hitmarker_timer > 0.0:
+		_hitmarker_timer -= delta
+		if _hitmarker_timer <= 0.0 and _hitmarker != null:
+			_hitmarker.visible = false
 
 func _scale_factor() -> float:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -115,6 +127,29 @@ func _build_hud() -> void:
 	_crosshair.position = Vector2(-12, -24) * _scale
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_crosshair)
+
+	# Hitmarker (centre X, hidden until a hit confirms it).
+	_hitmarker = Label.new()
+	_hitmarker.name = "Hitmarker"
+	_hitmarker.text = "X"
+	_hitmarker.add_theme_font_size_override("font_size", 44)
+	_hitmarker.add_theme_color_override("font_color", Color(1, 1, 1, 0.95))
+	_hitmarker.set_anchors_preset(Control.PRESET_CENTER)
+	_hitmarker.position = Vector2(-14, -28) * _scale
+	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hitmarker.visible = false
+	_hud_root.add_child(_hitmarker)
+
+	# Score (top-left — the joystick owns the bottom-left, health the top-centre).
+	_score_label = _make_label("KILLS 0", Vector2(-820.0, -500.0), Vector2(220.0, 50.0), 36)
+	_score_label.name = "ScoreLabel"
+
+	# Match timer (top-right, M:SS — the menu owns the countdown).
+	# Ref x=700, not 820: at 820 the 220-wide label ran off the right
+	# edge (run13: "4:58" clipped). At 700 it spans 1660..1880 on a
+	# 1920-wide screen, fully visible.
+	_timer_label = _make_label("5:00", Vector2(700.0, -500.0), Vector2(220.0, 50.0), 36)
+	_timer_label.name = "TimerLabel"
 
 	# Health (top-centre — the top-left corner belongs to the joystick)
 	# + ammo (bottom-centre).
@@ -247,6 +282,8 @@ func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel
 	if combat != null:
 		combat.ammo_changed.connect(_on_ammo_changed)
 		combat.health_changed.connect(_on_health_changed)
+		combat.hit_confirmed.connect(_on_hit_confirmed)
+		combat.score_changed.connect(_on_score_changed)
 
 func _on_ammo_changed(ammo_in_mag: int, mag_size: int) -> void:
 	if _ammo_label != null:
@@ -257,6 +294,26 @@ func _on_health_changed(health: float) -> void:
 		_health_label.text = "Health %d" % int(health)
 	if _health_bar != null:
 		_health_bar.size.x = 220.0 * _scale * clampf(health / GameConfig.MAX_HEALTH, 0.0, 1.0)
+
+func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
+	if _hitmarker == null:
+		return
+	_hitmarker.add_theme_color_override("font_color",
+		Color(1.0, 0.2, 0.2, 0.95) if killed else Color(1, 1, 1, 0.95))
+	_hitmarker.visible = true
+	_hitmarker_timer = 0.12
+
+func _on_score_changed(kills: int) -> void:
+	if _score_label != null:
+		_score_label.text = "KILLS %d" % kills
+
+## Called by the menu controller (it owns the countdown) when the
+## displayed second changes. M:SS, e.g. 4:37.
+func set_timer(secs_left: float) -> void:
+	if _timer_label == null:
+		return
+	var total: int = int(ceil(secs_left))
+	_timer_label.text = "%d:%02d" % [total / 60, total % 60]
 
 func _on_slide_pressed() -> void:
 	# Tap while sprinting: slide goes in the JOYSTICK direction.

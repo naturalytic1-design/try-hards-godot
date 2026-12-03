@@ -1,0 +1,53 @@
+## TracerPool — fake tracers as pooled stretched meshes (CODM lesson, Ask 12).
+## One raycast per shot; the tracer is a thin unshaded box from the muzzle
+## to the hit point (or to max range on a miss), visible for ~0.1 s, then
+## reused. No particles — on the Compatibility renderer GPUParticles
+## silently fail, and a mesh is cheaper than a particle system anyway.
+## One pool is shared by the player and all 4 bots (created by main.gd).
+class_name TracerPool
+extends Node3D
+
+const POOL_SIZE := 6
+const TRACER_LIFETIME := 0.1
+const TRACER_THICKNESS := 0.02
+
+var _tracers: Array[MeshInstance3D] = []
+var _timers: Array[float] = []
+var _next := 0
+
+func _ready() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.95, 0.6) # pale yellow-white, reads in daylight
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(TRACER_THICKNESS, TRACER_THICKNESS, 1.0) # 1 m long, scaled to the shot
+	for i in POOL_SIZE:
+		var t := MeshInstance3D.new()
+		t.mesh = mesh
+		t.material_override = mat
+		t.visible = false
+		add_child(t)
+		_tracers.append(t)
+		_timers.append(0.0)
+
+## Show a tracer from `from` to `to` for TRACER_LIFETIME. Round-robins
+## the pool, so a burst of shots never allocates.
+func fire(from: Vector3, to: Vector3) -> void:
+	var dist: float = from.distance_to(to)
+	if dist < 0.5:
+		return
+	var idx: int = _next
+	var t: MeshInstance3D = _tracers[idx]
+	_next = (_next + 1) % POOL_SIZE
+	var mid: Vector3 = (from + to) * 0.5
+	t.global_transform = Transform3D(Basis.looking_at(to - from), mid)
+	t.scale = Vector3(1.0, 1.0, dist)
+	t.visible = true
+	_timers[idx] = TRACER_LIFETIME
+
+func _process(delta: float) -> void:
+	for i in _tracers.size():
+		if _timers[i] > 0.0:
+			_timers[i] -= delta
+			if _timers[i] <= 0.0:
+				_tracers[i].visible = false

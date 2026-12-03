@@ -23,11 +23,26 @@ var health := GameConfig.MAX_HEALTH
 var bot_speed := GameConfig.WALK_SPEED
 var yaw_deg := 0.0
 
+# Return fire (Build stage): the practice bots shoot back. They are still
+# targets, not real AI — a fixed interval, a spread cone, no leading, no
+# line-of-sight memory. A dead bot stops shooting with everything else.
+const BOT_SHOT_DAMAGE := 5.0
+const BOT_SHOT_INTERVAL_MIN := 3.0
+const BOT_SHOT_INTERVAL_MAX := 4.0
+const BOT_SHOT_RANGE := 40.0
+const BOT_SHOT_SPREAD_DEG := 3.0
+var target_player: Node3D = null # set by BotSpawner (the PlayerMovement)
+var target_combat: PlayerCombat = null # set by BotSpawner (player health)
+var tracer_pool: TracerPool = null # set by BotSpawner (shared pool)
+var _fire_timer := 0.0
+
 var character_anim: Node # CharacterAnimation driver for this bot's rig
 var _strafe_timer := 0.0
 var _strafe_dir := 1
 var _forward := Vector3.FORWARD
 var _down_timer := 0.0
+var _stuck_timer := 0.0
+var _stuck_last_pos := Vector3.ZERO
 
 func init_bot(p_bot_pattern: int, pos: Vector3, p_yaw_deg: float) -> void:
 	pattern = p_bot_pattern
@@ -35,6 +50,7 @@ func init_bot(p_bot_pattern: int, pos: Vector3, p_yaw_deg: float) -> void:
 	global_position = pos
 	rotation = Vector3(0.0, deg_to_rad(yaw_deg), 0.0)
 	_forward = -transform.basis.z
+	_fire_timer = randf_range(BOT_SHOT_INTERVAL_MIN, BOT_SHOT_INTERVAL_MAX)
 	match pattern:
 		BotPattern.RUN:
 			bot_speed = GameConfig.RUN_SPEED
@@ -65,6 +81,30 @@ func _physics_process(delta: float) -> void:
 	move.y = -0.5 # ground snap
 	velocity = move
 	move_and_slide()
+	# A wall stops the bot before the arena clamp does (the east wall's
+	# inner face is at 35 m, the clamp at 36 m) — without this the run
+	# bot walked into the wall and stayed there pushing for the rest of
+	# the match (seen in run11: x=35.6 for 8 s). Bounce off the wall.
+	if is_on_wall():
+		_forward = -_forward
+	# Stuck backstop: the keep ramp's foot wedges the walk bot (its top
+	# surface reads as FLOOR, not a wall, so is_on_wall() never fires
+	# and the bot pushes north with velocity 0 — seen in run12/probe:
+	# pinned at z=12.02, hp 100, fwd north, vel 0). If the bot has
+	# barely moved in 1 s while trying to walk, turn it around.
+	if _stuck_last_pos == Vector3.ZERO:
+		_stuck_last_pos = global_position
+	_stuck_timer += delta
+	if _stuck_timer >= 1.0:
+		_stuck_timer = 0.0
+		if global_position.distance_to(_stuck_last_pos) < 0.15:
+			_forward = -_forward
+		_stuck_last_pos = global_position
+	# Return fire: one shot per interval at the player's chest, with spread.
+	_fire_timer -= delta
+	if _fire_timer <= 0.0:
+		_fire_timer = randf_range(BOT_SHOT_INTERVAL_MIN, BOT_SHOT_INTERVAL_MAX)
+		_try_shoot()
 	# Walk through cover on purpose (Bevy behaviour); keep inside the arena.
 	if absf(global_position.x) > GameConfig.ARENA_HALF or absf(global_position.z) > GameConfig.ARENA_HALF:
 		global_position.x = clampf(global_position.x, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)
@@ -72,6 +112,37 @@ func _physics_process(delta: float) -> void:
 		_forward = -_forward
 	if character_anim != null and character_anim.has_method("drive_bot"):
 		character_anim.drive_bot(self)
+
+## One hitscan shot at the player's chest. No target, no combat, a dead
+## player or an out-of-range player = no shot. The raycast itself handles
+## cover (a wall in the way means the shot stops there), and the tracer
+## shows the shot even when it misses.
+func _try_shoot() -> void:
+	if target_player == null or target_combat == null:
+		return
+	if target_combat.is_dead:
+		return
+	var from: Vector3 = global_position + Vector3.UP * 1.4
+	var aim: Vector3 = target_player.global_position + Vector3.UP * 1.2
+	var dir: Vector3 = (aim - from).normalized()
+	if from.distance_to(aim) > BOT_SHOT_RANGE:
+		return
+	var spread_rad: float = deg_to_rad(BOT_SHOT_SPREAD_DEG)
+	dir = dir.rotated(Vector3.UP, randf_range(-spread_rad, spread_rad))
+	dir = dir.rotated(Vector3.RIGHT, randf_range(-spread_rad, spread_rad))
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, from + dir * BOT_SHOT_RANGE)
+	query.exclude = [get_rid()] # the shot starts inside this bot's capsule
+	var hit: Dictionary = space.intersect_ray(query)
+	if tracer_pool != null:
+		var tracer_end: Vector3 = from + dir * BOT_SHOT_RANGE
+		if not hit.is_empty():
+			tracer_end = hit["position"]
+		tracer_pool.fire(from, tracer_end)
+	if hit.is_empty():
+		return
+	if hit["collider"] == target_player:
+		target_combat.apply_damage(BOT_SHOT_DAMAGE, false, global_position)
 
 func _process(delta: float) -> void:
 	if health <= 0.0:

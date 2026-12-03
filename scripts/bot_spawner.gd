@@ -10,6 +10,9 @@ const BOTS := [
 ]
 
 var bot_scene: PackedScene # assigned by main.gd (the bot prefab)
+var target_player: Node3D = null # set by main.gd (the PlayerMovement)
+var target_combat: PlayerCombat = null # set by main.gd (player health)
+var tracer_pool: TracerPool = null # set by main.gd (shared tracer pool)
 var spawned_count := 0
 var spawned_bots: Array[BotController] = []
 
@@ -24,6 +27,9 @@ func spawn_next() -> bool:
 	var bot: BotController = bot_scene.instantiate() as BotController
 	add_child(bot)
 	bot.init_bot(spec[2], spec[0], spec[1])
+	bot.target_player = target_player
+	bot.target_combat = target_combat
+	bot.tracer_pool = tracer_pool
 	spawned_bots.append(bot)
 	spawned_count += 1
 	return spawned_count < BOTS.size()

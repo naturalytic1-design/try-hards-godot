@@ -11,6 +11,7 @@ signal died
 signal respawned
 signal fired
 signal hit_confirmed(damage: float, headshot: bool, killed: bool)
+signal score_changed(kills: int)
 
 @export var movement: PlayerMovement
 @export var character_anim: Node
@@ -24,9 +25,11 @@ var ammo_in_mag := 30
 var spare_mags := 999 # FFA: unlimited spare
 var grenades := 1 # 1 grenade per life
 var health := GameConfig.MAX_HEALTH
+var kills := 0 # bot kills this match (score); grenade kills do not count yet
 var is_dead := false
 var is_reloading := false
 var is_ads := false
+var tracer_pool: TracerPool = null # set by main.gd; null = no tracers
 
 var _fire_timer := 0.0
 var _reload_timer := 0.0
@@ -97,7 +100,17 @@ func _fire_hitscan(def: Dictionary) -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		fps_camera.global_position, fps_camera.global_position + dir * GameConfig.SHOT_RANGE)
+	if movement != null:
+		query.exclude = [movement.get_rid()] # the camera sits inside the player's capsule
 	var hit: Dictionary = space.intersect_ray(query)
+	# Fake tracer (Ask 12): muzzle to the hit point, or to max range on a
+	# miss — shown even when nothing is hit.
+	if tracer_pool != null:
+		var tracer_end: Vector3 = fps_camera.global_position + dir * GameConfig.SHOT_RANGE
+		if not hit.is_empty():
+			tracer_end = hit["position"]
+		var tracer_from: Vector3 = muzzle.global_position if muzzle != null else fps_camera.global_position
+		tracer_pool.fire(tracer_from, tracer_end)
 	if hit.is_empty():
 		return
 	var collider: Object = hit["collider"]
@@ -109,7 +122,15 @@ func _fire_hitscan(def: Dictionary) -> void:
 		if head:
 			dmg *= def["head_mult"]
 		var killed: bool = collider.apply_damage(dmg, head, global_position)
+		if killed:
+			_on_kill()
 		hit_confirmed.emit(dmg, head, killed)
+
+## One place counts a kill (gun + knife share it): the score is the
+## number of bots this combat has killed this match.
+func _on_kill() -> void:
+	kills += 1
+	score_changed.emit(kills)
 
 func start_reload() -> void:
 	if is_reloading or is_dead:
@@ -120,7 +141,9 @@ func start_reload() -> void:
 	is_reloading = true
 	_reload_timer = def["reload_secs"]
 	if character_anim != null and character_anim.has_method("play_reload"):
-		character_anim.play_reload()
+		# Rifle (AK/MP5) reloads play the weapon-library clip; the Glock
+		# keeps Cinevva's "Pistol Reload".
+		character_anim.play_reload(current_weapon != WeaponDefs.WeaponKind.GLOCK)
 
 func _finish_reload() -> void:
 	is_reloading = false
@@ -175,6 +198,8 @@ func _melee_attack(damage: float) -> void:
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		fps_camera.global_position,
 		fps_camera.global_position + (-fps_camera.global_transform.basis.z) * GameConfig.KNIFE_REACH)
+	if movement != null:
+		query.exclude = [movement.get_rid()] # the camera sits inside the player's capsule
 	var hit: Dictionary = space.intersect_ray(query)
 	if hit.is_empty():
 		return
@@ -184,7 +209,11 @@ func _melee_attack(damage: float) -> void:
 		if collider is Node3D:
 			var to_attacker: Vector3 = (global_position - (collider as Node3D).global_position).normalized()
 			backstab = to_attacker.dot((collider as Node3D).global_transform.basis.z) > 0.3
-		collider.apply_damage(damage * 2.0 if backstab else damage, false, global_position)
+		var dmg: float = damage * 2.0 if backstab else damage
+		var killed: bool = collider.apply_damage(dmg, false, global_position)
+		if killed:
+			_on_kill()
+		hit_confirmed.emit(dmg, false, killed)
 	if character_anim != null and character_anim.has_method("play_knife"):
 		character_anim.play_knife()
 
