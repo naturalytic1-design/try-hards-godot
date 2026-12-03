@@ -347,12 +347,12 @@ func test_match_initial_state_in_range() -> void:
 	assert_eq(menu.state, MenuController.GameState.LOADING, "a fresh menu is LOADING (warming the rig)")
 	assert_eq(menu.match_time_left, GameConfig.MATCH_LENGTH_SECS, "the timer starts at the match length")
 	assert_true(menu.match_time_left >= 0.0 and menu.match_time_left <= GameConfig.MATCH_LENGTH_SECS, "the timer starts inside [0, match_length]")
-	# Drive the warm-up to its deadline (the deadline is wall time, so
-	# the test moves it to the past) — the menu must reach MENU.
-	# The deadline is set on the first LOADING frame (Review F4), so
-	# the test marks it set first, or the frame would overwrite it.
+	# Drive the warm-up to its deadline (the deadline is a frame
+	# budget, so the test exhausts it) — the menu must reach MENU.
+	# The budget is set on the first LOADING frame (Review F4), so
+	# the test marks it set first, or the frame would refill it.
 	menu._deadline_set = true
-	menu._preload_deadline = 0.0
+	menu._preload_frames_left = 0
 	menu._process(0.016)
 	assert_eq(menu.state, MenuController.GameState.MENU, "after the warm-up the menu is in MENU")
 	var m := _make_movement()

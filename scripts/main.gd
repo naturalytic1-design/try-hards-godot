@@ -4,8 +4,8 @@
 ## No scene files to keep in sync: everything is built here, so a missing
 ## node is a loud error at startup, not a silent empty scene.
 ##
-## The earlier minimal demo harness (36 m arena, third-person camera,
-## TryHardsPlayer) is preserved as scripts/demo_main.gd + scenes/demo_main.tscn.
+## (The old third-person demo harness scripts/demo_main.gd +
+## scenes/demo_main.tscn was deleted in Stage 6, round-1 F8.)
 ##
 ## Flags (after --): --demo (auto-play + auto-walk + screenshot),
 ## --shot (save .100x/shots/core.png then quit), --quit-secs N (quit
@@ -169,7 +169,13 @@ func _process(delta: float) -> void:
 				print("  BOTS: " + " ".join(parts))
 	# Adaptive quality (Depth 2, CODM lesson): while PLAYING, if the 5 s
 	# average frame rate is under 45, step the graphics down one level
-	# (never below Low), save, then wait 10 s before stepping again.
+	# (never below Low), then wait 10 s before stepping again.
+	# Round-2 F6: the step-down is SESSION-ONLY — it is NOT saved.
+	# Saving it made the ratchet permanent: one bad 5 s window (a
+	# loading hitch, a thermal dip) downgraded the game forever until
+	# the player found the Settings panel and re-raised it by hand.
+	# The saved level is the player's choice; the adaptive step-down
+	# only applies for this session and re-evaluates on the next launch.
 	if _menu != null and _menu.state == MenuController.GameState.PLAYING and _settings != null:
 		_adaptive_fps_sum += float(Engine.get_frames_per_second())
 		_adaptive_fps_n += 1
@@ -182,10 +188,9 @@ func _process(delta: float) -> void:
 			_adaptive_fps_n = 0
 			if avg < 45.0 and _settings.graphics > TryHardsSettings.GRAPHICS_LOW and _adaptive_cooldown <= 0.0:
 				_settings.graphics -= 1
-				_settings.save()
 				_apply_settings()
 				_adaptive_cooldown = 10.0
-				print("[TryHards] Adaptive quality: avg %.0f fps < 45, graphics stepped down to %d" % [avg, _settings.graphics])
+				print("[TryHards] Adaptive quality: avg %.0f fps < 45, graphics stepped down to %d (session only, not saved)" % [avg, _settings.graphics])
 	# Pass 1 answer (menu backdrop): the viewmodel gun is hidden while
 	# the menu is up, so the arena shows through the translucent menu
 	# bg without the gun silhouette bleeding through (the Pass 1 fix
@@ -386,7 +391,15 @@ func _build_player() -> PlayerMovement:
 		player.global_position = Vector3(0.0, 1.2, 27.0)
 		player.rotation = Vector3(0.0, 0.0, 0.0) # facing north (-Z)
 		return player
-	player.global_position = ArenaBuilder.random_spawn()
+	# Round-2 F2: the MENU spawn is FIXED (south spawn (0,1.2,27) facing
+	# north), not random. The random spawn was a lottery: 3 of the 8
+	# SPAWNS sit on the north side with the keep behind the camera, so
+	# 3/8 launches showed a near-black void as the first screen (the
+	# exact round-1 F7 symptom). The south spawn frames the keep + the
+	# bots ahead through the menu backdrop, every time. (Respawns
+	# mid-match still use random_spawn() — the player is already in the
+	# game then, not looking at the menu.)
+	player.global_position = Vector3(0.0, 1.2, 27.0)
 	# Review F7: the menu camera is the player's camera, and facing
 	# south (PI) shows the blank south wall + the empty south yard.
 	# Face north (-Z) toward the keep, so the first screen is the

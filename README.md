@@ -5,7 +5,8 @@
 Warzone-style mobile FPS, ported from Unity to **Godot 4.7.2** (the Unity
 Personal licence could never be obtained, so the engine changed — see
 `.100x/decisions.tsv`). Android ARM64, landscape, package
-`com.tryhards.game`, min SDK 26, target SDK 36.
+`com.tryhards.game`, min SDK 24 (26 needs the Gradle build — see Known
+gaps), target SDK 36.
 
 ![Menu — TRY HARDS, PLAY, match setup, arena keep behind (stable copy; every demo run overwrites out/screenshot.png)](out/screenshot-readme.png)
 

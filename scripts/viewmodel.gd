@@ -397,16 +397,23 @@ func _build_gun() -> void:
 	_gun_root.position = HIP_POS
 	add_child(_gun_root)
 	var metal := StandardMaterial3D.new()
-	# Gunmetal, not near-black: the old 0.13/0.09 read as a flat black
-	# slab in the frame (pass-2-before). metallic is set so the sun
-	# catches the receiver and the parts read as separate pieces.
-	metal.albedo_color = Color(0.32, 0.34, 0.38)
-	metal.roughness = 0.45
-	metal.metallic = 0.55
-	metal.metallic_specular = 0.6
+	# Gunmetal, light enough to read against the dark ground (round-2
+	# F3: the 0.32/0.34/0.38 metal still rendered as a near-black slab —
+	# metallic reflects the dark environment, so high metallic + dark
+	# albedo goes black in shadow). Metallic is LOW now (diffuse light
+	# dominates, not dark reflections) and a small emission lifts the
+	# shadowed faces so the receiver never goes black.
+	metal.albedo_color = Color(0.55, 0.58, 0.64)
+	metal.roughness = 0.5
+	metal.metallic = 0.25
+	metal.metallic_specular = 0.5
+	metal.emission_enabled = true
+	metal.emission = Color(0.14, 0.15, 0.17)
 	var polymer := StandardMaterial3D.new()
-	polymer.albedo_color = Color(0.22, 0.23, 0.25)
+	polymer.albedo_color = Color(0.38, 0.40, 0.44)
 	polymer.roughness = 0.9
+	polymer.emission_enabled = true
+	polymer.emission = Color(0.10, 0.10, 0.11)
 	# Receiver (kept so set_weapon can shorten it per weapon).
 	_receiver_mesh = BoxMesh.new()
 	_receiver_mesh.size = Vector3(0.07, 0.09, 0.42)
@@ -423,9 +430,11 @@ func _build_gun() -> void:
 	# and brighter than the receiver metal so it reads as a barrel,
 	# not part of the slab (Pass 2 answer, blocker 1).
 	var barrel_metal := StandardMaterial3D.new()
-	barrel_metal.albedo_color = Color(0.45, 0.47, 0.50)
+	barrel_metal.albedo_color = Color(0.65, 0.68, 0.72)
 	barrel_metal.roughness = 0.35
-	barrel_metal.metallic = 0.7
+	barrel_metal.metallic = 0.35
+	barrel_metal.emission_enabled = true
+	barrel_metal.emission = Color(0.17, 0.18, 0.19)
 	_barrel = MeshInstance3D.new()
 	_barrel.name = "Barrel"
 	var cyl := CylinderMesh.new()

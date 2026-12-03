@@ -260,7 +260,7 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	btn.text = label
 	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
 	btn.size = ref_size * _scale
-	btn.add_theme_font_size_override("font_size", int(40 * _scale) if label.length() <= 5 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Every other label is <= 5 letters.
+	btn.add_theme_font_size_override("font_size", int(40 * _scale) if label.length() <= 4 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Round-2 F5: NADES (5 letters) filled its 130 px button edge-to-edge at 40 (4 px margin) — 5-letter labels get 30 too. Every label <= 4 letters keeps 40.
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = bg
 	normal.set_corner_radius_all(int(18 * _scale))

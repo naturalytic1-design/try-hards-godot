@@ -37,7 +37,12 @@ const CHARACTER_FILES: Array[String] = [
 	"character-ads-diagonals.glb",
 ]
 
-const COL_BG := Color(0.04, 0.04, 0.04, 0.65) # Menu background: dark
+const COL_BG := Color(0.04, 0.04, 0.04, 0.45) # Menu background: dark
+# but translucent enough that the arena reads through it. Was 0.65
+# (Pass 1) — at 0.65 the south-spawn backdrop was a near-black void
+# and the keep barely showed (round-2 F2). At 0.45 the keep, crates
+# and ground read clearly behind the menu while the white title and
+# solid buttons stay readable.
 # enough for white text to read, translucent enough for the arena to
 # show through behind it (the Pass 1 answer to the "black void" —
 # the arena is the menu's backdrop; the viewmodel gun is hidden while
@@ -78,8 +83,8 @@ var _results_best: Label
 var _best_label: Label
 var _status_label: Label
 var _preload_index := 0
-var _preload_deadline := 0.0
-var _deadline_set := false # Review F4: the deadline starts on the first LOADING frame, not in _ready (startup eats the budget before the first frame runs).
+var _preload_frames_left := 0
+var _deadline_set := false # Round-2 F4: the warm-up deadline is a FRAME budget (3600 LOADING frames = 60 s at 60 fps), not wall-clock seconds. A wall-clock deadline starved the preload whenever frames were slow (llvmpipe, a cold phone, the GUT harness — "warm-up stopped at 0/8") because the budget expired before any LOADING frame ran. Frames only tick down while LOADING is actually running, so slow frames can't starve it.
 var _last_hitch_log := -100.0 # Review F4: the HITCH warning is rate-limited to 1/s (it fired on every llvmpipe frame and buried real warnings).
 var _spawning_bots := false
 var _last_frame_ms := 0.0
@@ -93,11 +98,11 @@ func _ready() -> void:
 	# The HUD starts hidden; PLAY shows it.
 	if _touch_ui != null:
 		_touch_ui.visible = false
-	# Preload behind the menu, one file per frame, 5 s timeout.
-	# The deadline is set in _ready only as a fallback; the real
-	# deadline starts on the first LOADING frame (Review F4: _ready
-	# runs after the arena + rig load, so a deadline set there is
-	# already nearly expired when loading starts — 0/8, 1/8, 2/8).
+	# Preload behind the menu, one file per frame, 3600-frame budget.
+	# The budget starts on the first LOADING frame (round-2 F4: a
+	# wall-clock deadline starved the warm-up whenever frames were
+	# slow — 0/8 in the GUT harness — because the budget expired
+	# before any LOADING frame ran).
 	state = GameState.LOADING
 	_set_status("Loading characters… 0/%d" % CHARACTER_FILES.size())
 
@@ -171,7 +176,7 @@ func _build_menu() -> void:
 	root.add_child(_status_label)
 
 	var hint := Label.new()
-	hint.text = "WARZONE-STYLE FPS  •  36M COURTYARD  •  4 PRACTICE BOTS"
+	hint.text = "WARZONE-STYLE FPS  •  72M COURTYARD  •  4 PRACTICE BOTS"
 	hint.add_theme_font_size_override("font_size", 24)
 	hint.add_theme_color_override("font_color", COL_MUTE)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -415,22 +420,28 @@ func _process(_delta: float) -> void:
 	# Hitch logger: any frame over 25 ms, with context. Rate-limited
 	# to one warning a second (Review F4: on llvmpipe every frame is
 	# >25 ms, so it fired 59 times in ~33 s and buried real warnings).
+	# Round-2 F4: only while PLAYING and only when the game is actually
+	# running at a real frame rate (fps >= 20). On llvmpipe every frame
+	# is >25 ms (1–7 fps), so the warning fired ~1/s for the whole run
+	# and buried real warnings — a "hitch" only means something when
+	# the game is normally smooth and one frame spikes. On a 60 fps
+	# phone a >25 ms frame still logs; in the sandbox it stays quiet.
 	var frame_ms: float = _delta * 1000.0
 	var now_s: float = Time.get_ticks_msec() / 1000.0
-	if frame_ms > GameConfig.HITCH_LOG_MS and now_s - _last_hitch_log >= 1.0:
+	if state == GameState.PLAYING and Engine.get_frames_per_second() >= 20 and frame_ms > GameConfig.HITCH_LOG_MS and now_s - _last_hitch_log >= 1.0:
 		_last_hitch_log = now_s
 		push_warning("[TryHards] HITCH %.1f ms in state %d (files %d/%d)" % [frame_ms, state, files_loaded, CHARACTER_FILES.size()])
 	_last_frame_ms = frame_ms
 
-	# Preload: one character file per frame, 5 s timeout.
+	# Preload: one character file per frame, 3600-frame budget.
 	if state == GameState.LOADING:
-		var now: float = Time.get_ticks_msec() / 1000.0
 		if not _deadline_set:
 			_deadline_set = true
-			_preload_deadline = now + GameConfig.ASSET_LOAD_TIMEOUT_SECS
-		if _preload_index < CHARACTER_FILES.size() and now < _preload_deadline:
+			_preload_frames_left = int(GameConfig.ASSET_LOAD_TIMEOUT_SECS * 60.0) # 60 s at 60 fps (the old wall-clock safety net, in frames).
+		if _preload_index < CHARACTER_FILES.size() and _preload_frames_left > 0:
 			_preload_one(CHARACTER_FILES[_preload_index])
 			_preload_index += 1
+			_preload_frames_left -= 1
 			files_loaded = _preload_index
 			_set_status("Loading characters… %d/%d" % [files_loaded, CHARACTER_FILES.size()])
 		else:
