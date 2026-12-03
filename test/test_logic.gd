@@ -229,3 +229,61 @@ func test_bot_with_target_damages_player() -> void:
 	bot._try_shoot()
 	assert_lt(c.health, hp_before, "a bot shot at 2 m hits the player")
 	assert_eq(c.health, hp_before - BotController.BOT_SHOT_DAMAGE, "bot damage is exactly 5")
+
+# --- Settings: save/load round-trip (Depth 2) ---
+func test_settings_save_load_round_trip() -> void:
+	var s := TryHardsSettings.new()
+	s.look_sensitivity = 1.5
+	s.hip_fov = 85.0
+	s.graphics = TryHardsSettings.GRAPHICS_LOW
+	s.frame_rate = 30
+	s.save()
+	var loaded := TryHardsSettings.load_settings()
+	assert_eq(loaded.look_sensitivity, 1.5, "sensitivity survives save/load")
+	assert_eq(loaded.hip_fov, 85.0, "FOV survives save/load")
+	assert_eq(loaded.graphics, TryHardsSettings.GRAPHICS_LOW, "graphics level survives save/load")
+	assert_eq(loaded.frame_rate, 30, "frame rate survives save/load")
+	# Restore the defaults so the test does not leak into the game run.
+	var d := TryHardsSettings.new()
+	d.save()
+
+# --- Progress: save/load round-trip + best tracking (Depth 3) ---
+func test_progress_save_load_and_best() -> void:
+	var p := TryHardsProgress.new()
+	assert_true(p.record_match(2), "first match (2 kills) is the best")
+	assert_eq(p.best_kills, 2, "best is 2 after the first match")
+	assert_false(p.record_match(1), "1 kill does not beat 2")
+	assert_true(p.record_match(5), "5 kills sets a new best")
+	assert_eq(p.best_kills, 5, "best is 5 after the record match")
+	assert_eq(p.matches_played, 3, "three matches counted")
+	var loaded := TryHardsProgress.load_progress()
+	assert_eq(loaded.best_kills, 5, "best survives save/load")
+	assert_eq(loaded.matches_played, 3, "match count survives save/load")
+	# Restore a clean file so the test does not leak into the game run.
+	TryHardsProgress.new().save()
+
+# --- Match end: results screen shows, best recorded, PLAY AGAIN restarts ---
+func test_match_end_shows_results_and_records_best() -> void:
+	var spawner := BotSpawner.new()
+	add_child_autofree(spawner)
+	var touch := TouchUI.new()
+	add_child_autofree(touch)
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.kills = 3
+	touch.combat = c
+	var menu := MenuController.new()
+	menu.setup(spawner, touch)
+	add_child_autofree(menu)
+	menu.progress = TryHardsProgress.new()
+	menu.state = MenuController.GameState.PLAYING
+	menu._end_match()
+	assert_true(menu._results_layer.visible, "match end shows the results screen")
+	assert_eq(menu._results_kills.text, "KILLS 3", "results show this match's kills")
+	assert_eq(menu.progress.best_kills, 3, "best kills recorded")
+	assert_eq(menu.progress.matches_played, 1, "match counted")
+	menu._on_play_again_pressed()
+	assert_false(menu._results_layer.visible, "PLAY AGAIN hides the results")
+	assert_eq(menu.state, MenuController.GameState.PLAYING, "PLAY AGAIN starts a new match")
+	assert_eq(c.kills, 0, "a new match starts at 0 kills")
+	TryHardsProgress.new().save()

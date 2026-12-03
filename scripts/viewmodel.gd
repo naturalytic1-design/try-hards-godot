@@ -86,6 +86,7 @@ var _movement: PlayerMovement
 var _feel: FeelPreset
 var _camera: Camera3D
 var _weapon: WeaponResource
+var hip_fov_override := -1.0 # Depth 2 settings: >= 0 wins over the feel preset's hip_fov
 
 var _gun_root: Node3D
 var _barrel: MeshInstance3D
@@ -243,7 +244,7 @@ func _update_fov(delta: float) -> void:
 		elif _movement.speed > GameConfig.RUN_SPEED * 0.9:
 			target_kick = GameConfig.FOV_KICK_SPRINT_DEG
 	_fov_kick = move_toward(_fov_kick, target_kick, GameConfig.FOV_KICK_RATE * delta)
-	var hip: float = _feel.hip_fov if _feel != null else GameConfig.DEFAULT_FOV
+	var hip: float = hip_fov_override if hip_fov_override >= 0.0 else (_feel.hip_fov if _feel != null else GameConfig.DEFAULT_FOV)
 	var ads: float = _feel.ads_fov if _feel != null else 60.0
 	if _weapon != null:
 		ads = _weapon.ads_fov

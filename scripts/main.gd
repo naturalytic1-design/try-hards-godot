@@ -25,6 +25,12 @@ var _viewmodel: Node
 var _menu: MenuController
 var _touch_ui: TouchUI
 var _spawner: BotSpawner
+var _settings: TryHardsSettings
+var _settings_panel: SettingsPanel
+var _adaptive_t := 0.0 # adaptive quality: seconds since the last check
+var _adaptive_fps_sum := 0.0
+var _adaptive_fps_n := 0
+var _adaptive_cooldown := 0.0
 var _demo := false
 var _demo_t := 0.0
 var _demo_shot := false
@@ -74,6 +80,20 @@ func _ready() -> void:
 	_menu.setup(_spawner, _touch_ui)
 	add_child(_menu)
 
+	# Settings (Depth 2): loaded from user://settings.cfg, applied now,
+	# edited from the menu's SETTINGS button.
+	_settings = TryHardsSettings.load_settings()
+	_settings_panel = SettingsPanel.new()
+	_settings_panel.name = "SettingsPanel"
+	add_child(_settings_panel)
+	_settings_panel.setup(_settings, _apply_settings)
+	_menu.settings_panel = _settings_panel
+	_apply_settings()
+
+	# Progress (Depth 3): best kills + matches played, shown on the menu
+	# and the match-end screen.
+	_menu.progress = TryHardsProgress.load_progress()
+
 	if "--quit-secs" in args:
 		var i := args.find("--quit-secs")
 		var secs := float(args[i + 1]) if i + 1 < args.size() else 10.0
@@ -82,6 +102,36 @@ func _ready() -> void:
 		_schedule_shot()
 
 	print("[TryHards] Main ready: arena built, player at %s, demo=%s" % [_movement.global_position, _demo])
+
+## Settings apply (Depth 2): MSAA + sun shadows + frame cap + the
+## touch sensitivity + the viewmodel hip FOV. All runtime-safe (the
+## viewport MSAA and the light's shadow flag change live; the shadow
+## atlas size in ProjectSettings would need a restart, so it is not
+## touched here).
+func _apply_settings() -> void:
+	if _settings == null:
+		return
+	Engine.max_fps = _settings.frame_rate
+	var vp: Viewport = get_viewport()
+	match _settings.graphics:
+		TryHardsSettings.GRAPHICS_LOW:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			_set_sun_shadows(false)
+		TryHardsSettings.GRAPHICS_MEDIUM:
+			vp.msaa_3d = Viewport.MSAA_2X
+			_set_sun_shadows(true)
+		_:
+			vp.msaa_3d = Viewport.MSAA_4X
+			_set_sun_shadows(true)
+	if _touch_ui != null:
+		_touch_ui.look_sensitivity = _settings.look_sensitivity
+	if _viewmodel != null and "hip_fov_override" in _viewmodel:
+		_viewmodel.hip_fov_override = _settings.hip_fov
+
+func _set_sun_shadows(enabled: bool) -> void:
+	var sun := find_child("Sun", true, false) as DirectionalLight3D
+	if sun != null:
+		sun.shadow_enabled = enabled
 
 func _process(delta: float) -> void:
 	_elapsed += delta
@@ -108,6 +158,25 @@ func _process(delta: float) -> void:
 				for b in _spawner.spawned_bots:
 					parts.append("%s(%.1f,%.1f)" % [b.name, b.global_position.x, b.global_position.z])
 				print("  BOTS: " + " ".join(parts))
+	# Adaptive quality (Depth 2, CODM lesson): while PLAYING, if the 5 s
+	# average frame rate is under 45, step the graphics down one level
+	# (never below Low), save, then wait 10 s before stepping again.
+	if _menu != null and _menu.state == MenuController.GameState.PLAYING and _settings != null:
+		_adaptive_fps_sum += float(Engine.get_frames_per_second())
+		_adaptive_fps_n += 1
+		_adaptive_t += delta
+		_adaptive_cooldown = maxf(0.0, _adaptive_cooldown - delta)
+		if _adaptive_t >= 5.0:
+			var avg: float = _adaptive_fps_sum / maxf(1.0, float(_adaptive_fps_n))
+			_adaptive_t = 0.0
+			_adaptive_fps_sum = 0.0
+			_adaptive_fps_n = 0
+			if avg < 45.0 and _settings.graphics > TryHardsSettings.GRAPHICS_LOW and _adaptive_cooldown <= 0.0:
+				_settings.graphics -= 1
+				_settings.save()
+				_apply_settings()
+				_adaptive_cooldown = 10.0
+				print("[TryHards] Adaptive quality: avg %.0f fps < 45, graphics stepped down to %d" % [avg, _settings.graphics])
 	if not _demo:
 		return
 	_demo_t += delta

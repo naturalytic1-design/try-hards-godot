@@ -49,6 +49,7 @@ const BTN_LAYOUT := {
 var movement: PlayerMovement
 var combat: PlayerCombat
 var viewmodel: Node # TryHardsViewmodel (optional; ADS sensitivity)
+var look_sensitivity := 1.0 # Depth 2 settings: multiplies the aim gain
 
 # Demo mode (headless verification): main.gd drives the stick directly.
 var demo_mode := false
@@ -397,7 +398,8 @@ func _apply_mouse_delta(delta: Vector2) -> void:
 func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 	if movement == null or movement.view_rig == null:
 		return
-	var gain: float = base_gain * _ads_sensitivity_mult()
+	# Settings look sensitivity (Depth 2) multiplies the final gain.
+	var gain: float = base_gain * _ads_sensitivity_mult() * look_sensitivity
 	var rig := movement.view_rig
 	var euler: Vector3 = rig.rotation
 	euler.y -= delta.x * gain

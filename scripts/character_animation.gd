@@ -55,7 +55,9 @@ var _rig: Node # the instantiated rig scene root (its AnimationPlayer is a direc
 
 var _bank := 0.0
 var _prev_yaw := 0.0
+var _has_ads := false
 var _ads := false
+var _ads_blend := 0.0 # current AdsBlend amount (lerped toward the target)
 var _last_blend := -1.0
 var _last_speed := -1.0
 var _has_fire := false
@@ -79,8 +81,23 @@ const LOCOMOTION_POINTS := [
 	["Sprint", 2.72],
 ]
 
+# ADS locomotion (Depth 1): the weapon library's aim clips as a second
+# 1D blend — ads_idle at 0, ads_walk at its measured native 0.79 m/s
+# (the Cinevva "Walk Forward (ADS)" clip measured 0.79; the weapon
+# ads_walk is the same action). ads_strafe is NOT here: it needs a 2D
+# blend (strafe direction), and the extra library's ads_walk_fl/fr
+# diagonals overlap it — pick one set before building that branch.
+# weapon/tac_sprint is also NOT here: its ground speed was never
+# measured (the clip-speeds tool measured the Cinevva/full16 clips).
+const ADS_POINTS := [
+	["weapon/ads_idle", 0.0],
+	["weapon/ads_walk", 0.79],
+]
+
 # Parameter paths inside the nested BlendTree (root StateMachine -> Alive state).
 const P_BLEND := "parameters/Alive/Locomotion/blend_position"
+const P_ADS_BLEND := "parameters/Alive/AdsBlend/blend_amount"
+const P_ADS_BLEND_POS := "parameters/Alive/AdsLocomotion/blend_position"
 const P_TIMESCALE := "parameters/Alive/TimeScale/scale"
 const P_FIRE_REQ := "parameters/Alive/FireShot/request"
 const P_RELOAD_REQ := "parameters/Alive/ReloadShot/request"
@@ -196,11 +213,32 @@ func _build_tree() -> void:
 	alive.add_node("TimeScale", time_scale)
 	alive.connect_node("TimeScale", 0, "Locomotion")
 
+	# ADS branch (Depth 1): a Blend2 that swaps the hip locomotion for
+	# the aim locomotion. Input 0 = hip (TimeScale), input 1 = ADS.
+	# Built only when both ADS clips exist; otherwise the chain starts
+	# at TimeScale exactly as before (bots never ADS, so their trees
+	# carry the node but never leave blend 0).
+	var last_layer := "TimeScale"
+	var ads_ready := true
+	for point in ADS_POINTS:
+		if not anim_library_has(String(point[0])):
+			ads_ready = false
+	if ads_ready:
+		_has_ads = true
+		var ads_locomotion := AnimationNodeBlendSpace1D.new()
+		for point in ADS_POINTS:
+			ads_locomotion.add_blend_point(_anim_node(String(point[0])), float(point[1]))
+		alive.add_node("AdsLocomotion", ads_locomotion)
+		var ads_blend := AnimationNodeBlend2.new()
+		alive.add_node("AdsBlend", ads_blend)
+		alive.connect_node("AdsBlend", 0, "TimeScale")
+		alive.connect_node("AdsBlend", 1, "AdsLocomotion")
+		last_layer = "AdsBlend"
+
 	var upper_filters: PackedStringArray = _upper_body_filters()
 	if upper_filters.is_empty():
 		push_warning("[TryHards] CharacterAnimation: upper-body filter empty — OneShots will be full-body (glTF padding trap)")
 
-	var last_layer := "TimeScale"
 	# Fire OneShot — the rifle clip is "weapon/hipfire" (retargeted weapon
 	# library); "Pistol Fire" is in NO source GLB, kept only as a fallback.
 	var fire_clip := ""
@@ -376,7 +414,18 @@ func drive(movement: PlayerMovement) -> void:
 	# and the feet would blur). Crouch is not in the BlendSpace, so it
 	# keeps its own native.
 	var native: float = GameConfig.NATIVE_CROUCH_WALK if movement.current_pose == PlayerMovement.Pose.CROUCH else _blended_native(speed)
-	var step_rate: float = clampf(speed / native, GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
+	var hip_rate: float = clampf(speed / native, GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
+	var step_rate: float = hip_rate
+	if _has_ads:
+		# ADS blend lerps toward 1 (aiming) or 0 (hip) at ~8/s; the ADS
+		# blend position already encodes the speed (the ads_idle/ads_walk
+		# mix has ground speed = blend position), so the ADS rate is 1.0
+		# and the step rate blends between the hip rate and 1.0.
+		var target_blend := 1.0 if _ads else 0.0
+		_ads_blend = move_toward(_ads_blend, target_blend, 8.0 * get_physics_process_delta_time())
+		_set_guarded(P_ADS_BLEND, _ads_blend)
+		_set_guarded(P_ADS_BLEND_POS, clampf(speed, 0.0, 0.79))
+		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
 	_set_guarded(P_TIMESCALE, step_rate)
 
 	# Locomotion blend position = real speed (guarded: only set on change).

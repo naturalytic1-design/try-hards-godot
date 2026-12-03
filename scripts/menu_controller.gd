@@ -52,6 +52,16 @@ var _last_timer_second := -1 # HUD updates only when the second changes
 var _spawner: BotSpawner
 var _touch_ui: TouchUI
 var _menu_layer: CanvasLayer
+var settings_panel: SettingsPanel # Depth 2: assigned by main.gd (owns the panel)
+var progress: TryHardsProgress: # Depth 3: assigned by main.gd (owns the save)
+	set(value):
+		progress = value
+		_refresh_best_label()
+var _results_layer: CanvasLayer
+var _results_title: Label
+var _results_kills: Label
+var _results_best: Label
+var _best_label: Label
 var _status_label: Label
 var _preload_index := 0
 var _preload_deadline := 0.0
@@ -144,6 +154,114 @@ func _build_menu() -> void:
 	hint.size = Vector2(1100, 40)
 	root.add_child(hint)
 
+	# SETTINGS (Depth 2): opens the settings panel; the panel is owned
+	# by main.gd and assigned here (null until then — the button hides).
+	var settings_btn := Button.new()
+	settings_btn.name = "SettingsButton"
+	settings_btn.text = "SETTINGS"
+	settings_btn.add_theme_font_size_override("font_size", 36)
+	settings_btn.add_theme_color_override("font_color", Color.WHITE)
+	settings_btn.set_anchors_preset(Control.PRESET_CENTER)
+	settings_btn.position = Vector2(-140, 210)
+	settings_btn.size = Vector2(280, 80)
+	var s_normal := StyleBoxFlat.new()
+	s_normal.bg_color = Color(0.15, 0.18, 0.22, 0.85)
+	s_normal.set_corner_radius_all(12)
+	settings_btn.add_theme_stylebox_override("normal", s_normal)
+	settings_btn.pressed.connect(_on_settings_pressed)
+	root.add_child(settings_btn)
+
+	# BEST KILLS (Depth 3): the persisted best, shown under the hint.
+	_best_label = Label.new()
+	_best_label.name = "BestLabel"
+	_best_label.text = ""
+	_best_label.add_theme_font_size_override("font_size", 28)
+	_best_label.add_theme_color_override("font_color", COL_MUTE)
+	_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_best_label.set_anchors_preset(Control.PRESET_CENTER)
+	_best_label.position = Vector2(-550, 320)
+	_best_label.size = Vector2(1100, 40)
+	root.add_child(_best_label)
+	_refresh_best_label()
+
+func _on_settings_pressed() -> void:
+	if settings_panel != null:
+		settings_panel.visible = true
+
+## Match-end screen (Depth 3): TIME UP + this match's kills + the best,
+## with PLAY AGAIN and MENU. Built once, hidden until a match ends.
+func _build_results() -> void:
+	_results_layer = CanvasLayer.new()
+	_results_layer.name = "ResultsLayer"
+	_results_layer.layer = 25
+	_results_layer.visible = false
+	add_child(_results_layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_results_layer.add_child(root)
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.07, 0.09, 0.85)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg)
+	_results_title = _results_label("TIME UP", Vector2(-400, -260), Vector2(800, 90), 72)
+	root.add_child(_results_title)
+	_results_kills = _results_label("", Vector2(-400, -140), Vector2(800, 60), 44)
+	root.add_child(_results_kills)
+	_results_best = _results_label("", Vector2(-400, -70), Vector2(800, 60), 36)
+	root.add_child(_results_best)
+	var again := _results_button("PLAY AGAIN", Vector2(-220, 40), Vector2(440, 110), 48)
+	again.pressed.connect(_on_play_again_pressed)
+	root.add_child(again)
+	var menu_btn := _results_button("MENU", Vector2(-140, 180), Vector2(280, 80), 36)
+	menu_btn.pressed.connect(_on_results_menu_pressed)
+	root.add_child(menu_btn)
+
+func _results_label(text: String, pos: Vector2, size: Vector2, font_size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", COL_INK)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.set_anchors_preset(Control.PRESET_CENTER)
+	l.position = pos
+	l.size = size
+	return l
+
+func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.set_anchors_preset(Control.PRESET_CENTER)
+	b.position = pos
+	b.size = size
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.05, 0.35, 0.1, 0.85)
+	normal.set_corner_radius_all(12)
+	b.add_theme_stylebox_override("normal", normal)
+	return b
+
+func _refresh_best_label() -> void:
+	if _best_label == null:
+		return
+	if progress != null and progress.matches_played > 0:
+		_best_label.text = "BEST KILLS %d  •  %d MATCHES" % [progress.best_kills, progress.matches_played]
+	else:
+		_best_label.text = ""
+
+func _on_play_again_pressed() -> void:
+	if _results_layer != null:
+		_results_layer.visible = false
+	on_play_pressed()
+
+func _on_results_menu_pressed() -> void:
+	if _results_layer != null:
+		_results_layer.visible = false
+	_refresh_best_label()
+	if _menu_layer != null:
+		_menu_layer.visible = true
+
 func _set_status(s: String) -> void:
 	if _status_label != null:
 		_status_label.text = s
@@ -155,6 +273,10 @@ func on_play_pressed() -> void:
 		return
 	state = GameState.PLAYING
 	match_time_left = GameConfig.MATCH_LENGTH_SECS
+	# Depth 3: a new match starts at 0 kills (the results screen shows
+	# this match's kills, not the running total).
+	if _touch_ui != null and _touch_ui.combat != null:
+		_touch_ui.combat.kills = 0
 	if _menu_layer != null:
 		_menu_layer.visible = false
 	if _touch_ui != null:
@@ -168,10 +290,24 @@ func _end_match() -> void:
 	_spawning_bots = false
 	if _spawner != null:
 		_spawner.reset()
-	if _menu_layer != null:
-		_menu_layer.visible = true
 	if _touch_ui != null:
 		_touch_ui.visible = false
+	# Depth 3: record the match + show the results screen (not the menu).
+	var kills := 0
+	if _touch_ui != null and _touch_ui.combat != null:
+		kills = _touch_ui.combat.kills
+	var is_best := false
+	if progress != null:
+		is_best = progress.record_match(kills)
+	if _results_layer == null:
+		_build_results()
+	_results_title.text = "NEW BEST!" if is_best else "TIME UP"
+	_results_kills.text = "KILLS %d" % kills
+	if progress != null:
+		_results_best.text = "BEST %d  •  %d MATCHES" % [progress.best_kills, progress.matches_played]
+	else:
+		_results_best.text = ""
+	_results_layer.visible = true
 	_set_status("Match over — tap PLAY to restart.")
 
 func _process(_delta: float) -> void:
