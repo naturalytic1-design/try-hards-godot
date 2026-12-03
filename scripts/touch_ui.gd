@@ -209,7 +209,7 @@ func _build_hud() -> void:
 	# so "30 / 30" displayed a second number that could never change.
 	# Round-3 F6: the weapon name sits above it ("AK • AUTO"), so a
 	# SWAP is readable at a glance.
-	_health_label = _make_label("Health 100", Vector2(-110.0, -500.0), Vector2(220.0, 50.0), 36)
+	_health_label = _make_label("HEALTH 100", Vector2(-110.0, -500.0), Vector2(220.0, 50.0), 36) # Round-5 F11: uppercase like every other HUD label ("Health 100" was the only title-case one).
 	_health_bar = ColorRect.new()
 	_health_bar.name = "HealthBar"
 	_health_bar.color = Color(0.22, 0.85, 0.54) # ok green
@@ -407,7 +407,7 @@ func _update_nades_button(_grenades: int = -1) -> void:
 
 func _on_health_changed(health: float) -> void:
 	if _health_label != null:
-		_health_label.text = "Health %d" % int(health)
+		_health_label.text = "HEALTH %d" % int(health)
 	if _health_bar != null:
 		_health_bar.size.x = 220.0 * _scale * clampf(health / GameConfig.MAX_HEALTH, 0.0, 1.0)
 	# Damage flash (Pass 3): fire only on a DECREASE (a respawn refills

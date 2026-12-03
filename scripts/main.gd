@@ -200,16 +200,15 @@ func _process(delta: float) -> void:
 	# node only stops rendering — its _process (ADS FOV) keeps running.
 	if _viewmodel != null:
 		_viewmodel.visible = (_menu != null and _menu.state == MenuController.GameState.PLAYING)
-	# Round-3 F9: in MENU the camera pitches slightly down (-0.12 rad),
-	# so the keep and crates fill the first screen instead of the top
-	# half being empty sky (worst at 720p, where the keep was a thin
-	# band on the horizon). The pitch is only applied in MENU — in
-	# PLAYING the player's look input owns it, starting from wherever
-	# the menu left it (a slight downward start is natural).
+	# Round-5 F5: in MENU the camera pitches down further (-0.20 rad,
+	# was -0.12) — at 1280x720 the first screen was still ~35% empty
+	# sky and ~55% flat dark ground, with the arena a thin band at the
+	# horizon. The pitch only applies in MENU — in PLAYING the player's
+	# look input owns it, starting from wherever the menu left it.
 	if _menu != null and _menu.state == MenuController.GameState.MENU and _movement != null and _movement.view_rig != null:
 		var rig := _movement.view_rig
 		var e: Vector3 = rig.rotation
-		rig.rotation = Vector3(-0.12, e.y, e.z)
+		rig.rotation = Vector3(-0.20, e.y, e.z)
 	if not _demo:
 		return
 	_demo_t += delta

@@ -327,9 +327,17 @@ func _build_tree() -> void:
 		last_layer = shot_name
 
 	# Mantle OneShot — FULL body (the whole body climbs), no filter.
-	if anim_library_has("mantle"):
+	# Round-5 F2: the clip lives in the "extra" library (attached as
+	# "extra" in setup), so its name is "extra/mantle" — the bare
+	# "mantle" only checks the default library (the rig GLB, which
+	# has Climb clips but no bare "mantle"), so has_animation returned
+	# false, _has_mantle stayed false, and play_mantle() was a no-op
+	# on every run ("no mantle clip on the rig" twice per run) — the
+	# player teleported onto ledges with no climb animation at all.
+	# Same namespaced form the weapon clips already use (weapon/hipfire).
+	if anim_library_has("extra/mantle"):
 		_has_mantle = true
-		alive.add_node("Mantle", _anim_node("mantle"))
+		alive.add_node("Mantle", _anim_node("extra/mantle"))
 		var mantle_shot := AnimationNodeOneShot.new()
 		mantle_shot.fadein_time = 0.1
 		mantle_shot.fadeout_time = 0.2

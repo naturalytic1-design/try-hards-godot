@@ -414,6 +414,15 @@ func _build_gun() -> void:
 	polymer.roughness = 0.9
 	polymer.emission_enabled = true
 	polymer.emission = Color(0.10, 0.10, 0.11)
+	# Dark polymer (round-5 F3): the small parts (trigger, guard, grip,
+	# handguard, foregrip, ejection port) use this so they read as
+	# separate pieces against the light receiver metal. Defined here
+	# (before the handguard) because the handguard uses it.
+	var dark_polymer := StandardMaterial3D.new()
+	dark_polymer.albedo_color = Color(0.14, 0.14, 0.16)
+	dark_polymer.roughness = 0.9
+	dark_polymer.emission_enabled = true
+	dark_polymer.emission = Color(0.04, 0.04, 0.05)
 	# Receiver (kept so set_weapon can shorten it per weapon).
 	_receiver_mesh = BoxMesh.new()
 	_receiver_mesh.size = Vector3(0.07, 0.09, 0.42)
@@ -423,18 +432,37 @@ func _build_gun() -> void:
 	receiver.material_override = metal
 	_gun_root.add_child(receiver)
 	# Handguard.
-	_handguard = _box(Vector3(0.065, 0.07, 0.2), Vector3(0.0, 0.005, -0.22), metal)
+	_handguard = _box(Vector3(0.055, 0.055, 0.2), Vector3(0.0, 0.0, -0.22), dark_polymer)
 	_handguard.name = "Handguard"
 	_gun_root.add_child(_handguard)
+	# Round-5 F3: the handguard is now a clear STEP down from the
+	# receiver (narrower, shorter, dark polymer vs light metal) so the
+	# two read as separate pieces at the hip angle instead of one slab.
+	# Foregrip: a short vertical grip under the handguard (dark
+	# polymer), angled slightly forward — a visible part on the
+	# underside that breaks the flat profile.
+	var foregrip := _box(Vector3(0.04, 0.09, 0.05), Vector3(0.0, -0.07, -0.24), dark_polymer)
+	foregrip.rotation.x = 0.15
+	foregrip.name = "Foregrip"
+	_gun_root.add_child(foregrip)
+	# Ejection-port slot: a dark recessed box on the RIGHT side of the
+	# receiver (the face the player sees at the hip angle) — the one
+	# detail that says "rifle" instead of "plank".
+	var port := _box(Vector3(0.006, 0.03, 0.09), Vector3(0.036, 0.01, -0.08), dark_polymer)
+	port.name = "EjectionPort"
+	_gun_root.add_child(port)
 	# Barrel (cylinder along -Z) + muzzle at its tip. Thinner (0.014)
-	# and brighter than the receiver metal so it reads as a barrel,
-	# not part of the slab (Pass 2 answer, blocker 1).
+	# Round-5 F3: the barrel metal is now DARK (0.25) against the light
+	# receiver (0.55) — the old bright barrel (0.65) was barely
+	# brighter than the receiver, so the two blended into one slab.
+	# A dark barrel reads as a separate piece; the muzzle brake and
+	# rings share it, so the far end reads too.
 	var barrel_metal := StandardMaterial3D.new()
-	barrel_metal.albedo_color = Color(0.65, 0.68, 0.72)
+	barrel_metal.albedo_color = Color(0.25, 0.26, 0.28)
 	barrel_metal.roughness = 0.35
 	barrel_metal.metallic = 0.35
 	barrel_metal.emission_enabled = true
-	barrel_metal.emission = Color(0.17, 0.18, 0.19)
+	barrel_metal.emission = Color(0.08, 0.08, 0.09)
 	_barrel = MeshInstance3D.new()
 	_barrel.name = "Barrel"
 	var cyl := CylinderMesh.new()
@@ -464,12 +492,8 @@ func _build_gun() -> void:
 	# Trigger + trigger guard (were missing — the gun had no trigger).
 	# Round-3 F4: the small parts use a DARK polymer so they read as
 	# separate pieces against the now-light metal — at the hip angle
-	# the mid-grey polymer vanished into the receiver.
-	var dark_polymer := StandardMaterial3D.new()
-	dark_polymer.albedo_color = Color(0.14, 0.14, 0.16)
-	dark_polymer.roughness = 0.9
-	dark_polymer.emission_enabled = true
-	dark_polymer.emission = Color(0.04, 0.04, 0.05)
+	# the mid-grey polymer vanished into the receiver. (The material
+	# is defined above, before the handguard, which also uses it.)
 	var trigger := _box(Vector3(0.012, 0.035, 0.015), Vector3(0.0, -0.06, 0.05), dark_polymer)
 	trigger.name = "Trigger"
 	_gun_root.add_child(trigger)

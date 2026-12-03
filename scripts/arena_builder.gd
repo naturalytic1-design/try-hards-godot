@@ -294,6 +294,11 @@ func _add_cylinder(root: Node3D, node_name: String, pos: Vector3, radius: float,
 
 func _add_dummy(root: Node3D, pos: Vector3) -> StaticBody3D:
 	# A standing target silhouette: capsule body + sphere head, on the wall.
+	# Round-5 F12: the pale cream (0.8, 0.75, 0.6) read as white chess
+	# pawns at a glance. Now olive drab with a red target disc on the
+	# chest (facing west, toward the player) — a practice target, not
+	# a pawn. The bots are the shootable ones; dummies are visual
+	# targets only (no damage handler yet).
 	var body := StaticBody3D.new()
 	body.name = "Dummy_%d" % int(pos.z)
 	body.position = pos
@@ -304,7 +309,7 @@ func _add_dummy(root: Node3D, pos: Vector3) -> StaticBody3D:
 	cap.height = 1.5
 	torso.mesh = cap
 	torso.position = Vector3(0.0, 0.75, 0.0)
-	torso.material_override = _material_for(Color(0.8, 0.75, 0.6))
+	torso.material_override = _material_for(Color(0.30, 0.32, 0.18))
 	body.add_child(torso)
 	var head := MeshInstance3D.new()
 	var ball := SphereMesh.new()
@@ -312,8 +317,20 @@ func _add_dummy(root: Node3D, pos: Vector3) -> StaticBody3D:
 	ball.height = 0.44
 	head.mesh = ball
 	head.position = Vector3(0.0, 1.75, 0.0)
-	head.material_override = _material_for(Color(0.8, 0.75, 0.6))
+	head.material_override = _material_for(Color(0.30, 0.32, 0.18))
 	body.add_child(head)
+	# Red target disc on the chest, facing west (-X, toward the arena).
+	var disc := MeshInstance3D.new()
+	var dcyl := CylinderMesh.new()
+	dcyl.top_radius = 0.15
+	dcyl.bottom_radius = 0.15
+	dcyl.height = 0.02
+	dcyl.radial_segments = 16
+	disc.mesh = dcyl
+	disc.rotation.z = PI / 2.0
+	disc.position = Vector3(-0.36, 1.0, 0.0)
+	disc.material_override = _material_for(Color(0.85, 0.15, 0.10))
+	body.add_child(disc)
 	var shape := CollisionShape3D.new()
 	var cap_shape := CapsuleShape3D.new()
 	cap_shape.radius = 0.35

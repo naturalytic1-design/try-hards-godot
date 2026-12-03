@@ -4,17 +4,18 @@ extends Node3D
 
 const BOTS := [
 	[Vector3(0.0, 0.9, 16.0), 180.0, BotController.BotPattern.WALK],
-	[Vector3(-12.0, 0.9, 22.0), 90.0, BotController.BotPattern.STRAFE],
-	[Vector3(12.0, 0.9, 21.0), -90.0, BotController.BotPattern.RUN],
+	[Vector3(-15.0, 0.9, -12.0), 90.0, BotController.BotPattern.STRAFE],
+	[Vector3(15.0, 0.9, -12.0), -90.0, BotController.BotPattern.RUN],
 	[Vector3(-2.0, 0.9, 15.0), 180.0, BotController.BotPattern.CROUCH],
 ]
-# Round-3 F3: STRAFE was at x -3 and RUN at x 6 — all four bots sat
-# in one cluster 5-12 m ahead, so the opening was a point-blank
-# shooting gallery and nothing asked the player to move. STRAFE and
-# RUN now spawn wide (x -12 / +12), so the opening spreads across
-# the player's view and the two flank bots have to be found; WALK
-# and CROUCH stay ahead. (They cannot move north — the keep ramp
-# footprint x -2..2, z 6..12 wedges them, per round-1 F3.)
+# Round-5 F4: STRAFE and RUN were at (±12, z 21-22) — wide, but still
+# in open line of sight from the spawn, so the player could farm all
+# four by turning in place (the 30 s demo killed 14 without moving).
+# They now spawn on the FAR side (x ±15, z -12, ~40 m away, past the
+# keep), so the opening has two close bots to engage and two far bots
+# the player must close distance on (or shoot at long range with
+# falloff). The full fix — bots that advance/retreat so standing still
+# loses the angle — is the hunting-bot AI (deferred nextAsk, Depth 2).
 # Review F3: WALK was at z 13 and CROUCH at z 9.5 — both inside or
 # on the edge of the keep ramp footprint (x -2..2, z 6..12, top edge
 # y ~2.0), so they read as standing on the ramp. Both now spawn

@@ -37,12 +37,14 @@ const CHARACTER_FILES: Array[String] = [
 	"character-ads-diagonals.glb",
 ]
 
-const COL_BG := Color(0.04, 0.04, 0.04, 0.45) # Menu background: dark
+const COL_BG := Color(0.04, 0.04, 0.04, 0.35) # Menu background: dark
 # but translucent enough that the arena reads through it. Was 0.65
 # (Pass 1) — at 0.65 the south-spawn backdrop was a near-black void
 # and the keep barely showed (round-2 F2). At 0.45 the keep, crates
 # and ground read clearly behind the menu while the white title and
-# solid buttons stay readable.
+# solid buttons stay readable. Round-5 F5: 0.45 -> 0.35, so more of
+# the arena floor/crates read through at 720p (at 0.45 the ground was
+# still a dark void behind the text).
 # enough for white text to read, translucent enough for the arena to
 # show through behind it (the Pass 1 answer to the "black void" —
 # the arena is the menu's backdrop; the viewmodel gun is hidden while
@@ -166,18 +168,23 @@ func _build_menu() -> void:
 	play.position = Vector2(-220, -130)
 	play.size = Vector2(440, 140)
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.05, 0.35, 0.1, 0.85)
+	# Round-5 F10: the primary is the brief's accent #FF4D00 (orange),
+	# not green — the brief says accent #FF4D00 for PLAY and the
+	# primary action, and green contradicted it (the orange only
+	# survived as the title underline). The FIRE button stays blood
+	# red (the one rule broken on purpose).
+	normal.bg_color = Color(1.0, 0.30, 0.0, 0.85)
 	normal.set_corner_radius_all(12)
-	# Pass 1 answer: a 2 px lighter-green border so PLAY reads as a
-	# tactile button, not a flat rectangle.
+	# A 2 px lighter-orange border so PLAY reads as a tactile button,
+	# not a flat rectangle.
 	normal.set_border_width_all(2)
-	normal.border_color = Color(0.12, 0.55, 0.18)
+	normal.border_color = Color(1.0, 0.55, 0.25)
 	play.add_theme_stylebox_override("normal", normal)
 	var hover := StyleBoxFlat.new()
-	hover.bg_color = Color(0.07, 0.45, 0.13, 0.95)
+	hover.bg_color = Color(1.0, 0.45, 0.10, 0.95)
 	hover.set_corner_radius_all(12)
 	hover.set_border_width_all(2)
-	hover.border_color = Color(0.12, 0.55, 0.18)
+	hover.border_color = Color(1.0, 0.55, 0.25)
 	play.add_theme_stylebox_override("hover", hover)
 	play.pressed.connect(on_play_pressed)
 	root.add_child(play)
@@ -333,13 +340,18 @@ func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int, 
 	var normal := StyleBoxFlat.new()
 	if ghost:
 		# Ghost style (Pass 3 answer, minor 1): the secondary button
-		# is a dark fill + a border, not the primary's green — the
+		# is a dark fill + a border, not the primary's orange — the
 		# hierarchy must not rest on size alone.
 		normal.bg_color = Color(0.15, 0.18, 0.22, 0.85)
 		normal.set_border_width_all(2)
 		normal.border_color = Color(0.45, 0.48, 0.52)
 	else:
-		normal.bg_color = Color(0.05, 0.35, 0.1, 0.85)
+		# Round-5 F10: the primary is the brief's accent #FF4D00
+		# (orange), not green — PLAY AGAIN and RESUME are primaries
+		# too, so they share PLAY's orange.
+		normal.bg_color = Color(1.0, 0.30, 0.0, 0.85)
+		normal.set_border_width_all(2)
+		normal.border_color = Color(1.0, 0.55, 0.25)
 	normal.set_corner_radius_all(12)
 	b.add_theme_stylebox_override("normal", normal)
 	return b
@@ -461,7 +473,9 @@ func _build_pause() -> void:
 	var resume := _results_button("RESUME", Vector2(-220, -140), Vector2(440, 110), 64)
 	resume.pressed.connect(resume_game)
 	root.add_child(resume)
-	var settings_btn := _results_button("SETTINGS", Vector2(-220, -10), Vector2(440, 90), 36)
+	# Round-5 F9: SETTINGS is the ghost style (like QUIT TO MENU), not
+	# a second green primary — RESUME is the one primary action.
+	var settings_btn := _results_button("SETTINGS", Vector2(-220, -10), Vector2(440, 90), 36, true)
 	settings_btn.pressed.connect(_on_pause_settings_pressed)
 	root.add_child(settings_btn)
 	var quit_btn := _results_button("QUIT TO MENU", Vector2(-220, 100), Vector2(440, 90), 36, true)

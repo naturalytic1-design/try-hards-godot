@@ -558,3 +558,31 @@ func test_ammo_label_shows_mag_count_only() -> void:
 	c.try_fire(true)
 	assert_eq(ui._ammo_label.text, "29", "one shot drops the count to 29, with no redundant second number")
 	assert_false(ui._ammo_label.text.contains("/"), "no '/' — there is no reserve ammo system to display")
+
+# --- Round 5: mantle clip lookup (F2) ---
+func test_mantle_clip_resolves_from_extra_library() -> void:
+	# The mantle clip lives in the "extra" library (extra_library.tres,
+	# attached as "extra"), NOT in the rig GLB's default library (the
+	# cinevva GLB has Climb clips but no bare "mantle"). The driver
+	# used to look up bare "mantle", so has_animation returned false,
+	# _has_mantle stayed false, and play_mantle() was a no-op on every
+	# run — the player teleported onto ledges with no climb animation.
+	var rig_scene: PackedScene = load("res://assets/characters/character-cinevva-wz-adjusted.glb")
+	assert_not_null(rig_scene, "the rig GLB loads")
+	var extra: AnimationLibrary = load("res://assets/characters/extra_library.tres") as AnimationLibrary
+	assert_not_null(extra, "the extra library loads")
+	assert_true(extra.has_animation("mantle"), "the extra library holds a mantle clip")
+	var anim := CharacterAnimation.new()
+	add_child_autofree(anim)
+	anim.setup(rig_scene, extra, null)
+	assert_true(anim._has_mantle, "after setup the driver knows the mantle clip (extra/mantle)")
+	# The Mantle OneShot node is wired into the Alive BlendTree (the
+	# root is the Life StateMachine; Alive holds the locomotion chain).
+	assert_not_null(anim.anim_tree, "the animation tree exists")
+	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
+	assert_not_null(life, "the tree root is the Life state machine")
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	assert_not_null(alive, "the Alive state holds the locomotion BlendTree")
+	assert_true(alive.has_node("MantleShot"), "the Mantle OneShot is in the BlendTree")
+	# Firing it does not error (the request is consumed on the next frame).
+	anim.play_mantle(false)
