@@ -1,0 +1,4 @@
+FAIL match-liveness: seeded defect, check caught it (see GUT output below)
+[31m    [Failed]:  [0m[0] expected to equal [2]:  PLAY AGAIN starts a new match
+[31m    [Failed]:  [0m[3] expected to equal [0]:  a new match starts at 0 kills
+[31m---- 2 failing tests ----

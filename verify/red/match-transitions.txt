@@ -1,0 +1,4 @@
+FAIL match-transitions: seeded defect, check caught it (see GUT output below)
+[1m21/22 passed.
+[31m    [Failed]:  [0m[3] expected to equal [0]:  a new match starts at 0 kills
+[31m---- 1 failing tests ----

@@ -1,0 +1,4 @@
+FAIL match-preconditions: seeded defect, check caught it (see GUT output below)
+[1m23/24 passed.
+[31m    [Failed]:  [0man empty mag cannot fire
+[31m---- 1 failing tests ----

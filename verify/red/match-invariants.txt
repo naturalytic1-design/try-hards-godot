@@ -1,0 +1,4 @@
+FAIL match-invariants: seeded defect, check caught it (see GUT output below)
+[31m    [Failed]:  [0m[-899.0] expected to equal [0.0]:  health stops at exactly 0
+[31m    [Failed]:  [0m[-899.0] expected to equal [0.0]:  further damage keeps health at 0
+[31m---- 1 failing tests ----

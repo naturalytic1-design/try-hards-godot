@@ -327,3 +327,37 @@ func test_combat_stats_and_results_row() -> void:
 	menu._end_match()
 	assert_eq(menu._results_stats.text, "DEATHS 1  •  ACCURACY 75%", "results show the stats row")
 	TryHardsProgress.new().save()
+
+# --- State: the initial state is inside its allowed range ---
+func test_match_initial_state_in_range() -> void:
+	var spawner := BotSpawner.new()
+	add_child_autofree(spawner)
+	var menu := MenuController.new()
+	menu.setup(spawner, null)
+	add_child_autofree(menu)
+	assert_eq(menu.state, MenuController.GameState.LOADING, "a fresh menu is LOADING (warming the rig)")
+	assert_eq(menu.match_time_left, GameConfig.MATCH_LENGTH_SECS, "the timer starts at the match length")
+	assert_true(menu.match_time_left >= 0.0 and menu.match_time_left <= GameConfig.MATCH_LENGTH_SECS, "the timer starts inside [0, match_length]")
+	# Drive the warm-up to its deadline (the deadline is wall time, so
+	# the test moves it to the past) — the menu must reach MENU.
+	menu._preload_deadline = 0.0
+	menu._process(0.016)
+	assert_eq(menu.state, MenuController.GameState.MENU, "after the warm-up the menu is in MENU")
+	var m := _make_movement()
+	var c := _make_combat(m)
+	assert_eq(c.health, GameConfig.MAX_HEALTH, "health starts at max")
+	assert_eq(c.ammo_in_mag, 30, "ammo starts full")
+	assert_eq(c.kills, 0, "kills start at 0")
+	assert_eq(c.deaths, 0, "deaths start at 0")
+	assert_eq(c.shots, 0, "shots start at 0")
+	assert_eq(c.hits, 0, "hits start at 0")
+
+# --- Precondition: can_fire refuses an empty mag directly, not via the reload path ---
+func test_can_fire_refuses_empty_mag() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.ammo_in_mag = 0
+	assert_false(c.is_reloading, "not reloading — the ammo guard is the only thing refusing")
+	assert_false(c.can_fire(), "an empty mag cannot fire")
+	c.ammo_in_mag = 1
+	assert_true(c.can_fire(), "one round left can fire")

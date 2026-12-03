@@ -1,0 +1,27 @@
+ts	id	event	commit	hash	note	result
+2026-12-03T20:57:25Z	match-state	add	b140d5b	72c30d4be59a1ee8	The match state is one of MENU/LOADING/PLAYING; health is in [0,100]; ammo is in [0,mag]; kills, deaths, shots and hits are >= 0; match_time_left is in [0,match_length].	unchecked
+2026-12-03T20:57:25Z	match-transitions	add	b140d5b	72c30d4be59a1ee8	PLAY moves MENU to PLAYING and resets kills, deaths, shots, hits and the timer; fire moves ammo down by 1; damage moves health down by the amount; death moves the player to a respawn; the timer reaching 0 moves PLAYING to MENU with the results screen.	unchecked
+2026-12-03T20:57:25Z	match-preconditions	add	b140d5b	72c30d4be59a1ee8	Fire runs only with ammo above 0, not reloading and not dead; a grenade throw runs only with a grenade left; PLAY runs only from MENU.	unchecked
+2026-12-03T20:57:25Z	match-postconditions	add	b140d5b	72c30d4be59a1ee8	After fire, ammo is exactly 1 lower; after a bot hit, that bot's health is lower by the weapon damage; after a kill, kills is exactly 1 higher; after damage, health is max(0, old minus amount); after PLAY, kills is 0 and the timer is match_length.	unchecked
+2026-12-03T20:57:26Z	match-invariants	add	b140d5b	56598e9a316b3caf	Health never goes negative; ammo never goes negative; the match timer never goes below 0; the player never leaves the arena bounds; kills never decreases within a match.	unchecked
+2026-12-03T20:57:26Z	match-liveness	add	b140d5b	810ad1d5ab722e2c	From PLAYING the match eventually ends (the timer reaches 0); a dead player eventually respawns (instant respawn); a downed bot eventually revives (3 s); from the menu the player can reach the arena with one tap.	unchecked
+2026-12-03T20:59:34Z	match-state	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.9 s	holds
+2026-12-03T20:59:36Z	match-transitions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T20:59:38Z	match-preconditions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T20:59:40Z	match-postconditions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.9 s	holds
+2026-12-03T20:59:42Z	match-invariants	run	b140d5b	56598e9a316b3caf	exit 0, 1.7 s	holds
+2026-12-03T20:59:44Z	match-liveness	run	b140d5b	810ad1d5ab722e2c	exit 0, 1.8 s	holds
+2026-12-03T20:59:55Z	match-state	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T20:59:57Z	match-transitions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T20:59:58Z	match-preconditions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.9 s	holds
+2026-12-03T21:00:00Z	match-postconditions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T21:00:02Z	match-invariants	run	b140d5b	56598e9a316b3caf	exit 0, 1.8 s	holds
+2026-12-03T21:00:04Z	match-liveness	run	b140d5b	810ad1d5ab722e2c	exit 0, 2.2 s	holds
+2026-12-03T21:00:11Z	match-state	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T21:00:28Z	match-state	run	b140d5b	72c30d4be59a1ee8	exit 0, 2 s	holds
+2026-12-03T21:02:46Z	match-state	run	b140d5b	72c30d4be59a1ee8	exit 0, 2.6 s	holds
+2026-12-03T21:02:48Z	match-transitions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T21:02:50Z	match-preconditions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T21:02:52Z	match-postconditions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
+2026-12-03T21:02:54Z	match-invariants	run	b140d5b	56598e9a316b3caf	exit 0, 1.8 s	holds
+2026-12-03T21:02:55Z	match-liveness	run	b140d5b	810ad1d5ab722e2c	exit 0, 1.8 s	holds

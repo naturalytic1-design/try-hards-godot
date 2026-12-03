@@ -1,0 +1,4 @@
+FAIL match-postconditions: seeded defect, check caught it (see GUT output below)
+[31m    [Failed]:  [0mempty mag auto-starts a reload
+[31m    [Failed]:  [0m[-1] expected to equal [30]:  reload finishes with a full mag
+[31m---- 3 failing tests ----
