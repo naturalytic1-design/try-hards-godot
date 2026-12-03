@@ -35,6 +35,9 @@ var _demo := false
 var _demo_t := 0.0
 var _demo_shot := false
 var _demo_fire_t := 0.0
+var _demo_played := false # Auto-PLAY once only: without this the demo
+# re-PLAYs after every match end (state returns to MENU) and strands
+# the results screen over the game.
 var _tick_t := 0.0
 var _elapsed := 0.0
 
@@ -98,6 +101,12 @@ func _ready() -> void:
 		var i := args.find("--quit-secs")
 		var secs := float(args[i + 1]) if i + 1 < args.size() else 10.0
 		get_tree().create_timer(secs).timeout.connect(get_tree().quit)
+	# --match-secs N (Pass 3): shorten the match for testing/screenshots
+	# so the match-end screen can be reached in a short demo run.
+	if "--match-secs" in args:
+		var mi := args.find("--match-secs")
+		if mi + 1 < args.size():
+			_menu.match_length_secs = float(args[mi + 1])
 	if "--shot" in args:
 		_schedule_shot()
 
@@ -177,10 +186,18 @@ func _process(delta: float) -> void:
 				_apply_settings()
 				_adaptive_cooldown = 10.0
 				print("[TryHards] Adaptive quality: avg %.0f fps < 45, graphics stepped down to %d" % [avg, _settings.graphics])
+	# Pass 1 answer (menu backdrop): the viewmodel gun is hidden while
+	# the menu is up, so the arena shows through the translucent menu
+	# bg without the gun silhouette bleeding through (the Pass 1 fix
+	# that made the bg opaque). The gun returns on PLAY. Hiding the
+	# node only stops rendering — its _process (ADS FOV) keeps running.
+	if _viewmodel != null:
+		_viewmodel.visible = (_menu != null and _menu.state == MenuController.GameState.PLAYING)
 	if not _demo:
 		return
 	_demo_t += delta
-	if _demo_t > 0.5 and _menu != null and _menu.state == MenuController.GameState.MENU:
+	if _demo_t > 0.5 and not _demo_played and _menu != null and _menu.state == MenuController.GameState.MENU:
+		_demo_played = true
 		_menu.on_play_pressed()
 	if _menu != null and _menu.state == MenuController.GameState.PLAYING:
 		# No walk: the demo stands at the south spawn (0,1.2,27) and
@@ -204,7 +221,15 @@ func _process(delta: float) -> void:
 		_save_screenshot()
 
 func _schedule_shot() -> void:
-	await get_tree().create_timer(3.0).timeout
+	# --shot-at N (Pass 3): screenshot at N seconds instead of 3.0, so
+	# a late moment (the match-end screen) can be captured.
+	var delay := 3.0
+	var args := OS.get_cmdline_user_args()
+	if "--shot-at" in args:
+		var i := args.find("--shot-at")
+		if i + 1 < args.size():
+			delay = float(args[i + 1])
+	await get_tree().create_timer(delay).timeout
 	_save_screenshot()
 	get_tree().quit()
 

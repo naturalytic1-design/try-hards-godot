@@ -79,6 +79,8 @@ var _timer_label: Label
 var _crosshair: Label
 var _hitmarker: Label
 var _hitmarker_timer := 0.0
+var _damage_flash: ColorRect
+var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
 var _hud_root: Control
 
 func _ready() -> void:
@@ -86,12 +88,18 @@ func _ready() -> void:
 	_build_hud()
 
 ## Hitmarker (one-frame hit feedback, Ask 12): visible for 0.12 s after
-## a confirmed hit, red on a kill.
+## a confirmed hit, red on a kill. Damage flash (Pass 3): fades out
+## over ~0.35 s after a hit on the player.
 func _process(delta: float) -> void:
 	if _hitmarker_timer > 0.0:
 		_hitmarker_timer -= delta
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
 			_hitmarker.visible = false
+			_hitmarker.scale = Vector2.ONE
+	if _damage_flash != null and _damage_flash.color.a > 0.0:
+		var c := _damage_flash.color
+		c.a = maxf(0.0, c.a - delta / 0.35 * 0.28)
+		_damage_flash.color = c
 
 func _scale_factor() -> float:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -141,6 +149,17 @@ func _build_hud() -> void:
 	_hitmarker.visible = false
 	_hud_root.add_child(_hitmarker)
 
+	# Damage flash (Pass 3, moment): a full-screen red vignette that
+	# fires when the player takes damage — bot fire must FEEL like
+	# something, not just move the health number. Alpha 0 normally;
+	# _on_health_changed sets it to 0.28 and _process fades it out.
+	_damage_flash = ColorRect.new()
+	_damage_flash.name = "DamageFlash"
+	_damage_flash.color = Color(0.8, 0.05, 0.05, 0.0)
+	_damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_damage_flash)
+
 	# Score (top-left — the joystick owns the bottom-left, health the top-centre).
 	_score_label = _make_label("KILLS 0", Vector2(-820.0, -500.0), Vector2(220.0, 50.0), 36)
 	_score_label.name = "ScoreLabel"
@@ -149,7 +168,7 @@ func _build_hud() -> void:
 	# Ref x=700, not 820: at 820 the 220-wide label ran off the right
 	# edge (run13: "4:58" clipped). At 700 it spans 1660..1880 on a
 	# 1920-wide screen, fully visible.
-	_timer_label = _make_label("5:00", Vector2(700.0, -500.0), Vector2(220.0, 50.0), 36)
+	_timer_label = _make_label("5:00", Vector2(660.0, -520.0), Vector2(220.0, 50.0), 36) # Pass 2 answer (minor 2): was (700,-500) — the timer sat on the FIRE button's top edge. Moved up + left for clearance.
 	_timer_label.name = "TimerLabel"
 
 	# Health (top-centre — the top-left corner belongs to the joystick)
@@ -239,7 +258,7 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	btn.text = label
 	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
 	btn.size = ref_size * _scale
-	btn.add_theme_font_size_override("font_size", int(40 * _scale))
+	btn.add_theme_font_size_override("font_size", int(40 * _scale) if label.length() <= 5 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Every other label is <= 5 letters.
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = bg
 	normal.set_corner_radius_all(int(18 * _scale))
@@ -295,12 +314,26 @@ func _on_health_changed(health: float) -> void:
 		_health_label.text = "Health %d" % int(health)
 	if _health_bar != null:
 		_health_bar.size.x = 220.0 * _scale * clampf(health / GameConfig.MAX_HEALTH, 0.0, 1.0)
+	# Damage flash (Pass 3): fire only on a DECREASE (a respawn refills
+	# to 100, which is an increase and must not flash).
+	if _last_health >= 0.0 and health < _last_health and _damage_flash != null:
+		var c := _damage_flash.color
+		c.a = 0.28
+		_damage_flash.color = c
+	_last_health = health
 
 func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
 	if _hitmarker == null:
 		return
 	_hitmarker.add_theme_color_override("font_color",
 		Color(1.0, 0.2, 0.2, 0.95) if killed else Color(1, 1, 1, 0.95))
+	# Kill pop (Pass 3): the hitmarker pops 1.5x on a kill (pivoted at
+	# its centre so it grows in place), back to 1.0 when the timer ends.
+	if killed:
+		_hitmarker.pivot_offset = _hitmarker.size / 2.0
+		_hitmarker.scale = Vector2(1.5, 1.5)
+	else:
+		_hitmarker.scale = Vector2.ONE
 	_hitmarker.visible = true
 	_hitmarker_timer = 0.12
 

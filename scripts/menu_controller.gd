@@ -37,7 +37,17 @@ const CHARACTER_FILES: Array[String] = [
 	"character-ads-diagonals.glb",
 ]
 
-const COL_BG := Color(0.04, 0.04, 0.04, 0.92)
+const COL_BG := Color(0.04, 0.04, 0.04, 0.65) # Menu background: dark
+# enough for white text to read, translucent enough for the arena to
+# show through behind it (the Pass 1 answer to the "black void" —
+# the arena is the menu's backdrop; the viewmodel gun is hidden while
+# the menu is up, so it cannot bleed through again).
+
+# Type roles (Pass 1 — one scale, five sizes, used across the menu,
+# results screen, settings panel and HUD): Display 110 (TRY HARDS),
+# Action 64 (PLAY / PLAY AGAIN), Button 36 (SETTINGS / MENU / labels),
+# Body 32 (status / ammo value), Caption 24 (hints / BEST / credits).
+# Anything that does not fit one of these is a bug, not a new size.
 const COL_PANEL := Color(0.08, 0.08, 0.08, 1.0)
 const COL_INK := Color(0.93, 0.93, 0.93)
 const COL_MUTE := Color(0.54, 0.54, 0.54)
@@ -46,6 +56,9 @@ const COL_OK := Color(0.22, 0.85, 0.54)
 
 var state: int = GameState.MENU
 var files_loaded := 0
+var match_length_secs := GameConfig.MATCH_LENGTH_SECS # Pass 3: main can
+# shorten it with --match-secs so the match-end screen is reachable
+# in a short demo run (the const stays the shipped 5:00).
 var match_time_left := GameConfig.MATCH_LENGTH_SECS # 5:00 match timer (HUD); clamps at 0, never below.
 var _last_timer_second := -1 # HUD updates only when the second changes
 
@@ -110,8 +123,9 @@ func _build_menu() -> void:
 	var rule := ColorRect.new()
 	rule.color = COL_ACCENT
 	rule.set_anchors_preset(Control.PRESET_CENTER)
-	rule.position = Vector2(-220, -200)
-	rule.size = Vector2(440, 6)
+	rule.position = Vector2(-295, -200)
+	rule.size = Vector2(590, 8) # Pass 1 answer: as wide as the title
+	# (was 440x6 — read as an arbitrary dash, not an underline).
 	root.add_child(rule)
 
 	var play := Button.new()
@@ -125,10 +139,16 @@ func _build_menu() -> void:
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(0.05, 0.35, 0.1, 0.85)
 	normal.set_corner_radius_all(12)
+	# Pass 1 answer: a 2 px lighter-green border so PLAY reads as a
+	# tactile button, not a flat rectangle.
+	normal.set_border_width_all(2)
+	normal.border_color = Color(0.12, 0.55, 0.18)
 	play.add_theme_stylebox_override("normal", normal)
 	var hover := StyleBoxFlat.new()
 	hover.bg_color = Color(0.07, 0.45, 0.13, 0.95)
 	hover.set_corner_radius_all(12)
+	hover.set_border_width_all(2)
+	hover.border_color = Color(0.12, 0.55, 0.18)
 	play.add_theme_stylebox_override("hover", hover)
 	play.pressed.connect(on_play_pressed)
 	root.add_child(play)
@@ -154,6 +174,22 @@ func _build_menu() -> void:
 	hint.size = Vector2(1100, 40)
 	root.add_child(hint)
 
+	# Controls line (Pass 1): a first-time player needs to know the
+	# controls before PLAY — the descriptor above says what the game
+	# is, this says how to play it. White (COL_INK), not the
+	# descriptor's grey — the two lines must not blur into one block
+	# (Pass 1 answer, major 3). The wording names the red FIRE button,
+	# not just the verb "shoot" (Pass 1 answer, minor 5).
+	var controls := Label.new()
+	controls.text = "LEFT THUMB MOVE  •  RIGHT THUMB AIM  •  RED FIRE BUTTON TO SHOOT"
+	controls.add_theme_font_size_override("font_size", 24)
+	controls.add_theme_color_override("font_color", COL_INK)
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	controls.set_anchors_preset(Control.PRESET_CENTER)
+	controls.position = Vector2(-550, 190)
+	controls.size = Vector2(1100, 40)
+	root.add_child(controls)
+
 	# SETTINGS (Depth 2): opens the settings panel; the panel is owned
 	# by main.gd and assigned here (null until then — the button hides).
 	var settings_btn := Button.new()
@@ -162,24 +198,29 @@ func _build_menu() -> void:
 	settings_btn.add_theme_font_size_override("font_size", 36)
 	settings_btn.add_theme_color_override("font_color", Color.WHITE)
 	settings_btn.set_anchors_preset(Control.PRESET_CENTER)
-	settings_btn.position = Vector2(-140, 210)
+	settings_btn.position = Vector2(-140, 250)
 	settings_btn.size = Vector2(280, 80)
 	var s_normal := StyleBoxFlat.new()
-	s_normal.bg_color = Color(0.15, 0.18, 0.22, 0.85)
+	s_normal.bg_color = Color(0.28, 0.31, 0.35, 0.95) # Pass 1 answer:
+	# brighter than the old 0.15/0.18/0.22 (SETTINGS nearly vanished
+	# against the black) + a 2 px border so it reads as a button.
 	s_normal.set_corner_radius_all(12)
+	s_normal.set_border_width_all(2)
+	s_normal.border_color = Color(0.45, 0.48, 0.52)
 	settings_btn.add_theme_stylebox_override("normal", s_normal)
 	settings_btn.pressed.connect(_on_settings_pressed)
 	root.add_child(settings_btn)
 
 	# BEST KILLS (Depth 3): the persisted best, shown under the hint.
+	# Caption role (24), matching the hint/controls lines above.
 	_best_label = Label.new()
 	_best_label.name = "BestLabel"
 	_best_label.text = ""
-	_best_label.add_theme_font_size_override("font_size", 28)
+	_best_label.add_theme_font_size_override("font_size", 24)
 	_best_label.add_theme_color_override("font_color", COL_MUTE)
 	_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_best_label.set_anchors_preset(Control.PRESET_CENTER)
-	_best_label.position = Vector2(-550, 320)
+	_best_label.position = Vector2(-550, 350)
 	_best_label.size = Vector2(1100, 40)
 	root.add_child(_best_label)
 	_refresh_best_label()
@@ -209,7 +250,7 @@ func _build_results() -> void:
 	root.add_child(_results_kills)
 	_results_best = _results_label("", Vector2(-400, -70), Vector2(800, 60), 36)
 	root.add_child(_results_best)
-	var again := _results_button("PLAY AGAIN", Vector2(-220, 40), Vector2(440, 110), 48)
+	var again := _results_button("PLAY AGAIN", Vector2(-220, 40), Vector2(440, 110), 64) # Action role (64), matching PLAY — one clear primary action.
 	again.pressed.connect(_on_play_again_pressed)
 	root.add_child(again)
 	var menu_btn := _results_button("MENU", Vector2(-140, 180), Vector2(280, 80), 36)
@@ -272,13 +313,18 @@ func on_play_pressed() -> void:
 	if state != GameState.MENU:
 		return
 	state = GameState.PLAYING
-	match_time_left = GameConfig.MATCH_LENGTH_SECS
+	match_time_left = match_length_secs
 	# Depth 3: a new match starts at 0 kills (the results screen shows
 	# this match's kills, not the running total).
 	if _touch_ui != null and _touch_ui.combat != null:
 		_touch_ui.combat.kills = 0
 	if _menu_layer != null:
 		_menu_layer.visible = false
+	# A state flip into PLAYING hides EVERY menu screen — the results
+	# layer too, or it strands on top of the HUD (the demo re-PLAYed
+	# after a match ended and left TIME UP over the game).
+	if _results_layer != null:
+		_results_layer.visible = false
 	if _touch_ui != null:
 		_touch_ui.visible = true
 	_spawning_bots = true
@@ -286,7 +332,7 @@ func on_play_pressed() -> void:
 
 func _end_match() -> void:
 	state = GameState.MENU
-	match_time_left = GameConfig.MATCH_LENGTH_SECS
+	match_time_left = match_length_secs
 	_spawning_bots = false
 	if _spawner != null:
 		_spawner.reset()
@@ -346,9 +392,15 @@ func _process(_delta: float) -> void:
 				# the rig loads on demand anyway. Downgraded from ERROR
 				# (it used to read as 6 missing files in every demo log).
 				push_warning("[TryHards] Character warm-up stopped at %d/%d files — the rest load on demand." % [files_loaded, CHARACTER_FILES.size()])
-				_set_status("Started with %d/%d character files warmed — see log." % [files_loaded, CHARACTER_FILES.size()])
+				# Player-facing copy: the warm-up count is a diagnostic,
+				# not something a player can act on ("see log" meant
+				# nothing to them — the menu shot showed it as a failure).
+				# Pass 1 answer (major 5): the ready line is now the
+				# match setup (length + bots), not a second "tap PLAY"
+				# duplicating the button above it.
+				_set_status("PRACTICE MATCH  •  %d:%02d  •  4 BOTS" % [int(match_length_secs) / 60, int(match_length_secs) % 60])
 			else:
-				_set_status("Ready — tap PLAY.")
+				_set_status("PRACTICE MATCH  •  %d:%02d  •  4 BOTS" % [int(match_length_secs) / 60, int(match_length_secs) % 60])
 			state = GameState.MENU
 		return
 

@@ -72,7 +72,10 @@ enum RenderMode { CAMERA_CHILD, SUBVIEWPORT }
 ## Built in code in _ready(); main.gd reads it as viewmodel.muzzle.
 @export var muzzle: Node3D
 
-const HIP_POS := Vector3(0.28, -0.24, -0.55)
+const HIP_POS := Vector3(0.30, -0.30, -0.68) # Hip: further right/down/
+# back than 0.28/-0.24/-0.55 — the old spot let the gun dominate the
+# bottom-right quarter (pass-2-before), and the first pull-back
+# (0.30/-0.27/-0.62) was not perceptible as a fix (Pass 2 answer).
 const ADS_POS := Vector3(0.0, -0.08, -0.45)
 const FLASH_POOL_SIZE := 4
 const FLASH_VISIBLE_SECS := 0.05
@@ -90,6 +93,7 @@ var hip_fov_override := -1.0 # Depth 2 settings: >= 0 wins over the feel preset'
 
 var _gun_root: Node3D
 var _barrel: MeshInstance3D
+var _muzzle_brake: MeshInstance3D
 var _magazine: MeshInstance3D
 var _stock: MeshInstance3D
 var _handguard: MeshInstance3D
@@ -393,11 +397,15 @@ func _build_gun() -> void:
 	_gun_root.position = HIP_POS
 	add_child(_gun_root)
 	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.13, 0.13, 0.14)
-	metal.roughness = 0.55
+	# Gunmetal, not near-black: the old 0.13/0.09 read as a flat black
+	# slab in the frame (pass-2-before). metallic is set so the sun
+	# catches the receiver and the parts read as separate pieces.
+	metal.albedo_color = Color(0.32, 0.34, 0.38)
+	metal.roughness = 0.45
+	metal.metallic = 0.55
 	metal.metallic_specular = 0.6
 	var polymer := StandardMaterial3D.new()
-	polymer.albedo_color = Color(0.09, 0.09, 0.09)
+	polymer.albedo_color = Color(0.22, 0.23, 0.25)
 	polymer.roughness = 0.9
 	# Receiver (kept so set_weapon can shorten it per weapon).
 	_receiver_mesh = BoxMesh.new()
@@ -411,19 +419,46 @@ func _build_gun() -> void:
 	_handguard = _box(Vector3(0.065, 0.07, 0.2), Vector3(0.0, 0.005, -0.22), metal)
 	_handguard.name = "Handguard"
 	_gun_root.add_child(_handguard)
-	# Barrel (cylinder along -Z) + muzzle at its tip.
+	# Barrel (cylinder along -Z) + muzzle at its tip. Thinner (0.014)
+	# and brighter than the receiver metal so it reads as a barrel,
+	# not part of the slab (Pass 2 answer, blocker 1).
+	var barrel_metal := StandardMaterial3D.new()
+	barrel_metal.albedo_color = Color(0.45, 0.47, 0.50)
+	barrel_metal.roughness = 0.35
+	barrel_metal.metallic = 0.7
 	_barrel = MeshInstance3D.new()
 	_barrel.name = "Barrel"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.018
-	cyl.bottom_radius = 0.018
+	cyl.top_radius = 0.014
+	cyl.bottom_radius = 0.014
 	cyl.height = 0.24
 	cyl.radial_segments = 12
 	_barrel.mesh = cyl
-	_barrel.material_override = metal
+	_barrel.material_override = barrel_metal
 	_barrel.rotation.x = PI / 2.0
 	_barrel.position = Vector3(0.0, 0.015, -0.33)
 	_gun_root.add_child(_barrel)
+	# Muzzle brake: a slightly wider short cylinder at the barrel tip,
+	# so the far end reads as a muzzle, not a cut-off plank.
+	_muzzle_brake = MeshInstance3D.new()
+	_muzzle_brake.name = "MuzzleBrake"
+	var brake := CylinderMesh.new()
+	brake.top_radius = 0.022
+	brake.bottom_radius = 0.022
+	brake.height = 0.05
+	brake.radial_segments = 12
+	_muzzle_brake.mesh = brake
+	_muzzle_brake.material_override = barrel_metal
+	_muzzle_brake.rotation.x = PI / 2.0
+	_muzzle_brake.position = Vector3(0.0, 0.015, -0.44)
+	_gun_root.add_child(_muzzle_brake)
+	# Trigger + trigger guard (were missing — the gun had no trigger).
+	var trigger := _box(Vector3(0.012, 0.035, 0.015), Vector3(0.0, -0.06, 0.05), polymer)
+	trigger.name = "Trigger"
+	_gun_root.add_child(trigger)
+	var guard := _box(Vector3(0.05, 0.008, 0.08), Vector3(0.0, -0.085, 0.05), polymer)
+	guard.name = "TriggerGuard"
+	_gun_root.add_child(guard)
 	# Grip, magazine, stock, sights.
 	var grip := _box(Vector3(0.05, 0.13, 0.06), Vector3(0.0, -0.09, 0.12), polymer)
 	grip.rotation.x = 0.35
@@ -436,7 +471,10 @@ func _build_gun() -> void:
 	_stock = _box(Vector3(0.06, 0.08, 0.16), Vector3(0.0, -0.005, 0.27), polymer)
 	_stock.name = "Stock"
 	_gun_root.add_child(_stock)
-	var front_sight := _box(Vector3(0.012, 0.05, 0.012), Vector3(0.0, 0.07, -0.36), metal)
+	# Front sight: lowered to y=0.055 so its base touches the barrel
+	# top (was 0.07 — it floated 0.012 above the barrel and read as a
+	# stray post, Pass 2 answer minor 3).
+	var front_sight := _box(Vector3(0.012, 0.05, 0.012), Vector3(0.0, 0.055, -0.36), metal)
 	front_sight.name = "FrontSight"
 	_gun_root.add_child(front_sight)
 	var rear_sight := _box(Vector3(0.05, 0.03, 0.02), Vector3(0.0, 0.06, 0.12), metal)
@@ -468,6 +506,9 @@ func _apply_weapon_shape(res: WeaponResource) -> void:
 			show_handguard = false
 	(_barrel.mesh as CylinderMesh).height = barrel_len
 	_barrel.position = Vector3(0.0, 0.015, -(0.21 + barrel_len / 2.0))
+	# The muzzle brake follows the barrel tip (per weapon).
+	if _muzzle_brake != null:
+		_muzzle_brake.position = Vector3(0.0, 0.015, -(0.21 + barrel_len) + 0.01)
 	(_magazine.mesh as BoxMesh).size = Vector3(0.045, mag_len, 0.08)
 	_magazine.position = Vector3(0.0, -(0.03 + mag_len / 2.0), -0.05)
 	_stock.visible = show_stock

@@ -287,3 +287,19 @@ func test_match_end_shows_results_and_records_best() -> void:
 	assert_eq(menu.state, MenuController.GameState.PLAYING, "PLAY AGAIN starts a new match")
 	assert_eq(c.kills, 0, "a new match starts at 0 kills")
 	TryHardsProgress.new().save()
+
+# --- Pass 3 (moment): damage flash fires on a hit, kill pops the hitmarker ---
+func test_damage_flash_and_kill_pop() -> void:
+	var touch := TouchUI.new()
+	add_child_autofree(touch)
+	touch._on_health_changed(100.0)
+	assert_eq(touch._damage_flash.color.a, 0.0, "full health: no flash")
+	touch._on_health_changed(95.0)
+	assert_gt(touch._damage_flash.color.a, 0.0, "a 5-damage hit flashes red")
+	touch._on_health_changed(100.0) # respawn refill: an increase, no flash
+	assert_almost_eq(touch._damage_flash.color.a, 0.28, 0.001, "a refill does not re-flash (stays at the fading value)")
+	touch._on_hit_confirmed(10.0, false, true)
+	assert_true(touch._hitmarker.visible, "kill shows the hitmarker")
+	assert_eq(touch._hitmarker.scale, Vector2(1.5, 1.5), "kill pops the hitmarker 1.5x")
+	touch._on_hit_confirmed(10.0, false, false)
+	assert_eq(touch._hitmarker.scale, Vector2.ONE, "a non-kill hit does not pop")
