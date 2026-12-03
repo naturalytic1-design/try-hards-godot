@@ -5,14 +5,18 @@
 ## Runs as a SkeletonModifier3D, which Godot applies AFTER the animation,
 ## so it reads the parent arm's animated pose and gives the twist bone half
 ## of it (the standard cheap twist distribution).
+## BONE NAMES: the GLB importer renames "mixamorig:LeftArm" to
+## "mixamorig_LeftArm" (":" is illegal in node names), so the lookup names
+## here use UNDERSCORES — the colon form never matches and the driver was
+## a silent no-op until this was fixed (probe: tools/probe_rig_bones.gd).
 class_name TwistDriver
 extends SkeletonModifier3D
 
 const TWIST_BONES := {
-	"mixamorig:LeftUpArmTwist": "mixamorig:LeftArm",
-	"mixamorig:LeftForeTwist": "mixamorig:LeftForeArm",
-	"mixamorig:RightUpArmTwist": "mixamorig:RightArm",
-	"mixamorig:RightForeTwist": "mixamorig:RightForeArm",
+	"mixamorig_LeftUpArmTwist": "mixamorig_LeftArm",
+	"mixamorig_LeftForeTwist": "mixamorig_LeftForeArm",
+	"mixamorig_RightUpArmTwist": "mixamorig_RightArm",
+	"mixamorig_RightForeTwist": "mixamorig_RightForeArm",
 }
 
 var _pairs: Array = [] # [twist_bone_idx, parent_bone_idx]
@@ -39,6 +43,8 @@ func _process_modification() -> void:
 		var twist_idx: int = pair[0]
 		var parent_idx: int = pair[1]
 		# Half of the parent's animated local rotation, applied to the twist bone.
+		# Identity is the slerp start — never Quaternion(Vector3.ZERO, 0.0):
+		# a zero axis is an engine ERROR ("axis must be normalized").
 		var parent_rot: Quaternion = skeleton.get_bone_pose_rotation(parent_idx)
-		var half: Quaternion = Quaternion(Vector3.ZERO, 0.0).slerp(parent_rot, 0.5)
+		var half: Quaternion = Quaternion.IDENTITY.slerp(parent_rot, 0.5)
 		skeleton.set_bone_pose_rotation(twist_idx, half)

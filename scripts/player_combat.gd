@@ -14,6 +14,7 @@ signal hit_confirmed(damage: float, headshot: bool, killed: bool)
 
 @export var movement: PlayerMovement
 @export var character_anim: Node
+@export var viewmodel: TryHardsViewmodel
 @export var muzzle: Node3D
 @export var fps_camera: Camera3D
 
@@ -153,6 +154,8 @@ func toggle_ads(on: bool) -> void:
 	is_ads = on and not movement.is_tac_sprinting
 	if character_anim != null and character_anim.has_method("set_ads"):
 		character_anim.set_ads(is_ads)
+	if viewmodel != null:
+		viewmodel.set_ads(is_ads)
 
 ## Knife: slash 50 dmg / 0.4 s, stab 65 dmg / 1.0 s, reach 1.8 m.
 func knife_slash() -> void:

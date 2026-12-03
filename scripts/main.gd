@@ -79,29 +79,38 @@ func _process(delta: float) -> void:
 		if _tick_t >= 2.0:
 			_tick_t = 0.0
 			var spd := 0.0
+			var tree_state := "no-anim"
+			var blend := -1.0
 			if _movement != null:
 				spd = _movement.speed
-			print("TICK t=%.1f player=%s speed=%.2f fps=%d" % [
+				if _movement.character_anim != null:
+					tree_state = _movement.character_anim.current_tree_state()
+					blend = _movement.character_anim.current_blend()
+			print("TICK t=%.1f player=%s speed=%.2f tree=%s blend=%.2f fps=%d" % [
 				_elapsed, _movement.global_position if _movement != null else Vector3.ZERO,
-				spd, Engine.get_frames_per_second()])
+				spd, tree_state, blend, Engine.get_frames_per_second()])
+			if _spawner != null and not _spawner.spawned_bots.is_empty():
+				var parts: Array[String] = []
+				for b in _spawner.spawned_bots:
+					parts.append("%s(%.1f,%.1f)" % [b.name, b.global_position.x, b.global_position.z])
+				print("  BOTS: " + " ".join(parts))
 	if not _demo:
 		return
 	_demo_t += delta
 	if _demo_t > 0.5 and _menu != null and _menu.state == MenuController.GameState.MENU:
 		_menu.on_play_pressed()
 	if _menu != null and _menu.state == MenuController.GameState.PLAYING:
-		# Walk forward until blocked, then stop and keep looking around.
-		# (Walking proves movement in the TICK log; the screenshot is
-		# taken early, before the player reaches the keep wall.)
+		# No walk: the demo stands at the south spawn (0,1.2,27) and
+		# looks north at the bots + keep. Walking 1 s put the player
+		# 2 m behind the bots (z 21-22) and the screenshot was two bot
+		# backs filling the frame. Movement is proven by the GUT suite
+		# + the run1 walk-to-wall log, not by this screenshot.
 		if _touch_ui != null:
 			_touch_ui.demo_mode = true
-			if _movement != null and _movement.speed < 0.5 and _demo_t > 2.0:
-				_touch_ui.demo_stick = Vector2.ZERO
-			else:
-				_touch_ui.demo_stick = Vector2(0.0, 1.0)
+			_touch_ui.demo_stick = Vector2.ZERO
 		if _movement != null and _movement.view_rig != null:
-			_movement.view_rig.rotation.y += 0.15 * delta
-	if _demo_t > 1.5 and not _demo_shot:
+			_movement.view_rig.rotation.y = 0.2 * sin(_demo_t * 0.6)
+	if _demo_t > 2.0 and not _demo_shot:
 		_demo_shot = true
 		_save_screenshot()
 
@@ -185,6 +194,15 @@ func _build_player() -> PlayerMovement:
 		var rig: Node = anim.get_child(0)
 		if rig is Node3D:
 			(rig as Node3D).rotation.y = PI
+			# First-person camera sits INSIDE the rig's head (eye height
+			# 1.7 m) — the body's own meshes fill the frame: run4/run5
+			# showed the identical view (shoulders + head interior) from
+			# two positions 38 m apart. Hide the player's own body
+			# meshes; the animation tree still drives the skeleton, the
+			# capsule still collides, and the bots keep their visible
+			# rigs (their template is built separately).
+			for mesh_inst in rig.find_children("*", "MeshInstance3D", true, false):
+				(mesh_inst as MeshInstance3D).visible = false
 	player.character_anim = anim
 
 	# Viewmodel (first-person gun) under the camera.
@@ -199,6 +217,8 @@ func _build_player() -> PlayerMovement:
 	combat.movement = player
 	combat.character_anim = anim
 	combat.fps_camera = camera
+	if _viewmodel != null:
+		combat.viewmodel = _viewmodel
 	if _viewmodel != null and _viewmodel.get("muzzle") != null:
 		combat.muzzle = _viewmodel.get("muzzle") as Node3D
 	else:
@@ -208,7 +228,18 @@ func _build_player() -> PlayerMovement:
 		camera.add_child(muzzle)
 		combat.muzzle = muzzle
 
-	# Spawn facing the bots (south, +Z from the north spawn).
+	# Spawn facing the bots (south, +Z from the north spawn). The demo
+	# uses a FIXED spawn so its screenshot is deterministic, not a
+	# lottery over the 8 random spawns — and it uses the SOUTH spawn
+	# (0,1.2,27) facing north, so the bots are 5-14 m ahead and big in
+	# frame with the keep beyond. (Core pivot 1: the NW-corner shot made
+	# the bots dots at 30-50 m. The south spawn failed in run4 only
+	# because the player's own rig filled the frame — the rig is hidden
+	# now, so the south spawn works.)
+	if _demo:
+		player.global_position = Vector3(0.0, 1.2, 27.0)
+		player.rotation = Vector3(0.0, 0.0, 0.0) # facing north (-Z)
+		return player
 	player.global_position = ArenaBuilder.random_spawn()
 	player.rotation = Vector3(0.0, PI, 0.0)
 	return player
@@ -266,6 +297,11 @@ func _add_gun_box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3
 	mesh.position = pos
 	parent.add_child(mesh)
 
+func _set_owner_recursive(node: Node, owner_root: Node) -> void:
+	for child in node.get_children():
+		child.owner = owner_root
+		_set_owner_recursive(child, owner_root)
+
 func _build_bot_template() -> PackedScene:
 	# The bot prefab: BotController + capsule + body rig + animation.
 	# Packed once here; the spawner instantiates it one per frame.
@@ -291,6 +327,12 @@ func _build_bot_template() -> PackedScene:
 		if rig is Node3D:
 			(rig as Node3D).rotation.y = PI
 	bot.character_anim = anim
+	# PackedScene.pack() only keeps nodes whose owner is the packed root.
+	# Nodes built in code have owner == null, so without this the packed
+	# bot comes out as a bare root (probe proved it: no shape, no
+	# animation, no rig — the bots moved but were invisible). Set the
+	# owner on the whole subtree first.
+	_set_owner_recursive(bot, bot)
 	var packed := PackedScene.new()
 	var err: Error = packed.pack(bot)
 	if err != OK:

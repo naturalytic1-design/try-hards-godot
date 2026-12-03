@@ -89,14 +89,22 @@ const BANK_STRAFE_GAIN := 0.03
 const BANK_MAX := 0.22
 const BANK_SMOOTH := 8.0
 const STEP_RATE_MIN := 0.5
-const STEP_RATE_MAX := 2.0
-const NATIVE_WALK := 1.9
-const NATIVE_RUN := 4.4
-const NATIVE_SPRINT := 7.0
-const NATIVE_TAC_SPRINT := 5.5
-const NATIVE_STRAFE := 1.4
-const NATIVE_CROUCH_WALK := 1.77
-const NATIVE_ADS_WALK := 1.4
+const STEP_RATE_MAX := 3.0 # tac sprint 7.0 / Sprint native 2.72 = 2.57 must fit; see below
+# Native clip speeds — MEASURED from the GLBs (tools/measure_clip_speeds.py,
+# docs/clip-speeds.md, 2026-12-03), NOT the Unity placeholders. Every
+# locomotion clip is in-place (no root motion); speed = step x cadence.
+# Cinevva clips drive the BlendSpace: Walking 1.20, Running 2.34, Sprint
+# 2.72. Tac sprint has no own BlendSpace point; RunFast (fastest cinevva
+# run clip, 3.86) is its visual. Strafe = mean of full16 strafe_left
+# 0.99 / strafe_right 1.06. Crouch = cinevva Crouch Forward 0.50. ADS =
+# cinevva Walk Forward 0.79.
+const NATIVE_WALK := 1.20
+const NATIVE_RUN := 2.34
+const NATIVE_SPRINT := 2.72
+const NATIVE_TAC_SPRINT := 3.86
+const NATIVE_STRAFE := 1.03
+const NATIVE_CROUCH_WALK := 0.50
+const NATIVE_ADS_WALK := 0.79
 const FOOT_SOLE_DROP := 0.09
 
 # --- Combat ---

@@ -63,15 +63,16 @@ var _has_reload := false
 var _has_mantle := false
 
 # Locomotion blend points: animation name -> ground speed (m/s).
-# Native speeds from GameConfig; the research says measure each clip's true
-# ground speed (planted foot must not slide) and use THAT number — the
-# first pass uses the natives and tools/measure_clip_speeds.py is the
-# build-stage check that replaces them with measured values.
+# MEASURED clip speeds (tools/measure_clip_speeds.py, docs/clip-speeds.md):
+# the clips are in-place, so each point is the clip's true ground speed
+# (step length x cadence). Blend position = real speed; the TimeScale rate
+# uses the INTERPOLATED native of the blended clip (see _blended_native),
+# so the planted foot never slides.
 const LOCOMOTION_POINTS := [
 	["Idle", 0.0],
-	["Walking", 1.9],
-	["Running", 4.4],
-	["Sprint", 7.0],
+	["Walking", 1.20],
+	["Running", 2.34],
+	["Sprint", 2.72],
 ]
 
 # Parameter paths inside the nested BlendTree (root StateMachine -> Alive state).
@@ -253,10 +254,24 @@ func _build_tree() -> void:
 	var to_alive := AnimationNodeStateMachineTransition.new()
 	to_alive.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
 	life.add_transition("Dead", "Alive", to_alive)
-	life.set_start_node("Alive")
+	# Entry: Godot 4 state machines have NO start_node property or
+	# set_start_node() method (verified against the 4.7.2 binary) — the
+	# built-in "Start" pseudo-state is the entry point, and an
+	# unconditional transition from Start SHOULD be taken on activation.
+	# It is not, in the real game: run6 proved tree=Start at t=2..8 with
+	# ADVANCE_MODE_AUTO (and ENABLED sat in Start too, per the earlier
+	# probe) — a Start pseudo-state plays no animation, so AUTO waits
+	# forever for an end that never comes. The Start transition is kept
+	# as documentation, but entry is by explicit travel("Alive") below,
+	# the same manual trigger Alive<->Dead already use.
+	var from_start := AnimationNodeStateMachineTransition.new()
+	from_start.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+	life.add_transition("Start", "Alive", from_start)
 
 	anim_tree.tree_root = life
 	anim_tree.active = true
+	# Manual entry: travel() always works, the Start transition does not.
+	_travel("Alive")
 
 func _anim_node(clip_name: String) -> AnimationNodeAnimation:
 	var node := AnimationNodeAnimation.new()
@@ -268,23 +283,38 @@ func anim_library_has(clip_name: String) -> bool:
 		return false
 	return anim_player.has_animation(clip_name)
 
+# Effective native speed of the clip the BlendSpace is playing at `speed`:
+# linear interpolation between the blend points (Idle 0 excluded — below
+# the first moving point the native is that point's speed; above the last
+# point it is the last point's speed). The points ARE the clip natives, so
+# the interpolation matches the blend weights exactly.
+func _blended_native(speed: float) -> float:
+	var pts: Array = LOCOMOTION_POINTS
+	var first_moving: float = float(pts[1][1])
+	if speed <= first_moving:
+		return first_moving
+	for i in range(1, pts.size() - 1):
+		var lo: float = float(pts[i][1])
+		var hi: float = float(pts[i + 1][1])
+		if speed <= hi:
+			var t: float = (speed - lo) / maxf(hi - lo, 0.001)
+			return lerpf(lo, hi, t)
+	return float(pts[pts.size() - 1][1])
+
 # --- Drive: called every physics frame from the owner (player or bot) ---
 func drive(movement: PlayerMovement) -> void:
 	if anim_tree == null:
 		return
 	var speed: float = movement.speed
-	# Step matching: rate = ground speed / native speed of the current clip.
-	var native: float = GameConfig.NATIVE_WALK
-	if movement.current_pose == PlayerMovement.Pose.CROUCH:
-		native = GameConfig.NATIVE_CROUCH_WALK
-	elif speed < GameConfig.WALK_SPEED:
-		native = GameConfig.NATIVE_WALK
-	elif speed < GameConfig.RUN_SPEED:
-		native = GameConfig.NATIVE_RUN
-	elif movement.is_tac_sprinting:
-		native = GameConfig.NATIVE_TAC_SPRINT
-	else:
-		native = GameConfig.NATIVE_SPRINT
+	# Step matching: rate = ground speed / native speed of the clip the
+	# BlendSpace is actually playing. The native is INTERPOLATED between
+	# the blend points (same weights as the blend), because the band
+	# native and the blended clip disagreed through most of the walk band
+	# (docs/clip-speeds.md: walk band at 4.8 m/s plays Sprint at 2.72,
+	# not Walking at 1.20 — a band native of 1.20 would demand rate 4.0
+	# and the feet would blur). Crouch is not in the BlendSpace, so it
+	# keeps its own native.
+	var native: float = GameConfig.NATIVE_CROUCH_WALK if movement.current_pose == PlayerMovement.Pose.CROUCH else _blended_native(speed)
 	var step_rate: float = clampf(speed / native, GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
 	_set_guarded(P_TIMESCALE, step_rate)
 
@@ -355,3 +385,19 @@ func _travel(state_name: String) -> void:
 	var playback: AnimationNodeStateMachinePlayback = anim_tree.get("parameters/playback")
 	if playback != null:
 		playback.travel(state_name)
+
+## Runtime state for verification (the demo TICK prints this): which Life
+## state the tree is in, and the locomotion blend position. Proves the
+## Start→Alive transition fired — a tree stuck in Start reads "Start".
+func current_tree_state() -> String:
+	if anim_tree == null:
+		return "no-tree"
+	var playback: AnimationNodeStateMachinePlayback = anim_tree.get("parameters/playback")
+	if playback == null:
+		return "no-playback"
+	return playback.get_current_node()
+
+func current_blend() -> float:
+	if anim_tree == null:
+		return -1.0
+	return float(anim_tree.get(P_BLEND))

@@ -1,0 +1,31 @@
+# Try Hards Godot port — what never goes into the repo.
+# The game repo (naturalytic1-design/try-hards-godot) holds ONLY the
+# game's own files. Research reference repos live OUTSIDE this folder at
+# ~/workspace/research_notes/godot-refs/ and must never be committed here
+# (they are other people's MIT/CC0 code — using them as reference is fine,
+# republishing them as our game is not). The names below are belt-and-braces:
+# if anyone ever copies a reference repo into this folder, git stays clean.
+
+# --- Godot import cache + build outputs (regenerated, never source) ---
+.godot/
+out/*.apk
+out/*.idsig
+*.tmp
+
+# --- Research reference repos (live outside the project; never commit) ---
+BoomerShooter/
+COBRA-FPS-Feelkit/
+GD-Agentic-Skills/
+GodotFPS-Template/
+Godot-simple-FPS-weapon-system/
+Godot-4.X-FPS-CONTROLLER-WITH-STATE-MACHINE-AND-INTERACTION-SYSTEM/
+SimpleFPSController/
+Simple-and-Modular-weapon-system-for-godot-4.x/
+Starter-Kit-FPS/
+Virtual-Joystick-Godot/
+godot-4-FPS-arms/
+godot-FirstPersonStarter/
+godot-skills/
+
+# --- Local run logs and machine-specific files (kept in the sandbox) ---
+.local/

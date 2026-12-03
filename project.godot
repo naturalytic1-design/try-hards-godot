@@ -7,6 +7,7 @@ config_version=5
 
 config/name="Try Hards"
 config/description="Warzone-style mobile FPS. Menu, 36m courtyard arena, 4 practice bots."
+config/icon="res://icon.svg"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 run/low_processor_usage_mode=true
