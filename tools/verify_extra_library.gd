@@ -13,6 +13,17 @@ func _init() -> void:
 	quit(code)
 
 func _run() -> int:
+	# Planted-case guard: the SOURCE files must exist on disk. Loading the
+	# resource alone does NOT prove this — the .godot import cache serves
+	# the rig even after the source .glb is deleted (proven by the planted
+	# case: hide the file, ResourceLoader.load still succeeds, check passes).
+	# Check the files first, then load.
+	if not FileAccess.file_exists("res://assets/characters/character-cinevva-wz-adjusted.glb"):
+		push_error("[verify] FAIL: missing animation file: character-cinevva-wz-adjusted.glb (main rig source not on disk)")
+		return 1
+	if not FileAccess.file_exists("res://assets/characters/extra_library.tres"):
+		push_error("[verify] FAIL: missing merged library: extra_library.tres")
+		return 1
 	var lib := ResourceLoader.load("res://assets/characters/extra_library.tres") as AnimationLibrary
 	if lib == null:
 		push_error("[verify] Could not load extra_library.tres")
@@ -25,6 +36,9 @@ func _run() -> int:
 
 	# Main rig bone set, for re-validating every track.
 	var rig := ResourceLoader.load("res://assets/characters/character-cinevva-wz-adjusted.glb") as PackedScene
+	if rig == null:
+		push_error("[verify] FAIL: could not load main rig character-cinevva-wz-adjusted.glb (missing animation file)")
+		return 1
 	var inst: Node = rig.instantiate()
 	_find_nodes(inst)
 	var bones := {}
