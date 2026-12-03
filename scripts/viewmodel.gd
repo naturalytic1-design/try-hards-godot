@@ -445,10 +445,14 @@ func _build_gun() -> void:
 	foregrip.rotation.x = 0.15
 	foregrip.name = "Foregrip"
 	_gun_root.add_child(foregrip)
-	# Ejection-port slot: a dark recessed box on the RIGHT side of the
-	# receiver (the face the player sees at the hip angle) — the one
-	# detail that says "rifle" instead of "plank".
-	var port := _box(Vector3(0.006, 0.03, 0.09), Vector3(0.036, 0.01, -0.08), dark_polymer)
+	# Ejection-port slot: a dark recessed box on the LEFT side of the
+	# receiver (the face the player sees at the hip angle — the gun
+	# sits right of the camera at HIP_POS x +0.30 with zero rotation,
+	# so the camera sees the -x face). Round-1 fresh eyes: it was on
+	# the RIGHT (+x) face, which faces away from the camera, so the
+	# one detail that says "rifle" instead of "plank" could never be
+	# seen — and the old comment claimed the opposite.
+	var port := _box(Vector3(0.006, 0.03, 0.09), Vector3(-0.036, 0.01, -0.08), dark_polymer)
 	port.name = "EjectionPort"
 	_gun_root.add_child(port)
 	# Barrel (cylinder along -Z) + muzzle at its tip. Thinner (0.014)
