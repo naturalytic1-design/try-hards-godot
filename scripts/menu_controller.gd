@@ -73,6 +73,7 @@ var progress: TryHardsProgress: # Depth 3: assigned by main.gd (owns the save)
 var _results_layer: CanvasLayer
 var _results_title: Label
 var _results_kills: Label
+var _results_stats: Label # Pass 3 answer: deaths + accuracy row.
 var _results_best: Label
 var _best_label: Label
 var _status_label: Label
@@ -244,16 +245,33 @@ func _build_results() -> void:
 	bg.color = Color(0.05, 0.07, 0.09, 0.85)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(bg)
+	# Panel (Pass 3 answer, major 1): the results were three lines
+	# floating in empty dark space. A card behind the stack anchors
+	# the moment — title + kills + stats + best + two buttons, framed.
+	var panel := Panel.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.position = Vector2(-320, -330)
+	panel.size = Vector2(640, 660)
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.08, 0.10, 0.13, 0.92)
+	panel_style.set_corner_radius_all(20)
+	panel_style.set_border_width_all(2)
+	panel_style.border_color = Color(0.25, 0.28, 0.32)
+	panel.add_theme_stylebox_override("panel", panel_style)
+	root.add_child(panel)
 	_results_title = _results_label("TIME UP", Vector2(-400, -260), Vector2(800, 90), 72)
 	root.add_child(_results_title)
 	_results_kills = _results_label("", Vector2(-400, -140), Vector2(800, 60), 44)
 	root.add_child(_results_kills)
-	_results_best = _results_label("", Vector2(-400, -70), Vector2(800, 60), 36)
+	_results_stats = _results_label("", Vector2(-400, -70), Vector2(800, 50), 28)
+	_results_stats.add_theme_color_override("font_color", COL_MUTE)
+	root.add_child(_results_stats)
+	_results_best = _results_label("", Vector2(-400, -10), Vector2(800, 60), 36)
 	root.add_child(_results_best)
 	var again := _results_button("PLAY AGAIN", Vector2(-220, 40), Vector2(440, 110), 64) # Action role (64), matching PLAY — one clear primary action.
 	again.pressed.connect(_on_play_again_pressed)
 	root.add_child(again)
-	var menu_btn := _results_button("MENU", Vector2(-140, 180), Vector2(280, 80), 36)
+	var menu_btn := _results_button("MENU", Vector2(-140, 180), Vector2(280, 80), 36, true) # Pass 3 answer (minor 1): ghost style — the secondary button must not wear the primary's green.
 	menu_btn.pressed.connect(_on_results_menu_pressed)
 	root.add_child(menu_btn)
 
@@ -269,7 +287,7 @@ func _results_label(text: String, pos: Vector2, size: Vector2, font_size: int) -
 	l.size = size
 	return l
 
-func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int) -> Button:
+func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int, ghost: bool = false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.add_theme_font_size_override("font_size", font_size)
@@ -278,7 +296,15 @@ func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int) 
 	b.position = pos
 	b.size = size
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.05, 0.35, 0.1, 0.85)
+	if ghost:
+		# Ghost style (Pass 3 answer, minor 1): the secondary button
+		# is a dark fill + a border, not the primary's green — the
+		# hierarchy must not rest on size alone.
+		normal.bg_color = Color(0.15, 0.18, 0.22, 0.85)
+		normal.set_border_width_all(2)
+		normal.border_color = Color(0.45, 0.48, 0.52)
+	else:
+		normal.bg_color = Color(0.05, 0.35, 0.1, 0.85)
 	normal.set_corner_radius_all(12)
 	b.add_theme_stylebox_override("normal", normal)
 	return b
@@ -287,7 +313,7 @@ func _refresh_best_label() -> void:
 	if _best_label == null:
 		return
 	if progress != null and progress.matches_played > 0:
-		_best_label.text = "BEST KILLS %d  •  %d MATCHES" % [progress.best_kills, progress.matches_played]
+		_best_label.text = "BEST KILLS %d  •  %d %s" % [progress.best_kills, progress.matches_played, "MATCH" if progress.matches_played == 1 else "MATCHES"]
 	else:
 		_best_label.text = ""
 
@@ -315,9 +341,13 @@ func on_play_pressed() -> void:
 	state = GameState.PLAYING
 	match_time_left = match_length_secs
 	# Depth 3: a new match starts at 0 kills (the results screen shows
-	# this match's kills, not the running total).
+	# this match's kills, not the running total). Pass 3 answer: the
+	# stats row resets too (deaths/shots/hits).
 	if _touch_ui != null and _touch_ui.combat != null:
 		_touch_ui.combat.kills = 0
+		_touch_ui.combat.deaths = 0
+		_touch_ui.combat.shots = 0
+		_touch_ui.combat.hits = 0
 	if _menu_layer != null:
 		_menu_layer.visible = false
 	# A state flip into PLAYING hides EVERY menu screen — the results
@@ -349,8 +379,15 @@ func _end_match() -> void:
 		_build_results()
 	_results_title.text = "NEW BEST!" if is_best else "TIME UP"
 	_results_kills.text = "KILLS %d" % kills
+	# Stats row (Pass 3 answer, minor 2): deaths + accuracy, so the
+	# screen is more than two lines even when kills is 0.
+	if _touch_ui != null and _touch_ui.combat != null:
+		var c := _touch_ui.combat
+		_results_stats.text = "DEATHS %d  •  ACCURACY %d%%" % [c.deaths, int(round(c.accuracy() * 100.0))]
+	else:
+		_results_stats.text = ""
 	if progress != null:
-		_results_best.text = "BEST %d  •  %d MATCHES" % [progress.best_kills, progress.matches_played]
+		_results_best.text = "BEST %d  •  %d %s" % [progress.best_kills, progress.matches_played, "MATCH" if progress.matches_played == 1 else "MATCHES"]
 	else:
 		_results_best.text = ""
 	_results_layer.visible = true

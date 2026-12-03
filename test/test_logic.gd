@@ -303,3 +303,27 @@ func test_damage_flash_and_kill_pop() -> void:
 	assert_eq(touch._hitmarker.scale, Vector2(1.5, 1.5), "kill pops the hitmarker 1.5x")
 	touch._on_hit_confirmed(10.0, false, false)
 	assert_eq(touch._hitmarker.scale, Vector2.ONE, "a non-kill hit does not pop")
+
+# --- Pass 3 answer: deaths/shots/hits + accuracy, shown on the results screen ---
+func test_combat_stats_and_results_row() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	assert_eq(c.accuracy(), 0.0, "no shots fired: accuracy 0")
+	c.shots = 4
+	c.hits = 3
+	assert_almost_eq(c.accuracy(), 0.75, 0.001, "3 of 4 shots hit: 75%")
+	c._die()
+	assert_eq(c.deaths, 1, "a death is counted")
+	var spawner := BotSpawner.new()
+	add_child_autofree(spawner)
+	var touch := TouchUI.new()
+	add_child_autofree(touch)
+	touch.combat = c
+	var menu := MenuController.new()
+	menu.setup(spawner, touch)
+	add_child_autofree(menu)
+	menu.progress = TryHardsProgress.new()
+	menu.state = MenuController.GameState.PLAYING
+	menu._end_match()
+	assert_eq(menu._results_stats.text, "DEATHS 1  •  ACCURACY 75%", "results show the stats row")
+	TryHardsProgress.new().save()

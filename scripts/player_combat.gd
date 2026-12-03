@@ -26,6 +26,15 @@ var spare_mags := 999 # FFA: unlimited spare
 var grenades := 1 # 1 grenade per life
 var health := GameConfig.MAX_HEALTH
 var kills := 0 # bot kills this match (score); grenade kills do not count yet
+var deaths := 0 # times the player died this match (Pass 3 answer: stats row)
+var shots := 0 # shots fired this match (Pass 3 answer: accuracy)
+var hits := 0 # shots that hit a damageable collider (Pass 3 answer: accuracy)
+
+## Accuracy this match (0.0 when nothing has been fired yet).
+func accuracy() -> float:
+	if shots <= 0:
+		return 0.0
+	return float(hits) / float(shots)
 var is_dead := false
 var is_reloading := false
 var is_ads := false
@@ -83,6 +92,7 @@ func try_fire(held: bool) -> void:
 func _fire_hitscan(def: Dictionary) -> void:
 	if fps_camera == null:
 		return
+	shots += 1 # Pass 3 answer: every trigger pull counts toward accuracy.
 	var spread: float = def["spread_stand"]
 	if movement.speed > 0.5:
 		spread = def["spread_moving"]
@@ -115,6 +125,7 @@ func _fire_hitscan(def: Dictionary) -> void:
 		return
 	var collider: Object = hit["collider"]
 	if collider != null and collider.has_method("apply_damage"):
+		hits += 1 # Pass 3 answer: a ray that reaches a damageable target.
 		var dmg: float = WeaponDefs.damage_at(def, (hit["position"] as Vector3).distance_to(fps_camera.global_position))
 		var head: bool = false
 		if collider is Node:
@@ -252,6 +263,7 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 func _die() -> void:
 	is_dead = true
 	health = 0.0
+	deaths += 1 # Pass 3 answer: the stats row counts deaths.
 	_respawn_timer = GameConfig.RESPAWN_DELAY_SECS # 0 = instant, as shipped
 	if character_anim != null and character_anim.has_method("play_death"):
 		character_anim.play_death()
