@@ -462,14 +462,22 @@ func _build_gun() -> void:
 	_muzzle_brake.position = Vector3(0.0, 0.015, -0.44)
 	_gun_root.add_child(_muzzle_brake)
 	# Trigger + trigger guard (were missing — the gun had no trigger).
-	var trigger := _box(Vector3(0.012, 0.035, 0.015), Vector3(0.0, -0.06, 0.05), polymer)
+	# Round-3 F4: the small parts use a DARK polymer so they read as
+	# separate pieces against the now-light metal — at the hip angle
+	# the mid-grey polymer vanished into the receiver.
+	var dark_polymer := StandardMaterial3D.new()
+	dark_polymer.albedo_color = Color(0.14, 0.14, 0.16)
+	dark_polymer.roughness = 0.9
+	dark_polymer.emission_enabled = true
+	dark_polymer.emission = Color(0.04, 0.04, 0.05)
+	var trigger := _box(Vector3(0.012, 0.035, 0.015), Vector3(0.0, -0.06, 0.05), dark_polymer)
 	trigger.name = "Trigger"
 	_gun_root.add_child(trigger)
-	var guard := _box(Vector3(0.05, 0.008, 0.08), Vector3(0.0, -0.085, 0.05), polymer)
+	var guard := _box(Vector3(0.05, 0.008, 0.08), Vector3(0.0, -0.085, 0.05), dark_polymer)
 	guard.name = "TriggerGuard"
 	_gun_root.add_child(guard)
 	# Grip, magazine, stock, sights.
-	var grip := _box(Vector3(0.05, 0.13, 0.06), Vector3(0.0, -0.09, 0.12), polymer)
+	var grip := _box(Vector3(0.05, 0.13, 0.06), Vector3(0.0, -0.09, 0.12), dark_polymer)
 	grip.rotation.x = 0.35
 	grip.name = "Grip"
 	_gun_root.add_child(grip)
@@ -480,6 +488,27 @@ func _build_gun() -> void:
 	_stock = _box(Vector3(0.06, 0.08, 0.16), Vector3(0.0, -0.005, 0.27), polymer)
 	_stock.name = "Stock"
 	_gun_root.add_child(_stock)
+	# Top rail (round-3 F4): a thin bright bar along the receiver top —
+	# an edge highlight that separates the receiver from the handguard
+	# and gives the gun a readable spine at the hip angle.
+	var rail := _box(Vector3(0.025, 0.015, 0.40), Vector3(0.0, 0.052, -0.02), barrel_metal)
+	rail.name = "TopRail"
+	_gun_root.add_child(rail)
+	# Muzzle-brake rings (round-3 F4): two thin rings around the brake
+	# so the far end reads as a brake with slots, not a plain cylinder.
+	for i in 2:
+		var ring := MeshInstance3D.new()
+		ring.name = "BrakeRing%d" % i
+		var rcyl := CylinderMesh.new()
+		rcyl.top_radius = 0.025
+		rcyl.bottom_radius = 0.025
+		rcyl.height = 0.008
+		rcyl.radial_segments = 12
+		ring.mesh = rcyl
+		ring.material_override = barrel_metal
+		ring.rotation.x = PI / 2.0
+		ring.position = Vector3(0.0, 0.015, -0.425 - float(i) * 0.02)
+		_gun_root.add_child(ring)
 	# Front sight: lowered to y=0.055 so its base touches the barrel
 	# top (was 0.07 — it floated 0.012 above the barrel and read as a
 	# stray post, Pass 2 answer minor 3).

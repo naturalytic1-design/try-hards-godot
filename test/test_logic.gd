@@ -478,3 +478,83 @@ func test_grenade_kill_counts() -> void:
 	assert_eq(bot.health, 0.0, "the grenade killed the bot")
 	assert_eq(c.kills, 1, "the grenade kill counts on the score")
 	assert_eq(c.hits, 1, "the grenade hit credits accuracy")
+
+# --- Round 3: pause / resume / quit (F2) ---
+func test_pause_resume_quit() -> void:
+	var spawner := BotSpawner.new()
+	add_child_autofree(spawner)
+	var menu := MenuController.new()
+	menu.setup(spawner, null)
+	add_child_autofree(menu)
+	# Drive LOADING -> MENU (the warm-up frame budget), then PLAY.
+	menu._deadline_set = true
+	menu._preload_frames_left = 0
+	menu._process(0.016)
+	assert_eq(menu.state, MenuController.GameState.MENU, "the menu reaches MENU after warm-up")
+	menu.on_play_pressed()
+	assert_eq(menu.state, MenuController.GameState.PLAYING, "PLAY starts the match")
+	var progress := TryHardsProgress.new()
+	menu.progress = progress
+	var played_before: int = progress.matches_played
+	# Pause: the state flips and the tree freezes.
+	menu.pause_game()
+	assert_eq(menu.state, MenuController.GameState.PAUSED, "pause flips the state to PAUSED")
+	assert_true(get_tree().paused, "pause freezes the tree")
+	# Resume: back to PLAYING, tree running again.
+	menu.resume_game()
+	assert_eq(menu.state, MenuController.GameState.PLAYING, "resume returns to PLAYING")
+	assert_false(get_tree().paused, "resume unfreezes the tree")
+	# Quit: back to MENU, tree running, and the abandoned match is
+	# NOT recorded (matches_played does not move).
+	menu.pause_game()
+	menu.quit_to_menu()
+	assert_eq(menu.state, MenuController.GameState.MENU, "quit returns to MENU")
+	assert_false(get_tree().paused, "quit unfreezes the tree")
+	assert_eq(progress.matches_played, played_before, "an abandoned match is not recorded as played")
+	# Safety: never leave the tree paused for the next test.
+	get_tree().paused = false
+
+# --- Round 3: NADES count + spent state (F5), weapon name (F6), ammo count (F11) ---
+func _make_touch_ui(combat: PlayerCombat, movement: PlayerMovement) -> TouchUI:
+	var ui := TouchUI.new()
+	add_child_autofree(ui) # _ready builds the HUD (labels + buttons)
+	ui.wire_player(movement, combat, null)
+	return ui
+
+func test_nades_button_shows_count_and_dims_when_spent() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.fps_camera = Camera3D.new()
+	add_child_autofree(c.fps_camera)
+	var ui := _make_touch_ui(c, m)
+	assert_eq(ui._nades_button.text, "NADES\nx1", "one grenade per life, so the button starts at x1")
+	assert_almost_eq(ui._nades_button.modulate.a, 1.0, 0.01, "the button is fully live with a grenade left")
+	# Throw it the way the button does (hold + release).
+	ui._grenade_hold_start = 0.0
+	ui._on_grenade_up()
+	assert_eq(c.grenades, 0, "the throw spends the one grenade")
+	assert_eq(ui._nades_button.text, "NADES\nx0", "the button shows x0 after the throw")
+	assert_almost_eq(ui._nades_button.modulate.a, 0.4, 0.01, "the button dims when spent")
+	# Respawn refills the grenade — the button comes back live.
+	c._respawn()
+	assert_eq(ui._nades_button.text, "NADES\nx1", "respawn refills the grenade, so the button shows x1 again")
+	assert_almost_eq(ui._nades_button.modulate.a, 1.0, 0.01, "the button is live again after respawn")
+
+func test_weapon_label_names_the_weapon() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var ui := _make_touch_ui(c, m)
+	assert_eq(ui._weapon_label.text, "AK • AUTO", "the HUD names the starting weapon")
+	c.swap_weapon() # previous_weapon defaults to MP5
+	assert_eq(ui._weapon_label.text, "MP5 • AUTO", "after SWAP the HUD names the MP5")
+	c.swap_weapon()
+	assert_eq(ui._weapon_label.text, "AK • AUTO", "swapping back names the AK again")
+
+func test_ammo_label_shows_mag_count_only() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var ui := _make_touch_ui(c, m)
+	assert_eq(ui._ammo_label.text, "30", "the ammo label is just the mag count, not mag/reserve")
+	c.try_fire(true)
+	assert_eq(ui._ammo_label.text, "29", "one shot drops the count to 29, with no redundant second number")
+	assert_false(ui._ammo_label.text.contains("/"), "no '/' — there is no reserve ammo system to display")

@@ -6,6 +6,8 @@ class_name PlayerCombat
 extends Node3D
 
 signal ammo_changed(ammo_in_mag: int, mag_size: int)
+signal weapon_changed(weapon_kind: int) # Round-3 F7: the HUD names the weapon (AK • AUTO) — emitted on every swap.
+signal grenades_changed(grenades: int) # Round-3 F6: the NADES button shows the count — emitted on throw and on respawn.
 signal health_changed(health: float)
 signal died
 signal respawned
@@ -201,6 +203,7 @@ func swap_weapon() -> void:
 		ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
 	_draw_timer = WeaponDefs.for_kind(current_weapon)["draw_secs"]
 	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
+	weapon_changed.emit(current_weapon)
 
 func toggle_ads(on: bool) -> void:
 	is_ads = on and not movement.is_tac_sprinting
@@ -254,8 +257,17 @@ func throw_grenade(hold_secs: float) -> void:
 	if fps_camera == null:
 		return
 	grenades -= 1
+	grenades_changed.emit(grenades)
 	var grenade: Grenade = Grenade.new()
-	get_tree().current_scene.add_child(grenade)
+	# Round-3: the throw used to add the grenade to current_scene —
+	# which is null in the GUT harness (and in any scene-less run),
+	# so the throw crashed with "Cannot call method 'add_child' on a
+	# null value" (caught by the new NADES GUT test). Fall back to the
+	# combat's parent when there is no current scene.
+	var parent: Node = get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	parent.add_child(grenade)
 	grenade.global_position = muzzle.global_position if muzzle != null else global_position + Vector3.UP * 1.4
 	var dir: Vector3 = -fps_camera.global_transform.basis.z
 	grenade.init(dir * lerpf(8.0, 22.0, clampf(hold_secs, 0.0, 1.0)), self)
@@ -291,6 +303,7 @@ func _respawn() -> void:
 	is_dead = false
 	health = GameConfig.MAX_HEALTH
 	grenades = 1
+	grenades_changed.emit(grenades)
 	ammo_by_weapon.clear() # a fresh life starts with full mags
 	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
 	# Combat is a child of the player — move the PLAYER (movement), not

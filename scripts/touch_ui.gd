@@ -26,7 +26,11 @@
 class_name TouchUI
 extends CanvasLayer
 
-signal play_pressed
+signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause the match.
+
+# Round-3 F8: the brief's monospace display type — JetBrains Mono Bold
+# (OFL, bundled at fonts/JetBrainsMono-Bold.ttf with its licence).
+const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 
 const JOYSTICK_RADIUS := 110.0 # px in the 1920x1080 reference space
 const STICK_TAC := 1.15 # past the edge = tac sprint
@@ -74,6 +78,9 @@ var _aim_area: Control
 var _stick_base: Control
 var _stick_knob: Control
 var _ammo_label: Label
+var _weapon_label: Label # Round-3 F6: the current weapon name ("AK • AUTO") above the ammo counter.
+var _nades_button: Button # Round-3 F5: the NADES button, so its count + spent state can be updated.
+var _pause_button: Button # Round-3 F2: the pause button ("II", top-right), emits pause_pressed.
 var _health_label: Label
 var _health_bar: ColorRect
 var _score_label: Label
@@ -81,11 +88,17 @@ var _timer_label: Label
 var _crosshair: Label
 var _hitmarker: Label
 var _hitmarker_timer := 0.0
+var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MOVE..."), shown at match start and faded out after 4 s.
+var _match_hint_timer := 0.0
 var _damage_flash: ColorRect
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
 var _hud_root: Control
 
 func _ready() -> void:
+	# Round-3 F2: the HUD must keep processing while the tree is
+	# paused, or the pause button (and the RESUME path through it)
+	# would be dead. Look input is guarded by get_tree().paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10
 	_build_hud()
 
@@ -98,6 +111,10 @@ func _process(delta: float) -> void:
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
 			_hitmarker.visible = false
 			_hitmarker.scale = Vector2.ONE
+	if _match_hint_timer > 0.0:
+		_match_hint_timer -= delta
+		if _match_hint_timer <= 0.0 and _match_hint != null:
+			_match_hint.visible = false
 	if _damage_flash != null and _damage_flash.color.a > 0.0:
 		var c := _damage_flash.color
 		c.a = maxf(0.0, c.a - delta / 0.35 * 0.28)
@@ -128,12 +145,16 @@ func _build_hud() -> void:
 	_aim_area.gui_input.connect(_on_aim_gui_input)
 	_hud_root.add_child(_aim_area)
 
-	# Crosshair (centre dot).
+	# Crosshair (centre dot). Round-3 F7: a dark outline (size 4) so the
+	# "+" reads on bright sky as well as on dark ground — a bare white
+	# glyph vanished against the pale horizon band.
 	_crosshair = Label.new()
 	_crosshair.name = "Crosshair"
 	_crosshair.text = "+"
 	_crosshair.add_theme_font_size_override("font_size", 36)
 	_crosshair.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	_crosshair.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_crosshair.add_theme_constant_override("outline_size", 4)
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
 	_crosshair.position = Vector2(-12, -24) * _scale
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -162,6 +183,15 @@ func _build_hud() -> void:
 	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_damage_flash)
 
+	# Match-start hint (round-3 F3): the opening was a shooting gallery
+	# — all four bots 5-12 m ahead, so nothing asked the player to move
+	# and the demo proved it by ending KILLS 15 standing still. The
+	# hint names the move the opening wants (push the stick, sprint to
+	# the bots) and fades out after 4 s, so it never nags mid-match.
+	_match_hint = _make_label("PUSH THE LEFT STICK TO MOVE  •  SPRINT TO THE BOTS", Vector2(-400.0, 120.0), Vector2(800.0, 50.0), 28)
+	_match_hint.name = "MatchHint"
+	_match_hint.visible = false
+
 	# Score (top-left — the joystick owns the bottom-left, health the top-centre).
 	_score_label = _make_label("KILLS 0", Vector2(-820.0, -500.0), Vector2(220.0, 50.0), 36)
 	_score_label.name = "ScoreLabel"
@@ -174,7 +204,11 @@ func _build_hud() -> void:
 	_timer_label.name = "TimerLabel"
 
 	# Health (top-centre — the top-left corner belongs to the joystick)
-	# + ammo (bottom-centre).
+	# + weapon name + ammo (bottom-centre). Round-3 F11: the ammo label
+	# is just the mag count ("30") — there is no reserve-ammo system,
+	# so "30 / 30" displayed a second number that could never change.
+	# Round-3 F6: the weapon name sits above it ("AK • AUTO"), so a
+	# SWAP is readable at a glance.
 	_health_label = _make_label("Health 100", Vector2(-110.0, -500.0), Vector2(220.0, 50.0), 36)
 	_health_bar = ColorRect.new()
 	_health_bar.name = "HealthBar"
@@ -183,7 +217,9 @@ func _build_hud() -> void:
 	_health_bar.size = Vector2(220.0, 14.0) * _scale
 	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bar)
-	_ammo_label = _make_label("30 / 30", Vector2(-110.0, 430.0), Vector2(220.0, 60.0), 44)
+	_weapon_label = _make_label("AK • AUTO", Vector2(-110.0, 380.0), Vector2(220.0, 40.0), 28)
+	_weapon_label.name = "WeaponLabel"
+	_ammo_label = _make_label("30", Vector2(-110.0, 430.0), Vector2(220.0, 60.0), 44)
 	_ammo_label.name = "AmmoLabel"
 
 	# Joystick, bottom-left. Base recentres on first touch (follow-thumb).
@@ -223,7 +259,18 @@ func _build_hud() -> void:
 		var bg := Color(0.0, 0.0, 0.0, 0.45)
 		if label == "FIRE":
 			bg = Color(0.55, 0.08, 0.08, 0.6)
-		_make_button(label, spec[0], spec[1], bg, hold)
+		var btn := _make_button(label, spec[0], spec[1], bg, hold)
+		if label == "NADES":
+			_nades_button = btn
+			_update_nades_button()
+
+	# Pause button (round-3 F2): a small "II" top-right, clear of the
+	# timer (660..880) and the health bar (-110..110). The HUD had 9
+	# buttons and no way out of a match — no pause, no quit, no
+	# settings mid-match. Tapping it emits pause_pressed; main.gd
+	# connects that to the menu controller's pause_game().
+	_pause_button = _make_button("II", Vector2(470.0, -495.0), Vector2(90.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
+	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
 
 func _make_circle_texture(color: Color) -> ImageTexture:
 	# Soft round sprite: 128 px, alpha falls off at the rim (same shape
@@ -245,6 +292,9 @@ func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: i
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", int(font_size * _scale))
+	# Round-3 F8: the HUD uses the same JetBrains Mono Bold display
+	# font as the menu, for the terminal look.
+	label.add_theme_font_override("font", DISPLAY_FONT)
 	label.add_theme_color_override("font_color", Color.WHITE)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -258,6 +308,7 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	var btn := Button.new()
 	btn.name = "Btn_" + label
 	btn.text = label
+	btn.add_theme_font_override("font", DISPLAY_FONT) # Round-3 F8: mono display font on the HUD buttons too.
 	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
 	btn.size = ref_size * _scale
 	btn.add_theme_font_size_override("font_size", int(40 * _scale) if label.length() <= 4 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Round-2 F5: NADES (5 letters) filled its 130 px button edge-to-edge at 40 (4 px margin) — 5-letter labels get 30 too. Every label <= 4 letters keeps 40.
@@ -308,10 +359,51 @@ func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel
 		combat.health_changed.connect(_on_health_changed)
 		combat.hit_confirmed.connect(_on_hit_confirmed)
 		combat.score_changed.connect(_on_score_changed)
+		# Round-3 F6: the weapon label also follows weapon_changed
+		# (emitted on every swap), so the name updates even when the
+		# ammo count does not (a swap between two full mags).
+		combat.weapon_changed.connect(_on_weapon_changed)
+		# Round-3 F5: the NADES button follows the grenade count via
+		# the grenades_changed signal (emitted on throw and on
+		# respawn) — the single source of truth for the count.
+		combat.grenades_changed.connect(_update_nades_button)
 
 func _on_ammo_changed(ammo_in_mag: int, mag_size: int) -> void:
+	# Round-3 F11: just the mag count — there is no reserve, so the
+	# "/ mag" half could never change. Round-3 F6: the weapon name
+	# updates here too (swap emits ammo_changed), so a SWAP is
+	# readable at a glance ("AK • AUTO" / "MP5 • AUTO" / "Glock • SEMI").
 	if _ammo_label != null:
-		_ammo_label.text = "%d / %d" % [ammo_in_mag, mag_size]
+		_ammo_label.text = "%d" % ammo_in_mag
+	_update_weapon_label()
+
+func _on_weapon_changed(_weapon_kind: int) -> void:
+	# Round-3 F6: the weapon label follows the swap signal directly.
+	_update_weapon_label()
+
+func _update_weapon_label() -> void:
+	if _weapon_label != null and combat != null:
+		var def: Dictionary = WeaponDefs.for_kind(combat.current_weapon)
+		_weapon_label.text = "%s • %s" % [str(def.get("name", "?")), "AUTO" if bool(def.get("automatic", true)) else "SEMI"]
+
+func show_match_hint() -> void:
+	# Round-3 F3: called on PLAY — shows the opening cue for 4 s,
+	# then _process hides it. It names the move the opening wants.
+	if _match_hint != null:
+		_match_hint.visible = true
+		_match_hint_timer = 4.0
+
+func _update_nades_button(_grenades: int = -1) -> void:
+	# Round-3 F5: the NADES button shows its count ("NADES\nx1") and
+	# dims when spent ("NADES\nx0") — 1 grenade per life, and a tap
+	# after the throw used to do nothing with no feedback. Connected
+	# to combat.grenades_changed, which passes the new count; the
+	# default (-1) means "read it from combat" (the _build_hud call).
+	if _nades_button == null:
+		return
+	var n: int = _grenades if _grenades >= 0 else (combat.grenades if combat != null else 1)
+	_nades_button.text = "NADES\nx%d" % n
+	_nades_button.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.4)
 
 func _on_health_changed(health: float) -> void:
 	if _health_label != null:
@@ -367,6 +459,8 @@ func _on_grenade_up() -> void:
 		return
 	combat.throw_grenade(Time.get_ticks_msec() / 1000.0 - _grenade_hold_start)
 	_grenade_hold_start = -1.0
+	# The NADES button updates via the grenades_changed signal
+	# (emitted by throw_grenade) — no manual refresh here.
 
 func _ads_sensitivity_mult() -> float:
 	if viewmodel != null and viewmodel.has_method("get_ads_sensitivity_multiplier"):
@@ -458,6 +552,11 @@ func _apply_mouse_delta(delta: Vector2) -> void:
 
 func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 	if movement == null or movement.view_rig == null:
+		return
+	# Round-3 F2: no look input while the tree is paused (the pause
+	# menu is up) — the player can tap RESUME, not spin the camera
+	# behind the pause panel.
+	if get_tree().paused:
 		return
 	# Settings look sensitivity (Depth 2) multiplies the final gain.
 	var gain: float = base_gain * _ads_sensitivity_mult() * look_sensitivity

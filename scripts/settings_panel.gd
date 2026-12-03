@@ -9,9 +9,12 @@
 class_name SettingsPanel
 extends CanvasLayer
 
-const COL_BG := Color(0.05, 0.07, 0.09, 0.97)
+const COL_BG := Color(0.05, 0.07, 0.09, 1.0) # Round-3 F10: fully opaque (was 0.97) — the menu ghosted through the panel and made it look like a translucent overlay, not a screen of its own.
 const COL_INK := Color(0.92, 0.93, 0.90)
 const COL_ACCENT := Color(0.85, 0.25, 0.20)
+# Round-3 F8: the settings panel uses the JetBrains Mono Bold display
+# font (OFL, res://fonts/) like the menu and HUD.
+const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
 
 var settings: TryHardsSettings
 var on_changed: Callable
@@ -26,6 +29,9 @@ var _fps_buttons: Array[Button] = []
 func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
 	settings = p_settings
 	on_changed = p_on_changed
+	# Round-3 F2: the panel must work while the tree is paused (it
+	# opens from the pause menu mid-match), so it processes always.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 30
 	visible = false
 	_build()
@@ -80,6 +86,7 @@ func _label(text: String, pos: Vector2, size: Vector2, font_size: int) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_font_override("font", DISPLAY_FONT) # Round-3 F8: mono display font.
 	l.add_theme_color_override("font_color", COL_INK)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -97,12 +104,41 @@ func _slider(pos: Vector2, size: Vector2, min_v: float, max_v: float, step: floa
 	s.set_anchors_preset(Control.PRESET_CENTER)
 	s.position = pos
 	s.size = size
+	# Round-3 F10: the default HSlider is a thin grey track with a
+	# ~14 px handle — a small thumb target next to the big chunky
+	# buttons. Thicker track (a solid bar) + a large round grabber
+	# (36 px, the accent red) so it matches the button style.
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.35, 0.38, 0.42)
+	track.set_corner_radius_all(6)
+	track.content_margin_top = 6.0
+	track.content_margin_bottom = 6.0
+	s.add_theme_stylebox_override("slider", track)
+	var grabber := _make_circle_texture(Color(0.85, 0.25, 0.20), 48)
+	s.add_theme_icon_override("grabber", grabber)
+	s.add_theme_icon_override("grabber_highlight", grabber)
 	return s
+
+func _make_circle_texture(color: Color, px: int) -> ImageTexture:
+	# A solid disc, for the slider grabber (same trick as the touch
+	# joystick circles in touch_ui.gd).
+	var img := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	for y in range(px):
+		for x in range(px):
+			var dx: float = (float(x) + 0.5) / px - 0.5
+			var dy: float = (float(y) + 0.5) / px - 0.5
+			var d: float = sqrt(dx * dx + dy * dy) * 2.0
+			var a: float = 0.0 if d >= 1.0 else clampf((1.0 - d) * 8.0, 0.0, 1.0)
+			var c := color
+			c.a *= a
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
 
 func _button(text: String, pos: Vector2, size: Vector2, font_size: int) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_font_override("font", DISPLAY_FONT) # Round-3 F8: mono display font.
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.set_anchors_preset(Control.PRESET_CENTER)
 	b.position = pos

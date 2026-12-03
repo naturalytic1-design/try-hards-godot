@@ -21,7 +21,7 @@ extends Node
 
 signal play_started
 
-enum GameState { MENU, LOADING, PLAYING }
+enum GameState { MENU, LOADING, PLAYING, PAUSED } # Round-3 F2: PAUSED — the match is frozen (tree paused) and the pause panel is up.
 
 # The 8 character GLBs (Unity CharacterFiles). All live in
 # res://assets/characters/ now (the merge tool copied the 6 that were
@@ -53,6 +53,11 @@ const COL_BG := Color(0.04, 0.04, 0.04, 0.45) # Menu background: dark
 # Action 64 (PLAY / PLAY AGAIN), Button 36 (SETTINGS / MENU / labels),
 # Body 32 (status / ammo value), Caption 24 (hints / BEST / credits).
 # Anything that does not fit one of these is a bug, not a new size.
+# Round-3 F8: the display font is JetBrains Mono Bold (OFL, in
+# res://fonts/) — the brief's "monospace uppercase terminal" look.
+# The title gets a tracked FontVariation (spacing_glyph) for the
+# display-type feel; everything else uses the plain font.
+const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
 const COL_PANEL := Color(0.08, 0.08, 0.08, 1.0)
 const COL_INK := Color(0.93, 0.93, 0.93)
 const COL_MUTE := Color(0.54, 0.54, 0.54)
@@ -76,6 +81,7 @@ var progress: TryHardsProgress: # Depth 3: assigned by main.gd (owns the save)
 		progress = value
 		_refresh_best_label()
 var _results_layer: CanvasLayer
+var _pause_layer: CanvasLayer # Round-3 F2: the pause panel (RESUME / SETTINGS / QUIT TO MENU), layer 25 — above the HUD (10) and the menu (20), below settings (30).
 var _results_title: Label
 var _results_kills: Label
 var _results_stats: Label # Pass 3 answer: deaths + accuracy row.
@@ -94,6 +100,11 @@ func setup(spawner: BotSpawner, touch_ui: TouchUI) -> void:
 	_touch_ui = touch_ui
 
 func _ready() -> void:
+	# Round-3 F2: the menu controller must keep processing while the
+	# tree is paused, or the pause panel's buttons (RESUME / SETTINGS /
+	# QUIT) would be dead. The match timer is guarded by state ==
+	# PLAYING, so it cannot run while paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_menu()
 	# The HUD starts hidden; PLAY shows it.
 	if _touch_ui != null:
@@ -123,6 +134,12 @@ func _build_menu() -> void:
 	var title := Label.new()
 	title.text = "TRY HARDS"
 	title.add_theme_font_size_override("font_size", 110)
+	# Round-3 F8: the title is the Display role — JetBrains Mono Bold,
+	# tracked (FontVariation spacing_glyph) for the terminal look.
+	var title_font := FontVariation.new()
+	title_font.base_font = DISPLAY_FONT
+	title_font.spacing_glyph = 10
+	title.add_theme_font_override("font", title_font)
 	title.add_theme_color_override("font_color", COL_INK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -143,6 +160,7 @@ func _build_menu() -> void:
 	play.name = "PlayButton"
 	play.text = "PLAY"
 	play.add_theme_font_size_override("font_size", 64)
+	play.add_theme_font_override("font", DISPLAY_FONT)
 	play.add_theme_color_override("font_color", Color.WHITE)
 	play.set_anchors_preset(Control.PRESET_CENTER)
 	play.position = Vector2(-220, -130)
@@ -167,6 +185,7 @@ func _build_menu() -> void:
 	_status_label = Label.new()
 	_status_label.text = ""
 	_status_label.add_theme_font_size_override("font_size", 32)
+	_status_label.add_theme_font_override("font", DISPLAY_FONT)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -176,8 +195,9 @@ func _build_menu() -> void:
 	root.add_child(_status_label)
 
 	var hint := Label.new()
-	hint.text = "WARZONE-STYLE FPS  •  72M COURTYARD  •  4 PRACTICE BOTS"
+	hint.text = "WARZONE-STYLE FPS  •  72M COURTYARD  •  MOST KILLS WINS"
 	hint.add_theme_font_size_override("font_size", 24)
+	hint.add_theme_font_override("font", DISPLAY_FONT)
 	hint.add_theme_color_override("font_color", COL_MUTE)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.set_anchors_preset(Control.PRESET_CENTER)
@@ -194,6 +214,7 @@ func _build_menu() -> void:
 	var controls := Label.new()
 	controls.text = "LEFT THUMB MOVE  •  RIGHT THUMB AIM  •  RED FIRE BUTTON TO SHOOT"
 	controls.add_theme_font_size_override("font_size", 24)
+	controls.add_theme_font_override("font", DISPLAY_FONT)
 	controls.add_theme_color_override("font_color", COL_INK)
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.set_anchors_preset(Control.PRESET_CENTER)
@@ -207,6 +228,7 @@ func _build_menu() -> void:
 	settings_btn.name = "SettingsButton"
 	settings_btn.text = "SETTINGS"
 	settings_btn.add_theme_font_size_override("font_size", 36)
+	settings_btn.add_theme_font_override("font", DISPLAY_FONT)
 	settings_btn.add_theme_color_override("font_color", Color.WHITE)
 	settings_btn.set_anchors_preset(Control.PRESET_CENTER)
 	settings_btn.position = Vector2(-140, 250)
@@ -228,6 +250,7 @@ func _build_menu() -> void:
 	_best_label.name = "BestLabel"
 	_best_label.text = ""
 	_best_label.add_theme_font_size_override("font_size", 24)
+	_best_label.add_theme_font_override("font", DISPLAY_FONT)
 	_best_label.add_theme_color_override("font_color", COL_MUTE)
 	_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_best_label.set_anchors_preset(Control.PRESET_CENTER)
@@ -289,6 +312,7 @@ func _results_label(text: String, pos: Vector2, size: Vector2, font_size: int) -
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_font_override("font", DISPLAY_FONT)
 	l.add_theme_color_override("font_color", COL_INK)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -301,6 +325,7 @@ func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int, 
 	var b := Button.new()
 	b.text = text
 	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_font_override("font", DISPLAY_FONT)
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.set_anchors_preset(Control.PRESET_CENTER)
 	b.position = pos
@@ -367,8 +392,94 @@ func on_play_pressed() -> void:
 		_results_layer.visible = false
 	if _touch_ui != null:
 		_touch_ui.visible = true
+		_touch_ui.show_match_hint() # Round-3 F3: the opening cue (push the stick, sprint to the bots).
 	_spawning_bots = true
 	play_started.emit()
+
+# --- Pause (round-3 F2) ---
+# The HUD had 9 buttons and no way out of a match — no pause, no
+# quit, no settings mid-match. The pause button ("II", top-right)
+# and ESC freeze the match (get_tree().paused) and open this panel.
+# RESUME unfreezes; SETTINGS opens the settings panel above it
+# (the panel's CLOSE returns here, not to the game); QUIT TO MENU
+# abandons the match — it does NOT record progress (an abandoned
+# match is not a played match).
+func pause_game() -> void:
+	if state != GameState.PLAYING:
+		return
+	state = GameState.PAUSED
+	if _pause_layer == null:
+		_build_pause()
+	_pause_layer.visible = true
+	get_tree().paused = true
+
+func resume_game() -> void:
+	if state != GameState.PAUSED:
+		return
+	if _pause_layer != null:
+		_pause_layer.visible = false
+	if settings_panel != null:
+		settings_panel.visible = false
+	get_tree().paused = false
+	state = GameState.PLAYING
+
+func quit_to_menu() -> void:
+	if state != GameState.PAUSED:
+		return
+	if _pause_layer != null:
+		_pause_layer.visible = false
+	if settings_panel != null:
+		settings_panel.visible = false
+	get_tree().paused = false
+	state = GameState.MENU
+	match_time_left = match_length_secs
+	_spawning_bots = false
+	if _spawner != null:
+		_spawner.reset()
+	if _touch_ui != null:
+		_touch_ui.visible = false
+	_refresh_best_label()
+	if _menu_layer != null:
+		_menu_layer.visible = true
+
+func _build_pause() -> void:
+	_pause_layer = CanvasLayer.new()
+	_pause_layer.name = "PauseLayer"
+	_pause_layer.layer = 25
+	_pause_layer.visible = false
+	add_child(_pause_layer)
+	var root := Control.new()
+	root.name = "PauseRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_layer.add_child(root)
+	var bg := ColorRect.new()
+	bg.color = Color(0.04, 0.04, 0.04, 0.75) # dim the frozen game behind the panel
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg)
+	var title := _results_label("PAUSED", Vector2(-400, -260), Vector2(800, 90), 72)
+	root.add_child(title)
+	var resume := _results_button("RESUME", Vector2(-220, -140), Vector2(440, 110), 64)
+	resume.pressed.connect(resume_game)
+	root.add_child(resume)
+	var settings_btn := _results_button("SETTINGS", Vector2(-220, -10), Vector2(440, 90), 36)
+	settings_btn.pressed.connect(_on_pause_settings_pressed)
+	root.add_child(settings_btn)
+	var quit_btn := _results_button("QUIT TO MENU", Vector2(-220, 100), Vector2(440, 90), 36, true)
+	quit_btn.pressed.connect(quit_to_menu)
+	root.add_child(quit_btn)
+
+func _on_pause_settings_pressed() -> void:
+	if settings_panel != null:
+		settings_panel.visible = true
+
+func _unhandled_input(event: InputEvent) -> void:
+	# ESC (desktop) pauses / resumes — the touch pause button is the
+	# phone path; ESC is the desktop equivalent.
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if state == GameState.PLAYING:
+			pause_game()
+		elif state == GameState.PAUSED:
+			resume_game()
 
 func _end_match() -> void:
 	state = GameState.MENU
