@@ -1,0 +1,241 @@
+## PlayerCombat — port of Unity Assets/Scripts/Player/PlayerCombat.cs
+## (which ported wz-rust/src/weapon/* + src/server/combat.rs + grenades.rs).
+## Numbers are the Bevy defs: AK 30/34dmg/2.3s reload, MP5 30/24/2.0s.
+## Hitscan with spread; YY swap-cancel; knife; grenade; instant respawn.
+class_name PlayerCombat
+extends Node3D
+
+signal ammo_changed(ammo_in_mag: int, mag_size: int)
+signal health_changed(health: float)
+signal died
+signal respawned
+signal fired
+signal hit_confirmed(damage: float, headshot: bool, killed: bool)
+
+@export var movement: PlayerMovement
+@export var character_anim: Node
+@export var muzzle: Node3D
+@export var fps_camera: Camera3D
+
+var current_weapon: int = WeaponDefs.WeaponKind.AK
+var previous_weapon: int = WeaponDefs.WeaponKind.MP5
+var ammo_in_mag := 30
+var spare_mags := 999 # FFA: unlimited spare
+var grenades := 1 # 1 grenade per life
+var health := GameConfig.MAX_HEALTH
+var is_dead := false
+var is_reloading := false
+var is_ads := false
+
+var _fire_timer := 0.0
+var _reload_timer := 0.0
+var _draw_timer := 0.0
+var _yy_cooldown := 0.0
+var _yy_fire_delay := 0.0
+var _last_swap_time := -10.0
+var _respawn_timer := 0.0
+
+func _ready() -> void:
+	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
+
+func _process(delta: float) -> void:
+	_fire_timer -= delta
+	_yy_cooldown -= delta
+	_yy_fire_delay -= delta
+	if is_reloading:
+		_reload_timer -= delta
+		if _reload_timer <= 0.0:
+			_finish_reload()
+	if _draw_timer > 0.0:
+		_draw_timer -= delta
+	if is_dead:
+		_respawn_timer -= delta
+		if _respawn_timer <= 0.0:
+			_respawn()
+
+func can_fire() -> bool:
+	return not is_dead and not is_reloading and _draw_timer <= 0.0 and _yy_fire_delay <= 0.0 \
+		and not movement.is_tac_sprinting and ammo_in_mag > 0
+
+func try_fire(held: bool) -> void:
+	if not held or not can_fire() or _fire_timer > 0.0:
+		return
+	var def: Dictionary = WeaponDefs.for_kind(current_weapon)
+	if not def["automatic"] and not held:
+		return
+	_fire_timer = def["interval_secs"]
+	ammo_in_mag -= 1 # PROPERTY: firing lowers ammo by exactly 1.
+	ammo_changed.emit(ammo_in_mag, def["mag"])
+	# Drop shot: firing + Crouch held drops to prone while still shooting.
+	if movement.crouch_held:
+		movement.drop_shot()
+	_fire_hitscan(def)
+	if character_anim != null and character_anim.has_method("play_fire"):
+		character_anim.play_fire()
+	fired.emit()
+	if ammo_in_mag == 0:
+		start_reload()
+
+func _fire_hitscan(def: Dictionary) -> void:
+	if fps_camera == null:
+		return
+	var spread: float = def["spread_stand"]
+	if movement.speed > 0.5:
+		spread = def["spread_moving"]
+	if not movement.is_on_floor():
+		spread = def["spread_airborne"]
+	if movement.current_pose == PlayerMovement.Pose.CROUCH:
+		spread *= def["crouch_mult"]
+	if is_ads:
+		spread *= 0.3
+	var dir: Vector3 = -fps_camera.global_transform.basis.z
+	# Apply random spread in the camera's local pitch/yaw.
+	var spread_rad: float = deg_to_rad(spread)
+	dir = dir.rotated(fps_camera.global_transform.basis.x, randf_range(-spread_rad, spread_rad))
+	dir = dir.rotated(Vector3.UP, randf_range(-spread_rad, spread_rad))
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		fps_camera.global_position, fps_camera.global_position + dir * GameConfig.SHOT_RANGE)
+	var hit: Dictionary = space.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var collider: Object = hit["collider"]
+	if collider != null and collider.has_method("apply_damage"):
+		var dmg: float = WeaponDefs.damage_at(def, (hit["position"] as Vector3).distance_to(fps_camera.global_position))
+		var head: bool = false
+		if collider is Node:
+			head = (collider as Node).is_in_group("head")
+		if head:
+			dmg *= def["head_mult"]
+		var killed: bool = collider.apply_damage(dmg, head, global_position)
+		hit_confirmed.emit(dmg, head, killed)
+
+func start_reload() -> void:
+	if is_reloading or is_dead:
+		return
+	var def: Dictionary = WeaponDefs.for_kind(current_weapon)
+	if ammo_in_mag == def["mag"]:
+		return
+	is_reloading = true
+	_reload_timer = def["reload_secs"]
+	if character_anim != null and character_anim.has_method("play_reload"):
+		character_anim.play_reload()
+
+func _finish_reload() -> void:
+	is_reloading = false
+	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
+	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
+
+## Weapon swap. Single tap = normal swap. Rapid double-tap within 200 ms,
+## before the draw animation ends = YY: cancels reload, loses reload
+## progress, 0.5 s cooldown, 0.25 s fire delay. NO separate YY button.
+func swap_weapon() -> void:
+	if is_dead:
+		return
+	var now: float = Time.get_ticks_msec() / 1000.0
+	var yy: bool = (now - _last_swap_time) * 1000.0 <= GameConfig.YY_WINDOW_MS \
+		and _draw_timer > 0.0 and _yy_cooldown <= 0.0
+	_last_swap_time = now
+	if yy:
+		_yy_cooldown = GameConfig.YY_COOLDOWN_SECS
+		_yy_fire_delay = GameConfig.YY_FIRE_DELAY_SECS
+		is_reloading = false # YY cancels reload but loses the progress
+		if character_anim != null and character_anim.has_method("play_swap"):
+			character_anim.play_swap()
+	var tmp: int = current_weapon
+	current_weapon = previous_weapon
+	previous_weapon = tmp
+	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"] # per-weapon mags tracked in build phase
+	_draw_timer = WeaponDefs.for_kind(current_weapon)["draw_secs"]
+	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
+
+func toggle_ads(on: bool) -> void:
+	is_ads = on and not movement.is_tac_sprinting
+	if character_anim != null and character_anim.has_method("set_ads"):
+		character_anim.set_ads(is_ads)
+
+## Knife: slash 50 dmg / 0.4 s, stab 65 dmg / 1.0 s, reach 1.8 m.
+func knife_slash() -> void:
+	if is_dead:
+		return
+	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE)
+
+func knife_stab() -> void:
+	if is_dead:
+		return
+	_melee_attack(GameConfig.KNIFE_STAB_DAMAGE)
+
+func _melee_attack(damage: float) -> void:
+	if fps_camera == null:
+		return
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		fps_camera.global_position,
+		fps_camera.global_position + (-fps_camera.global_transform.basis.z) * GameConfig.KNIFE_REACH)
+	var hit: Dictionary = space.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var collider: Object = hit["collider"]
+	if collider != null and collider.has_method("apply_damage"):
+		var backstab := false
+		if collider is Node3D:
+			var to_attacker: Vector3 = (global_position - (collider as Node3D).global_position).normalized()
+			backstab = to_attacker.dot((collider as Node3D).global_transform.basis.z) > 0.3
+		collider.apply_damage(damage * 2.0 if backstab else damage, false, global_position)
+	if character_anim != null and character_anim.has_method("play_knife"):
+		character_anim.play_knife()
+
+## Grenade: fuse 2.5 s, radius 7 m, 98 dmg centre falling linearly,
+## hold-to-charge throw strength, hurts the thrower, 1 per life.
+func throw_grenade(hold_secs: float) -> void:
+	if is_dead or grenades <= 0:
+		return
+	if fps_camera == null:
+		return
+	grenades -= 1
+	var grenade: Grenade = Grenade.new()
+	get_tree().current_scene.add_child(grenade)
+	grenade.global_position = muzzle.global_position if muzzle != null else global_position + Vector3.UP * 1.4
+	var dir: Vector3 = -fps_camera.global_transform.basis.z
+	grenade.init(dir * lerpf(8.0, 22.0, clampf(hold_secs, 0.0, 1.0)), self)
+	if character_anim != null and character_anim.has_method("play_grenade"):
+		character_anim.play_grenade()
+	if grenades == 0:
+		swap_weapon() # auto-switch back to the rifle
+
+func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
+	# Returns true if this damage killed the player.
+	# The third arg exists so grenades (which call apply_damage with 3
+	# args, like the bot's) can hurt the player too.
+	if is_dead:
+		return false
+	health -= amount
+	health = maxf(health, 0.0) # PROPERTY: health never goes negative.
+	health_changed.emit(health)
+	if health <= 0.0:
+		_die()
+		return true
+	return false
+
+func _die() -> void:
+	is_dead = true
+	health = 0.0
+	_respawn_timer = GameConfig.RESPAWN_DELAY_SECS # 0 = instant, as shipped
+	if character_anim != null and character_anim.has_method("play_death"):
+		character_anim.play_death()
+	died.emit()
+
+func _respawn() -> void:
+	is_dead = false
+	health = GameConfig.MAX_HEALTH
+	grenades = 1
+	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
+	# Combat is a child of the player — move the PLAYER (movement), not
+	# this node, or the combat node would teleport off the player.
+	if movement != null:
+		movement.global_position = ArenaBuilder.random_spawn()
+	health_changed.emit(health)
+	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
+	if character_anim != null and character_anim.has_method("play_respawn"):
+		character_anim.play_respawn()
+	respawned.emit()

@@ -1,0 +1,53 @@
+## Grenade — port of Unity PlayerCombat.Grenade.
+## Fuse 2.5 s, radius 7 m, 98 dmg centre falling linearly to 0 at the edge.
+## Hurts the thrower too.
+class_name Grenade
+extends RigidBody3D
+
+var _thrower: Node3D
+var _fuse := GameConfig.GRENADE_FUSE_SECS
+var _exploded := false
+
+func _ready() -> void:
+	var shape := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.15
+	shape.shape = sphere
+	add_child(shape)
+	var mesh := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.15
+	ball.height = 0.3
+	mesh.mesh = ball
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.15, 0.3, 0.15)
+	mesh.material_override = mat
+	add_child(mesh)
+
+func init(throw_velocity: Vector3, thrower: Node3D) -> void:
+	linear_velocity = throw_velocity
+	_thrower = thrower
+
+func _physics_process(delta: float) -> void:
+	_fuse -= delta
+	if _fuse <= 0.0 and not _exploded:
+		_explode()
+
+func _explode() -> void:
+	_exploded = true
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = GameConfig.GRENADE_RADIUS
+	query.shape = sphere
+	query.transform = Transform3D(Basis(), global_position)
+	var hits: Array[Dictionary] = space.intersect_shape(query, 32)
+	for hit in hits:
+		var collider: Object = hit["collider"]
+		if collider == null or not collider.has_method("apply_damage"):
+			continue
+		var dist: float = global_position.distance_to((collider as Node3D).global_position)
+		var dmg: float = GameConfig.GRENADE_DAMAGE * (1.0 - dist / GameConfig.GRENADE_RADIUS)
+		if dmg > 0.0:
+			collider.apply_damage(dmg, false, global_position)
+	queue_free()

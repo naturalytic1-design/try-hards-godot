@@ -1,0 +1,194 @@
+## Logic tests — the 6 Properties from .100x/project.md.
+## Run headless:
+##   godot --headless -d -s addons/gut/gut_cmdln.gd -gdir=res://test \
+##     -gjunit_xml_file=res://test/junit.xml -gexit
+## Postconditions: firing lowers ammo by exactly 1; a bot hit lowers that
+## bot's health by the weapon damage; a dead bot stops moving.
+## Invariants: health and ammo never go negative; the player never leaves
+## the arena bounds; the match timer never goes below 0.
+## Liveness: from the menu the player can reach the arena within one tap.
+extends GutTest
+
+var _floor: StaticBody3D
+
+func before_each() -> void:
+	# A floor so is_on_floor() is true for the movement tests.
+	_floor = StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(200.0, 1.0, 200.0)
+	shape.shape = box
+	shape.position = Vector3(0.0, -0.5, 0.0)
+	_floor.add_child(shape)
+	add_child_autofree(_floor)
+
+func after_each() -> void:
+	_floor = null
+
+func _make_movement() -> PlayerMovement:
+	var m := PlayerMovement.new()
+	var shape := CollisionShape3D.new()
+	shape.name = "CollisionShape3D"
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.4
+	cap.height = 1.8
+	shape.shape = cap
+	shape.position = Vector3(0.0, 0.9, 0.0)
+	m.add_child(shape)
+	add_child_autofree(m)
+	return m
+
+func _make_combat(movement: PlayerMovement) -> PlayerCombat:
+	var c := PlayerCombat.new()
+	c.movement = movement
+	add_child_autofree(c)
+	return c
+
+func _step_movement(m: PlayerMovement, frames: int = 120) -> void:
+	for i in range(frames):
+		m._physics_process(1.0 / 60.0)
+
+# --- Postcondition: firing lowers ammo by exactly 1 ---
+func test_fire_lowers_ammo_by_exactly_one() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	assert_eq(c.ammo_in_mag, 30, "AK starts with a full 30-round mag")
+	c.try_fire(true)
+	assert_eq(c.ammo_in_mag, 29, "one shot = exactly one round less")
+	c._fire_timer = 0.0
+	c.try_fire(true)
+	assert_eq(c.ammo_in_mag, 28, "second shot = exactly one more round less")
+
+func test_fire_with_no_ammo_does_not_go_negative() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.ammo_in_mag = 1
+	c._fire_timer = 0.0
+	c.try_fire(true)
+	assert_eq(c.ammo_in_mag, 0, "last round fires to exactly 0")
+	c._fire_timer = 0.0
+	c.try_fire(true)
+	assert_eq(c.ammo_in_mag, 0, "firing on empty never goes negative")
+
+func test_reload_refills_mag() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.ammo_in_mag = 1
+	c._fire_timer = 0.0
+	c.try_fire(true)
+	assert_true(c.is_reloading, "empty mag auto-starts a reload")
+	c._process(3.0)
+	assert_eq(c.ammo_in_mag, 30, "reload finishes with a full mag")
+	assert_false(c.is_reloading, "reload flag clears")
+
+# --- Postcondition: a bot hit lowers health by the weapon damage ---
+func test_bot_hit_lowers_health_by_weapon_damage() -> void:
+	var bot := BotController.new()
+	add_child_autofree(bot)
+	var def: Dictionary = WeaponDefs.for_kind(WeaponDefs.WeaponKind.AK)
+	var dmg: float = WeaponDefs.damage_at(def, 0.0) # point blank: full 34
+	assert_eq(dmg, 34.0, "AK does 34 damage at point blank")
+	var killed: bool = bot.apply_damage(dmg, false, Vector3.ZERO)
+	assert_false(killed, "34 damage does not kill a 100-health bot")
+	assert_eq(bot.health, 66.0, "bot health drops by exactly the weapon damage")
+
+func test_bot_health_never_negative() -> void:
+	var bot := BotController.new()
+	add_child_autofree(bot)
+	bot.apply_damage(250.0, false, Vector3.ZERO)
+	assert_eq(bot.health, 0.0, "overkill stops at exactly 0, never negative")
+	bot.apply_damage(50.0, false, Vector3.ZERO)
+	assert_eq(bot.health, 0.0, "hitting a dead bot keeps health at 0")
+
+func test_dead_bot_stops_moving() -> void:
+	var bot := BotController.new()
+	add_child_autofree(bot)
+	bot.apply_damage(100.0, false, Vector3.ZERO)
+	bot._physics_process(0.016)
+	assert_eq(bot.velocity, Vector3.ZERO, "a dead bot stops moving")
+
+# --- Invariant: health never goes negative (player) ---
+func test_player_health_never_negative() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var killed: bool = c.apply_damage(999.0, false)
+	assert_true(killed, "999 damage kills")
+	assert_eq(c.health, 0.0, "health stops at exactly 0")
+	c.apply_damage(50.0, false)
+	assert_eq(c.health, 0.0, "further damage keeps health at 0")
+
+# --- Invariant: the player never leaves the arena bounds ---
+func test_player_stays_in_arena_bounds() -> void:
+	var m := _make_movement()
+	m.global_position = Vector3(100.0, 0.0, -100.0)
+	m._physics_process(0.016)
+	assert_eq(m.global_position.x, GameConfig.ARENA_HALF, "x clamps to +36")
+	assert_eq(m.global_position.z, -GameConfig.ARENA_HALF, "z clamps to -36")
+	m.global_position = Vector3(-100.0, 0.0, 100.0)
+	m._physics_process(0.016)
+	assert_eq(m.global_position.x, -GameConfig.ARENA_HALF, "x clamps to -36")
+	assert_eq(m.global_position.z, GameConfig.ARENA_HALF, "z clamps to +36")
+
+# --- Invariant: the match timer never goes below 0 ---
+func test_match_timer_never_below_zero() -> void:
+	var spawner := BotSpawner.new()
+	add_child_autofree(spawner)
+	var menu := MenuController.new()
+	menu.setup(spawner, null)
+	add_child_autofree(menu)
+	menu.state = MenuController.GameState.PLAYING
+	menu.match_time_left = 0.5
+	menu._process(0.4)
+	assert_almost_eq(menu.match_time_left, 0.1, 0.001, "timer counts down toward 0, never below")
+	# The final tick hits 0, ends the match and REFILLS the timer for the
+	# next match — the clamp (never below 0) is what this property checks.
+	menu._process(0.4)
+	assert_eq(menu.state, MenuController.GameState.MENU, "match over returns to the menu")
+	assert_eq(menu.match_time_left, GameConfig.MATCH_LENGTH_SECS, "timer refills for the next match")
+	assert_true(menu.match_time_left >= 0.0, "timer never goes below 0")
+
+# --- Speeds: walk 4.8 / sprint 5.5 / tac sprint 7.0 ---
+func test_movement_walk_speed() -> void:
+	var m := _make_movement()
+	m.move_input = Vector2(0.0, 0.87) # ~87% stick = walk
+	_step_movement(m)
+	assert_almost_eq(m.speed, GameConfig.WALK_SPEED, 0.3, "87% stick walks at 4.8 m/s")
+
+func test_movement_sprint_speed() -> void:
+	var m := _make_movement()
+	m.move_input = Vector2(0.0, 1.0) # full deflection = sprint
+	_step_movement(m)
+	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "full stick sprints at 5.5 m/s")
+
+func test_movement_tac_sprint_speed() -> void:
+	var m := _make_movement()
+	m.move_input = Vector2(0.0, 1.0)
+	m.sprint_held = true # stick past the edge / Shift = tac sprint
+	_step_movement(m)
+	assert_true(m.is_tac_sprinting, "tac sprint engages")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "tac sprint runs at 7.0 m/s")
+
+# --- Liveness: from the menu the player reaches the arena in one tap ---
+func test_menu_play_reaches_arena_in_one_tap() -> void:
+	var spawner := BotSpawner.new()
+	add_child_autofree(spawner)
+	var touch := TouchUI.new()
+	add_child_autofree(touch)
+	var menu := MenuController.new()
+	menu.setup(spawner, touch)
+	add_child_autofree(menu)
+	menu.state = MenuController.GameState.MENU
+	menu.on_play_pressed()
+	assert_eq(menu.state, MenuController.GameState.PLAYING, "one PLAY tap starts the match")
+	assert_false(menu._menu_layer.visible, "menu hides on PLAY")
+	assert_true(touch.visible, "HUD shows on PLAY")
+
+# --- Grenade: fuse explodes once, at 2.5 s ---
+func test_grenade_fuse_explodes_once() -> void:
+	var g := Grenade.new()
+	add_child_autofree(g)
+	g.init(Vector3(0.0, 0.0, 10.0), null)
+	g._physics_process(3.0)
+	assert_true(g._exploded, "grenade explodes after its 2.5 s fuse")
+	g._physics_process(3.0)
+	assert_true(g._exploded, "a spent grenade does not explode twice")

@@ -1,0 +1,399 @@
+## TouchUI — port of Unity Assets/Scripts/UI/TouchUI.cs + HudBuilder.cs
+## (which ported the Bevy touch HUD, wz-rust/src/hud/ + platform.rs).
+## Mobile is the PRIMARY platform. One MoveInput feeds PlayerMovement;
+## PC keyboard/mouse is the same input through a different frontend.
+##
+## Controls (same as Unity):
+## - Left virtual joystick: OMNIDIRECTIONAL, follow-thumb (the base
+##   recentres where the thumb lands, clamped to the left half).
+##   Direction = movement direction, distance = speed. Outer ring = sprint
+##   (5.5). Past the edge (stick > 1.15) = tactical sprint (7.0), any
+##   direction. Pull DOWN = sprint backwards.
+## - Right thumb drag: aim (TOUCH_AIM_GAIN 2.0x mouse sensitivity).
+## - Buttons: FIRE (big, blood red — the one broken rule), JUMP (hold =
+##   bunny hop), SLIDE (tap while sprinting, goes in the joystick
+##   direction), CROUCH (hold in air = dive / G-slide), ADS (hold-zoom,
+##   works during slide), RLD, SWAP (tap = swap, rapid double-tap = YY),
+##   KNIFE, NADES (hold to charge).
+##
+## Layout: 1920x1080 landscape reference space, centre-relative positions
+## from HudBuilder.cs, scaled by (viewport height / 1080) so the HUD never
+## blows up on other screens. The Godot 4.7 built-in VirtualJoystick was
+## considered (research); this custom Control matches the Unity follow-thumb
+## spec exactly (recentre clamp + 1.15 past-edge tac), so it is used instead.
+## Input uses REAL touch events (InputEventScreenTouch/Drag); mouse is
+## emulated as touch for desktop testing (project setting).
+class_name TouchUI
+extends CanvasLayer
+
+signal play_pressed
+
+const JOYSTICK_RADIUS := 110.0 # px in the 1920x1080 reference space
+const STICK_TAC := 1.15 # past the edge = tac sprint
+const LOOK_SENS_RAD := 0.0012 # per px, mouse; touch multiplies by TOUCH_AIM_GAIN
+const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
+
+# HudBuilder.cs button layout (centre-relative, 1920x1080).
+const BTN_LAYOUT := {
+	"FIRE": [Vector2(770.0, -360.0), Vector2(200.0, 200.0), true],
+	"JUMP": [Vector2(540.0, -360.0), Vector2(150.0, 150.0), true],
+	"SLIDE": [Vector2(330.0, -360.0), Vector2(150.0, 150.0), false],
+	"ADS": [Vector2(770.0, -140.0), Vector2(150.0, 150.0), true],
+	"CROUCH": [Vector2(540.0, -140.0), Vector2(150.0, 150.0), true],
+	"KNIFE": [Vector2(330.0, -140.0), Vector2(150.0, 150.0), false],
+	"RLD": [Vector2(860.0, 80.0), Vector2(130.0, 130.0), false],
+	"SWAP": [Vector2(860.0, 250.0), Vector2(130.0, 130.0), false],
+	"NADES": [Vector2(860.0, 420.0), Vector2(130.0, 130.0), true],
+}
+
+var movement: PlayerMovement
+var combat: PlayerCombat
+var viewmodel: Node # TryHardsViewmodel (optional; ADS sensitivity)
+
+# Demo mode (headless verification): main.gd drives the stick directly.
+var demo_mode := false
+var demo_stick := Vector2.ZERO
+
+var _stick := Vector2.ZERO # -1..1.15, the single MoveInput
+var _jump_held := false
+var _crouch_held := false
+var _fire_held := false
+var _grenade_hold_start := -1.0
+var _stick_touch := -1
+var _aim_touch := -1
+var _aim_last := Vector2.ZERO
+var _prev_r := false
+var _prev_q := false
+var _stick_base_pos := Vector2(-780.0, -360.0) # centre-relative, reference space
+var _scale := 1.0
+
+var _aim_area: Control
+var _stick_base: Control
+var _stick_knob: Control
+var _ammo_label: Label
+var _health_label: Label
+var _health_bar: ColorRect
+var _crosshair: Label
+var _hud_root: Control
+
+func _ready() -> void:
+	layer = 10
+	_build_hud()
+
+func _scale_factor() -> float:
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	return maxf(vp.y / 1080.0, 0.25)
+
+func _to_screen(ref_pos: Vector2) -> Vector2:
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	return Vector2(vp.x / 2.0 + ref_pos.x * _scale, vp.y / 2.0 + ref_pos.y * _scale)
+
+func _build_hud() -> void:
+	_scale = _scale_factor()
+	_hud_root = Control.new()
+	_hud_root.name = "HudRoot"
+	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hud_root)
+
+	# Aim area FIRST (bottom of the draw order): a transparent full-screen
+	# catcher. Joystick + buttons sit above it, so a touch on them hits the
+	# control and anywhere else aims.
+	_aim_area = Control.new()
+	_aim_area.name = "AimArea"
+	_aim_area.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_aim_area.gui_input.connect(_on_aim_gui_input)
+	_hud_root.add_child(_aim_area)
+
+	# Crosshair (centre dot).
+	_crosshair = Label.new()
+	_crosshair.name = "Crosshair"
+	_crosshair.text = "+"
+	_crosshair.add_theme_font_size_override("font_size", 36)
+	_crosshair.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	_crosshair.position = Vector2(-12, -24) * _scale
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_crosshair)
+
+	# Health (top-centre — the top-left corner belongs to the joystick)
+	# + ammo (bottom-centre).
+	_health_label = _make_label("Health 100", Vector2(-110.0, -500.0), Vector2(220.0, 50.0), 36)
+	_health_bar = ColorRect.new()
+	_health_bar.name = "HealthBar"
+	_health_bar.color = Color(0.22, 0.85, 0.54) # ok green
+	_health_bar.position = _to_screen(Vector2(-110.0, -450.0))
+	_health_bar.size = Vector2(220.0, 14.0) * _scale
+	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_health_bar)
+	_ammo_label = _make_label("30 / 30", Vector2(-110.0, 430.0), Vector2(220.0, 60.0), 44)
+	_ammo_label.name = "AmmoLabel"
+
+	# Joystick, bottom-left. Base recentres on first touch (follow-thumb).
+	# Soft round sprites (Unity's MakeCircleSprite): a square Image looks
+	# unfinished, and the joystick must read as a thumb control.
+	_stick_base = Control.new()
+	_stick_base.name = "JoystickBase"
+	_stick_base.size = Vector2(280.0, 280.0) * _scale
+	_stick_base.position = _to_screen(_stick_base_pos) - _stick_base.size / 2.0
+	_stick_base.gui_input.connect(_on_stick_gui_input)
+	var base_bg := TextureRect.new()
+	base_bg.texture = _make_circle_texture(Color(1, 1, 1, 0.35))
+	base_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	base_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	base_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	base_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stick_base.add_child(base_bg)
+	_stick_knob = Control.new()
+	_stick_knob.name = "JoystickKnob"
+	_stick_knob.size = Vector2(120.0, 120.0) * _scale
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+	_stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var knob_bg := TextureRect.new()
+	knob_bg.texture = _make_circle_texture(Color(1, 1, 1, 0.6))
+	knob_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	knob_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	knob_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	knob_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stick_knob.add_child(knob_bg)
+	_stick_base.add_child(_stick_knob)
+	_hud_root.add_child(_stick_base)
+
+	# Buttons (HudBuilder.cs positions; FIRE stays blood red).
+	for label in BTN_LAYOUT:
+		var spec: Array = BTN_LAYOUT[label]
+		var hold: bool = spec[2]
+		var bg := Color(0.0, 0.0, 0.0, 0.45)
+		if label == "FIRE":
+			bg = Color(0.55, 0.08, 0.08, 0.6)
+		_make_button(label, spec[0], spec[1], bg, hold)
+
+func _make_circle_texture(color: Color) -> ImageTexture:
+	# Soft round sprite: 128 px, alpha falls off at the rim (same shape
+	# as Unity HudBuilder.MakeCircleSprite).
+	const PX := 128
+	var img := Image.create(PX, PX, false, Image.FORMAT_RGBA8)
+	for y in range(PX):
+		for x in range(PX):
+			var dx: float = (float(x) + 0.5) / PX - 0.5
+			var dy: float = (float(y) + 0.5) / PX - 0.5
+			var d: float = sqrt(dx * dx + dy * dy) * 2.0 # 0 centre, 1 edge
+			var a: float = 0.0 if d >= 1.0 else clampf((1.0 - d) * 8.0, 0.0, 1.0)
+			var c := color
+			c.a *= a
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", int(font_size * _scale))
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.position = _to_screen(ref_pos)
+	label.size = ref_size * _scale
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(label)
+	return label
+
+func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color, hold: bool) -> Button:
+	var btn := Button.new()
+	btn.name = "Btn_" + label
+	btn.text = label
+	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
+	btn.size = ref_size * _scale
+	btn.add_theme_font_size_override("font_size", int(40 * _scale))
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = bg
+	normal.set_corner_radius_all(int(18 * _scale))
+	btn.add_theme_stylebox_override("normal", normal)
+	var pressed := StyleBoxFlat.new()
+	pressed.bg_color = Color(minf(bg.r + 0.25, 1.0), bg.g, bg.b, minf(bg.a + 0.25, 1.0))
+	pressed.set_corner_radius_all(int(18 * _scale))
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	_hud_root.add_child(btn)
+	match label:
+		"FIRE":
+			btn.button_down.connect(func() -> void: _fire_held = true)
+			btn.button_up.connect(func() -> void: _fire_held = false)
+		"JUMP":
+			btn.button_down.connect(func() -> void: _jump_held = true)
+			btn.button_up.connect(func() -> void: _jump_held = false)
+		"SLIDE":
+			btn.pressed.connect(_on_slide_pressed)
+		"ADS":
+			btn.button_down.connect(func() -> void: _set_ads(true))
+			btn.button_up.connect(func() -> void: _set_ads(false))
+		"CROUCH":
+			btn.button_down.connect(func() -> void: _crouch_held = true)
+			btn.button_up.connect(func() -> void: _crouch_held = false)
+		"KNIFE":
+			btn.pressed.connect(func() -> void: combat.knife_slash() if combat != null else null)
+		"RLD":
+			btn.pressed.connect(func() -> void: combat.start_reload() if combat != null else null)
+		"SWAP":
+			btn.pressed.connect(func() -> void: combat.swap_weapon() if combat != null else null)
+		"NADES":
+			btn.button_down.connect(func() -> void: _grenade_hold_start = Time.get_ticks_msec() / 1000.0)
+			btn.button_up.connect(_on_grenade_up)
+	return btn
+
+func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel: Node = null) -> void:
+	movement = p_movement
+	combat = p_combat
+	viewmodel = p_viewmodel
+	if combat != null:
+		combat.ammo_changed.connect(_on_ammo_changed)
+		combat.health_changed.connect(_on_health_changed)
+
+func _on_ammo_changed(ammo_in_mag: int, mag_size: int) -> void:
+	if _ammo_label != null:
+		_ammo_label.text = "%d / %d" % [ammo_in_mag, mag_size]
+
+func _on_health_changed(health: float) -> void:
+	if _health_label != null:
+		_health_label.text = "Health %d" % int(health)
+	if _health_bar != null:
+		_health_bar.size.x = 220.0 * _scale * clampf(health / GameConfig.MAX_HEALTH, 0.0, 1.0)
+
+func _on_slide_pressed() -> void:
+	# Tap while sprinting: slide goes in the JOYSTICK direction.
+	if movement != null:
+		movement.crouch_pressed = true
+
+func _set_ads(on: bool) -> void:
+	if combat != null:
+		combat.toggle_ads(on)
+
+func _on_grenade_up() -> void:
+	if _grenade_hold_start < 0.0 or combat == null:
+		return
+	combat.throw_grenade(Time.get_ticks_msec() / 1000.0 - _grenade_hold_start)
+	_grenade_hold_start = -1.0
+
+func _ads_sensitivity_mult() -> float:
+	if viewmodel != null and viewmodel.has_method("get_ads_sensitivity_multiplier"):
+		return viewmodel.get_ads_sensitivity_multiplier()
+	return ADS_SENS_FALLBACK if (combat != null and combat.is_ads) else 1.0
+
+# --- Joystick: follow-thumb, base recentres on first touch ---
+func _on_stick_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed and _stick_touch == -1:
+			_stick_touch = touch.index
+			# Recentre the base where the thumb lands, clamped to the
+			# left half so it never covers the buttons.
+			var vp: Vector2 = get_viewport().get_visible_rect().size
+			var ref := Vector2((touch.position.x - vp.x / 2.0) / _scale, (touch.position.y - vp.y / 2.0) / _scale)
+			ref.x = clampf(ref.x, -820.0, -140.0)
+			ref.y = clampf(ref.y, -400.0, 400.0)
+			_stick_base_pos = ref
+			_stick_base.position = _to_screen(ref) - _stick_base.size / 2.0
+			_update_stick(touch.position)
+		elif not touch.pressed and touch.index == _stick_touch:
+			_stick_touch = -1
+			_stick = Vector2.ZERO
+			_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _stick_touch:
+			_update_stick(drag.position)
+
+func _update_stick(screen_pos: Vector2) -> void:
+	var centre: Vector2 = _stick_base.position + _stick_base.size / 2.0
+	var local: Vector2 = (screen_pos - centre) / (_scale * JOYSTICK_RADIUS)
+	var mag: float = local.length()
+	if mag > STICK_TAC:
+		local = local.normalized() * STICK_TAC # past the edge = tac sprint
+	# Screen y is down; stick up = forward (move_input.y = +1 forward).
+	_stick = Vector2(local.x, -local.y)
+	var knob_local: Vector2 = Vector2(local.x, local.y) * JOYSTICK_RADIUS * _scale
+	knob_local = knob_local.limit_length(JOYSTICK_RADIUS * _scale)
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0 + knob_local
+
+# --- Aim: right-thumb drag ---
+func _on_aim_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed and _aim_touch == -1:
+			_aim_touch = touch.index
+			_aim_last = touch.position
+		elif not touch.pressed and touch.index == _aim_touch:
+			_aim_touch = -1
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _aim_touch:
+			_apply_aim_delta(drag.position - _aim_last)
+			_aim_last = drag.position
+
+func _apply_aim_delta(delta: Vector2) -> void:
+	# Touch path: TOUCH_AIM_GAIN (2.0x mouse sensitivity).
+	_apply_look_delta(delta, LOOK_SENS_RAD * GameConfig.TOUCH_AIM_GAIN)
+
+func _apply_mouse_delta(delta: Vector2) -> void:
+	# Desktop mouse path: no touch gain.
+	_apply_look_delta(delta, LOOK_SENS_RAD)
+
+func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
+	if movement == null or movement.view_rig == null:
+		return
+	var gain: float = base_gain * _ads_sensitivity_mult()
+	var rig := movement.view_rig
+	var euler: Vector3 = rig.rotation
+	euler.y -= delta.x * gain
+	euler.x = clampf(euler.x - delta.y * gain, deg_to_rad(-89.0), deg_to_rad(89.0))
+	# Keep the camera roll the movement code owns (slide roll on z).
+	rig.rotation = Vector3(euler.x, euler.y, euler.z)
+
+# --- Feed the single MoveInput every physics frame ---
+func _physics_process(_delta: float) -> void:
+	if movement == null or combat == null:
+		return
+	var stick := _stick
+	if demo_mode:
+		stick = demo_stick
+	# Keyboard frontend (desktop testing): same fields as the stick.
+	var kb := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+		kb.y += 1.0
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+		kb.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+		kb.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+		kb.x += 1.0
+	if kb.length_squared() > 0.01:
+		stick = kb.normalized() * minf(kb.length(), 1.0)
+	movement.move_input = stick
+	movement.jump_held = _jump_held or Input.is_physical_key_pressed(KEY_SPACE)
+	movement.crouch_held = _crouch_held or Input.is_physical_key_pressed(KEY_C)
+	movement.sprint_held = stick.length() > STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT)
+	if _fire_held or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		combat.try_fire(true)
+	# One-frame keyboard edges (rising edge only — holding Q must not
+	# swap every frame, holding R must not restart the reload).
+	var r_down: bool = Input.is_physical_key_pressed(KEY_R)
+	var q_down: bool = Input.is_physical_key_pressed(KEY_Q)
+	if r_down and not _prev_r:
+		combat.start_reload()
+	if q_down and not _prev_q:
+		combat.swap_weapon()
+	_prev_r = r_down
+	_prev_q = q_down
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Desktop mouse look: click to capture, ESC releases. Phone uses touch.
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and movement != null:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		_apply_mouse_delta(mm.relative)
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		if k.keycode == KEY_ESCAPE and k.pressed:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

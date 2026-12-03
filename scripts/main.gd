@@ -1,0 +1,300 @@
+## Main — the root script (main.tscn). Wires the whole game in code:
+## arena (built behind the menu) + player (movement + body rig + combat
+## + camera + viewmodel) + bot spawner + touch HUD + menu controller.
+## No scene files to keep in sync: everything is built here, so a missing
+## node is a loud error at startup, not a silent empty scene.
+##
+## The earlier minimal demo harness (36 m arena, third-person camera,
+## TryHardsPlayer) is preserved as scripts/demo_main.gd + scenes/demo_main.tscn.
+##
+## Flags (after --): --demo (auto-play + auto-walk + screenshot),
+## --shot (save .100x/shots/core.png then quit), --quit-secs N (quit
+## after N seconds), --tick (print a status line every 2 s).
+## No sound is ever played while testing.
+extends Node3D
+
+const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/extra_library.tres"
+const FEEL_PATH := "res://resources/feel_arcade.tres"
+const VIEWMODEL_SCRIPT_PATH := "res://scripts/viewmodel.gd"
+
+var _movement: PlayerMovement
+var _combat: PlayerCombat
+var _viewmodel: Node
+var _menu: MenuController
+var _touch_ui: TouchUI
+var _spawner: BotSpawner
+var _demo := false
+var _demo_t := 0.0
+var _demo_shot := false
+var _tick_t := 0.0
+var _elapsed := 0.0
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	_demo = "--demo" in args
+	_build_environment()
+
+	# Arena first: built behind the menu so PLAY has nothing to load.
+	var arena := ArenaBuilder.new()
+	arena.name = "ArenaBuilder"
+	add_child(arena)
+	arena.build()
+
+	# Player.
+	_movement = _build_player()
+	_combat = _movement.get_node("PlayerCombat") as PlayerCombat
+
+	# Bots: one template PackedScene, spawned one per frame after PLAY.
+	_spawner = BotSpawner.new()
+	_spawner.name = "BotSpawner"
+	add_child(_spawner)
+	_spawner.bot_scene = _build_bot_template()
+
+	# Touch HUD (hidden until PLAY) + menu (built in code, overlays all).
+	_touch_ui = TouchUI.new()
+	_touch_ui.name = "TouchUI"
+	_touch_ui.visible = false
+	add_child(_touch_ui)
+	_touch_ui.wire_player(_movement, _combat, _viewmodel)
+
+	_menu = MenuController.new()
+	_menu.name = "MenuController"
+	_menu.setup(_spawner, _touch_ui)
+	add_child(_menu)
+
+	if "--quit-secs" in args:
+		var i := args.find("--quit-secs")
+		var secs := float(args[i + 1]) if i + 1 < args.size() else 10.0
+		get_tree().create_timer(secs).timeout.connect(get_tree().quit)
+	if "--shot" in args:
+		_schedule_shot()
+
+	print("[TryHards] Main ready: arena built, player at %s, demo=%s" % [_movement.global_position, _demo])
+
+func _process(delta: float) -> void:
+	_elapsed += delta
+	if "--tick" in OS.get_cmdline_user_args():
+		_tick_t += delta
+		if _tick_t >= 2.0:
+			_tick_t = 0.0
+			var spd := 0.0
+			if _movement != null:
+				spd = _movement.speed
+			print("TICK t=%.1f player=%s speed=%.2f fps=%d" % [
+				_elapsed, _movement.global_position if _movement != null else Vector3.ZERO,
+				spd, Engine.get_frames_per_second()])
+	if not _demo:
+		return
+	_demo_t += delta
+	if _demo_t > 0.5 and _menu != null and _menu.state == MenuController.GameState.MENU:
+		_menu.on_play_pressed()
+	if _menu != null and _menu.state == MenuController.GameState.PLAYING:
+		# Walk forward until blocked, then stop and keep looking around.
+		# (Walking proves movement in the TICK log; the screenshot is
+		# taken early, before the player reaches the keep wall.)
+		if _touch_ui != null:
+			_touch_ui.demo_mode = true
+			if _movement != null and _movement.speed < 0.5 and _demo_t > 2.0:
+				_touch_ui.demo_stick = Vector2.ZERO
+			else:
+				_touch_ui.demo_stick = Vector2(0.0, 1.0)
+		if _movement != null and _movement.view_rig != null:
+			_movement.view_rig.rotation.y += 0.15 * delta
+	if _demo_t > 1.5 and not _demo_shot:
+		_demo_shot = true
+		_save_screenshot()
+
+func _schedule_shot() -> void:
+	await get_tree().create_timer(3.0).timeout
+	_save_screenshot()
+	get_tree().quit()
+
+func _save_screenshot() -> void:
+	var img: Image = get_viewport().get_texture().get_image()
+	var path := "res://out/screenshot.png"
+	var err: Error = img.save_png(path)
+	if err == OK:
+		print("[TryHards] Screenshot saved: %s (%dx%d)" % [path, img.get_width(), img.get_height()])
+	else:
+		push_error("[TryHards] Screenshot failed: %s" % err)
+
+func _build_environment() -> void:
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.35, 0.55, 0.75)
+	sky_mat.sky_horizon_color = Color(0.85, 0.75, 0.6)
+	sky_mat.ground_bottom_color = Color(0.2, 0.18, 0.15)
+	sky_mat.ground_horizon_color = Color(0.7, 0.65, 0.55)
+	sky_mat.sun_angle_max = 30.0
+	sky.sky_material = sky_mat
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.7
+	env.environment = e
+	add_child(env)
+
+func _extra_library() -> AnimationLibrary:
+	if FileAccess.file_exists(EXTRA_LIBRARY_PATH):
+		return load(EXTRA_LIBRARY_PATH) as AnimationLibrary
+	push_warning("[TryHards] No extra animation library yet (merge tool has not run) — rig clips only.")
+	return null
+
+func _build_player() -> PlayerMovement:
+	var player := PlayerMovement.new()
+	player.name = "Player"
+	player.collision_layer = 1
+	player.collision_mask = 1
+	add_child(player)
+
+	var shape := CollisionShape3D.new()
+	shape.name = "CollisionShape3D"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.4
+	capsule.height = 1.8
+	shape.shape = capsule
+	shape.position = Vector3(0.0, 0.9, 0.0)
+	player.add_child(shape)
+
+	# View rig (yaw/pitch) + FPS camera.
+	var view_rig := Node3D.new()
+	view_rig.name = "ViewRig"
+	player.add_child(view_rig)
+	var camera := Camera3D.new()
+	camera.name = "Camera3D"
+	camera.fov = GameConfig.DEFAULT_FOV
+	camera.near = 0.05
+	camera.far = 500.0
+	camera.current = true
+	view_rig.add_child(camera)
+	player.view_rig = view_rig
+
+	# Body rig + animation driver.
+	var anim := CharacterAnimation.new()
+	anim.name = "CharacterAnimation"
+	player.add_child(anim)
+	var rig_scene: PackedScene = load(RIG_PATH)
+	if rig_scene == null:
+		push_error("[TryHards] Main: could not load rig: %s" % RIG_PATH)
+	else:
+		anim.setup(rig_scene, _extra_library())
+		# Mixamo/Cinevva rigs face +Z; the body faces -Z, so turn the mesh.
+		var rig: Node = anim.get_child(0)
+		if rig is Node3D:
+			(rig as Node3D).rotation.y = PI
+	player.character_anim = anim
+
+	# Viewmodel (first-person gun) under the camera.
+	_viewmodel = _build_viewmodel(camera)
+	if _viewmodel != null:
+		player.viewmodel = _viewmodel
+
+	# Combat.
+	var combat := PlayerCombat.new()
+	combat.name = "PlayerCombat"
+	player.add_child(combat)
+	combat.movement = player
+	combat.character_anim = anim
+	combat.fps_camera = camera
+	if _viewmodel != null and _viewmodel.get("muzzle") != null:
+		combat.muzzle = _viewmodel.get("muzzle") as Node3D
+	else:
+		var muzzle := Node3D.new()
+		muzzle.name = "Muzzle"
+		muzzle.position = Vector3(0.0, -0.05, -0.6)
+		camera.add_child(muzzle)
+		combat.muzzle = muzzle
+
+	# Spawn facing the bots (south, +Z from the north spawn).
+	player.global_position = ArenaBuilder.random_spawn()
+	player.rotation = Vector3(0.0, PI, 0.0)
+	return player
+
+func _build_viewmodel(camera: Camera3D) -> Node:
+	# The real viewmodel (COBRA/Jeh3no/BoomerShooter) if it exists; a
+	# procedural placeholder gun if it does not, so the prototype always
+	# has a gun + muzzle.
+	if FileAccess.file_exists(VIEWMODEL_SCRIPT_PATH):
+		var script: Script = load(VIEWMODEL_SCRIPT_PATH)
+		var vm: Node = script.new()
+		vm.name = "Viewmodel"
+		camera.add_child(vm)
+		var feel: Resource = null
+		if FileAccess.file_exists(FEEL_PATH):
+			feel = load(FEEL_PATH)
+		if vm.has_method("setup"):
+			vm.setup(_combat, _movement, feel, camera)
+		return vm
+	return _build_fallback_viewmodel(camera)
+
+func _build_fallback_viewmodel(camera: Camera3D) -> Node:
+	# Procedural gun from boxes (NO copied art): receiver, barrel, grip,
+	# magazine, sight. Replaced by the real viewmodel when it lands.
+	var vm := Node3D.new()
+	vm.name = "ViewmodelFallback"
+	vm.position = Vector3(0.25, -0.22, -0.5)
+	camera.add_child(vm)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.12, 0.12, 0.13)
+	dark.roughness = 0.6
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.25, 0.25, 0.27)
+	metal.roughness = 0.35
+	metal.metallic = 0.8
+	_add_gun_box(vm, "Receiver", Vector3(0, 0, 0), Vector3(0.07, 0.09, 0.45), dark)
+	_add_gun_box(vm, "Barrel", Vector3(0, 0.01, -0.32), Vector3(0.04, 0.04, 0.22), metal)
+	_add_gun_box(vm, "Grip", Vector3(0, -0.08, 0.12), Vector3(0.06, 0.12, 0.07), dark)
+	_add_gun_box(vm, "Magazine", Vector3(0, -0.1, -0.05), Vector3(0.05, 0.14, 0.08), dark)
+	_add_gun_box(vm, "Sight", Vector3(0, 0.06, -0.1), Vector3(0.03, 0.04, 0.1), metal)
+	var muzzle := Node3D.new()
+	muzzle.name = "Muzzle"
+	muzzle.position = Vector3(0, 0.01, -0.45)
+	vm.add_child(muzzle)
+	vm.set("muzzle", muzzle)
+	return vm
+
+func _add_gun_box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3, mat: Material) -> void:
+	var mesh := MeshInstance3D.new()
+	mesh.name = node_name
+	var box := BoxMesh.new()
+	box.size = size
+	mesh.mesh = box
+	mesh.material_override = mat
+	mesh.position = pos
+	parent.add_child(mesh)
+
+func _build_bot_template() -> PackedScene:
+	# The bot prefab: BotController + capsule + body rig + animation.
+	# Packed once here; the spawner instantiates it one per frame.
+	var bot := BotController.new()
+	bot.name = "Bot"
+	bot.collision_layer = 2
+	bot.collision_mask = 1
+	var shape := CollisionShape3D.new()
+	shape.name = "CollisionShape3D"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.4
+	capsule.height = 1.8
+	shape.shape = capsule
+	shape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(shape)
+	var anim := CharacterAnimation.new()
+	anim.name = "CharacterAnimation"
+	bot.add_child(anim)
+	var rig_scene: PackedScene = load(RIG_PATH)
+	if rig_scene != null:
+		anim.setup(rig_scene, _extra_library())
+		var rig: Node = anim.get_child(0)
+		if rig is Node3D:
+			(rig as Node3D).rotation.y = PI
+	bot.character_anim = anim
+	var packed := PackedScene.new()
+	var err: Error = packed.pack(bot)
+	if err != OK:
+		push_error("[TryHards] Main: could not pack bot template: %s" % err)
+		return null
+	bot.queue_free()
+	return packed
