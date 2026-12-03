@@ -94,9 +94,15 @@ bash tools/verify_apk.sh ./out/try-hards.apk
   rendering (1–4 fps on llvmpipe, which says nothing about the phone).
   The real frame-rate proof is Patrick's phone test.
 - **minSdk is 24 in the current APK, not 26.** The prebuilt export
-  template defaults to 24; fixing it needs the Gradle-build export path
-  (JDK 17 is now installed under ~/workspace/tools/jdk17/ — the Gradle
-  build is unblocked, just not run yet).
+  template defaults to 24; fixing it needs the Gradle-build export path.
+  The Gradle build was attempted in Stage 7 and is BLOCKED in this
+  sandbox: the Gradle daemon dies on start ("Could not receive a message
+  from the daemon" — it removes itself from its registry 10 s after
+  starting; Java's user.home is /root, not $HOME, so its config lives in
+  /root/.gradle) and the distribution download fails through the proxy
+  (Java SSL; the fix is a pre-downloaded zip + a file:// distributionUrl).
+  See `.100x/decisions.tsv` (Stage 7) for the full diagnosis. A Codespace
+  build (or a machine with more free RAM) is the way to get minSdk 26.
 - Dummies on the east wall are visual targets (no damage handler yet);
   the bots are the shootable targets.
 - IAP (GodotGooglePlayBilling) is deferred — it forces the Gradle-build

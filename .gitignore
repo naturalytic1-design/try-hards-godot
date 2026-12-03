@@ -29,3 +29,6 @@ godot-skills/
 
 # --- Local run logs and machine-specific files (kept in the sandbox) ---
 .local/
+
+# Android export staging dir (regenerated on every export; 33 MB copy of the game files).
+android/build/src/
