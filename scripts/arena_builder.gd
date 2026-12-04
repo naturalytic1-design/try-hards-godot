@@ -37,11 +37,11 @@ const SPAWNS: Array[Vector3] = [
 ]
 
 const DUMMIES: Array[Vector3] = [
-	Vector3(30.0, 0.95, -10.0),
-	Vector3(30.0, 0.95, -5.0),
-	Vector3(30.0, 0.95, 0.0),
-	Vector3(30.0, 0.95, 5.0),
-	Vector3(30.0, 0.95, 10.0),
+	Vector3(30.0, 0.0, -10.0),
+	Vector3(30.0, 0.0, -5.0),
+	Vector3(30.0, 0.0, 0.0),
+	Vector3(30.0, 0.0, 5.0),
+	Vector3(30.0, 0.0, 10.0),
 ]
 
 const PLACEMENT_SEED := 1337
@@ -293,7 +293,11 @@ func _add_cylinder(root: Node3D, node_name: String, pos: Vector3, radius: float,
 	return body
 
 func _add_dummy(root: Node3D, pos: Vector3) -> StaticBody3D:
-	# A standing target silhouette: capsule body + sphere head, on the wall.
+	# A standing target silhouette: capsule body + sphere head, on the
+	# ground by the wall (feet at y 0 — the body origin is the feet).
+	# Round-1 fresh eyes: DUMMIES used y 0.95 (the collision-shape
+	# offset copied into the position), so every dummy floated 0.95 m
+	# above the ground and read as a toy stuck on the wall top.
 	# Round-5 F12: the pale cream (0.8, 0.75, 0.6) read as white chess
 	# pawns at a glance. Now olive drab with a red target disc on the
 	# chest (facing west, toward the player) — a practice target, not

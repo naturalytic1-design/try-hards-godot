@@ -210,6 +210,17 @@ func _build_hud() -> void:
 	# Round-3 F6: the weapon name sits above it ("AK • AUTO"), so a
 	# SWAP is readable at a glance.
 	_health_label = _make_label("HEALTH 100", Vector2(-110.0, -500.0), Vector2(220.0, 50.0), 36) # Round-5 F11: uppercase like every other HUD label ("Health 100" was the only title-case one).
+	# Round-1 judge nit: the bare green bar had no track, so its length
+	# was unreadable without reading the number. The track is a static
+	# dark bar 4 px larger on every side; the green bar shrinks inside
+	# it as health falls (_on_health_changed only resizes the bar).
+	var _health_track := ColorRect.new()
+	_health_track.name = "HealthTrack"
+	_health_track.color = Color(0.0, 0.0, 0.0, 0.45)
+	_health_track.position = _to_screen(Vector2(-114.0, -453.0))
+	_health_track.size = Vector2(228.0, 20.0) * _scale
+	_health_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_health_track)
 	_health_bar = ColorRect.new()
 	_health_bar.name = "HealthBar"
 	_health_bar.color = Color(0.22, 0.85, 0.54) # ok green
@@ -217,6 +228,17 @@ func _build_hud() -> void:
 	_health_bar.size = Vector2(220.0, 14.0) * _scale
 	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bar)
+	# Round-1 judge minor: the weapon/ammo labels sat bare on the world,
+	# so a bot walking behind them put white text on moving mid-grey
+	# legs. One dark translucent panel behind both labels (added before
+	# them, so they draw on top).
+	var _ammo_panel := ColorRect.new()
+	_ammo_panel.name = "AmmoPanel"
+	_ammo_panel.color = Color(0.0, 0.0, 0.0, 0.45)
+	_ammo_panel.position = _to_screen(Vector2(-120.0, 370.0))
+	_ammo_panel.size = Vector2(240.0, 130.0) * _scale
+	_ammo_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_ammo_panel)
 	_weapon_label = _make_label("AK • AUTO", Vector2(-110.0, 380.0), Vector2(220.0, 40.0), 28)
 	_weapon_label.name = "WeaponLabel"
 	_ammo_label = _make_label("30", Vector2(-110.0, 430.0), Vector2(220.0, 60.0), 44)
