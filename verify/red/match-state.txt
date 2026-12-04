@@ -1,4 +1,20 @@
 FAIL match-state: seeded defect, check caught it (see GUT output below)
-[31m    [Failed]:  [0m[-1.0] expected to equal [300.0]:  the timer starts at the match length
-[31m    [Failed]:  [0mthe timer starts inside [0, match_length]
-[31m---- 1 failing tests ----
+Seeded defect: health starts at 150, outside [0, 100]
+[31m    [Failed]:  [0m[150.0] expected to equal [100.0]:  a target-less bot never hurts the player
+      at line 225
+* test_bot_with_target_damages_player
+--
+[31m    [Failed]:  [0m[150.0] expected to equal [100.0]:  health starts at max
+      at line 360
+* test_can_fire_refuses_empty_mag
+--
+[31m    [Failed]:  [0m[150.0] expected to equal [100.0]:  a target-less bot never hurts the player
+          at line 225
+- test_match_initial_state_in_range
+[31m    [Failed]:  [0m[150.0] expected to equal [100.0]:  health starts at max
+          at line 360
+
+Tests                50
+Passing Tests        48
+Failing Tests         2
+[31m---- 2 failing tests ----

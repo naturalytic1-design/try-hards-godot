@@ -1,4 +1,46 @@
 FAIL match-transitions: seeded defect, check caught it (see GUT output below)
-[1m21/22 passed.
-[31m    [Failed]:  [0m[3] expected to equal [0]:  a new match starts at 0 kills
-[31m---- 1 failing tests ----
+Seeded defect: try_fire no longer decrements ammo_in_mag
+[31m    [Failed]:  [0m[30] expected to equal [29]:  one AK round fired
+      at line 100
+[31m    [Failed]:  [0m[20] expected to equal [19]:  one Glock round fired
+      at line 106
+[31m    [Failed]:  [0m[20] expected to equal [19]:  the Glock still holds its 19 rounds after the spam
+      at line 111
+[31m    [Failed]:  [0m[30] expected to equal [29]:  the AK still holds its 29 rounds after the spam
+      at line 112
+* test_die_mid_reload_respawns_with_no_reload_in_flight
+--
+[31m    [Failed]:  [0m[30] expected to equal [29]:  one shot = exactly one round less
+      at line 57
+[31m    [Failed]:  [0m[30] expected to equal [28]:  second shot = exactly one more round less
+      at line 60
+* test_fire_with_no_ammo_does_not_go_negative
+[31m    [Failed]:  [0m[1] expected to equal [0]:  last round fires to exactly 0
+      at line 68
+[31m    [Failed]:  [0m[1] expected to equal [0]:  firing on empty never goes negative
+      at line 71
+* test_reload_refills_mag
+[31m    [Failed]:  [0mempty mag auto-starts a reload
+      at line 79
+[31m    [Failed]:  [0m[1] expected to equal [30]:  reload finishes with a full mag
+      at line 81
+* test_bot_hit_lowers_health_by_weapon_damage
+--
+[31m    [Failed]:  [0m[30] expected to equal [29]:  one AK round fired
+      at line 425
+[31m    [Failed]:  [0m[20] expected to equal [19]:  one Glock round fired
+      at line 433
+[31m    [Failed]:  [0m[30] expected to equal [29]:  the AK kept its 29 rounds — swapping does not refill
+      at line 437
+* test_glock_fires_only_on_press_edge
+[31m    [Failed]:  [0m[20] expected to equal [19]:  one press fires one round
+      at line 450
+[31m    [Failed]:  [0m[20] expected to equal [19]:  holding FIRE after the press fires nothing more
+      at line 453
+* test_grenade_kill_counts
+--
+[31m    [Failed]:  [0m["30"] expected to equal ["29"]:  one shot drops the count to 29, with no redundant second number
+Tests                50
+Passing Tests        43
+Failing Tests         7
+[31m---- 7 failing tests ----

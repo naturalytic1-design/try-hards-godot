@@ -1,4 +1,38 @@
 FAIL match-postconditions: seeded defect, check caught it (see GUT output below)
-[31m    [Failed]:  [0mempty mag auto-starts a reload
-[31m    [Failed]:  [0m[-1] expected to equal [30]:  reload finishes with a full mag
-[31m---- 3 failing tests ----
+Seeded defect: _on_kill no longer increments kills
+[31m    [Failed]:  [0m[0] expected to equal [1]:  the knife kill counts
+      at line 262
+* test_knife_stab_shares_the_melee_cooldown
+[31m    [Failed]:  [0m[0] expected to equal [1]:  the stab kill counts
+      at line 283
+* test_last_grenade_throw_mid_reload_keeps_reload
+--
+[31m    [Failed]:  [0m[0] expected to equal [1]:  one kill = score 1
+      at line 211
+[31m    [Failed]:  [0m[0] expected to equal [2]:  two kills = score 2
+      at line 213
+* test_bot_without_target_never_shoots_player
+--
+[31m    [Failed]:  [0m[0] expected to equal [1]:  the grenade kill counts on the score
+      at line 479
+* test_pause_resume_quit
+--
+[31m    [Failed]:  [0m[0] expected to equal [1]:  the knife kill counts
+          at line 262
+- test_knife_stab_shares_the_melee_cooldown
+[31m    [Failed]:  [0m[0] expected to equal [1]:  the stab kill counts
+          at line 283
+[4m
+--
+[31m    [Failed]:  [0m[0] expected to equal [1]:  one kill = score 1
+          at line 211
+[31m    [Failed]:  [0m[0] expected to equal [2]:  two kills = score 2
+          at line 213
+- test_grenade_kill_counts
+[31m    [Failed]:  [0m[0] expected to equal [1]:  the grenade kill counts on the score
+          at line 479
+
+Tests                50
+Passing Tests        46
+Failing Tests         4
+[31m---- 4 failing tests ----

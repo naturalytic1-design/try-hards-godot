@@ -25,3 +25,32 @@ ts	id	event	commit	hash	note	result
 2026-12-03T21:02:52Z	match-postconditions	run	b140d5b	72c30d4be59a1ee8	exit 0, 1.8 s	holds
 2026-12-03T21:02:54Z	match-invariants	run	b140d5b	56598e9a316b3caf	exit 0, 1.8 s	holds
 2026-12-03T21:02:55Z	match-liveness	run	b140d5b	810ad1d5ab722e2c	exit 0, 1.8 s	holds
+2026-12-04T01:12:36Z	melee-rate-limit	add	216a3a3	beff7ce6bd6ead12	Knife swings never land faster than one per KNIFE_SLASH_SECS, and a stab shares the same swing timer as a slash, so mashing KNIFE cannot beat the intended melee cadence.	unchecked
+2026-12-04T01:12:36Z	swap-cancels-reload	add	216a3a3	beff7ce6bd6ead12	A weapon swap cancels any reload in flight and loses its progress; the new weapon keeps the mag it stored, and the old weapon keeps the rounds it had.	unchecked
+2026-12-04T01:12:36Z	respawn-clears-reload	add	216a3a3	beff7ce6bd6ead12	After dying mid-reload and respawning, no reload is in flight, the mag is full, and the abandoned reload never refills anything later.	unchecked
+2026-12-04T01:12:36Z	respawn-clears-ads	add	216a3a3	beff7ce6bd6ead12	After respawning, ADS is off and the viewmodel and animation have left the ADS pose.	unchecked
+2026-12-04T01:12:37Z	grenade-keeps-reload	add	216a3a3	beff7ce6bd6ead12	Throwing the last grenade while reloading keeps the reload and the current weapon; throwing it while not reloading swaps to the next weapon.	unchecked
+2026-12-04T01:18:56Z	melee-rate-limit	run	72bd45f	beff7ce6bd6ead12	exit 0, 5.2 s	holds
+2026-12-04T01:19:01Z	swap-cancels-reload	run	72bd45f	beff7ce6bd6ead12	exit 0, 4.2 s	holds
+2026-12-04T01:19:06Z	respawn-clears-reload	run	72bd45f	beff7ce6bd6ead12	exit 0, 4.3 s	holds
+2026-12-04T01:19:10Z	respawn-clears-ads	run	72bd45f	beff7ce6bd6ead12	exit 0, 4.4 s	holds
+2026-12-04T01:19:15Z	grenade-keeps-reload	run	72bd45f	beff7ce6bd6ead12	exit 0, 4.4 s	holds
+2026-12-04T01:19:19Z	match-state	run	72bd45f	fcde18da54cb803f	exit 0, 4.3 s	holds
+2026-12-04T01:19:24Z	match-transitions	run	72bd45f	fcde18da54cb803f	exit 0, 4.3 s	holds
+2026-12-04T01:19:28Z	match-preconditions	run	72bd45f	fcde18da54cb803f	exit 0, 4.4 s	holds
+2026-12-04T01:19:33Z	match-postconditions	run	72bd45f	fcde18da54cb803f	exit 0, 4.3 s	holds
+2026-12-04T01:19:37Z	match-invariants	run	72bd45f	d8b784595fefd1e1	exit 0, 4.3 s	holds
+2026-12-04T01:19:42Z	match-liveness	run	72bd45f	988dcf771a19d36d	exit 0, 4.5 s	holds
+2026-12-04T01:20:52Z	match-state	amend	72bd45f	fcde18da54cb803f	was {"property":"The match state is one of MENU/LOADING/PLAYING; health is in [0,100]; ammo is in [0,mag]; kills, deaths, shots and hits are >= 0; match_time_left is in [0,match_length].","covers":"scripts/menu_controller.gd,scripts/player_combat.gd","command":"~/workspace/tools/godot/Godot_v4.7.2-stable_linux.x86_64 --headless -d -s addons/gut/gut_cmdln.gd -gdir=res://test -gjunit_xml_file=res://test/junit.xml -gexit","level":"sampled"} evidence: commit 5423225 (Review round 3, F2) added the PAUSED state to MenuController.GameState; the state property listed only MENU/LOADING/PLAYING	unchecked
+2026-12-04T01:20:52Z	match-state	run	72bd45f	fcde18da54cb803f	exit 0, 4.3 s	holds
+2026-12-04T01:20:56Z	match-transitions	run	72bd45f	fcde18da54cb803f	exit 0, 4.4 s	holds
+2026-12-04T01:21:01Z	match-preconditions	run	72bd45f	fcde18da54cb803f	exit 0, 4.3 s	holds
+2026-12-04T01:21:05Z	match-postconditions	run	72bd45f	fcde18da54cb803f	exit 0, 4.4 s	holds
+2026-12-04T01:21:10Z	match-invariants	run	72bd45f	d8b784595fefd1e1	exit 0, 4.6 s	holds
+2026-12-04T01:21:15Z	match-liveness	run	72bd45f	988dcf771a19d36d	exit 0, 4.3 s	holds
+2026-12-04T01:21:49Z	match-state	sync	72bd45f	fcde18da54cb803f	Read b140d5b..HEAD: PAUSED added in 5423225 (property amended to list it); other menu changes are UI (fonts, colours, pause panel, frame-budget warm-up). Timer/ammo/health/kills ranges unchanged. GUT 50/50 green. New defect (health starts 150) caught, see verify/red/match-state.txt.	holds
+2026-12-04T01:21:50Z	match-transitions	sync	72bd45f	fcde18da54cb803f	Read b140d5b..HEAD: per-weapon mags (swap stores/restores), knife/grenade kills now count, pause PLAYING<->PAUSED and PAUSED->MENU added. PLAY reset, fire -1, damage, death->respawn, timer 0->MENU+results unchanged in promise. GUT 50/50 green. New defect (fire does not lower ammo) caught, see verify/red/match-transitions.txt.	holds
+2026-12-04T01:21:50Z	match-preconditions	sync	72bd45f	fcde18da54cb803f	Read b140d5b..HEAD: knife rate limit and swap-cancels-reload are new preconditions covered by the new rows; the stated preconditions (fire needs ammo/not-reloading/not-dead, grenade needs one left, PLAY only from MENU) unchanged. GUT 50/50 green. New defect (zero-grenade throw allowed) caught, see verify/red/match-preconditions.txt.	holds
+2026-12-04T01:21:50Z	match-postconditions	sync	72bd45f	fcde18da54cb803f	Read b140d5b..HEAD: kill +1 now holds for gun, knife and grenade (Review F9); fire -1, hit -damage, damage max(0,...), PLAY reset unchanged; respawn refill is the new respawn-clears-reload row. GUT 50/50 green. New defect (kill does not increment) caught, see verify/red/match-postconditions.txt.	holds
+2026-12-04T01:21:50Z	match-invariants	sync	72bd45f	d8b784595fefd1e1	Read b140d5b..HEAD: health/timer clamps intact on reading; player_movement.gd unchanged (0 lines); kills never decreases. GUT 50/50 green. New defect (empty-mag guard removed, bare empty mag fires to -1) caught, see verify/red/match-invariants.txt. Honest gap: the timer clamp itself is unobservable from outside _process (HUD shows 0:00 either way; _end_match refills on the same tick) — the check proves the timer never goes below 0 as observed; and the empty-mag test was strengthened in 72bd45f because the auto-reload masked a missing guard.	holds
+2026-12-04T01:21:51Z	match-liveness	sync	72bd45f	988dcf771a19d36d	Read b140d5b..HEAD: warm-up is now a frame budget (LOADING->MENU still reachable); PAUSED freezes the timer but the state is PAUSED, not PLAYING, so 'from PLAYING the match eventually ends' still holds (resume returns to PLAYING, proven by the pause-spam test); bot revive and one-tap PLAY unchanged. GUT 50/50 green. New defect (respawn never fires) caught, see verify/red/match-liveness.txt.	holds

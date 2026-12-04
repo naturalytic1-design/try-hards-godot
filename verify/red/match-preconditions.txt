@@ -1,4 +1,17 @@
 FAIL match-preconditions: seeded defect, check caught it (see GUT output below)
-[1m23/24 passed.
-[31m    [Failed]:  [0man empty mag cannot fire
+Seeded defect: throw_grenade no longer refuses an empty grenade count, so grenades go negative
+[31m    [Failed]:  [0m[-1] expected to equal [0]:  still zero grenades — never negative
+      at line 165
+[31m    [Failed]:  [0m[6] expected to equal [5]:  no grenade node spawned
+      at line 166
+* test_play_spam_starts_one_match
+--
+[31m    [Failed]:  [0m[-1] expected to equal [0]:  still zero grenades — never negative
+          at line 165
+[31m    [Failed]:  [0m[6] expected to equal [5]:  no grenade node spawned
+          at line 166
+
+Tests                50
+Passing Tests        49
+Failing Tests         1
 [31m---- 1 failing tests ----
