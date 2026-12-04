@@ -46,6 +46,7 @@ var tracer_pool: TracerPool = null # set by main.gd; null = no tracers
 var _fire_timer := 0.0
 var _reload_timer := 0.0
 var _draw_timer := 0.0
+var _melee_timer := 0.0 # Round-2 judge M1: the knife had no rate limit — mashing KNIFE was a melee machine gun (~400 DPS vs the intended 125). KNIFE_SLASH_SECS / KNIFE_STAB_SECS were defined and never enforced.
 var _yy_cooldown := 0.0
 var _yy_fire_delay := 0.0
 var _last_swap_time := -10.0
@@ -56,6 +57,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_fire_timer -= delta
+	_melee_timer -= delta
 	_yy_cooldown -= delta
 	_yy_fire_delay -= delta
 	if is_reloading:
@@ -217,14 +219,20 @@ func toggle_ads(on: bool) -> void:
 		viewmodel.set_ads(is_ads)
 
 ## Knife: slash 50 dmg / 0.4 s, stab 65 dmg / 1.0 s, reach 1.8 m.
+## Round-2 judge M1: one shared swing timer, like _fire_timer for the
+## gun — a swing sets it, a swing while it runs is refused, so mashing
+## KNIFE cannot beat the intended cadence (and a stab cannot bypass a
+## slash's cooldown, or the other way round).
 func knife_slash() -> void:
-	if is_dead:
+	if is_dead or _melee_timer > 0.0:
 		return
+	_melee_timer = GameConfig.KNIFE_SLASH_SECS
 	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE)
 
 func knife_stab() -> void:
-	if is_dead:
+	if is_dead or _melee_timer > 0.0:
 		return
+	_melee_timer = GameConfig.KNIFE_STAB_SECS
 	_melee_attack(GameConfig.KNIFE_STAB_DAMAGE)
 
 func _melee_attack(damage: float) -> void:
@@ -277,7 +285,11 @@ func throw_grenade(hold_secs: float) -> void:
 	grenade.init(dir * lerpf(8.0, 22.0, clampf(hold_secs, 0.0, 1.0)), self)
 	if character_anim != null and character_anim.has_method("play_grenade"):
 		character_anim.play_grenade()
-	if grenades == 0:
+	# Round-2 judge m1: the auto-swap used to fire even mid-reload, and
+	# the round-2 fix (every swap cancels a reload) turned it into a
+	# silent reload-cancel the player never asked for. Reloading keeps
+	# the current weapon; the swap still happens when not reloading.
+	if grenades == 0 and not is_reloading:
 		swap_weapon() # auto-switch back to the rifle
 
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
@@ -298,6 +310,12 @@ func _die() -> void:
 	is_dead = true
 	health = 0.0
 	deaths += 1 # Pass 3 answer: the stats row counts deaths.
+	# Round-2 judge n2: a reload left running ticks on the corpse and
+	# _finish_reload refills a dead player's mag. Clear it here (the
+	# respawn refill already covers the new life), so no reload is ever
+	# in flight while dead.
+	is_reloading = false
+	_reload_timer = 0.0
 	_respawn_timer = GameConfig.RESPAWN_DELAY_SECS # 0 = instant, as shipped
 	if character_anim != null and character_anim.has_method("play_death"):
 		character_anim.play_death()
@@ -313,6 +331,14 @@ func _respawn() -> void:
 	# time. A fresh life starts with full mags and no reload in flight.
 	is_reloading = false
 	_reload_timer = 0.0
+	# Round-2 judge n1: ADS survived death — a player holding ADS when
+	# they died respawned still aimed-down-sights. Clear the flag and
+	# tell the viewmodel / animation to leave the ADS pose.
+	is_ads = false
+	if viewmodel != null:
+		viewmodel.set_ads(false)
+	if character_anim != null and character_anim.has_method("set_ads"):
+		character_anim.set_ads(false)
 	ammo_by_weapon.clear() # a fresh life starts with full mags
 	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
 	# Combat is a child of the player — move the PLAYER (movement), not

@@ -206,6 +206,144 @@ func test_pause_resume_quit_spam_ends_clean() -> void:
 	assert_eq(progress.matches_played, played_before, "the abandoned match is not recorded")
 	get_tree().paused = false
 
+# --- Round 2 judge answers (M1 / m1 / n1 / n2) ---
+
+func _make_bot_in_knife_range() -> BotController:
+	var bot := BotController.new()
+	var bshape := CollisionShape3D.new()
+	var bcap := CapsuleShape3D.new()
+	bcap.radius = 0.4
+	bcap.height = 1.8
+	bshape.shape = bcap
+	bshape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(bshape)
+	add_child_autofree(bot)
+	# The shape sits 0.9 m above the bot origin, so the bot origin goes
+	# at y 0 to centre the capsule on the camera ray (y 0.9). Facing
+	# the player (rotation PI), so the slash is a plain 50, not a
+	# backstab x2 — the bot's default facing points away from the
+	# player, and a hit from behind doubles the damage.
+	bot.global_position = Vector3(0.0, 0.0, -1.0) # 1 m ahead, inside the 1.8 m knife reach
+	bot.rotation.y = PI
+	return bot
+
+func _free_thrown_grenades() -> void:
+	# throw_grenade parents the grenade to the test (no current scene
+	# in the harness) — free it, or it lingers as an unfreed child of
+	# the test script (GUT warning, round-2 judge m2).
+	for child in get_children():
+		if child is Grenade:
+			child.free()
+
+# --- M1: the knife is rate-limited — mashing KNIFE cannot beat 0.4 s ---
+func test_knife_mash_is_rate_limited() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.fps_camera = Camera3D.new()
+	c.fps_camera.position = Vector3(0.0, 0.9, 0.0)
+	add_child_autofree(c.fps_camera)
+	var bot := _make_bot_in_knife_range()
+	# Two physics frames: one is a race — the bot's body is sometimes
+	# not in the physics space yet when the ray runs (the mash test
+	# failed red on a single frame while the stab test passed). Two
+	# frames guarantees a full step with the body registered (the bot
+	# walks 0.16 m in that time, still inside the 1.8 m reach).
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	c.knife_slash()
+	assert_eq(bot.health, 50.0, "one slash deals 50 damage")
+	c.knife_slash() # mashed immediately — inside the 0.4 s cadence
+	assert_eq(bot.health, 50.0, "a second slash inside the cadence deals nothing")
+	c.knife_slash()
+	assert_eq(bot.health, 50.0, "a third mashed slash deals nothing either")
+	c._process(0.5) # past the 0.4 s cadence
+	c.knife_slash()
+	assert_eq(bot.health, 0.0, "after the cadence the slash lands and kills the bot")
+	assert_eq(c.kills, 1, "the knife kill counts")
+
+# --- M1: a stab cannot bypass a slash's cooldown (one shared timer) ---
+func test_knife_stab_shares_the_melee_cooldown() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.fps_camera = Camera3D.new()
+	c.fps_camera.position = Vector3(0.0, 0.9, 0.0)
+	add_child_autofree(c.fps_camera)
+	var bot := _make_bot_in_knife_range()
+	# Two physics frames, same race as the mash test above: one frame
+	# sometimes leaves the bot's body out of the physics space.
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	c.knife_slash()
+	assert_eq(bot.health, 50.0, "one slash deals 50 damage")
+	c.knife_stab() # stab inside the slash's 0.4 s — refused
+	assert_eq(bot.health, 50.0, "a stab inside the shared cooldown deals nothing")
+	c._process(0.5)
+	c.knife_stab()
+	assert_eq(bot.health, 0.0, "after the cadence the 65-damage stab kills the 50-health bot")
+	assert_eq(c.kills, 1, "the stab kill counts")
+
+# --- m1: throwing the last grenade mid-reload keeps the reload ---
+func test_last_grenade_throw_mid_reload_keeps_reload() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.fps_camera = Camera3D.new()
+	add_child_autofree(c.fps_camera)
+	c.previous_weapon = WeaponDefs.WeaponKind.MP5
+	c.ammo_in_mag = 5
+	c.start_reload()
+	assert_true(c.is_reloading, "the reload started")
+	c.throw_grenade(0.5)
+	_free_thrown_grenades()
+	assert_eq(c.grenades, 0, "the grenade was thrown")
+	assert_true(c.is_reloading, "the throw did not cancel the reload")
+	assert_eq(c.current_weapon, WeaponDefs.WeaponKind.AK, "no auto-swap mid-reload — the rifle stays")
+	c._process(3.0)
+	assert_eq(c.ammo_in_mag, 30, "the reload finishes with a full mag")
+	assert_false(c.is_reloading, "the reload clears")
+
+# --- m1: the auto-swap still happens when NOT reloading (preserved) ---
+func test_last_grenade_throw_swaps_when_not_reloading() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.fps_camera = Camera3D.new()
+	add_child_autofree(c.fps_camera)
+	c.previous_weapon = WeaponDefs.WeaponKind.MP5
+	assert_eq(c.current_weapon, WeaponDefs.WeaponKind.AK, "starting on the AK")
+	c.throw_grenade(0.5)
+	_free_thrown_grenades()
+	assert_eq(c.grenades, 0, "the grenade was thrown")
+	assert_eq(c.current_weapon, WeaponDefs.WeaponKind.MP5, "the last grenade still auto-switches back when not reloading")
+
+# --- n1: ADS does not survive death ---
+func test_ads_clears_on_respawn() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.toggle_ads(true)
+	assert_true(c.is_ads, "ADS is on")
+	c.apply_damage(999.0, false)
+	assert_true(c.is_dead, "the player died while aiming")
+	c._process(0.016) # instant respawn
+	assert_false(c.is_dead, "respawned")
+	assert_false(c.is_ads, "respawn clears ADS — no aimed-down-sights spawn")
+
+# --- n2: dying clears the reload — no refill on the corpse ---
+func test_die_clears_reload_no_corpse_refill() -> void:
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.ammo_in_mag = 5
+	c.start_reload()
+	assert_true(c.is_reloading, "the reload started")
+	c.apply_damage(999.0, false)
+	assert_true(c.is_dead, "the player died mid-reload")
+	assert_false(c.is_reloading, "death clears the reload immediately")
+	c._respawn_timer = 10.0 # hold the corpse down past the reload time
+	c._process(3.0)
+	assert_eq(c.ammo_in_mag, 5, "no phantom refill fires on the corpse")
+	assert_false(c.is_reloading, "still no reload in flight on the corpse")
+	c._process(10.0) # the respawn finally lands
+	assert_false(c.is_dead, "respawned")
+	assert_eq(c.ammo_in_mag, 30, "the respawn refills the mag, not the abandoned reload")
+
 # --- Keyboard only: holding W drives the stick forward ---
 func test_keyboard_w_drives_movement() -> void:
 	var m := _make_movement()

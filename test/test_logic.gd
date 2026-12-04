@@ -532,6 +532,14 @@ func test_nades_button_shows_count_and_dims_when_spent() -> void:
 	# Throw it the way the button does (hold + release).
 	ui._grenade_hold_start = 0.0
 	ui._on_grenade_up()
+	# The throw parents the grenade to the test (no current scene in
+	# the harness) — free it here, or it lingers as an unfreed child
+	# of the test script (GUT warning) and its fuse ticks through
+	# later tests. The throw itself is what this test checks, not the
+	# grenade node.
+	for child in get_children():
+		if child is Grenade:
+			child.free()
 	assert_eq(c.grenades, 0, "the throw spends the one grenade")
 	assert_eq(ui._nades_button.text, "NADES\nx0", "the button shows x0 after the throw")
 	assert_almost_eq(ui._nades_button.modulate.a, 0.4, 0.01, "the button dims when spent")
