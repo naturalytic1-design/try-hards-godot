@@ -603,3 +603,60 @@ func test_mantle_clip_resolves_from_extra_library() -> void:
 	assert_true(alive.has_node("MantleShot"), "the Mantle OneShot is in the BlendTree")
 	# Firing it does not error (the request is consumed on the next frame).
 	anim.play_mantle(false)
+
+# --- Round-6 F7: a dummy hit shows the hitmarker, no damage, no score ---
+func test_dummy_hit_shows_hitmarker_no_damage_no_score() -> void:
+	var builder := ArenaBuilder.new()
+	add_child_autofree(builder)
+	var root := Node3D.new()
+	add_child_autofree(root)
+	var dummy: Node = builder._add_dummy(root, Vector3(30.0, 0.0, 0.0))
+	assert_true(dummy.is_in_group("dummy"), "a built dummy is in group dummy")
+	assert_not_null(dummy.get_node_or_null("TargetDisc"), "the dummy has a named red target disc")
+	var m := _make_movement()
+	var c := _make_combat(m)
+	var seen: Array = []
+	c.hit_confirmed.connect(func(dmg: float, head: bool, killed: bool) -> void: seen.append([dmg, head, killed]))
+	c._register_dummy_hit(dummy)
+	assert_eq(c.hits, 1, "a dummy hit counts toward accuracy")
+	assert_eq(c.kills, 0, "a dummy hit gives no score")
+	assert_eq(seen.size(), 1, "the hitmarker signal fired once")
+	assert_eq(seen[0][0], 0.0, "a dummy hit deals 0 damage")
+	assert_false(seen[0][2], "a dummy hit is never a kill")
+
+# --- Round-6 F2: bots hold behind the keep until the player advances ---
+func test_bots_hold_until_player_advances() -> void:
+	var floor_body := StaticBody3D.new()
+	var floor_shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(200.0, 1.0, 200.0)
+	floor_shape.shape = box
+	floor_shape.position = Vector3(0.0, -0.5, 0.0)
+	floor_body.add_child(floor_shape)
+	add_child_autofree(floor_body)
+	var bot := BotController.new()
+	var bshape := CollisionShape3D.new()
+	var bcap := CapsuleShape3D.new()
+	bcap.radius = 0.4
+	bcap.height = 1.8
+	bshape.shape = bcap
+	bshape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(bshape)
+	add_child_autofree(bot)
+	bot.init_bot(BotController.BotPattern.WALK, Vector3(0.0, 0.9, 2.0), 180.0)
+	var player := Node3D.new()
+	player.position = Vector3(0.0, 0.0, 27.0)
+	add_child_autofree(player)
+	bot.target_player = player
+	var start: Vector3 = bot.global_position
+	for i in range(60):
+		bot._physics_process(1.0 / 60.0)
+	# XZ only: a direct _physics_process call sinks the bot ~0.5 m
+	# vertically before the floor registers — the hold is about
+	# patrol (horizontal), not settling.
+	var moved_xz: float = Vector2(bot.global_position.x, bot.global_position.z).distance_to(Vector2(start.x, start.z))
+	assert_true(moved_xz < 0.2, "a held bot does not patrol while the player is south of z = 20")
+	player.position = Vector3(0.0, 0.0, 19.0)
+	for i in range(60):
+		bot._physics_process(1.0 / 60.0)
+	assert_true(bot.global_position.distance_to(start) > 1.0, "once the player crosses z = 20 the bot patrols")

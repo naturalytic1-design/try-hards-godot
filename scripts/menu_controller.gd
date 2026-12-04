@@ -37,9 +37,14 @@ const CHARACTER_FILES: Array[String] = [
 	"character-ads-diagonals.glb",
 ]
 
-const COL_BG := Color(0.04, 0.04, 0.04, 0.35) # Menu background: dark
-# but translucent enough that the arena reads through it. Was 0.65
-# (Pass 1) — at 0.65 the south-spawn backdrop was a near-black void
+const COL_BG := Color(0.04, 0.04, 0.04, 0.20) # Menu background: dark
+# translucent overlay so the arena shows through but the text stays
+# readable. Round-6 F4: 0.35 -> 0.20 — the keep still read as a
+# near-black silhouette at 0.35 even after the stone was brightened,
+# because the overlay dimmed the whole backdrop. At 0.20 the keep,
+# crates and dummies read through; the white title and orange PLAY
+# still hold contrast (both are full-strength).
+# History: was 0.65 (Pass 1) — at 0.65 the south-spawn backdrop was a near-black void
 # and the keep barely showed (round-2 F2). At 0.45 the keep, crates
 # and ground read clearly behind the menu while the white title and
 # solid buttons stay readable. Round-5 F5: 0.45 -> 0.35, so more of

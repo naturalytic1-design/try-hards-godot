@@ -397,18 +397,19 @@ func _build_gun() -> void:
 	_gun_root.position = HIP_POS
 	add_child(_gun_root)
 	var metal := StandardMaterial3D.new()
-	# Gunmetal, light enough to read against the dark ground (round-2
-	# F3: the 0.32/0.34/0.38 metal still rendered as a near-black slab —
-	# metallic reflects the dark environment, so high metallic + dark
-	# albedo goes black in shadow). Metallic is LOW now (diffuse light
-	# dominates, not dark reflections) and a small emission lifts the
-	# shadowed faces so the receiver never goes black.
-	metal.albedo_color = Color(0.55, 0.58, 0.64)
+	# Gunmetal, dark enough to read against the pale ground and sky
+	# (round-6 F3: the 0.55 metal rendered as a pale slab that washed
+	# out against both — the gun is the object the player stares at
+	# for the whole match). Round-2's 0.32 went near-black in shadow
+	# because metallic was high; metallic is LOW now (0.25) and a
+	# small emission lifts the shadowed faces, so this dark value
+	# reads as gunmetal, not a black slab.
+	metal.albedo_color = Color(0.28, 0.30, 0.34)
 	metal.roughness = 0.5
 	metal.metallic = 0.25
 	metal.metallic_specular = 0.5
 	metal.emission_enabled = true
-	metal.emission = Color(0.14, 0.15, 0.17)
+	metal.emission = Color(0.09, 0.10, 0.11)
 	var polymer := StandardMaterial3D.new()
 	polymer.albedo_color = Color(0.38, 0.40, 0.44)
 	polymer.roughness = 0.9
@@ -509,7 +510,10 @@ func _build_gun() -> void:
 	grip.rotation.x = 0.35
 	grip.name = "Grip"
 	_gun_root.add_child(grip)
-	_magazine = _box(Vector3(0.045, 0.17, 0.08), Vector3(0.0, -0.11, -0.05), polymer)
+	# Round-6 F3: the magazine is dark polymer now, not mid-grey — a
+	# clear dark slab under the receiver, so the mag silhouette reads
+	# as a separate piece instead of blending into the receiver.
+	_magazine = _box(Vector3(0.045, 0.17, 0.08), Vector3(0.0, -0.11, -0.05), dark_polymer)
 	_magazine.name = "Magazine"
 	_magazine.rotation.x = 0.12
 	_gun_root.add_child(_magazine)

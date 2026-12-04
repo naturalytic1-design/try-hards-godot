@@ -3,11 +3,22 @@ class_name BotSpawner
 extends Node3D
 
 const BOTS := [
-	[Vector3(0.0, 0.9, 16.0), 180.0, BotController.BotPattern.WALK],
+	[Vector3(0.0, 0.9, 2.0), 180.0, BotController.BotPattern.WALK],
 	[Vector3(-15.0, 0.9, -12.0), 90.0, BotController.BotPattern.STRAFE],
 	[Vector3(15.0, 0.9, -12.0), -90.0, BotController.BotPattern.RUN],
-	[Vector3(-2.0, 0.9, 15.0), 180.0, BotController.BotPattern.CROUCH],
+	[Vector3(-1.0, 0.9, -2.0), 180.0, BotController.BotPattern.CROUCH],
 ]
+# Round-6 F2: the two near bots now ALSO start behind the keep (WALK
+# was at z 16, CROUCH at z 15 — both in open line of sight from the
+# south spawn, and both patrolled into it: the round-6 demo farmed 13
+# kills without moving). All four bots start north of the keep / on
+# the far side, and they HOLD there until the player crosses z = 20
+# (BotController._holding) — standing still now sees an empty
+# courtyard and scores near 0, and the demo walks forward to release
+# them (main.gd). The full fix — bots that advance/retreat so
+# standing still loses the angle — is still the hunting-bot AI
+# (deferred nextAsk, Depth 2); this is the hold that makes standing
+# still lose right now.
 # Round-5 F4: STRAFE and RUN were at (±12, z 21-22) — wide, but still
 # in open line of sight from the spawn, so the player could farm all
 # four by turning in place (the 30 s demo killed 14 without moving).

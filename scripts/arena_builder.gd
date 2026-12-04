@@ -73,11 +73,15 @@ func build() -> void:
 	_add_box(root, "WallE", Vector3(37.0, 2.0, 0.0), Vector3(2.0, 4.0, 76.0), Color(0.5, 0.5, 0.5), true)
 
 	# Ruined keep in the middle: broken walls + 2.6 m platform + ramp.
-	_add_box(root, "KeepWallN", Vector3(0.0, 1.5, -6.0), Vector3(12.0, 3.0, 1.0), Color(0.55, 0.5, 0.45), true)
-	_add_box(root, "KeepWallS", Vector3(0.0, 1.5, 6.0), Vector3(12.0, 3.0, 1.0), Color(0.55, 0.5, 0.45), true)
-	_add_box(root, "KeepWallW", Vector3(-6.0, 1.5, 0.0), Vector3(1.0, 3.0, 11.0), Color(0.55, 0.5, 0.45), true)
-	_add_box(root, "Platform", Vector3(0.0, 1.3, 0.0), Vector3(6.0, 2.6, 6.0), Color(0.6, 0.55, 0.5), true)
-	var ramp := _add_box(root, "Ramp", Vector3(0.0, 0.65, 9.0), Vector3(4.0, 0.3, 6.0), Color(0.6, 0.55, 0.5), true)
+	# Round-6 F4: the stone was (0.55, 0.5, 0.45) and rendered as a
+	# near-black silhouette against the sky on the menu — the first
+	# screen did not sell the courtyard. Brighter warm stone now so
+	# the keep reads as stone, not shadow.
+	_add_box(root, "KeepWallN", Vector3(0.0, 1.5, -6.0), Vector3(12.0, 3.0, 1.0), Color(0.72, 0.66, 0.58), true)
+	_add_box(root, "KeepWallS", Vector3(0.0, 1.5, 6.0), Vector3(12.0, 3.0, 1.0), Color(0.72, 0.66, 0.58), true)
+	_add_box(root, "KeepWallW", Vector3(-6.0, 1.5, 0.0), Vector3(1.0, 3.0, 11.0), Color(0.72, 0.66, 0.58), true)
+	_add_box(root, "Platform", Vector3(0.0, 1.3, 0.0), Vector3(6.0, 2.6, 6.0), Color(0.75, 0.70, 0.62), true)
+	var ramp := _add_box(root, "Ramp", Vector3(0.0, 0.65, 9.0), Vector3(4.0, 0.3, 6.0), Color(0.75, 0.70, 0.62), true)
 	ramp.rotation = Vector3(deg_to_rad(-24.0), 0.0, 0.0) # ramp toward the middle
 	# Ruined parapet (Pass 2 answer, major 2): broken segments on the
 	# keep's north and south walls, so the top edge is not one clean
@@ -85,8 +89,8 @@ func build() -> void:
 	# as standing on the wall. (Verified: all 4 bots are on the
 	# ground, TICK log — it was perspective, not a bot on the wall.)
 	for px in [-4.0, 0.0, 4.0]:
-		_add_box(root, "ParapetN%d" % int(px), Vector3(px, 3.25, -6.0), Vector3(2.0, 0.5, 1.0), Color(0.55, 0.5, 0.45), true)
-		_add_box(root, "ParapetS%d" % int(px), Vector3(px, 3.25, 6.0), Vector3(2.0, 0.5, 1.0), Color(0.55, 0.5, 0.45), true)
+		_add_box(root, "ParapetN%d" % int(px), Vector3(px, 3.25, -6.0), Vector3(2.0, 0.5, 1.0), Color(0.72, 0.66, 0.58), true)
+		_add_box(root, "ParapetS%d" % int(px), Vector3(px, 3.25, 6.0), Vector3(2.0, 0.5, 1.0), Color(0.72, 0.66, 0.58), true)
 	_add_clouds(root)
 
 	# Mantle targets: barrels 1.05 m, crates 1.1–1.5 m, tipped pillars 1.2 m.
@@ -301,10 +305,13 @@ func _add_dummy(root: Node3D, pos: Vector3) -> StaticBody3D:
 	# Round-5 F12: the pale cream (0.8, 0.75, 0.6) read as white chess
 	# pawns at a glance. Now olive drab with a red target disc on the
 	# chest (facing west, toward the player) — a practice target, not
-	# a pawn. The bots are the shootable ones; dummies are visual
-	# targets only (no damage handler yet).
+	# a pawn. Round-6 F7: dummies are in group "dummy" and a hitscan
+	# hit on one shows the hitmarker + pulses the disc (see
+	# player_combat._register_dummy_hit) — they take no damage and
+	# give no score, but shooting one is no longer silent.
 	var body := StaticBody3D.new()
 	body.name = "Dummy_%d" % int(pos.z)
+	body.add_to_group("dummy")
 	body.position = pos
 	root.add_child(body)
 	var torso := MeshInstance3D.new()
@@ -334,6 +341,7 @@ func _add_dummy(root: Node3D, pos: Vector3) -> StaticBody3D:
 	disc.rotation.z = PI / 2.0
 	disc.position = Vector3(-0.36, 1.0, 0.0)
 	disc.material_override = _material_for(Color(0.85, 0.15, 0.10))
+	disc.name = "TargetDisc" # Round-6 F7: the hit handler pulses this node by name.
 	body.add_child(disc)
 	var shape := CollisionShape3D.new()
 	var cap_shape := CapsuleShape3D.new()

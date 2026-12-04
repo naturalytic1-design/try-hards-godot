@@ -33,7 +33,7 @@ export GODOT=~/workspace/tools/godot/Godot_v4.7.2-stable_linux.x86_64
 export ANDROID_HOME=~/workspace/tools/android-sdk
 export JAVA_HOME=~/workspace/tools/jdk17/jdk-17.0.21.1+2
 
-# 1. Tests (GUT, headless) — 28 tests, all 6 Properties from .100x/project.md.
+# 1. Tests (GUT, headless) — 53 tests, 249 asserts, all 6 Properties from .100x/project.md.
 $GODOT --headless -d -s addons/gut/gut_cmdln.gd -gdir=res://test \
   -gjunit_xml_file=res://test/junit.xml -gexit
 
@@ -79,7 +79,7 @@ bash tools/verify_apk.sh ./out/try-hards.apk
   clips (ads_idle/ads_walk) run as a second BlendSpace1D behind a
   Blend2. Still unwired: ads_strafe + weapon/tac_sprint (2D branch /
   unmeasured ground speed — next asks).
-- `test/` — GUT logic tests (28 tests, all 6 Properties).
+- `test/` — GUT logic tests (53 tests, 249 asserts, all 6 Properties).
 - `tools/` — `measure_clip_speeds.py` (clip ground speeds),
   `merge_animations.gd`, `verify_extra_library.gd`, `verify_apk.sh`.
 - `docs/` — `clip-speeds.md`, `clip-inventory.md`.

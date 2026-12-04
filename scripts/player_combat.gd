@@ -144,6 +144,23 @@ func _fire_hitscan(def: Dictionary) -> void:
 		if killed:
 			_on_kill()
 		hit_confirmed.emit(dmg, head, killed)
+	elif collider is Node and (collider as Node).is_in_group("dummy"):
+		# Round-6 F7: a practice dummy is not damageable, but a hit
+		# on one is still a hit — hitmarker, no damage, no score.
+		_register_dummy_hit(collider as Node)
+
+## Round-6 F7: a dummy hit shows the hitmarker (0 damage, never a
+## kill) and pulses the red target disc, so shooting a practice
+## target is not silent. Counts toward accuracy (hits) — the player
+## hit what they aimed at — but never toward score.
+func _register_dummy_hit(dummy: Node) -> void:
+	hits += 1
+	hit_confirmed.emit(0.0, false, false)
+	var disc: Node3D = dummy.get_node_or_null("TargetDisc") as Node3D
+	if disc != null:
+		var tw: Tween = disc.create_tween()
+		tw.tween_property(disc, "scale", Vector3(1.4, 1.4, 1.4), 0.06)
+		tw.tween_property(disc, "scale", Vector3.ONE, 0.12)
 
 ## Grenade kills count (Review F9): the thrower's combat is passed
 ## in init, and a kill is reported back to it (_on_kill + the

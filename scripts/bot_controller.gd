@@ -40,6 +40,16 @@ var character_anim: Node # CharacterAnimation driver for this bot's rig
 var _strafe_timer := 0.0
 var _strafe_dir := 1
 var _forward := Vector3.FORWARD
+# Round-6 F2: the hold. Bots start behind the keep / on the far side
+# and do NOT patrol until the player has advanced past z = 20 (about
+# 7 m from the south spawn). While holding they stand still — no
+# walking into a stationary player's line of fire — but they still
+# return fire when the player is visible (the raycast handles cover,
+# so a bot behind the keep cannot hit through it). No target_player
+# (e.g. a GUT test bot) means no hold: patrol normally, as before.
+# The hold latches off the first frame the player crosses the line.
+var _holding := true
+const HOLD_RELEASE_Z := 20.0
 var _down_timer := 0.0
 var _stuck_timer := 0.0
 var _stuck_last_pos := Vector3.ZERO
@@ -67,17 +77,27 @@ func _physics_process(delta: float) -> void:
 		# Down for 3 s, then revive (handled by timer in _process).
 		velocity = Vector3.ZERO
 		return
+	# Round-6 F2 hold release: the player crossing z = 20 releases
+	# the hold for good (latched — walking back south does not re-hold).
+	if _holding and target_player != null and target_player.global_position.z < HOLD_RELEASE_Z:
+		_holding = false
 	var move := Vector3.ZERO
-	match pattern:
-		BotPattern.WALK, BotPattern.RUN, BotPattern.CROUCH:
-			move = _forward * bot_speed
-		BotPattern.STRAFE:
-			# Oscillate left/right while facing forward (strafe 4).
-			_strafe_timer += delta
-			if _strafe_timer > 2.0:
-				_strafe_timer = 0.0
-				_strafe_dir *= -1
-			move = transform.basis.x * (4.0 * _strafe_dir)
+	if _holding and target_player != null:
+		# Holding: stand still (move stays ZERO). Return fire and the
+		# animation drive below still run, so the bot idles visibly
+		# and shoots back when the player is in the open.
+		pass
+	else:
+		match pattern:
+			BotPattern.WALK, BotPattern.RUN, BotPattern.CROUCH:
+				move = _forward * bot_speed
+			BotPattern.STRAFE:
+				# Oscillate left/right while facing forward (strafe 4).
+				_strafe_timer += delta
+				if _strafe_timer > 2.0:
+					_strafe_timer = 0.0
+					_strafe_dir *= -1
+				move = transform.basis.x * (4.0 * _strafe_dir)
 	move.y = -0.5 # ground snap
 	velocity = move
 	move_and_slide()
