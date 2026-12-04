@@ -174,8 +174,11 @@ func _finish_reload() -> void:
 	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
 
 ## Weapon swap. Single tap = normal swap. Rapid double-tap within 200 ms,
-## before the draw animation ends = YY: cancels reload, loses reload
-## progress, 0.5 s cooldown, 0.25 s fire delay. NO separate YY button.
+## before the draw animation ends = YY: 0.5 s cooldown, 0.25 s fire delay.
+## ANY swap cancels a reload in flight and loses the progress (round-2
+## break-it: the old code only cancelled on YY, so a plain swap mid-reload
+## left the timer running and _finish_reload refilled whatever weapon was
+## current when it expired — a free full mag on a weapon never reloaded).
 func swap_weapon() -> void:
 	if is_dead:
 		return
@@ -183,10 +186,11 @@ func swap_weapon() -> void:
 	var yy: bool = (now - _last_swap_time) * 1000.0 <= GameConfig.YY_WINDOW_MS \
 		and _draw_timer > 0.0 and _yy_cooldown <= 0.0
 	_last_swap_time = now
+	is_reloading = false # a swap ends the reload for the old weapon
+	_reload_timer = 0.0
 	if yy:
 		_yy_cooldown = GameConfig.YY_COOLDOWN_SECS
 		_yy_fire_delay = GameConfig.YY_FIRE_DELAY_SECS
-		is_reloading = false # YY cancels reload but loses the progress
 		if character_anim != null and character_anim.has_method("play_swap"):
 			character_anim.play_swap()
 	var tmp: int = current_weapon
@@ -304,6 +308,11 @@ func _respawn() -> void:
 	health = GameConfig.MAX_HEALTH
 	grenades = 1
 	grenades_changed.emit(grenades)
+	# Round-2 break-it: dying mid-reload left is_reloading true, so
+	# the abandoned timer fired later and refilled the mag a second
+	# time. A fresh life starts with full mags and no reload in flight.
+	is_reloading = false
+	_reload_timer = 0.0
 	ammo_by_weapon.clear() # a fresh life starts with full mags
 	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
 	# Combat is a child of the player — move the PLAYER (movement), not
