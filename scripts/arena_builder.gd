@@ -81,8 +81,13 @@ func build() -> void:
 	_add_box(root, "KeepWallS", Vector3(0.0, 1.5, 6.0), Vector3(12.0, 3.0, 1.0), Color(0.72, 0.66, 0.58), true)
 	_add_box(root, "KeepWallW", Vector3(-6.0, 1.5, 0.0), Vector3(1.0, 3.0, 11.0), Color(0.72, 0.66, 0.58), true)
 	_add_box(root, "Platform", Vector3(0.0, 1.3, 0.0), Vector3(6.0, 2.6, 6.0), Color(0.75, 0.70, 0.62), true)
-	var ramp := _add_box(root, "Ramp", Vector3(0.0, 0.65, 9.0), Vector3(4.0, 0.3, 6.0), Color(0.75, 0.70, 0.62), true)
-	ramp.rotation = Vector3(deg_to_rad(-24.0), 0.0, 0.0) # ramp toward the middle
+	# No ramp here any more (phone test, 2026-12-04): the ramp slab was
+	# built BACKWARDS (rotation -24 deg put its high end at the south,
+	# z = 12) so it stood as a 1.9 m wall across the centre lane — the
+	# player walked north from spawn, wedged at z = 12.02 and the view
+	# juddered against it. The keep's south wall blocks the platform
+	# anyway, so a ramp leads nowhere useful; the courtyard stays flat
+	# and walkable. A proper keep entrance is a follow-up, not a slab.
 	# Ruined parapet (Pass 2 answer, major 2): broken segments on the
 	# keep's north and south walls, so the top edge is not one clean
 	# horizontal line — a ground bot's head crossing it no longer reads

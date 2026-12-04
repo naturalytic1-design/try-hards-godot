@@ -660,3 +660,25 @@ func test_bots_hold_until_player_advances() -> void:
 	for i in range(60):
 		bot._physics_process(1.0 / 60.0)
 	assert_true(bot.global_position.distance_to(start) > 1.0, "once the player crosses z = 20 the bot patrols")
+
+# --- Phone test, 2026-12-04: the player walks north past the old ramp foot ---
+# The shipped ramp was built backwards (high end at the south, z = 12),
+# so walking straight north from spawn wedged the player at z = 12.02
+# and the view juddered against the slab. The ramp is gone; the centre
+# lane from spawn to the keep wall must be walkable. This test drives
+# the real arena + player north and asserts he gets past z = 10.
+func test_player_walks_past_ramp_foot_to_keep() -> void:
+	var builder := ArenaBuilder.new()
+	add_child_autofree(builder)
+	builder.build()
+	var m := _make_movement()
+	m.global_position = Vector3(0.0, 1.2, 27.0)
+	await get_tree().physics_frame # register the bodies before move_and_slide
+	m.move_input = Vector2(0.0, 1.0) # full stick forward, straight north
+	var min_z := 27.0
+	for i in range(600): # 10 s at 60 Hz; 27 m at 4.8 m/s takes ~4.5 s
+		m._physics_process(1.0 / 60.0)
+		min_z = minf(min_z, m.global_position.z)
+	assert_true(min_z < 10.0, "the player walks past the old ramp foot (z = 12) — reached z = %.2f" % min_z)
+	assert_true(m.global_position.z < 10.0, "the player ends north of the old wedge, at the keep wall (z = %.2f)" % m.global_position.z)
+	assert_true(m.global_position.y > -1.0, "the player never falls through the floor (y = %.2f)" % m.global_position.y)
