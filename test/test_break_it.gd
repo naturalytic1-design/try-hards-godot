@@ -49,10 +49,7 @@ func _make_menu() -> MenuController:
 	menu.setup(spawner, touch)
 	add_child_autofree(menu)
 	menu.progress = TryHardsProgress.new()
-	# Drive LOADING -> MENU (the warm-up frame budget).
-	menu._deadline_set = true
-	menu._preload_frames_left = 0
-	menu._process(0.016)
+	# Rebuild 3: the menu opens straight onto MENU — no warm-up to drive.
 	return menu
 
 # --- Reload halfway: swap mid-reload must NOT refill the new weapon ---

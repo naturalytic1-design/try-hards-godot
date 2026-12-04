@@ -353,17 +353,9 @@ func test_match_initial_state_in_range() -> void:
 	var menu := MenuController.new()
 	menu.setup(spawner, null)
 	add_child_autofree(menu)
-	assert_eq(menu.state, MenuController.GameState.LOADING, "a fresh menu is LOADING (warming the rig)")
+	assert_eq(menu.state, MenuController.GameState.MENU, "a fresh menu is MENU — rebuild 3 loads nothing up front, no LOADING state")
 	assert_eq(menu.match_time_left, GameConfig.MATCH_LENGTH_SECS, "the timer starts at the match length")
 	assert_true(menu.match_time_left >= 0.0 and menu.match_time_left <= GameConfig.MATCH_LENGTH_SECS, "the timer starts inside [0, match_length]")
-	# Drive the warm-up to its deadline (the deadline is a frame
-	# budget, so the test exhausts it) — the menu must reach MENU.
-	# The budget is set on the first LOADING frame (Review F4), so
-	# the test marks it set first, or the frame would refill it.
-	menu._deadline_set = true
-	menu._preload_frames_left = 0
-	menu._process(0.016)
-	assert_eq(menu.state, MenuController.GameState.MENU, "after the warm-up the menu is in MENU")
 	var m := _make_movement()
 	var c := _make_combat(m)
 	assert_eq(c.health, GameConfig.MAX_HEALTH, "health starts at max")
@@ -372,6 +364,23 @@ func test_match_initial_state_in_range() -> void:
 	assert_eq(c.deaths, 0, "deaths start at 0")
 	assert_eq(c.shots, 0, "shots start at 0")
 	assert_eq(c.hits, 0, "hits start at 0")
+
+# --- Rebuild 3 (phone test): the home screen has exactly ONE button ---
+func test_home_screen_has_one_play_button() -> void:
+	var spawner := BotSpawner.new()
+	add_child_autofree(spawner)
+	var touch := TouchUI.new()
+	add_child_autofree(touch)
+	var menu := MenuController.new()
+	menu.setup(spawner, touch)
+	add_child_autofree(menu)
+	assert_eq(menu.state, MenuController.GameState.MENU, "the home screen opens straight onto the menu, no loading")
+	var buttons: Array[Node] = menu._menu_layer.find_children("*", "Button", true, false)
+	assert_eq(buttons.size(), 1, "the home screen has exactly one button")
+	var play: Button = buttons[0] as Button
+	assert_eq(play.text, "TAP TO PLAY", "the one button says TAP TO PLAY")
+	menu.on_play_pressed()
+	assert_eq(menu.state, MenuController.GameState.PLAYING, "tapping it takes the player to the training ground")
 
 # --- Precondition: can_fire refuses an empty mag directly, not via the reload path ---
 func test_can_fire_refuses_empty_mag() -> void:
@@ -495,11 +504,7 @@ func test_pause_resume_quit() -> void:
 	var menu := MenuController.new()
 	menu.setup(spawner, null)
 	add_child_autofree(menu)
-	# Drive LOADING -> MENU (the warm-up frame budget), then PLAY.
-	menu._deadline_set = true
-	menu._preload_frames_left = 0
-	menu._process(0.016)
-	assert_eq(menu.state, MenuController.GameState.MENU, "the menu reaches MENU after warm-up")
+	assert_eq(menu.state, MenuController.GameState.MENU, "the menu starts in MENU (no loading)")
 	menu.on_play_pressed()
 	assert_eq(menu.state, MenuController.GameState.PLAYING, "PLAY starts the match")
 	var progress := TryHardsProgress.new()

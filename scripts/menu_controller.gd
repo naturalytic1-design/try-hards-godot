@@ -1,17 +1,17 @@
-## MenuController — port of Unity Assets/Scripts/UI/MenuController.cs.
-## Menu / Loading / Playing states.
+## MenuController — the home screen + match flow.
 ##
-## THE PLAY-FREEZE FIX (from the Unity port, which learned it from the
-## same-stack shooters): the Bevy build froze on PLAY (ANR, 1 min) because
-## PLAY did the heavy work in one frame. So:
-##   1. The arena + character assets load BEHIND THE MENU (Loading state),
-##      with a 5 s timeout: whatever clips are ready after 5 s, the match
-##      starts with them; missing clips fall back to the idle clip and are
-##      LOGGED LOUDLY. A degraded character that moves beats a frozen menu.
-##   2. PLAY is a state flip only. Bots spawn ONE PER FRAME after the flip.
-##   3. No spawn/load path ever silently no-ops: every failure logs an
-##      error and shows it on screen.
-##   4. Hitch logger: any frame over 25 ms is logged with where time went.
+## PHONE-TEST REBUILD 3 (Patrick, 2026-12-04): the old menu loaded 8
+## character files behind it (a LOADING state, one file per frame) and
+## carried settings / best-kills / hint / controls lines — and on the
+## phone the screen never showed at all. Rebuilt properly, as asked:
+## ONE home screen, ONE button (TAP TO PLAY) that takes the player
+## straight to the training ground. No asset loading at startup — the
+## rigs load on demand when bots spawn (main already loads the rig
+## once for the player + the bot template, so nothing here blocks the
+## first screen). PLAY is still a state flip only; bots spawn ONE PER
+## FRAME after the flip. A build label ("BUILD 4") sits on the home
+## screen so the player can see which build is installed.
+## Hitch logger: any frame over 25 ms while PLAYING is logged.
 ##
 ## Look (project.md moment/look): industrial terminal HUD — bg #0A0A0A,
 ## panel #141414, ink #EDEDED, mute #8A8A8A, accent #FF4D00, ok #39D98A;
@@ -21,21 +21,9 @@ extends Node
 
 signal play_started
 
-enum GameState { MENU, LOADING, PLAYING, PAUSED } # Round-3 F2: PAUSED — the match is frozen (tree paused) and the pause panel is up.
-
-# The 8 character GLBs (Unity CharacterFiles). All live in
-# res://assets/characters/ now (the merge tool copied the 6 that were
-# only in ~/workspace/rust-game/assets/).
-const CHARACTER_FILES: Array[String] = [
-	"character-mixamo-full16.glb",
-	"character-cinevva-wz-adjusted.glb",
-	"character-weapon-clips.glb",
-	"character-transitions.glb",
-	"character-mantle.glb",
-	"character-mantle-med.glb",
-	"character-dive.glb",
-	"character-ads-diagonals.glb",
-]
+# Rebuild 3: no LOADING state — the home screen loads nothing up
+# front. The rigs load on demand when bots spawn.
+enum GameState { MENU, PLAYING, PAUSED } # PAUSED — the match is frozen (tree paused) and the pause panel is up.
 
 const COL_BG := Color(0.04, 0.04, 0.04, 0.20) # Menu background: dark
 # translucent overlay so the arena shows through but the text stays
@@ -72,7 +60,6 @@ const COL_ACCENT := Color(1.0, 0.30, 0.0)
 const COL_OK := Color(0.22, 0.85, 0.54)
 
 var state: int = GameState.MENU
-var files_loaded := 0
 var match_length_secs := GameConfig.MATCH_LENGTH_SECS # Pass 3: main can
 # shorten it with --match-secs so the match-end screen is reachable
 # in a short demo run (the const stays the shipped 5:00).
@@ -93,11 +80,8 @@ var _results_title: Label
 var _results_kills: Label
 var _results_stats: Label # Pass 3 answer: deaths + accuracy row.
 var _results_best: Label
-var _best_label: Label
-var _status_label: Label
-var _preload_index := 0
-var _preload_frames_left := 0
-var _deadline_set := false # Round-2 F4: the warm-up deadline is a FRAME budget (3600 LOADING frames = 60 s at 60 fps), not wall-clock seconds. A wall-clock deadline starved the preload whenever frames were slow (llvmpipe, a cold phone, the GUT harness — "warm-up stopped at 0/8") because the budget expired before any LOADING frame ran. Frames only tick down while LOADING is actually running, so slow frames can't starve it.
+var _best_label: Label # Rebuild 3: no longer built (one-button home screen) — kept so _refresh_best_label stays a safe no-op.
+var _status_label: Label # Rebuild 3: no longer built (no loading status to show) — kept so _set_status stays a safe no-op.
 var _last_hitch_log := -100.0 # Review F4: the HITCH warning is rate-limited to 1/s (it fired on every llvmpipe frame and buried real warnings).
 var _spawning_bots := false
 var _last_frame_ms := 0.0
@@ -116,13 +100,9 @@ func _ready() -> void:
 	# The HUD starts hidden; PLAY shows it.
 	if _touch_ui != null:
 		_touch_ui.visible = false
-	# Preload behind the menu, one file per frame, 3600-frame budget.
-	# The budget starts on the first LOADING frame (round-2 F4: a
-	# wall-clock deadline starved the warm-up whenever frames were
-	# slow — 0/8 in the GUT harness — because the budget expired
-	# before any LOADING frame ran).
-	state = GameState.LOADING
-	_set_status("Loading characters… 0/%d" % CHARACTER_FILES.size())
+	# Rebuild 3: the home screen loads nothing up front — the game
+	# opens straight onto the menu, no LOADING state, no warm-up.
+	state = GameState.MENU
 
 func _build_menu() -> void:
 	_menu_layer = CanvasLayer.new()
@@ -163,15 +143,19 @@ func _build_menu() -> void:
 	# (was 440x6 — read as an arbitrary dash, not an underline).
 	root.add_child(rule)
 
+	# THE ONLY BUTTON (phone-test rebuild 3, 2026-12-04): one big
+	# TAP TO PLAY, centred, that takes the player straight to the
+	# training ground. No settings, no mode picks, no character
+	# cards on this screen — the old menu's extra controls are gone.
 	var play := Button.new()
 	play.name = "PlayButton"
-	play.text = "PLAY"
-	play.add_theme_font_size_override("font_size", 64)
+	play.text = "TAP TO PLAY"
+	play.add_theme_font_size_override("font_size", 72)
 	play.add_theme_font_override("font", DISPLAY_FONT)
 	play.add_theme_color_override("font_color", Color.WHITE)
 	play.set_anchors_preset(Control.PRESET_CENTER)
-	play.position = Vector2(-220, -130)
-	play.size = Vector2(440, 140)
+	play.position = Vector2(-280, -110)
+	play.size = Vector2(560, 180)
 	var normal := StyleBoxFlat.new()
 	# Round-5 F10: the primary is the brief's accent #FF4D00 (orange),
 	# not green — the brief says accent #FF4D00 for PLAY and the
@@ -194,82 +178,19 @@ func _build_menu() -> void:
 	play.pressed.connect(on_play_pressed)
 	root.add_child(play)
 
-	_status_label = Label.new()
-	_status_label.text = ""
-	_status_label.add_theme_font_size_override("font_size", 32)
-	_status_label.add_theme_font_override("font", DISPLAY_FONT)
-	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_status_label.set_anchors_preset(Control.PRESET_CENTER)
-	_status_label.position = Vector2(-550, 40)
-	_status_label.size = Vector2(1100, 60)
-	root.add_child(_status_label)
-
-	var hint := Label.new()
-	hint.text = "WARZONE-STYLE FPS  •  72M COURTYARD  •  MOST KILLS WINS"
-	hint.add_theme_font_size_override("font_size", 24)
-	hint.add_theme_font_override("font", DISPLAY_FONT)
-	hint.add_theme_color_override("font_color", COL_MUTE)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.set_anchors_preset(Control.PRESET_CENTER)
-	hint.position = Vector2(-550, 140)
-	hint.size = Vector2(1100, 40)
-	root.add_child(hint)
-
-	# Controls line (Pass 1): a first-time player needs to know the
-	# controls before PLAY — the descriptor above says what the game
-	# is, this says how to play it. White (COL_INK), not the
-	# descriptor's grey — the two lines must not blur into one block
-	# (Pass 1 answer, major 3). The wording names the red FIRE button,
-	# not just the verb "shoot" (Pass 1 answer, minor 5).
-	var controls := Label.new()
-	controls.text = "LEFT THUMB MOVE  •  RIGHT THUMB AIM  •  RED FIRE BUTTON TO SHOOT"
-	controls.add_theme_font_size_override("font_size", 24)
-	controls.add_theme_font_override("font", DISPLAY_FONT)
-	controls.add_theme_color_override("font_color", COL_INK)
-	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	controls.set_anchors_preset(Control.PRESET_CENTER)
-	controls.position = Vector2(-550, 190)
-	controls.size = Vector2(1100, 40)
-	root.add_child(controls)
-
-	# SETTINGS (Depth 2): opens the settings panel; the panel is owned
-	# by main.gd and assigned here (null until then — the button hides).
-	var settings_btn := Button.new()
-	settings_btn.name = "SettingsButton"
-	settings_btn.text = "SETTINGS"
-	settings_btn.add_theme_font_size_override("font_size", 36)
-	settings_btn.add_theme_font_override("font", DISPLAY_FONT)
-	settings_btn.add_theme_color_override("font_color", Color.WHITE)
-	settings_btn.set_anchors_preset(Control.PRESET_CENTER)
-	settings_btn.position = Vector2(-140, 250)
-	settings_btn.size = Vector2(280, 80)
-	var s_normal := StyleBoxFlat.new()
-	s_normal.bg_color = Color(0.28, 0.31, 0.35, 0.95) # Pass 1 answer:
-	# brighter than the old 0.15/0.18/0.22 (SETTINGS nearly vanished
-	# against the black) + a 2 px border so it reads as a button.
-	s_normal.set_corner_radius_all(12)
-	s_normal.set_border_width_all(2)
-	s_normal.border_color = Color(0.45, 0.48, 0.52)
-	settings_btn.add_theme_stylebox_override("normal", s_normal)
-	settings_btn.pressed.connect(_on_settings_pressed)
-	root.add_child(settings_btn)
-
-	# BEST KILLS (Depth 3): the persisted best, shown under the hint.
-	# Caption role (24), matching the hint/controls lines above.
-	_best_label = Label.new()
-	_best_label.name = "BestLabel"
-	_best_label.text = ""
-	_best_label.add_theme_font_size_override("font_size", 24)
-	_best_label.add_theme_font_override("font", DISPLAY_FONT)
-	_best_label.add_theme_color_override("font_color", COL_MUTE)
-	_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_best_label.set_anchors_preset(Control.PRESET_CENTER)
-	_best_label.position = Vector2(-550, 350)
-	_best_label.size = Vector2(1100, 40)
-	root.add_child(_best_label)
-	_refresh_best_label()
+	# Build label: the player can see which build is installed, so a
+	# "still the same" report can be checked against the build number
+	# instead of guessed.
+	var version := Label.new()
+	version.text = "BUILD 4"
+	version.add_theme_font_size_override("font_size", 24)
+	version.add_theme_font_override("font", DISPLAY_FONT)
+	version.add_theme_color_override("font_color", COL_MUTE)
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	version.set_anchors_preset(Control.PRESET_CENTER)
+	version.position = Vector2(-550, 300)
+	version.size = Vector2(1100, 40)
+	root.add_child(version)
 
 func _on_settings_pressed() -> void:
 	if settings_panel != null:
@@ -565,39 +486,8 @@ func _process(_delta: float) -> void:
 	var now_s: float = Time.get_ticks_msec() / 1000.0
 	if state == GameState.PLAYING and Engine.get_frames_per_second() >= 20 and frame_ms > GameConfig.HITCH_LOG_MS and now_s - _last_hitch_log >= 1.0:
 		_last_hitch_log = now_s
-		push_warning("[TryHards] HITCH %.1f ms in state %d (files %d/%d)" % [frame_ms, state, files_loaded, CHARACTER_FILES.size()])
+		push_warning("[TryHards] HITCH %.1f ms in state %d" % [frame_ms, state])
 	_last_frame_ms = frame_ms
-
-	# Preload: one character file per frame, 3600-frame budget.
-	if state == GameState.LOADING:
-		if not _deadline_set:
-			_deadline_set = true
-			_preload_frames_left = int(GameConfig.ASSET_LOAD_TIMEOUT_SECS * 60.0) # 60 s at 60 fps (the old wall-clock safety net, in frames).
-		if _preload_index < CHARACTER_FILES.size() and _preload_frames_left > 0:
-			_preload_one(CHARACTER_FILES[_preload_index])
-			_preload_index += 1
-			_preload_frames_left -= 1
-			files_loaded = _preload_index
-			_set_status("Loading characters… %d/%d" % [files_loaded, CHARACTER_FILES.size()])
-		else:
-			if files_loaded < CHARACTER_FILES.size():
-				# Warm-up cut short (the demo PLAYs at 0.5 s, a phone user
-				# taps PLAY when ready) — NOT a missing file: _preload_one
-				# already errors by name if a file is truly absent, and
-				# the rig loads on demand anyway. Downgraded from ERROR
-				# (it used to read as 6 missing files in every demo log).
-				push_warning("[TryHards] Character warm-up stopped at %d/%d files — the rest load on demand." % [files_loaded, CHARACTER_FILES.size()])
-				# Player-facing copy: the warm-up count is a diagnostic,
-				# not something a player can act on ("see log" meant
-				# nothing to them — the menu shot showed it as a failure).
-				# Pass 1 answer (major 5): the ready line is now the
-				# match setup (length + bots), not a second "tap PLAY"
-				# duplicating the button above it.
-				_set_status("PRACTICE MATCH  •  %d:%02d  •  4 BOTS" % [int(match_length_secs) / 60, int(match_length_secs) % 60])
-			else:
-				_set_status("PRACTICE MATCH  •  %d:%02d  •  4 BOTS" % [int(match_length_secs) / 60, int(match_length_secs) % 60])
-			state = GameState.MENU
-		return
 
 	# Staggered bot spawn: one per frame (Chimera quota).
 	if _spawning_bots and state == GameState.PLAYING:
@@ -609,24 +499,3 @@ func _process(_delta: float) -> void:
 		if not _spawner.spawn_next():
 			_spawning_bots = false
 			_set_status("")
-
-func _preload_one(file_name: String) -> void:
-	# "Loading" in Godot means instantiating the character and warming
-	# the animation player (the real import already happened in the
-	# editor). One file per frame — budgeted, like Chimera's 12 ms.
-	var path := "res://assets/characters/" + file_name
-	if not FileAccess.file_exists(path):
-		push_error("[TryHards] Preload: file missing: %s" % path)
-		return
-	var scene: PackedScene = load(path)
-	if scene == null:
-		push_error("[TryHards] Preload: could not load: %s" % path)
-		return
-	var inst: Node = scene.instantiate()
-	add_child(inst)
-	var player: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	if player != null:
-		print("[TryHards] Preload OK: %s clips=%d" % [file_name, player.get_animation_list().size()])
-	else:
-		push_error("[TryHards] Preload: no AnimationPlayer in %s" % file_name)
-	inst.queue_free()

@@ -32,12 +32,7 @@ func _make_cycle() -> Dictionary:
 	menu.setup(spawner, touch)
 	add_child_autofree(menu)
 	menu.progress = TryHardsProgress.new()
-	# Drive LOADING -> MENU the established way (the warm-up itself is
-	# C1's live-run territory, not this test's): exhaust the frame
-	# budget so the next _process lands in MENU.
-	menu._deadline_set = true
-	menu._preload_frames_left = 0
-	menu._process(0.016)
+	# Rebuild 3: the menu opens straight onto MENU — no warm-up to drive.
 	return {"menu": menu, "spawner": spawner, "touch": touch, "combat": c}
 
 func test_play_pause_quit_play_cycles_cleanly() -> void:
@@ -46,7 +41,7 @@ func test_play_pause_quit_play_cycles_cleanly() -> void:
 	var spawner: BotSpawner = g["spawner"]
 	var touch: TouchUI = g["touch"]
 	var c: PlayerCombat = g["combat"]
-	assert_eq(menu.state, MenuController.GameState.MENU, "warm-up reaches the menu")
+	assert_eq(menu.state, MenuController.GameState.MENU, "the home screen is up")
 	for cycle in range(3):
 		menu.on_play_pressed()
 		assert_eq(menu.state, MenuController.GameState.PLAYING, "cycle %d: PLAY reaches the arena" % cycle)
