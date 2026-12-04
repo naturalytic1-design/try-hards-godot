@@ -408,6 +408,11 @@ func on_play_pressed() -> void:
 	if _results_layer != null:
 		_results_layer.visible = false
 	if _touch_ui != null:
+		# Phone fix (2026-12-04): lay the HUD out from the live
+		# viewport size at PLAY, not the size at startup — on a phone
+		# the window can still be settling in _ready, which left the
+		# controls off-screen and the player with no joystick.
+		_touch_ui.rebuild_hud()
 		_touch_ui.visible = true
 		_touch_ui.show_match_hint() # Round-3 F3: the opening cue (push the stick, sprint to the bots).
 	_spawning_bots = true

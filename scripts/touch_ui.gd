@@ -101,6 +101,35 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10
 	_build_hud()
+	# Phone fix (2026-12-04): the HUD is laid out from the viewport
+	# size at _ready time, and a phone's window size can still be
+	# settling then. If the size changes after startup, re-lay the
+	# HUD out from the live size instead of leaving it off-screen.
+	get_viewport().size_changed.connect(_on_viewport_size_changed)
+
+func rebuild_hud() -> void:
+	# Phone fix (2026-12-04): the HUD is laid out once in _ready,
+	# from the viewport size at that moment. On a phone the window
+	# size can still be settling then, so the layout can land
+	# off-screen and the controls never show — while the menu (centre
+	# anchors) still works. Rebuilding at PLAY lays it out from the
+	# live size. The stick state resets too, so a touch cannot get
+	# stuck across the rebuild.
+	if _hud_root != null:
+		_hud_root.free()
+		_hud_root = null
+	_stick = Vector2.ZERO
+	_stick_touch = -1
+	_aim_touch = -1
+	_aim_last = Vector2.ZERO
+	_build_hud()
+
+func _on_viewport_size_changed() -> void:
+	# Keep the layout honest if the window size settles or changes
+	# after startup (gesture bar, split-screen). Only while the HUD
+	# is up — rebuilding in the menu would fight the menu's layout.
+	if visible:
+		rebuild_hud()
 
 ## Hitmarker (one-frame hit feedback, Ask 12): visible for 0.12 s after
 ## a confirmed hit, red on a kill. Damage flash (Pass 3): fades out
