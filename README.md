@@ -8,7 +8,7 @@ Personal licence could never be obtained, so the engine changed — see
 `com.tryhards.game`, min SDK 24 (26 needs the Gradle build — see Known
 gaps), target SDK 36.
 
-![Menu — TRY HARDS, PLAY, match setup, arena keep behind (stable copy; every demo run overwrites out/screenshot.png)](out/screenshot-readme.png)
+![Gameplay — bot closing in, AK with the visible ejection port, HEALTH bar with track, ammo panel (stable copy; every demo run overwrites out/screenshot.png)](out/screenshot-readme.png)
 
 ## Play
 
