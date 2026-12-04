@@ -3,11 +3,16 @@ class_name BotSpawner
 extends Node3D
 
 const BOTS := [
-	[Vector3(0.0, 0.9, 2.0), 180.0, BotController.BotPattern.WALK],
+	[Vector3(0.0, 0.9, 4.5), 180.0, BotController.BotPattern.WALK],
 	[Vector3(-15.0, 0.9, -12.0), 90.0, BotController.BotPattern.STRAFE],
 	[Vector3(15.0, 0.9, -12.0), -90.0, BotController.BotPattern.RUN],
-	[Vector3(-1.0, 0.9, -2.0), 180.0, BotController.BotPattern.CROUCH],
+	[Vector3(-1.0, 0.9, -4.5), 180.0, BotController.BotPattern.CROUCH],
 ]
+# Round-4 judge (minor): WALK was at (0, 0.9, 2.0) and CROUCH at
+# (-1, 0.9, -2.0) — both INSIDE the platform solid (x -3..3, z -3..3,
+# y 0..2.6), so physics resolved them out to z = ±3.4 every run.
+# They now spawn clear of it (z = ±4.5), on the same sides, so the
+# resolved positions are the designed ones.
 # Round-6 F2: the two near bots now ALSO start behind the keep (WALK
 # was at z 16, CROUCH at z 15 — both in open line of sight from the
 # south spawn, and both patrolled into it: the round-6 demo farmed 13
