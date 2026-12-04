@@ -69,6 +69,15 @@ func test_fire_with_no_ammo_does_not_go_negative() -> void:
 	c._fire_timer = 0.0
 	c.try_fire(true)
 	assert_eq(c.ammo_in_mag, 0, "firing on empty never goes negative")
+	# The two fires above end with a reload in flight (the last round
+	# auto-starts one), which would mask a missing empty-mag guard —
+	# so fire once more from a bare empty mag with no reload running.
+	c.ammo_in_mag = 0
+	c.is_reloading = false
+	c._reload_timer = 0.0
+	c._fire_timer = 0.0
+	c.try_fire(true)
+	assert_eq(c.ammo_in_mag, 0, "firing a bare empty mag never goes negative")
 
 func test_reload_refills_mag() -> void:
 	var m := _make_movement()
