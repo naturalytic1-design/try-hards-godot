@@ -34,6 +34,9 @@ func _physics_process(delta: float) -> void:
 		_explode()
 
 func _explode() -> void:
+	var fx = get_tree().get_first_node_in_group("effects")
+	if fx != null:
+		fx.smoke_puff(global_position)
 	_exploded = true
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var query := PhysicsShapeQueryParameters3D.new()
@@ -56,5 +59,14 @@ func _explode() -> void:
 			# handles its death).
 			var killed: bool = collider.apply_damage(dmg, false, global_position)
 			if _thrower != null and _thrower.has_method("register_grenade_hit") and collider != _thrower:
-				_thrower.register_grenade_hit(dmg, killed)
+				_thrower.register_grenade_hit(dmg, killed, _victim_id_for(collider))
 	queue_free()
+
+## Kill attribution, same rule as PlayerCombat._victim_id_for: a bot
+## reports its roster id, a remote player its peer id, anything else "".
+func _victim_id_for(collider: Object) -> String:
+	if collider is BotController:
+		return (collider as BotController).roster_id
+	if collider is PlayerSync:
+		return str((collider as PlayerSync).peer_id)
+	return ""

@@ -2,11 +2,22 @@
 class_name BotSpawner
 extends Node3D
 
+## PvP spawns on the NEW ArenaPvP map (position, yaw, pattern).
+## The old courtyard coordinates are gone: two of them sat INSIDE
+## the new fort platform (x -8..8, z -8..8). These four spawn on the
+## ArenaPvP corners/edges (y = 0.9, as before), facing into the arena:
+##   NW corner (-27, -27) faces SE (-135 deg) -> WALK
+##   NE corner (27, -27) faces SW (+135 deg) -> STRAFE
+##   west edge (-28, 13) faces east (-90 deg) -> RUN
+##   east edge (28, -13) faces west (+90 deg) -> CROUCH
+## Yaws are rotation.y in degrees (Godot forward is -Z: yaw =
+## atan2(-dir.x, -dir.z), the same convention as
+## ArenaPvP.get_spawn_yaws()).
 const BOTS := [
-	[Vector3(0.0, 0.9, 4.5), 180.0, BotController.BotPattern.WALK],
-	[Vector3(-15.0, 0.9, -12.0), 90.0, BotController.BotPattern.STRAFE],
-	[Vector3(15.0, 0.9, -12.0), -90.0, BotController.BotPattern.RUN],
-	[Vector3(-1.0, 0.9, -4.5), 180.0, BotController.BotPattern.CROUCH],
+	[Vector3(-27.0, 0.9, -27.0), -135.0, BotController.BotPattern.WALK],
+	[Vector3(27.0, 0.9, -27.0), 135.0, BotController.BotPattern.STRAFE],
+	[Vector3(-28.0, 0.9, 13.0), -90.0, BotController.BotPattern.RUN],
+	[Vector3(28.0, 0.9, -13.0), 90.0, BotController.BotPattern.CROUCH],
 ]
 # Round-4 judge (minor): WALK was at (0, 0.9, 2.0) and CROUCH at
 # (-1, 0.9, -2.0) — both INSIDE the platform solid (x -3..3, z -3..3,
@@ -41,35 +52,94 @@ var bot_scene: PackedScene # assigned by main.gd (the bot prefab)
 var target_player: Node3D = null # set by main.gd (the PlayerMovement)
 var target_combat: PlayerCombat = null # set by main.gd (player health)
 var tracer_pool: TracerPool = null # set by main.gd (shared tracer pool)
-var spawned_count := 0
+var match_controller: MatchController = null # set by main.gd; handed to each bot
+var effects: EffectsManager = null # set by main.gd; handed to each bot
+var spawned_count := 0 # bots spawned since reset (total, not live)
 var spawned_bots: Array[BotController] = []
+var target_count: int = 0 # bots the match wants alive; _process tops up to this, one per frame.
+var _occupied_slots: Array[bool] = [false, false, false, false] # slot i in use <=> BOTS[i] has a live bot.
 
 ## Staggered spawn: ONE bot per frame (Chimera quota), called from the
-## menu controller when the match starts. No asset I/O here — the
+## menu controller when the match starts, and by _process while the
+## live count is below target_count. No asset I/O here — the
 ## bot scene's character assets are preloaded behind the menu.
-## Returns true while more bots remain to spawn.
+## Slot-based: spawns the LOWEST free slot (0..3), so a despawned bot
+## can be re-spawned into its own slot (and keeps its "bot-N" roster
+## id — the MatchController roster is bot-1..bot-4).
+## Returns true while a free slot remains to spawn into.
 func spawn_next() -> bool:
-	if spawned_count >= BOTS.size() or bot_scene == null:
+	if bot_scene == null:
 		return false
-	var spec: Array = BOTS[spawned_count]
+	if _occupied_slots.size() != BOTS.size():
+		_occupied_slots.resize(BOTS.size())
+	var slot := -1
+	for i in range(BOTS.size()):
+		if not _occupied_slots[i]:
+			slot = i
+			break
+	if slot < 0:
+		return false
+	var spec: Array = BOTS[slot]
 	var bot: BotController = bot_scene.instantiate() as BotController
 	add_child(bot)
-	bot.name = "Bot%d" % (spawned_count + 1) # Review F10: named, so the TICK log reads Bot1..Bot4, not @CharacterBody3D@117.
+	bot.name = "Bot%d" % (slot + 1) # Review F10: named, so the TICK log reads Bot1..Bot4, not @CharacterBody3D@117.
 	# Review F3: a bot shows its bind/T-pose until the AnimationTree
 	# has driven one frame. Spawn hidden; the bot unhides itself after
 	# its first two _process frames (BotController._hide_frames).
 	bot.visible = false
 	bot.init_bot(spec[2], spec[0], spec[1])
+	bot.roster_id = "bot-%d" % (slot + 1)
 	bot.target_player = target_player
 	bot.target_combat = target_combat
 	bot.tracer_pool = tracer_pool
+	bot.match_controller = match_controller
+	bot.effects = effects
 	spawned_bots.append(bot)
+	_occupied_slots[slot] = true
 	spawned_count += 1
-	return spawned_count < BOTS.size()
+	for i in range(BOTS.size()):
+		if not _occupied_slots[i]:
+			return true
+	return false
+
+## How many bots the match wants alive (0..4). _process tops up to it.
+func set_target_count(n: int) -> void:
+	target_count = clampi(n, 0, BOTS.size())
+
+## Live bots right now.
+func alive_count() -> int:
+	return spawned_bots.size()
+
+## The live bot on the roster, or null.
+func get_bot(p_roster_id: String) -> BotController:
+	for bot in spawned_bots:
+		if is_instance_valid(bot) and bot.roster_id == p_roster_id:
+			return bot
+	return null
+
+## Remove one bot (its slot frees up for the next spawn_next).
+func despawn_bot(p_roster_id: String) -> void:
+	for i in range(spawned_bots.size()):
+		var bot: BotController = spawned_bots[i]
+		if is_instance_valid(bot) and bot.roster_id == p_roster_id:
+			spawned_bots.remove_at(i)
+			var slot: int = int(bot.roster_id.trim_prefix("bot-")) - 1
+			if slot >= 0 and slot < _occupied_slots.size():
+				_occupied_slots[slot] = false
+			bot.queue_free()
+			return
+
+func _process(_delta: float) -> void:
+	# Top up to the target, one bot per frame (Chimera quota).
+	if alive_count() < target_count:
+		spawn_next()
 
 func reset() -> void:
 	spawned_count = 0
+	target_count = 0
 	for bot in spawned_bots:
 		if is_instance_valid(bot):
 			bot.queue_free()
 	spawned_bots.clear()
+	for i in range(_occupied_slots.size()):
+		_occupied_slots[i] = false

@@ -17,6 +17,11 @@ enum BotPattern { WALK, STRAFE, RUN, CROUCH }
 
 signal died(bot: BotController)
 signal revived(bot: BotController)
+signal stepped(pos: Vector3) # Combat stream: a footstep (audio hook) — emitted every 2.2 m of ground travel.
+
+var roster_id: String = "" # "bot-1".."bot-4", set by BotSpawner; "" = not on the match roster.
+var match_controller: MatchController = null # set by BotSpawner; null = no damage attribution / spawn protection.
+var effects: EffectsManager = null # set by BotSpawner; null = no world-space effects.
 
 var pattern: int = BotPattern.WALK
 var health := GameConfig.MAX_HEALTH
@@ -53,6 +58,7 @@ const HOLD_RELEASE_Z := 20.0
 var _down_timer := 0.0
 var _stuck_timer := 0.0
 var _stuck_last_pos := Vector3.ZERO
+var _step_accum := 0.0 # metres travelled since the last stepped emit.
 
 func init_bot(p_bot_pattern: int, pos: Vector3, p_yaw_deg: float) -> void:
 	pattern = p_bot_pattern
@@ -130,6 +136,14 @@ func _physics_process(delta: float) -> void:
 		global_position.x = clampf(global_position.x, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)
 		global_position.z = clampf(global_position.z, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)
 		_forward = -_forward
+	# Footsteps: every 2.2 m of ground travel while alive and moving.
+	if is_on_floor():
+		var h_speed: float = Vector2(velocity.x, velocity.z).length()
+		if h_speed > 0.5:
+			_step_accum += h_speed * delta
+			if _step_accum >= 2.2:
+				_step_accum = 0.0
+				stepped.emit(global_position)
 	if character_anim != null and character_anim.has_method("drive_bot"):
 		character_anim.drive_bot(self)
 
@@ -159,9 +173,13 @@ func _try_shoot() -> void:
 		if not hit.is_empty():
 			tracer_end = hit["position"]
 		tracer_pool.fire(from, tracer_end)
+	if effects != null:
+		effects.muzzle_flash(from, dir)
 	if hit.is_empty():
 		return
 	if hit["collider"] == target_player:
+		if match_controller != null and roster_id != "":
+			match_controller.record_damage("local", roster_id, BOT_SHOT_DAMAGE, WeaponDefs.WeaponKind.AK)
 		target_combat.apply_damage(BOT_SHOT_DAMAGE, false, global_position)
 
 var _hide_frames := 2 # Review F3: frames to stay hidden after spawn, so the bind pose is never on screen.
@@ -181,6 +199,8 @@ func _process(delta: float) -> void:
 
 ## Returns true if this damage killed the bot.
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3) -> bool:
+	if match_controller != null and roster_id != "" and match_controller.is_spawn_protected(roster_id):
+		return false # a protected spawn takes no damage.
 	if health <= 0.0:
 		return false
 	health -= amount
@@ -188,6 +208,8 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3) -> bool:
 	if health <= 0.0:
 		if character_anim != null and character_anim.has_method("play_death"):
 			character_anim.play_death()
+		if effects != null:
+			effects.death_burst(global_position + Vector3.UP * 0.9)
 		_down_timer = 3.0 # DUMMY_DOWN_SECS
 		died.emit(self)
 		return true

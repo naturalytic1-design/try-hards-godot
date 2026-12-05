@@ -29,6 +29,8 @@ extends CharacterBody3D
 
 enum Pose { STAND, CROUCH, SLIDE, PRONE, DIVE, MANTLE }
 
+signal stepped # Combat stream: a footstep (audio hook) — emitted every 2.2 m of ground travel.
+
 ## References (wired by main.gd).
 @export var view_rig: Node3D # yaw/pitch; the camera is its child
 @export var viewmodel: Node3D # first-person gun, lowered on tac sprint
@@ -65,6 +67,7 @@ var _camera_roll := 0.0
 var _slide_dir := Vector3.FORWARD
 var _was_grounded := true
 var _camera: Camera3D
+var _step_accum := 0.0 # metres travelled since the last stepped emit.
 
 func _ready() -> void:
 	floor_snap_length = 0.5
@@ -185,6 +188,13 @@ func _physics_process(delta: float) -> void:
 	# --- Mantle: hold Jump near a ledge (up to 1.4 m) ---
 	if jump_held and is_on_floor():
 		_try_mantle()
+
+	# --- Footsteps: every 2.2 m of ground travel while moving ---
+	if is_on_floor() and speed > 0.5:
+		_step_accum += speed * delta
+		if _step_accum >= 2.2:
+			_step_accum = 0.0
+			stepped.emit()
 
 	# --- Timers ---
 	_slide_cooldown -= delta

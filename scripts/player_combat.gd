@@ -13,6 +13,7 @@ signal died
 signal respawned
 signal fired
 signal hit_confirmed(damage: float, headshot: bool, killed: bool)
+signal kill_attributed(victim_id: String, weapon_kind: int) # Combat stream: the shooter names the victim (bot roster id / peer id) so MatchController can record_kill.
 signal score_changed(kills: int)
 
 @export var movement: PlayerMovement
@@ -42,6 +43,11 @@ var is_dead := false
 var is_reloading := false
 var is_ads := false
 var tracer_pool: TracerPool = null # set by main.gd; null = no tracers
+var effects: EffectsManager = null # set by main.gd; null = no world-space effects
+var match_controller: MatchController = null # set by main.gd; null = no spawn protection
+@export var respawn_delay_secs: float = GameConfig.RESPAWN_DELAY_SECS # MatchController sets this to 3.0 s; 0 = instant, as shipped.
+var last_hit_victim_id: String = "" # roster id ("bot-N") or peer id of the last damageable collider hit.
+var last_hit_victim_name: String = "" # display name of that victim ("BOT-N" / player name).
 
 var _fire_timer := 0.0
 var _reload_timer := 0.0
@@ -94,8 +100,28 @@ func try_fire(held: bool, pressed: bool = false) -> void:
 	if character_anim != null and character_anim.has_method("play_fire"):
 		character_anim.play_fire()
 	fired.emit()
+	AudioManager.play_shot()
 	if ammo_in_mag == 0:
 		start_reload()
+
+## Kill attribution: the roster id of the collider just hit, so the
+## shooter can report the kill to MatchController. Also records the
+## victim's display name ("BOT-N" for bots, the player name for a
+## remote peer). Anything else (world, dummy) is "" / "".
+func _victim_id_for(collider: Object) -> String:
+	if collider is BotController:
+		var bot := collider as BotController
+		last_hit_victim_id = bot.roster_id
+		last_hit_victim_name = bot.roster_id.to_upper()
+		return bot.roster_id
+	if collider is PlayerSync:
+		var peer := collider as PlayerSync
+		last_hit_victim_id = str(peer.peer_id)
+		last_hit_victim_name = peer.player_name
+		return str(peer.peer_id)
+	last_hit_victim_id = ""
+	last_hit_victim_name = ""
+	return ""
 
 func _fire_hitscan(def: Dictionary) -> void:
 	if fps_camera == null:
@@ -129,8 +155,13 @@ func _fire_hitscan(def: Dictionary) -> void:
 			tracer_end = hit["position"]
 		var tracer_from: Vector3 = muzzle.global_position if muzzle != null else fps_camera.global_position
 		tracer_pool.fire(tracer_from, tracer_end)
+	if effects != null:
+		var flash_from: Vector3 = muzzle.global_position if muzzle != null else fps_camera.global_position
+		effects.muzzle_flash(flash_from, dir)
 	if hit.is_empty():
 		return
+	if effects != null:
+		effects.hit_spark(hit["position"], hit["normal"])
 	var collider: Object = hit["collider"]
 	if collider != null and collider.has_method("apply_damage"):
 		hits += 1 # Pass 3 answer: a ray that reaches a damageable target.
@@ -140,9 +171,12 @@ func _fire_hitscan(def: Dictionary) -> void:
 			head = (collider as Node).is_in_group("head")
 		if head:
 			dmg *= def["head_mult"]
+		var victim_id: String = _victim_id_for(collider)
 		var killed: bool = collider.apply_damage(dmg, head, global_position)
 		if killed:
 			_on_kill()
+			if victim_id != "":
+				kill_attributed.emit(victim_id, current_weapon)
 		hit_confirmed.emit(dmg, head, killed)
 	elif collider is Node and (collider as Node).is_in_group("dummy"):
 		# Round-6 F7: a practice dummy is not damageable, but a hit
@@ -165,16 +199,19 @@ func _register_dummy_hit(dummy: Node) -> void:
 ## Grenade kills count (Review F9): the thrower's combat is passed
 ## in init, and a kill is reported back to it (_on_kill + the
 ## hitmarker) instead of silently leaving the score at 0.
-func register_grenade_hit(dmg: float, killed: bool) -> void:
+func register_grenade_hit(dmg: float, killed: bool, victim_id: String = "") -> void:
 	hits += 1
 	if killed:
 		_on_kill()
+		if victim_id != "":
+			kill_attributed.emit(victim_id, current_weapon)
 	hit_confirmed.emit(dmg, false, killed)
 func _on_kill() -> void:
 	kills += 1
 	score_changed.emit(kills)
 
 func start_reload() -> void:
+	AudioManager.play_reload()
 	if is_reloading or is_dead:
 		return
 	var def: Dictionary = WeaponDefs.for_kind(current_weapon)
@@ -264,6 +301,8 @@ func _melee_attack(damage: float) -> void:
 	var hit: Dictionary = space.intersect_ray(query)
 	if hit.is_empty():
 		return
+	if effects != null:
+		effects.hit_spark(hit["position"], hit["normal"])
 	var collider: Object = hit["collider"]
 	if collider != null and collider.has_method("apply_damage"):
 		var backstab := false
@@ -271,9 +310,12 @@ func _melee_attack(damage: float) -> void:
 			var to_attacker: Vector3 = (global_position - (collider as Node3D).global_position).normalized()
 			backstab = to_attacker.dot((collider as Node3D).global_transform.basis.z) > 0.3
 		var dmg: float = damage * 2.0 if backstab else damage
+		var victim_id: String = _victim_id_for(collider)
 		var killed: bool = collider.apply_damage(dmg, false, global_position)
 		if killed:
 			_on_kill()
+			if victim_id != "":
+				kill_attributed.emit(victim_id, current_weapon)
 		hit_confirmed.emit(dmg, false, killed)
 	if character_anim != null and character_anim.has_method("play_knife"):
 		character_anim.play_knife()
@@ -313,6 +355,8 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 	# Returns true if this damage killed the player.
 	# The third arg exists so grenades (which call apply_damage with 3
 	# args, like the bot's) can hurt the player too.
+	if match_controller != null and match_controller.is_spawn_protected("local"):
+		return false # a protected spawn takes no damage.
 	if is_dead:
 		return false
 	health -= amount
@@ -333,9 +377,11 @@ func _die() -> void:
 	# in flight while dead.
 	is_reloading = false
 	_reload_timer = 0.0
-	_respawn_timer = GameConfig.RESPAWN_DELAY_SECS # 0 = instant, as shipped
+	_respawn_timer = respawn_delay_secs # 0 = instant, as shipped; MatchController sets 3.0 s.
 	if character_anim != null and character_anim.has_method("play_death"):
 		character_anim.play_death()
+	if effects != null:
+		effects.death_burst(global_position + Vector3.UP)
 	died.emit()
 
 func _respawn() -> void:
@@ -361,7 +407,7 @@ func _respawn() -> void:
 	# Combat is a child of the player — move the PLAYER (movement), not
 	# this node, or the combat node would teleport off the player.
 	if movement != null:
-		movement.global_position = ArenaBuilder.random_spawn()
+		movement.global_position = ArenaPvP.random_spawn()
 	health_changed.emit(health)
 	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
 	if character_anim != null and character_anim.has_method("play_respawn"):
