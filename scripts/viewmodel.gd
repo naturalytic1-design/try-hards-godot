@@ -82,7 +82,7 @@ const FLASH_VISIBLE_SECS := 0.05
 const RECOIL_BASE_SPEED := 7.0
 const RECOIL_TARGET_SPEED := 8.0
 const RECOIL_MAX_PITCH := 0.25
-const BOB_BASE_AMPLITUDE := 0.008
+const BOB_BASE_AMPLITUDE := 0.022 # was 0.008 (8 mm) — invisible on a phone; the gun barely moved when walking, so the game read as having no animation at all
 
 var _combat: PlayerCombat
 var _movement: PlayerMovement
@@ -432,9 +432,20 @@ func _build_gun() -> void:
 	receiver.mesh = _receiver_mesh
 	receiver.material_override = metal
 	_gun_root.add_child(receiver)
-	# Handguard.
-	_handguard = _box(Vector3(0.055, 0.055, 0.2), Vector3(0.0, 0.0, -0.22), dark_polymer)
+	# Handguard: ROUND (cylinder), not a box — the box handguard was the
+	# most visible "blocky" slab on the gun (Patrick: the character/gun
+	# looks blocky). A round handguard reads as a rifle part, not a plank.
+	_handguard = MeshInstance3D.new()
 	_handguard.name = "Handguard"
+	var hg := CylinderMesh.new()
+	hg.top_radius = 0.032
+	hg.bottom_radius = 0.032
+	hg.height = 0.2
+	hg.radial_segments = 16
+	_handguard.mesh = hg
+	_handguard.material_override = dark_polymer
+	_handguard.rotation.x = PI / 2.0
+	_handguard.position = Vector3(0.0, 0.0, -0.22)
 	_gun_root.add_child(_handguard)
 	# Round-5 F3: the handguard is now a clear STEP down from the
 	# receiver (narrower, shorter, dark polymer vs light metal) so the

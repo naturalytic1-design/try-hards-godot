@@ -32,7 +32,8 @@ signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause t
 # (OFL, bundled at fonts/JetBrainsMono-Bold.ttf with its licence).
 const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 
-const JOYSTICK_RADIUS := 110.0 # px in the 1920x1080 reference space
+const JOYSTICK_RADIUS := 150.0 # px in the 1920x1080 reference space (was 110: the stick hit full deflection on ~73 screen px, so a small thumb move was full speed — twitchy / uncontrollable)
+const STICK_DEADZONE := 0.12 # ignore tiny thumb offsets so the player does not drift
 const STICK_TAC := 1.15 # past the edge = tac sprint
 const LOOK_SENS_RAD := 0.0012 # per px, mouse; touch multiplies by TOUCH_AIM_GAIN
 const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
@@ -557,6 +558,11 @@ func _update_stick(screen_pos: Vector2) -> void:
 	var centre: Vector2 = _stick_base.position + _stick_base.size / 2.0
 	var local: Vector2 = (screen_pos - centre) / (_scale * JOYSTICK_RADIUS)
 	var mag: float = local.length()
+	# Dead zone: tiny thumb offsets (resting thumb, jitter) do not move the player.
+	if mag < STICK_DEADZONE:
+		_stick = Vector2.ZERO
+		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+		return
 	if mag > STICK_TAC:
 		local = local.normalized() * STICK_TAC # past the edge = tac sprint
 	# Screen y is down; stick up = forward (move_input.y = +1 forward).
