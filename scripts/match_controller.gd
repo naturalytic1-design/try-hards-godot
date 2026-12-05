@@ -1,0 +1,578 @@
+## MatchController — the PvP match rules for Try Hards (Play stream).
+##
+## The match state machine: LOBBY -> PLAYING -> ENDED.
+## Owns: the match timer, per-player kills/deaths, death + respawn
+## (delay + spawn protection + a spread-out spawn point), the win
+## condition (first to 10 kills, else most kills at time-up), the kill
+## feed data, the bot filler, and the final standings.
+##
+## What it does NOT own (other streams / existing code):
+## - Health and damage live in PlayerCombat / BotController
+##   (apply_damage, hit_confirmed). This controller only OBSERVES
+##   deaths and ATTRIBUTES kills; it never rewrites the damage path.
+## - The hitmarker lives in TouchUI (_on_hit_confirmed, fed by
+##   PlayerCombat.hit_confirmed). Nothing to add here.
+## - Replication lives with the Net stream (see "FOR NET" below).
+## - Spawn points live with the Map stream (see "FOR MAP" below).
+## - Rendering lives with the UI stream (see "FOR UI" below).
+##
+## ------------------------------------------------------------------
+## INTEGRATION — what the rebuild lead wires in main.gd (this file
+## is deliberately NOT wired in yet: main.gd is not a Play file).
+##
+##   var match_controller := MatchController.new()
+##   match_controller.name = "MatchController"
+##   add_child(match_controller)
+##   # Local player (solo practice): the host is always "local".
+##   match_controller.add_local_player("YOU")
+##   # Human peers (Net stream): on peer join/leave call
+##   #   match_controller.on_human_joined(peer_id, peer_name)
+##   #   match_controller.on_human_left(peer_id)
+##   # Bots are roster entries only — the spawner still creates the
+##   # bodies. Listen for bots_needed_changed(count) and spawn /
+##   # remove BotSpawner bots to match (see "BOT FILLER" below).
+##   # On PLAY (MenuController.on_play_pressed, after the state flip):
+##   #   match_controller.start_match()
+##   # On match end, UI shows get_standings(); PLAY AGAIN calls
+##   #   match_controller.play_again()
+##   # and MENU calls match_controller.quit_to_home().
+##
+## Death / kill attribution (the damage path reports INTO here):
+##   # Player kills a bot (or a player): PlayerCombat.hit_confirmed
+##   # fires with killed=true on the SHOOTER's combat. The lead wires
+##   # it with the victim known at the call site — see "ATTRIBUTION
+##   # GAP" below; until that hook lands, the working path is:
+##   #   combat.hit_confirmed.connect(func(_dmg, _hs, killed):
+##   #       if killed: match_controller.record_kill("local", <victim_id>, combat.current_weapon))
+##   # A bot kills the player: BotController._try_shoot calls
+##   # target_combat.apply_damage directly, so the controller learns
+##   # it from the victim side:
+##   #   combat.died.connect(func():
+##   #       match_controller.record_death("local", WeaponDefs.WeaponKind.AK))
+##   # record_death credits the kill to the last attacker recorded
+##   # via record_damage (see below) — so bot fire must ALSO report:
+##   #   in BotController._try_shoot, before apply_damage, add ONE line:
+##   #   match_controller.record_damage("local", my_bot_id, BOT_SHOT_DAMAGE, WeaponDefs.WeaponKind.AK)
+##   # (bot_controller.gd is not a Play file — the lead adds that line,
+##   # or the Anim/Map owner of bots does. Without it, bot kills of
+##   # the player still count as deaths, but the killer is "WORLD".)
+##   # Grenade / knife kills report the same way through
+##   # PlayerCombat.hit_confirmed (killed=true) / register_grenade_hit.
+##
+## Respawn (the delay + protection NEED two small edits the lead
+## makes in player_combat.gd — Play may not edit that file):
+##   # 1. Respawn delay: PlayerCombat._respawn fires after
+##   #    GameConfig.RESPAWN_DELAY_SECS (0 = instant, as shipped).
+##   #    Add an exported var `respawn_delay_secs` defaulting to the
+##   #    const, use it in _die(), and let MatchController set it:
+##   #      combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
+##   #    Until then, MatchController still schedules the respawn
+##   #    (respawn_ready) and the player respawns instantly — the
+##   #    delay is a match-rule number this file owns, the enforcement
+##   #    is one line in _die().
+##   # 2. Spawn protection: PlayerCombat.apply_damage has no
+##   #    invulnerability check. Add, at the top of apply_damage:
+##   #      if match_controller != null and match_controller.is_spawn_protected("local"):
+##   #          return false
+##   #    (MatchController grants protection in _do_respawn and
+##   #    tracks it in is_spawn_protected(); the same check belongs
+##   #    in BotController.apply_damage for bots, keyed by bot id.)
+##   # 3. Spread-out respawn point: PlayerCombat._respawn teleports
+##   #    to ArenaBuilder.random_spawn(). After the respawned signal,
+##   #    the lead moves the player to the controller's pick:
+##   #      combat.respawned.connect(func():
+##   #          movement.global_position = match_controller.pick_spawn_point(live_enemy_positions()))
+##   #    (respawn_ready already carries that point — see below.)
+##
+## ------------------------------------------------------------------
+## FOR NET — what must be replicated (authoritative on the host):
+##   get_snapshot() -> Dictionary: { state, time_left, winner_id,
+##     winner_name, end_reason, players: [{ id, name, is_bot, kills,
+##     deaths, alive, health }] }. Send it on every score_changed /
+##     match_ended, and on join (full state). Clients apply it with
+##     apply_snapshot(d) and render from the same getters the UI uses.
+##   Per-player replicated fields: id, name, is_bot, kills, deaths,
+##   alive, health. Match fields: state, time_left, winner.
+##   Events to forward (host -> all peers): kill_feed entries,
+##   match_started, match_ended. The host is the ONLY writer of
+##   score; a client never calls record_kill directly.
+##
+## FOR MAP — spawn points:
+##   MatchController.spawn_points: Array[Vector3]. If empty it falls
+##   back to ArenaBuilder.SPAWNS (the 8 current respawn points).
+##   The Map stream's new map should EITHER keep ArenaBuilder.SPAWNS
+##   up to date OR set match_controller.spawn_points to its own list
+##   (same contract: flat, in-bounds, >= 4 m from cover). Ideal API:
+##   ArenaPvP.get_spawn_points() -> Array[Vector3]; the lead assigns
+##   its result to spawn_points at match start. pick_spawn_point()
+##   picks the point FARTHEST from live enemies (spread-out), so a
+##   player never respawns on top of their killer.
+##
+## FOR UI — what to render, and the exact signal / function:
+##   Kill feed: signal kill_feed(killer_name, victim_name,
+##     weapon_name, killer_is_bot, victim_is_bot). The UI appends one
+##     row per emission ("KILLER  [WEAPON]  VICTIM", bot names already
+##     read "BOT-1"). get_kill_feed() returns the last 5 entries as
+##     Dictionaries { killer_name, victim_name, weapon_name,
+##     killer_is_bot, victim_is_bot } for a late-joining render.
+##   Score: signal score_changed(player_id, kills, deaths) — the HUD
+##     kills label follows it; get_standings() is the match-end table.
+##   Timer: signal time_changed(secs_left: float) — same M:SS format
+##     the HUD already uses (TouchUI.set_timer).
+##   Match end: signal match_ended(winner_id, winner_name, reason)
+##     with reason "kill_limit" or "time_up"; the results screen
+##     reads get_standings() and the winner from it. PLAY AGAIN ->
+##     play_again(); MENU -> quit_to_home().
+##   Respawn: signal respawn_ready(player_id, spawn_point) — the
+##     lead teleports the body there; signal player_respawned(id)
+##     is the UI cue (respawn banner / health refill).
+##
+## BOT FILLER RULE (chosen, documented):
+##   Target total combatants = 5 (the host + 4). Bots fill the gap:
+##   bots = max(0, 5 - human_count). Solo host -> 4 bots (BOT-1..4,
+##   the current practice count, unchanged). Each human who joins
+##   removes ONE bot (highest-numbered first); when the last human
+##   leaves, bots refill back to 4. Bots are clearly labelled:
+##   name "BOT-1".."BOT-4", is_bot = true, and the kill feed shows
+##   the BOT- prefix. Bots never count toward the win on their own
+##   beyond their kills — a bot CAN win a solo-practice match on
+##   kills (it is a filler opponent, and the standings say BOT-1).
+class_name MatchController
+extends Node
+
+enum MatchState { LOBBY, PLAYING, ENDED }
+
+## Match rules (the numbers the task pins down).
+const MATCH_LENGTH_SECS := 300.0 # 5:00 — matches GameConfig.MATCH_LENGTH_SECS.
+const KILLS_TO_WIN := 10 # first to 10 kills ends the match at once.
+const RESPAWN_DELAY_SECS := 3.0 # "a few seconds" dead before respawn.
+const SPAWN_PROTECTION_SECS := 3.0 # brief invulnerability after respawn.
+const TOTAL_COMBATANTS_TARGET := 5 # host + 4 filler (solo = 4 bots).
+const KILL_FEED_MAX := 5 # entries kept for a late-joining UI render.
+const DAMAGE_ATTRIBUTION_WINDOW_SECS := 5.0 # a death within 5 s of
+# a hit is credited to that hit's attacker (record_damage -> record_death).
+
+signal match_started
+signal match_ended(winner_id: String, winner_name: String, reason: String)
+signal kill_feed(killer_name: String, victim_name: String, weapon_name: String, killer_is_bot: bool, victim_is_bot: bool)
+signal score_changed(player_id: String, kills: int, deaths: int)
+signal player_died(player_id: String)
+signal player_respawned(player_id: String)
+signal respawn_ready(player_id: String, spawn_point: Vector3)
+signal time_changed(secs_left: float)
+signal bots_needed_changed(count: int)
+signal returned_home
+
+var state: int = MatchState.LOBBY
+var time_left := MATCH_LENGTH_SECS
+var match_length_secs := MATCH_LENGTH_SECS
+var winner_id := ""
+var winner_name := ""
+var end_reason := "" # "kill_limit" | "time_up" | "" while playing.
+var spawn_points: Array[Vector3] = [] # Map stream: set to the new map's
+# spawn list; empty = fall back to ArenaBuilder.SPAWNS.
+
+var _players: Dictionary = {} # id (String) -> record Dictionary.
+var _order: Array[String] = [] # insertion order (host first) — the
+# tiebreak order when kills AND deaths are equal at time-up.
+var _kill_feed: Array[Dictionary] = []
+var _elapsed := 0.0 # match clock, advanced only by _process while PLAYING.
+var _last_timer_second := -1
+
+## One roster record. health is REPORTED in (combat.health_changed ->
+## set_health); the controller never damages anyone itself.
+func _new_record(p_id: String, p_name: String, p_is_bot: bool) -> Dictionary:
+	return {
+		"id": p_id, "name": p_name, "is_bot": p_is_bot,
+		"kills": 0, "deaths": 0, "alive": true,
+		"health": GameConfig.MAX_HEALTH,
+		"respawn_at": -1.0, "protection_until": -1.0,
+		"last_attacker_id": "", "last_damage_at": -1.0,
+		"last_kill_at": -1.0, "position": Vector3.ZERO,
+	}
+
+# --- Roster ---------------------------------------------------------
+
+func add_player(p_id: String, display_name: String, is_bot: bool) -> bool:
+	if p_id == "" or _players.has(p_id):
+		return false
+	_players[p_id] = _new_record(p_id, display_name, is_bot)
+	_order.append(p_id)
+	return true
+
+func remove_player(p_id: String) -> bool:
+	if not _players.has(p_id):
+		return false
+	_players.erase(p_id)
+	_order.erase(p_id)
+	return true
+
+func has_player(p_id: String) -> bool:
+	return _players.has(p_id)
+
+func player_count() -> int:
+	return _players.size()
+
+func human_count() -> int:
+	var n := 0
+	for p_id in _players:
+		if not bool(_players[p_id]["is_bot"]):
+			n += 1
+	return n
+
+func bot_count() -> int:
+	var n := 0
+	for p_id in _players:
+		if bool(_players[p_id]["is_bot"]):
+			n += 1
+	return n
+
+func get_player_name(p_id: String) -> String:
+	if not _players.has(p_id):
+		return ""
+	return String(_players[p_id]["name"])
+
+func is_bot(p_id: String) -> bool:
+	return _players.has(p_id) and bool(_players[p_id]["is_bot"])
+
+func is_alive(p_id: String) -> bool:
+	return _players.has(p_id) and bool(_players[p_id]["alive"])
+
+func get_kills(p_id: String) -> int:
+	return int(_players[p_id]["kills"]) if _players.has(p_id) else 0
+
+func get_deaths(p_id: String) -> int:
+	return int(_players[p_id]["deaths"]) if _players.has(p_id) else 0
+
+func get_health(p_id: String) -> float:
+	return float(_players[p_id]["health"]) if _players.has(p_id) else 0.0
+
+func set_health(p_id: String, hp: float) -> void:
+	if _players.has(p_id):
+		_players[p_id]["health"] = clampf(hp, 0.0, GameConfig.MAX_HEALTH)
+
+## The lead feeds live body positions in (once per second is plenty)
+## so pick_spawn_point can keep respawns away from live enemies.
+func set_player_position(p_id: String, pos: Vector3) -> void:
+	if _players.has(p_id):
+		_players[p_id]["position"] = pos
+
+func is_spawn_protected(p_id: String) -> bool:
+	if not _players.has(p_id):
+		return false
+	return _elapsed < float(_players[p_id]["protection_until"])
+
+# --- Match flow -----------------------------------------------------
+
+func add_local_player(display_name: String = "YOU") -> bool:
+	return add_player("local", display_name, false)
+
+## Start (or restart) a match: scores, timer and feed reset, bots
+## filled to the 5-combatant target, state PLAYING.
+func start_match(p_match_length_secs: float = MATCH_LENGTH_SECS) -> void:
+	match_length_secs = p_match_length_secs
+	time_left = p_match_length_secs
+	_elapsed = 0.0
+	_last_timer_second = -1
+	winner_id = ""
+	winner_name = ""
+	end_reason = ""
+	_kill_feed.clear()
+	for p_id in _players:
+		var rec: Dictionary = _players[p_id]
+		rec["kills"] = 0
+		rec["deaths"] = 0
+		rec["alive"] = true
+		rec["health"] = GameConfig.MAX_HEALTH
+		rec["respawn_at"] = -1.0
+		rec["protection_until"] = -1.0
+		rec["last_attacker_id"] = ""
+		rec["last_damage_at"] = -1.0
+		rec["last_kill_at"] = -1.0
+	_sync_bot_filler()
+	state = MatchState.PLAYING
+	match_started.emit()
+
+## Play Again from the match-end screen: a fresh match, same roster.
+func play_again() -> void:
+	start_match(match_length_secs)
+
+## Home from the match-end screen (or quit mid-match): back to the
+## lobby, roster cleared — the next PLAY rebuilds it.
+func quit_to_home() -> void:
+	state = MatchState.LOBBY
+	time_left = match_length_secs
+	winner_id = ""
+	winner_name = ""
+	end_reason = ""
+	_kill_feed.clear()
+	_players.clear()
+	_order.clear()
+	returned_home.emit()
+
+func _process(delta: float) -> void:
+	if state != MatchState.PLAYING:
+		return
+	_elapsed += delta
+	time_left = maxf(0.0, time_left - delta)
+	var shown_second: int = int(ceil(time_left))
+	if shown_second != _last_timer_second:
+		_last_timer_second = shown_second
+		time_changed.emit(time_left)
+	# Respawns due: revive, grant spawn protection, hand the lead a
+	# spread-out spawn point to teleport the body to.
+	for p_id in _order:
+		var rec: Dictionary = _players[p_id]
+		if not bool(rec["alive"]) and float(rec["respawn_at"]) >= 0.0 and _elapsed >= float(rec["respawn_at"]):
+			_do_respawn(p_id)
+	if time_left <= 0.0:
+		_end_match(_pick_time_winner(), "time_up")
+
+# --- Damage / death / kills ------------------------------------------
+##
+## Attribution chain (see header): the damage path reports each hit
+## here (record_damage), deaths report here (record_death, or the
+## authoritative record_kill when the killer is known at the call
+## site). The controller is the ONLY writer of kills/deaths.
+
+func record_damage(victim_id: String, attacker_id: String, damage: float, _weapon_kind: int = WeaponDefs.WeaponKind.AK) -> void:
+	if not _players.has(victim_id) or state != MatchState.PLAYING:
+		return
+	if is_spawn_protected(victim_id):
+		return # a protected spawn takes no damage — and no attribution.
+	var rec: Dictionary = _players[victim_id]
+	rec["last_attacker_id"] = attacker_id
+	rec["last_damage_at"] = _elapsed
+	set_health(victim_id, float(rec["health"]) - damage)
+
+## Authoritative kill: killer +1 kill, victim +1 death and dead until
+## the respawn delay elapses. Returns false when the kill does not
+## count (not PLAYING, unknown ids, victim already dead, self-kill
+## handled by record_death instead — see below).
+func record_kill(killer_id: String, victim_id: String, weapon_kind: int = WeaponDefs.WeaponKind.AK) -> bool:
+	if state != MatchState.PLAYING:
+		return false
+	if not _players.has(victim_id) or not bool(_players[victim_id]["alive"]):
+		return false # victim unknown, or already dead: no double-count.
+	if killer_id != "" and killer_id != victim_id and not _players.has(killer_id):
+		return false
+	var victim: Dictionary = _players[victim_id]
+	victim["deaths"] = int(victim["deaths"]) + 1
+	victim["alive"] = false
+	victim["health"] = 0.0
+	victim["respawn_at"] = _elapsed + RESPAWN_DELAY_SECS
+	victim["protection_until"] = -1.0
+	var killer_name := "WORLD"
+	var killer_is_bot := false
+	if killer_id != "" and killer_id != victim_id:
+		var killer: Dictionary = _players[killer_id]
+		killer["kills"] = int(killer["kills"]) + 1
+		killer["last_kill_at"] = _elapsed
+		killer_name = String(killer["name"])
+		killer_is_bot = bool(killer["is_bot"])
+		score_changed.emit(killer_id, int(killer["kills"]), int(killer["deaths"]))
+	elif killer_id == victim_id:
+		killer_name = String(victim["name"]) # suicide: feed shows victim -> victim.
+		killer_is_bot = bool(victim["is_bot"])
+	_push_kill_feed(killer_name, String(victim["name"]),
+		String(WeaponDefs.for_kind(weapon_kind).get("name", "?")),
+		killer_is_bot, bool(victim["is_bot"]))
+	score_changed.emit(victim_id, int(victim["kills"]), int(victim["deaths"]))
+	player_died.emit(victim_id)
+	if killer_id != "" and killer_id != victim_id and int(_players[killer_id]["kills"]) >= KILLS_TO_WIN:
+		_end_match(killer_id, "kill_limit")
+	return true
+
+## Death reported from the victim side (PlayerCombat.died /
+## BotController.died). The killer is the last attacker recorded by
+## record_damage within the attribution window; an explicit killer_id
+## overrides it; "" with no recent attacker = environment ("WORLD").
+func record_death(victim_id: String, weapon_kind: int = WeaponDefs.WeaponKind.AK, killer_id: String = "") -> bool:
+	if state != MatchState.PLAYING:
+		return false
+	if not _players.has(victim_id) or not bool(_players[victim_id]["alive"]):
+		return false
+	if killer_id == "":
+		var rec: Dictionary = _players[victim_id]
+		var last_attacker: String = String(rec["last_attacker_id"])
+		var last_at: float = float(rec["last_damage_at"])
+		if last_attacker != "" and last_at >= 0.0 and _elapsed - last_at <= DAMAGE_ATTRIBUTION_WINDOW_SECS:
+			killer_id = last_attacker
+	return record_kill(killer_id, victim_id, weapon_kind)
+
+func _do_respawn(p_id: String) -> void:
+	var rec: Dictionary = _players[p_id]
+	rec["alive"] = true
+	rec["health"] = GameConfig.MAX_HEALTH
+	rec["respawn_at"] = -1.0
+	rec["protection_until"] = _elapsed + SPAWN_PROTECTION_SECS
+	rec["last_attacker_id"] = ""
+	rec["last_damage_at"] = -1.0
+	var spawn := pick_spawn_point(_live_enemy_positions(p_id))
+	respawn_ready.emit(p_id, spawn)
+	player_respawned.emit(p_id)
+
+func _live_enemy_positions(except_id: String) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for p_id in _order:
+		if p_id == except_id:
+			continue
+		var rec: Dictionary = _players[p_id]
+		if bool(rec["alive"]) and (rec["position"] as Vector3) != Vector3.ZERO:
+			out.append(rec["position"])
+	return out
+
+# --- Spawn points ----------------------------------------------------
+
+## The spread-out respawn: the spawn point FARTHEST from every live
+## enemy (random among the points tied within 1 m of the best, so
+## respawns are not predictable). Falls back to ArenaBuilder.SPAWNS
+## when the Map stream has not set spawn_points.
+func pick_spawn_point(avoid_positions: Array[Vector3] = []) -> Vector3:
+	var candidates: Array[Vector3] = []
+	if not spawn_points.is_empty():
+		candidates = spawn_points.duplicate()
+	else:
+		for s in ArenaBuilder.SPAWNS:
+			candidates.append(s)
+	if candidates.is_empty():
+		return Vector3(0.0, 1.2, 27.0) # south spawn, the menu spawn.
+	var best_dist := -1.0
+	for c in candidates:
+		var d := INF
+		for a in avoid_positions:
+			d = minf(d, c.distance_to(a))
+		if avoid_positions.is_empty():
+			d = INF
+		if d > best_dist:
+			best_dist = d
+	var best: Array[Vector3] = []
+	for c in candidates:
+		var d := INF
+		for a in avoid_positions:
+			d = minf(d, c.distance_to(a))
+		if avoid_positions.is_empty():
+			d = INF
+		if d >= best_dist - 1.0:
+			best.append(c)
+	return best[randi_range(0, best.size() - 1)]
+
+# --- Win / standings --------------------------------------------------
+
+func _pick_time_winner() -> String:
+	# Most kills wins; tie -> fewest deaths; tie -> whoever got their
+	# last kill earliest; tie -> insertion order (host first). A 0-0
+	# tie names the first-listed player (the host).
+	var best := ""
+	for p_id in _order:
+		if best == "":
+			best = p_id
+			continue
+		var a: Dictionary = _players[p_id]
+		var b: Dictionary = _players[best]
+		if int(a["kills"]) > int(b["kills"]):
+			best = p_id
+		elif int(a["kills"]) == int(b["kills"]) and int(a["deaths"]) < int(b["deaths"]):
+			best = p_id
+		elif int(a["kills"]) == int(b["kills"]) and int(a["deaths"]) == int(b["deaths"]) \
+				and float(a["last_kill_at"]) >= 0.0 and float(b["last_kill_at"]) >= 0.0 \
+				and float(a["last_kill_at"]) < float(b["last_kill_at"]):
+			best = p_id
+	return best
+
+func _end_match(p_winner_id: String, reason: String) -> void:
+	state = MatchState.ENDED
+	winner_id = p_winner_id
+	winner_name = get_player_name(p_winner_id)
+	end_reason = reason
+	match_ended.emit(winner_id, winner_name, reason)
+
+## Final standings, best first: kills desc, deaths asc, then
+## insertion order. Each entry: { id, name, is_bot, kills, deaths }.
+func get_standings() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for p_id in _order:
+		var rec: Dictionary = _players[p_id]
+		out.append({"id": p_id, "name": String(rec["name"]), "is_bot": bool(rec["is_bot"]),
+			"kills": int(rec["kills"]), "deaths": int(rec["deaths"])})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["kills"]) != int(b["kills"]):
+			return int(a["kills"]) > int(b["kills"])
+		return int(a["deaths"]) < int(b["deaths"]))
+	return out
+
+# --- Kill feed ---------------------------------------------------------
+
+func _push_kill_feed(killer_name: String, victim_name: String, weapon_name: String, killer_is_bot: bool, victim_is_bot: bool) -> void:
+	var entry := {"killer_name": killer_name, "victim_name": victim_name,
+		"weapon_name": weapon_name, "killer_is_bot": killer_is_bot,
+		"victim_is_bot": victim_is_bot}
+	_kill_feed.append(entry)
+	while _kill_feed.size() > KILL_FEED_MAX:
+		_kill_feed.pop_front()
+	kill_feed.emit(killer_name, victim_name, weapon_name, killer_is_bot, victim_is_bot)
+
+func get_kill_feed() -> Array[Dictionary]:
+	return _kill_feed.duplicate()
+
+# --- Bot filler ---------------------------------------------------------
+
+## One human joining removes one bot; one leaving refills one bot.
+## Bots are roster entries "bot-1".."bot-4" named "BOT-1".."BOT-4".
+func on_human_joined(peer_id: String, display_name: String) -> void:
+	if add_player(peer_id, display_name, false):
+		_sync_bot_filler()
+
+func on_human_left(peer_id: String) -> void:
+	if remove_player(peer_id):
+		_sync_bot_filler()
+
+func desired_bot_count() -> int:
+	return maxi(0, TOTAL_COMBATANTS_TARGET - human_count())
+
+func _sync_bot_filler() -> void:
+	var want := desired_bot_count()
+	var have := bot_count()
+	if want == have:
+		return
+	if want > have:
+		for i in range(have + 1, want + 1):
+			var bot_id := "bot-%d" % i
+			if not _players.has(bot_id):
+				add_player(bot_id, "BOT-%d" % i, true)
+	else:
+		# Remove highest-numbered bots first, so BOT-1 survives longest.
+		for i in range(have, want, -1):
+			remove_player("bot-%d" % i)
+	bots_needed_changed.emit(want)
+
+# --- Net snapshot -------------------------------------------------------
+
+func get_snapshot() -> Dictionary:
+	var players: Array[Dictionary] = []
+	for p_id in _order:
+		var rec: Dictionary = _players[p_id]
+		players.append({"id": p_id, "name": String(rec["name"]), "is_bot": bool(rec["is_bot"]),
+			"kills": int(rec["kills"]), "deaths": int(rec["deaths"]),
+			"alive": bool(rec["alive"]), "health": float(rec["health"])})
+	return {"state": state, "time_left": time_left, "winner_id": winner_id,
+		"winner_name": winner_name, "end_reason": end_reason, "players": players}
+
+func apply_snapshot(d: Dictionary) -> void:
+	state = int(d.get("state", MatchState.LOBBY))
+	time_left = float(d.get("time_left", MATCH_LENGTH_SECS))
+	winner_id = String(d.get("winner_id", ""))
+	winner_name = String(d.get("winner_name", ""))
+	end_reason = String(d.get("end_reason", ""))
+	_players.clear()
+	_order.clear()
+	for p in d.get("players", []):
+		var pd: Dictionary = p
+		var rec := _new_record(String(pd.get("id", "")), String(pd.get("name", "")),
+			bool(pd.get("is_bot", false)))
+		rec["kills"] = int(pd.get("kills", 0))
+		rec["deaths"] = int(pd.get("deaths", 0))
+		rec["alive"] = bool(pd.get("alive", true))
+		rec["health"] = float(pd.get("health", GameConfig.MAX_HEALTH))
+		_players[rec["id"]] = rec
+		_order.append(String(rec["id"]))
