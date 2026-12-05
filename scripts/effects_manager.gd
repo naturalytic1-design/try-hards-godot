@@ -1,0 +1,552 @@
+## EffectsManager — all visual effects for Try Hards (Effects stream).
+##
+## RENDERER RULE (the whole file exists because of it): the game runs on
+## the Compatibility renderer, where GPUParticles3D SILENTLY RENDER
+## NOTHING. So every effect here is either CPUParticles3D (CPU-simulated,
+## renders fine on Compatibility) or a pooled mesh (quad / box / ring).
+## There is intentionally NO GPUParticles3D anywhere in this file — a
+## GUT test (test/test_effects.gd) greps this source and scans the live
+## node tree for it.
+##
+## PERFORMANCE: every effect is pooled (no allocation per shot), capped
+## (see the MAX_* consts), short-lived, and self-terminating — _process()
+## hides each effect when its timer expires, so nothing ever emits
+## forever. Total worst-case live particles: 6 sparks x 10 + 4 deaths
+## x 24 + 4 smoke x 12 = 216, and only for a fraction of a second.
+##
+## THE LOCAL MUZZLE FLASH already exists in the viewmodel (Gun stream:
+## viewmodel.gd flash pool, camera-child quads). muzzle_flash() here is
+## the WORLD-SPACE flash — for REMOTE players (their gun tip, seen by
+## you) and for any world-space shot. Do not rewire the local flash.
+##
+## INTEGRATION (for the rebuild lead — the manager is NOT wired in yet;
+## main.gd must create it and hand the reference to the call sites):
+##
+##   main.gd _ready(), next to the TracerPool creation:
+##     var effects := EffectsManager.new()
+##     effects.name = "EffectsManager"
+##     add_child(effects)
+##     _combat.effects = effects          # needs one new `var effects`
+##                                        # line in player_combat.gd
+##     _spawner.effects = effects        # bots' deaths + tracers
+##
+##   Call sites (one line each):
+##   1. muzzle_flash — scripts/player_combat.gd _fire_hitscan(), right
+##      after the tracer block:
+##        if effects != null: effects.muzzle_flash(muzzle.global_position, dir)
+##      Remote players: Net stream, wherever a remote shot is applied
+##      (player_sync / bot fire): effects.muzzle_flash(their_muzzle, dir).
+##   2. hit_spark — scripts/player_combat.gd _fire_hitscan(), after
+##      `if hit.is_empty(): return`:
+##        if effects != null: effects.hit_spark(hit["position"], hit["normal"])
+##      (Also covers knife: _melee_attack() after a hit — same one line
+##      with the ray hit position/normal.)
+##   3. tracer — scripts/player_combat.gd already calls tracer_pool.fire().
+##      Either leave it (the shared TracerPool IS the tracer), or route
+##      it through here: effects.tracer(from, to) forwards to the shared
+##      pool when main.gd sets effects.tracer_pool, else uses its own
+##      internal pool. Bots already use the shared pool the same way.
+##   4. death_burst — scripts/player_combat.gd _die(), before died.emit():
+##        if effects != null: effects.death_burst(global_position + Vector3.UP)
+##      scripts/bot_controller.gd apply_damage(), where died.emit(self):
+##        effects.death_burst(global_position + Vector3.UP * 0.9)
+##      (BotController gets the ref from the spawner, same as tracer_pool.)
+##   5. kill_confirm — scripts/touch_ui.gd _on_hit_confirmed(), inside
+##      `if killed:` (next to kill_feed_add):
+##        if effects != null: effects.kill_confirm()
+##      Distinct from the hitmarker by design: the hitmarker is a white
+##      "X" for 0.12 s; this is a gold "ELIMINATED" banner for 1.0 s.
+##   6. smoke_puff — scripts/grenade.gd _explode(), first line:
+##        var fx = get_tree().get_first_node_in_group("effects")
+##        if fx != null: fx.smoke_puff(global_position)
+##      (Grenade has no effects ref; the group lookup is the fallback.
+##      death_burst() also calls smoke_puff() internally, so every
+##      death already leaves a smoke puff.)
+##   Fallback lookup anywhere: get_tree().get_first_node_in_group("effects")
+##   — the manager adds itself to that group in _ready().
+class_name EffectsManager
+extends Node3D
+
+## --- Performance caps (hard limits, enforced by construction) ---
+const MAX_SPARK_PARTICLES := 12   # per hit-spark burst
+const MAX_DEATH_PARTICLES := 24   # per death burst
+const MAX_SMOKE_PARTICLES := 12   # per smoke puff
+const MAX_TOTAL_PARTICLES := 216  # worst case if every pool fires at once
+const FLASH_POOL_SIZE := 4
+const SPARK_POOL_SIZE := 6
+const TRACER_POOL_SIZE := 6
+const DEATH_POOL_SIZE := 4
+const SMOKE_POOL_SIZE := 4
+
+const FLASH_VISIBLE_SECS := 0.06
+const TRACER_LIFETIME := 0.10
+const KILL_CONFIRM_SECS := 1.0
+
+## Optional shared tracer pool (main.gd's TracerPool). When set,
+## tracer() forwards to it so there is exactly one tracer system in
+## the game; when null, the internal pool below is used instead.
+var tracer_pool: TracerPool = null
+
+var _flash_pool: Array[Node3D] = []
+var _flash_timers: Array[float] = []
+var _flash_next := 0
+var _spark_pool: Array[CPUParticles3D] = []
+var _spark_timers: Array[float] = []
+var _spark_next := 0
+var _tracers: Array[MeshInstance3D] = []
+var _tracer_timers: Array[float] = []
+var _tracer_next := 0
+var _death_pool: Array[CPUParticles3D] = []
+var _death_timers: Array[float] = []
+var _death_next := 0
+var _death_rings: Array[MeshInstance3D] = []
+var _smoke_pool: Array[CPUParticles3D] = []
+var _smoke_timers: Array[float] = []
+var _smoke_next := 0
+
+var _kill_layer: CanvasLayer
+var _kill_label: Label
+var _kill_t := 0.0
+
+
+func _ready() -> void:
+	add_to_group("effects")
+	_build_flash_pool()
+	_build_spark_pool()
+	_build_tracer_pool()
+	_build_death_pool()
+	_build_smoke_pool()
+	_build_kill_confirm()
+
+
+func _process(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	for i in _flash_pool.size():
+		if _flash_timers[i] > 0.0:
+			_flash_timers[i] -= delta
+			if _flash_timers[i] <= 0.0:
+				_flash_pool[i].visible = false
+	for i in _spark_pool.size():
+		if _spark_timers[i] > 0.0:
+			_spark_timers[i] -= delta
+			if _spark_timers[i] <= 0.0:
+				_spark_pool[i].visible = false
+	for i in _tracers.size():
+		if _tracer_timers[i] > 0.0:
+			_tracer_timers[i] -= delta
+			if _tracer_timers[i] <= 0.0:
+				_tracers[i].visible = false
+	for i in _death_pool.size():
+		if _death_timers[i] > 0.0:
+			_death_timers[i] -= delta
+			var t: float = clampf(_death_timers[i] / _death_pool[i].lifetime, 0.0, 1.0)
+			# The ring expands and fades as the burst dies.
+			var ring: MeshInstance3D = _death_rings[i]
+			var s: float = 1.0 + (1.0 - t) * 2.5
+			ring.scale = Vector3(s, 1.0, s)
+			var mat := ring.material_override as StandardMaterial3D
+			if mat != null:
+				var c: Color = mat.albedo_color
+				c.a = 0.55 * t
+				mat.albedo_color = c
+			if _death_timers[i] <= 0.0:
+				_death_pool[i].visible = false
+				ring.visible = false
+	for i in _smoke_pool.size():
+		if _smoke_timers[i] > 0.0:
+			_smoke_timers[i] -= delta
+			if _smoke_timers[i] <= 0.0:
+				_smoke_pool[i].visible = false
+	if _kill_t > 0.0:
+		_kill_t -= delta
+		_update_kill_confirm(delta)
+
+
+## Basis whose -Z points along `dir`, safe for near-vertical directions
+## (Basis.looking_at() degenerates when dir is parallel to its up).
+static func _basis_along(dir: Vector3) -> Basis:
+	var d: Vector3 = dir.normalized()
+	if d.length_squared() < 0.01:
+		d = Vector3.FORWARD
+	var up := Vector3.UP
+	if absf(d.dot(Vector3.UP)) > 0.9:
+		up = Vector3.FORWARD
+	return Basis.looking_at(d, up)
+
+
+## --- 1. Muzzle flash (world-space; local flash lives in viewmodel) ---
+##
+## Two crossed unshaded quads + a bright core sphere, so the flash
+## reads from any angle (a single quad vanishes edge-on). Random roll
+## per shot so repeated shots do not look stamped.
+func muzzle_flash(at: Vector3, direction: Vector3) -> void:
+	if _flash_pool.is_empty():
+		return
+	var idx: int = _flash_next
+	_flash_next = (_flash_next + 1) % FLASH_POOL_SIZE
+	var node: Node3D = _flash_pool[idx]
+	var dir: Vector3 = direction.normalized()
+	if dir.length_squared() < 0.01:
+		dir = Vector3.FORWARD
+	node.global_transform = Transform3D(_basis_along(dir), at)
+	node.rotation.z = randf() * TAU
+	var s: float = randf_range(0.85, 1.25)
+	node.scale = Vector3(s, s, s)
+	node.visible = true
+	_flash_timers[idx] = FLASH_VISIBLE_SECS
+
+
+## --- 2. Hit spark: a small CPU-particle burst at the impact point ---
+func hit_spark(at: Vector3, normal: Vector3) -> void:
+	if _spark_pool.is_empty():
+		return
+	var idx: int = _spark_next
+	_spark_next = (_spark_next + 1) % SPARK_POOL_SIZE
+	var p: CPUParticles3D = _spark_pool[idx]
+	var n: Vector3 = normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	p.global_transform = Transform3D(_basis_along(n), at)
+	p.restart()
+	p.visible = true
+	_spark_timers[idx] = p.lifetime + 0.1
+
+
+## --- 3. Bullet tracer: a brief stretched quad from gun to hit point ---
+func tracer(from: Vector3, to: Vector3) -> void:
+	if tracer_pool != null:
+		tracer_pool.fire(from, to)
+		return
+	if _tracers.is_empty():
+		return
+	var dist: float = from.distance_to(to)
+	if dist < 0.5:
+		return
+	var idx: int = _tracer_next
+	_tracer_next = (_tracer_next + 1) % TRACER_POOL_SIZE
+	var t: MeshInstance3D = _tracers[idx]
+	var mid: Vector3 = (from + to) * 0.5
+	t.global_transform = Transform3D(_basis_along(to - from), mid)
+	t.scale = Vector3(1.0, 1.0, dist)
+	t.visible = true
+	_tracer_timers[idx] = TRACER_LIFETIME
+
+
+## --- 4. Death burst: red/orange burst + expanding ground ring + smoke ---
+func death_burst(at: Vector3) -> void:
+	if _death_pool.is_empty():
+		return
+	var idx: int = _death_next
+	_death_next = (_death_next + 1) % DEATH_POOL_SIZE
+	var p: CPUParticles3D = _death_pool[idx]
+	p.global_position = at
+	p.restart()
+	p.visible = true
+	_death_timers[idx] = p.lifetime + 0.1
+	var ring: MeshInstance3D = _death_rings[idx]
+	ring.global_position = Vector3(at.x, 0.06, at.z)
+	ring.scale = Vector3.ONE
+	var mat := ring.material_override as StandardMaterial3D
+	if mat != null:
+		var c: Color = mat.albedo_color
+		c.a = 0.55
+		mat.albedo_color = c
+	ring.visible = true
+	# Every death leaves a short smoke puff at the body.
+	smoke_puff(at + Vector3.UP * 0.4)
+
+
+## --- 5. Kill confirm: gold ELIMINATED banner, distinct from hitmarker ---
+func kill_confirm() -> void:
+	if _kill_label == null:
+		return
+	_kill_t = KILL_CONFIRM_SECS
+	_kill_label.visible = true
+	_kill_label.scale = Vector2(1.3, 1.3)
+	_kill_label.modulate = Color(1, 1, 1, 1)
+
+
+func is_kill_confirm_visible() -> bool:
+	return _kill_label != null and _kill_label.visible
+
+
+## --- 6. Smoke puff: slow grey CPU particles, e.g. grenade / death ---
+func smoke_puff(at: Vector3) -> void:
+	if _smoke_pool.is_empty():
+		return
+	var idx: int = _smoke_next
+	_smoke_next = (_smoke_next + 1) % SMOKE_POOL_SIZE
+	var p: CPUParticles3D = _smoke_pool[idx]
+	p.global_position = at
+	p.restart()
+	p.visible = true
+	_smoke_timers[idx] = p.lifetime + 0.1
+
+
+## --- Introspection (tests + probes; also the no-GPU-particles proof) ---
+
+## True while any effect node is currently visible/emitting.
+func active_effect_count() -> int:
+	var n := 0
+	for f in _flash_pool:
+		if f.visible:
+			n += 1
+	for p in _spark_pool:
+		if p.visible:
+			n += 1
+	for t in _tracers:
+		if t.visible:
+			n += 1
+	for p in _death_pool:
+		if p.visible:
+			n += 1
+	for p in _smoke_pool:
+		if p.visible:
+			n += 1
+	if is_kill_confirm_visible():
+		n += 1
+	return n
+
+
+## Total particles this manager can ever have alive at once.
+func max_total_particles() -> int:
+	var total := 0
+	for p in _spark_pool:
+		total += p.amount
+	for p in _death_pool:
+		total += p.amount
+	for p in _smoke_pool:
+		total += p.amount
+	return total
+
+
+## Walks the whole subtree: must be 0 (Compatibility renderer rule).
+func gpu_particles_count() -> int:
+	var n := 0
+	for child in find_children("*", "GPUParticles3D", true, false):
+		n += 1
+	return n
+
+
+# --- Builders (all materials unshaded/emissive: they must read in
+# daylight on the Compatibility renderer with no light baking) ---
+
+func _unshaded(albedo: Color, emission: Color, energy: float = 1.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# CULL_DISABLED: these quads must read from EVERY angle — a
+	# muzzle flash seen from the front, or a spark burst whose
+	# emitter is rotated to face the impact normal, puts the quad's
+	# front face away from the camera, and back-face culling would
+	# make the whole effect vanish (caught by the probe: the hit
+	# spark rendered nothing until this was set).
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = albedo
+	mat.emission_enabled = true
+	mat.emission = emission
+	mat.emission_energy_multiplier = energy
+	return mat
+
+
+func _build_flash_pool() -> void:
+	var mat := _unshaded(Color(1.0, 0.8, 0.3), Color(1.0, 0.6, 0.15), 3.0)
+	var core_mat := _unshaded(Color(1.0, 0.95, 0.7), Color(1.0, 0.9, 0.5), 4.0)
+	for i in FLASH_POOL_SIZE:
+		var node := Node3D.new()
+		node.name = "WorldFlash%d" % i
+		# Two crossed quads (an X from the front, a + from the side) so
+		# the flash never vanishes edge-on.
+		for j in 2:
+			var quad := MeshInstance3D.new()
+			quad.name = "Quad%d" % j
+			var qm := QuadMesh.new()
+			qm.size = Vector2(0.30, 0.30)
+			quad.mesh = qm
+			quad.material_override = mat
+			quad.rotation.y = float(j) * PI / 2.0
+			node.add_child(quad)
+		var core := MeshInstance3D.new()
+		core.name = "Core"
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.06
+		sphere.height = 0.12
+		core.mesh = sphere
+		core.material_override = core_mat
+		node.add_child(core)
+		node.visible = false
+		add_child(node)
+		_flash_pool.append(node)
+		_flash_timers.append(0.0)
+
+
+func _build_spark_pool() -> void:
+	var mat := _unshaded(Color(1.0, 0.75, 0.25), Color(1.0, 0.55, 0.1), 2.5)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.05, 0.05)
+	for i in SPARK_POOL_SIZE:
+		var p := CPUParticles3D.new()
+		p.name = "HitSpark%d" % i
+		p.amount = MAX_SPARK_PARTICLES
+		p.lifetime = 0.25
+		p.one_shot = true
+		p.explosiveness = 0.9
+		p.direction = Vector3(0, 0, -1)
+		p.spread = 60.0
+		p.initial_velocity_min = 4.0
+		p.initial_velocity_max = 8.0
+		p.gravity = Vector3(0, -9.8, 0)
+		p.damping_min = 1.0
+		p.damping_max = 3.0
+		# CPUParticles3D takes ONE mesh (p.mesh) — it has no draw_pass_1
+		# like GPUParticles3D; assigning draw_pass_1 is a runtime
+		# script error and the burst never renders. The mesh's
+		# material carries the colour (no per-particle material slot).
+		p.mesh = quad
+		quad.material = mat
+		p.emitting = false
+		p.visible = false
+		add_child(p)
+		_spark_pool.append(p)
+		_spark_timers.append(0.0)
+
+
+func _build_tracer_pool() -> void:
+	var mat := _unshaded(Color(1.0, 0.95, 0.6), Color(1.0, 0.9, 0.4), 1.5)
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.02, 0.02, 1.0) # 1 m long, scaled to the shot
+	for i in TRACER_POOL_SIZE:
+		var t := MeshInstance3D.new()
+		t.name = "InternalTracer%d" % i
+		t.mesh = mesh
+		t.material_override = mat
+		t.visible = false
+		add_child(t)
+		_tracers.append(t)
+		_tracer_timers.append(0.0)
+
+
+func _build_death_pool() -> void:
+	# Red -> orange over the burst life, via a colour ramp.
+	# (CPUParticles3D.color_ramp takes a Gradient directly — NOT a
+	# GradientTexture1D; assigning the texture is a parse error.)
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 0.25, 0.1))
+	grad.set_color(1, Color(1.0, 0.6, 0.15))
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.09, 0.09)
+	quad.material = _unshaded(Color(1.0, 0.4, 0.15), Color(1.0, 0.3, 0.1), 2.0)
+	for i in DEATH_POOL_SIZE:
+		var p := CPUParticles3D.new()
+		p.name = "DeathBurst%d" % i
+		p.amount = MAX_DEATH_PARTICLES
+		p.lifetime = 0.7
+		p.one_shot = true
+		p.explosiveness = 1.0
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.3
+		p.direction = Vector3(0, 1, 0)
+		p.spread = 180.0
+		p.initial_velocity_min = 2.0
+		p.initial_velocity_max = 5.0
+		p.gravity = Vector3(0, -4.0, 0)
+		p.damping_min = 1.0
+		p.damping_max = 2.0
+		p.color_ramp = grad
+		p.mesh = quad
+		p.emitting = false
+		p.visible = false
+		add_child(p)
+		_death_pool.append(p)
+		_death_timers.append(0.0)
+		# Expanding ground ring: "someone died here" marker.
+		var ring := MeshInstance3D.new()
+		ring.name = "DeathRing%d" % i
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.42
+		torus.outer_radius = 0.5
+		torus.rings = 24
+		torus.ring_segments = 8
+		ring.mesh = torus
+		var rmat := StandardMaterial3D.new()
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.albedo_color = Color(1.0, 0.25, 0.15, 0.55)
+		rmat.emission_enabled = true
+		rmat.emission = Color(1.0, 0.2, 0.1)
+		rmat.emission_energy_multiplier = 1.5
+		ring.material_override = rmat
+		ring.visible = false
+		add_child(ring)
+		_death_rings.append(ring)
+
+
+func _build_smoke_pool() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # see _unshaded()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.55, 0.55, 0.58, 0.45)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.35, 0.35)
+	quad.material = mat
+	for i in SMOKE_POOL_SIZE:
+		var p := CPUParticles3D.new()
+		p.name = "SmokePuff%d" % i
+		p.amount = MAX_SMOKE_PARTICLES
+		p.lifetime = 1.4
+		p.one_shot = true
+		p.explosiveness = 0.7
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.25
+		p.direction = Vector3(0, 1, 0)
+		p.spread = 45.0
+		p.initial_velocity_min = 0.4
+		p.initial_velocity_max = 1.0
+		p.gravity = Vector3(0, 0.6, 0) # smoke RISES slowly
+		p.damping_min = 0.5
+		p.damping_max = 1.0
+		p.mesh = quad
+		p.emitting = false
+		p.visible = false
+		add_child(p)
+		_smoke_pool.append(p)
+		_smoke_timers.append(0.0)
+
+
+func _build_kill_confirm() -> void:
+	_kill_layer = CanvasLayer.new()
+	_kill_layer.name = "KillConfirmLayer"
+	_kill_layer.layer = 10
+	add_child(_kill_layer)
+	_kill_label = Label.new()
+	_kill_label.name = "KillConfirm"
+	_kill_label.text = "ELIMINATED"
+	_kill_label.add_theme_font_size_override("font_size", 40)
+	_kill_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2, 1.0))
+	_kill_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_kill_label.add_theme_constant_override("outline_size", 8)
+	_kill_label.set_anchors_preset(Control.PRESET_CENTER)
+	_kill_label.position = Vector2(-110, 70)
+	_kill_label.pivot_offset = Vector2(110, 20)
+	_kill_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kill_label.visible = false
+	_kill_layer.add_child(_kill_label)
+
+
+func _update_kill_confirm(_delta: float) -> void:
+	if _kill_label == null:
+		return
+	if _kill_t <= 0.0:
+		_kill_label.visible = false
+		_kill_label.scale = Vector2.ONE
+		return
+	# Pop in fast, hold, fade out over the last 0.3 s.
+	var age: float = KILL_CONFIRM_SECS - _kill_t
+	var pop: float = minf(age / 0.08, 1.0)
+	_kill_label.scale = Vector2.ONE * lerpf(1.3, 1.0, pop)
+	var a: float = clampf(_kill_t / 0.3, 0.0, 1.0)
+	var m: Color = _kill_label.modulate
+	m.a = a
+	_kill_label.modulate = m
