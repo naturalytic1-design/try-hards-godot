@@ -303,13 +303,13 @@ func _build_environment() -> void:
 	add_child(env)
 
 func _extra_library() -> AnimationLibrary:
-	if FileAccess.file_exists(EXTRA_LIBRARY_PATH):
+	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
 		return load(EXTRA_LIBRARY_PATH) as AnimationLibrary
 	push_warning("[TryHards] No extra animation library yet (merge tool has not run) — rig clips only.")
 	return null
 
 func _weapon_library() -> AnimationLibrary:
-	if FileAccess.file_exists(WEAPON_LIBRARY_PATH):
+	if ResourceLoader.exists(WEAPON_LIBRARY_PATH):
 		return load(WEAPON_LIBRARY_PATH) as AnimationLibrary
 	push_warning("[TryHards] No weapon animation library yet (retarget tool has not run) — fire/reload/swap/knife/grenade are viewmodel-only.")
 	return null
@@ -379,7 +379,7 @@ func _build_player() -> PlayerMovement:
 	combat.movement = player
 	combat.character_anim = anim
 	combat.fps_camera = camera
-	if _viewmodel != null:
+	if _viewmodel != null and _viewmodel is TryHardsViewmodel:
 		combat.viewmodel = _viewmodel
 	if _viewmodel != null and _viewmodel.get("muzzle") != null:
 		combat.muzzle = _viewmodel.get("muzzle") as Node3D
@@ -422,13 +422,13 @@ func _build_viewmodel(camera: Camera3D) -> Node:
 	# The real viewmodel (COBRA/Jeh3no/BoomerShooter) if it exists; a
 	# procedural placeholder gun if it does not, so the prototype always
 	# has a gun + muzzle.
-	if FileAccess.file_exists(VIEWMODEL_SCRIPT_PATH):
+	if ResourceLoader.exists(VIEWMODEL_SCRIPT_PATH):
 		var script: Script = load(VIEWMODEL_SCRIPT_PATH)
 		var vm: Node = script.new()
 		vm.name = "Viewmodel"
 		camera.add_child(vm)
 		var feel: Resource = null
-		if FileAccess.file_exists(FEEL_PATH):
+		if ResourceLoader.exists(FEEL_PATH):
 			feel = load(FEEL_PATH)
 		if vm.has_method("setup"):
 			vm.setup(_combat, _movement, feel, camera)
