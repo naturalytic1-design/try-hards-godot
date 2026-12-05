@@ -102,3 +102,92 @@ Dec 2026, not guessed):
   `extra/slide` stands back up — not used.
 - Death: Cinevva "Dead", first 1.25 s trimmed (stand/rise preamble);
   ends prone (hips 0.33 m) and holds.
+
+## Audio (Sound stream, 2026-12-05, BUILD 8)
+
+All sounds are Mixkit sound effects under the **Mixkit Sound Effects Free
+License** (https://mixkit.co/license/ — "Sound Effects Free License"):
+free for commercial and non-commercial projects, **including video
+games**, no attribution required. Two hard limits: the sounds may NOT be
+redistributed on their own (as stock, in a tool/template, or with source
+files) — shipping them inside the game build is the permitted use — and
+they may NOT be registered with any rights-management service (e.g.
+YouTube Content ID). Verified 2026-12-05 from Mixkit's own licence page
+and FAQ ("Can I use Sound effects in commercial projects? Yes… for
+example you can download and use sound effects in projects you create
+for YouTube, Social Media and Online Marketing ads"; "Do I need to
+credit Mixkit…? Attribution is appreciated but not required").
+
+Source files were the items' own preview downloads from
+`https://assets.mixkit.co/active_storage/sfx/<id>/<id>-preview.mp3`.
+Converted with ffmpeg only (trim + fade, mono, 22050 Hz, OGG Vorbis);
+no pitch/EQ/mixing baked in. No CODM / LWRP / Warzone audio is used.
+
+| File (`audio/`) | Mixkit item | ID | Licence |
+|---|---|---|---|
+| `shot.ogg` | "Game gun shot" | 1662 | Mixkit SFX Free License |
+| `footstep_a.ogg` | "Grass step" | 1920 | Mixkit SFX Free License |
+| `footstep_b.ogg` | "Heavy grass step" | 1922 | Mixkit SFX Free License |
+| `reload.ogg` | "Shotgun pump" | 1659 | Mixkit SFX Free License |
+| `hit.ogg` | "Video game retro click" | 237 | Mixkit SFX Free License |
+| `ui_click.ogg` | "Select click" | 1109 | Mixkit SFX Free License |
+| `match_start.ogg` | "Warfare horn" | 2289 | Mixkit SFX Free License |
+| `match_end.ogg` | "Huge crowd cheering victory" | 462 | Mixkit SFX Free License |
+| `ambient.ogg` | "Tactical drone ambience" | 2744 | Mixkit SFX Free License |
+
+Manager: `scripts/audio_manager.gd` (`TryHardsAudioManager`, autoload
+name `AudioManager`). Per-file notes + integration call sites:
+`audio/README.md`. Tests: `test/test_audio.gd`.
+
+## Art stream — sourced models (2026-12-05)
+
+All models CC0, downloaded as single GLBs (no account), imported clean
+in Godot 4.7.2 with zero import errors, and rendered to
+`out/art-<name>.png` by `tools/probe_art_assets.gd`. Placement, scale
+and orientation for each model: `assets/ART_NOTES.md`. Tests:
+`test/test_art_assets.gd` (existence + load + tri budgets).
+Total added weight: ~252 KB of models + ~40 KB of atlases.
+
+| Model | File | Source | Licence | Tris | Used by |
+|---|---|---|---|---|---|
+| Rifle (Quaternius, zombie-apocalypse-kit) | `assets/weapons/rifle-quaternius-zombie.glb` (+ extracted `rifle-quaternius-zombie_0.png` atlas) | https://app.cinevva.com/game-assets/free-3d-weapon-models (original: Quaternius, https://quaternius.itch.io/50-lowpoly-guns) | CC0 | 2,103 | Gun stream — AK viewmodel replacement (scale 0.5, muzzle +Z, rotate Y PI) |
+| Pistol (Kenney, weapon-pack) | `assets/weapons/pistol-kenney.glb` | https://app.cinevva.com/game-assets/free-3d-weapon-models (original: Kenney, https://kenney.nl/assets — weapon-pack) | CC0 | 350 | Gun stream — optional Glock replacement (scale 0.68) |
+| Crate-strong (Kenney, Platformer Kit) | `assets/props/kenney-platformer-kit/crate-strong.glb` + `Textures/colormap.png` | https://kenney.nl/assets/platformer-kit | CC0 | 428 | Map stream — crate cover (scale 2.0 -> 1.2 m) |
+| Barrel (Kenney, Survival Kit) | `assets/props/kenney-survival-kit/barrel.glb` + `Textures/colormap.png` | https://kenney.nl/assets/survival-kit | CC0 | 412 | Map stream — barrel cover (scale 4.2/3.05/4.2 -> 1.0 m x 1.05 m) |
+| Construction barrier (Kenney, City Kit Roads) | `assets/props/kenney-city-kit-roads/construction-barrier.glb` + `Textures/colormap.png` | https://kenney.nl/assets/city-kit-roads | CC0 | 60 | Map stream — low barrier cover (scale 5.7/10.1/10.7 -> 0.6 x 1.2 x 2.4 m) |
+| Tower complete small (Kenney, Pirate Kit) | `assets/props/kenney-pirate-kit/tower-complete-small.glb` + `Textures/colormap.png` | https://kenney.nl/assets/pirate-kit | CC0 | 650 | Map stream — structure piece / landmark (scale 1.0, 6.8 m tall) |
+
+Licence verification (read on the page before downloading, 2026-12-05):
+- Cinevva weapon-models page: "Every model here is CC0 … No account,
+  no signup, no attribution required." Lists "Rifle Quaternius CC0"
+  and "Pistol Kenney CC0".
+- Quaternius "50+ LowPoly Guns" (itch.io): "Free for everyone to use
+  in any project, even comercially! (CC0)". Caveat: Quaternius
+  published a Quaternius Asset License (QAL v1.0, 2026-08-28) that
+  governs *future* releases; earlier packs are not changed
+  retroactively and the zombie-apocalypse-kit / guns pack pages still
+  show CC0.
+- Kenney pack pages (pirate-kit and platformer-kit opened):
+  each shows "CC0 License" on the page. Kenney is uniformly CC0
+  across kenney.nl.
+- Kenney GLBs reference their pack atlas by relative URI
+  (`Textures/colormap.png`) — the atlas is shipped beside each GLB
+  and is part of the same CC0 pack.
+
+Evaluated and NOT used (do not re-source without a new reason):
+- Kenney shotgun (`weapon-pack/shotgun.glb`, 663 tris) — no shotgun
+  weapon exists in the game; big slab receiver, not clearly better
+  than the procedural gun.
+- Kenney space-kit rifle (106 tris) — sci-fi blaster look, does not
+  fit a realistic FPS.
+- Kenney pirate-kit `tower-watch` (248 tris) — the top cabin of a
+  watchtower only, no legs; unusable alone.
+- Kenney factory-kit `structure-high` (268 tris) — a pipe frame, too
+  weak to read as a structure piece.
+- Character variation — NONE sourced, deliberate. No free character
+  clearly works with the 72-joint Mixamo rig: KayKit Adventurers and
+  the Quaternius Ultimate Animated Character Pack use different
+  skeletons and would need all 83 clips re-targeted. The only clean
+  swap is a different Mixamo character (same `mixamorig_*` bones),
+  which needs a Mixamo download behind an Adobe ID login — not
+  available to this stream. See `assets/ART_NOTES.md`.
