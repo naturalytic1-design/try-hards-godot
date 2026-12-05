@@ -276,7 +276,17 @@ func _schedule_shot() -> void:
 	get_tree().quit()
 
 func _save_screenshot() -> void:
-	var img: Image = get_viewport().get_texture().get_image()
+	# Q-01: the headless dummy renderer returns a null texture, so
+	# get_image() on it is null and save_png on null errors (and with -d
+	# the debugger breaks and the process hangs). Guard it.
+	var tex: Texture2D = get_viewport().get_texture()
+	if tex == null:
+		print("[TryHards] Screenshot skipped: no viewport texture (headless)")
+		return
+	var img: Image = tex.get_image()
+	if img == null:
+		print("[TryHards] Screenshot skipped: no viewport image (headless)")
+		return
 	var path := "res://out/screenshot.png"
 	var err: Error = img.save_png(path)
 	if err == OK:
