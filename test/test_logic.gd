@@ -252,12 +252,14 @@ func test_bot_with_target_damages_player() -> void:
 func test_settings_save_load_round_trip() -> void:
 	var s := TryHardsSettings.new()
 	s.look_sensitivity = 1.5
+	s.volume = 0.4
 	s.hip_fov = 85.0
 	s.graphics = TryHardsSettings.GRAPHICS_LOW
 	s.frame_rate = 30
 	s.save()
 	var loaded := TryHardsSettings.load_settings()
 	assert_eq(loaded.look_sensitivity, 1.5, "sensitivity survives save/load")
+	assert_eq(loaded.volume, 0.4, "volume survives save/load")
 	assert_eq(loaded.hip_fov, 85.0, "FOV survives save/load")
 	assert_eq(loaded.graphics, TryHardsSettings.GRAPHICS_LOW, "graphics level survives save/load")
 	assert_eq(loaded.frame_rate, 30, "frame rate survives save/load")
@@ -297,7 +299,9 @@ func test_match_end_shows_results_and_records_best() -> void:
 	menu.state = MenuController.GameState.PLAYING
 	menu._end_match()
 	assert_true(menu._results_layer.visible, "match end shows the results screen")
-	assert_eq(menu._results_kills.text, "KILLS 3", "results show this match's kills")
+	assert_true(menu.match_end_ui.table_text().contains("YOU"), "results show the local player")
+	assert_true(menu.match_end_ui.table_text().contains("3"), "results show this match's 3 kills")
+	assert_eq(menu.match_end_ui.winner_name(), "YOU", "the winner is the local player with kills")
 	assert_eq(menu.progress.best_kills, 3, "best kills recorded")
 	assert_eq(menu.progress.matches_played, 1, "match counted")
 	menu._on_play_again_pressed()
@@ -343,7 +347,7 @@ func test_combat_stats_and_results_row() -> void:
 	menu.progress = TryHardsProgress.new()
 	menu.state = MenuController.GameState.PLAYING
 	menu._end_match()
-	assert_eq(menu._results_stats.text, "DEATHS 1  •  ACCURACY 75%", "results show the stats row")
+	assert_eq(menu.match_end_ui.stats_text(), "DEATHS 1  •  ACCURACY 75%", "results show the stats row")
 	TryHardsProgress.new().save()
 
 # --- State: the initial state is inside its allowed range ---
@@ -366,7 +370,8 @@ func test_match_initial_state_in_range() -> void:
 	assert_eq(c.hits, 0, "hits start at 0")
 
 # --- Rebuild 3 (phone test): the home screen has exactly ONE button ---
-func test_home_screen_has_one_play_button() -> void:
+# --- UI stream: the home screen has PLAY + HOST MATCH + JOIN MATCH + SETTINGS ---
+func test_home_screen_has_four_buttons() -> void:
 	var spawner := BotSpawner.new()
 	add_child_autofree(spawner)
 	var touch := TouchUI.new()
@@ -376,11 +381,16 @@ func test_home_screen_has_one_play_button() -> void:
 	add_child_autofree(menu)
 	assert_eq(menu.state, MenuController.GameState.MENU, "the home screen opens straight onto the menu, no loading")
 	var buttons: Array[Node] = menu._menu_layer.find_children("*", "Button", true, false)
-	assert_eq(buttons.size(), 1, "the home screen has exactly one button")
-	var play: Button = buttons[0] as Button
-	assert_eq(play.text, "TAP TO PLAY", "the one button says TAP TO PLAY")
+	assert_eq(buttons.size(), 4, "the home screen has PLAY, HOST MATCH, JOIN MATCH and SETTINGS")
+	var texts: Array[String] = []
+	for b in buttons:
+		texts.append((b as Button).text)
+	assert_true(texts.has("PLAY"), "PLAY is on the home screen")
+	assert_true(texts.has("HOST MATCH"), "HOST MATCH is on the home screen")
+	assert_true(texts.has("JOIN MATCH"), "JOIN MATCH is on the home screen")
+	assert_true(texts.has("SETTINGS"), "SETTINGS is on the home screen")
 	menu.on_play_pressed()
-	assert_eq(menu.state, MenuController.GameState.PLAYING, "tapping it takes the player to the training ground")
+	assert_eq(menu.state, MenuController.GameState.PLAYING, "tapping PLAY takes the player to the training ground")
 
 # --- Precondition: can_fire refuses an empty mag directly, not via the reload path ---
 func test_can_fire_refuses_empty_mag() -> void:
