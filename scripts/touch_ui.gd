@@ -91,6 +91,7 @@ var _hitmarker: Label
 var _hitmarker_timer := 0.0
 var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MOVE..."), shown at match start and faded out after 4 s.
 var _match_hint_timer := 0.0
+var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed from combat here; the Play stream feeds real killer/victim names through kill_feed_add().
 var _damage_flash: ColorRect
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
 var _hud_root: Control
@@ -223,8 +224,21 @@ func _build_hud() -> void:
 	_match_hint.visible = false
 
 	# Score (top-left — the joystick owns the bottom-left, health the top-centre).
-	_score_label = _make_label("KILLS 0", Vector2(-820.0, -500.0), Vector2(220.0, 50.0), 36)
+	# UI stream: kills AND deaths ("KILLS 3  •  DEATHS 1") — deaths update
+	# on combat.died, kills on score_changed.
+	_score_label = _make_label("KILLS 0  •  DEATHS 0", Vector2(-820.0, -500.0), Vector2(340.0, 50.0), 36)
 	_score_label.name = "ScoreLabel"
+
+	# Kill feed (UI stream): top-left, directly under the score. The
+	# left column below the score is free — the joystick owns the
+	# bottom-left, and the top-right is taken by the timer + pause
+	# button + FIRE. Newest kill on top, fades after 4 s.
+	kill_feed = KillFeed.new()
+	kill_feed.name = "KillFeed"
+	kill_feed.position = _to_screen(Vector2(-820.0, -430.0))
+	kill_feed.size = Vector2(560.0, 260.0) * _scale
+	kill_feed.setup(_scale)
+	_hud_root.add_child(kill_feed)
 
 	# Match timer (top-right, M:SS — the menu owns the countdown).
 	# Ref x=700, not 820: at 820 the 220-wide label ran off the right
@@ -411,6 +425,8 @@ func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel
 		combat.health_changed.connect(_on_health_changed)
 		combat.hit_confirmed.connect(_on_hit_confirmed)
 		combat.score_changed.connect(_on_score_changed)
+		# UI stream: deaths feed the score label + the kill feed.
+		combat.died.connect(_on_died)
 		# Round-3 F6: the weapon label also follows weapon_changed
 		# (emitted on every swap), so the name updates even when the
 		# ammo count does not (a swap between two full mags).
@@ -473,6 +489,11 @@ func _on_health_changed(health: float) -> void:
 func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
 	if _hitmarker == null:
 		return
+	# UI stream: a confirmed kill goes on the feed. Dummy hits never
+	# emit killed=true (combat emits killed=false for them), so the
+	# feed never logs a practice target.
+	if killed:
+		kill_feed_add("YOU", "BOT", _headshot)
 	_hitmarker.add_theme_color_override("font_color",
 		Color(1.0, 0.2, 0.2, 0.95) if killed else Color(1, 1, 1, 0.95))
 	# Kill pop (Pass 3): the hitmarker pops 1.5x on a kill (pivoted at
@@ -486,8 +507,23 @@ func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
 	_hitmarker_timer = 0.12
 
 func _on_score_changed(kills: int) -> void:
-	if _score_label != null:
-		_score_label.text = "KILLS %d" % kills
+	_refresh_score_label()
+
+func _on_died() -> void:
+	# UI stream: a death updates the score and goes on the feed.
+	_refresh_score_label()
+	kill_feed_add("BOT", "YOU")
+
+func _refresh_score_label() -> void:
+	if _score_label != null and combat != null:
+		_score_label.text = "KILLS %d  •  DEATHS %d" % [combat.kills, combat.deaths]
+
+## Kill-feed entry point (UI stream): the Play stream calls this with
+## the real killer/victim names for every kill in the match (gun, knife
+## and grenade). Solo mode feeds "YOU > BOT" / "BOT > YOU" from combat.
+func kill_feed_add(killer: String, victim: String, headshot: bool = false) -> void:
+	if kill_feed != null:
+		kill_feed.add_kill(killer, victim, headshot)
 
 ## Called by the menu controller (it owns the countdown) when the
 ## displayed second changes. M:SS, e.g. 4:37.

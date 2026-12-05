@@ -1,16 +1,18 @@
-## MenuController — the home screen + match flow.
+## MenuController — the home screen + match flow (UI stream).
 ##
-## PHONE-TEST REBUILD 3 (Patrick, 2026-12-04): the old menu loaded 8
-## character files behind it (a LOADING state, one file per frame) and
-## carried settings / best-kills / hint / controls lines — and on the
-## phone the screen never showed at all. Rebuilt properly, as asked:
-## ONE home screen, ONE button (TAP TO PLAY) that takes the player
-## straight to the training ground. No asset loading at startup — the
-## rigs load on demand when bots spawn (main already loads the rig
-## once for the player + the bot template, so nothing here blocks the
-## first screen). PLAY is still a state flip only; bots spawn ONE PER
-## FRAME after the flip. A build label ("BUILD 4") sits on the home
-## screen so the player can see which build is installed.
+## Home screen: TRY HARDS + PLAY (solo with bots) + HOST MATCH + JOIN
+## MATCH + SETTINGS + a BUILD label. HOST/JOIN/Lobby are the LAN flow —
+## the screens render here, Net owns discovery/hosting (see
+## docs/ui-integration.md for the exact Net/Play contract). Until Net
+## lands, HOST opens a solo lobby and JOIN shows SEARCHING then NO
+## MATCHES FOUND, so every screen is demonstrable without a network.
+##
+## PLAY is still a state flip only; bots spawn ONE PER FRAME after the
+## flip. A build label ("BUILD 8") sits on the home screen so the player
+## can see which build is installed. Layout is built from the LIVE
+## viewport size (scale = height / 1080) and rebuilt on size_changed —
+## the BUILD 4/5 lesson: a phone's window size is still settling at
+## _ready, so a layout built once from the startup size lands off-screen.
 ## Hitch logger: any frame over 25 ms while PLAYING is logged.
 ##
 ## Look (project.md moment/look): industrial terminal HUD — bg #0A0A0A,
@@ -21,8 +23,6 @@ extends Node
 
 signal play_started
 
-# Rebuild 3: no LOADING state — the home screen loads nothing up
-# front. The rigs load on demand when bots spawn.
 enum GameState { MENU, PLAYING, PAUSED } # PAUSED — the match is frozen (tree paused) and the pause panel is up.
 
 const COL_BG := Color(0.04, 0.04, 0.04, 0.20) # Menu background: dark
@@ -32,32 +32,26 @@ const COL_BG := Color(0.04, 0.04, 0.04, 0.20) # Menu background: dark
 # because the overlay dimmed the whole backdrop. At 0.20 the keep,
 # crates and dummies read through; the white title and orange PLAY
 # still hold contrast (both are full-strength).
-# History: was 0.65 (Pass 1) — at 0.65 the south-spawn backdrop was a near-black void
-# and the keep barely showed (round-2 F2). At 0.45 the keep, crates
-# and ground read clearly behind the menu while the white title and
-# solid buttons stay readable. Round-5 F5: 0.45 -> 0.35, so more of
-# the arena floor/crates read through at 720p (at 0.45 the ground was
-# still a dark void behind the text).
-# enough for white text to read, translucent enough for the arena to
-# show through behind it (the Pass 1 answer to the "black void" —
-# the arena is the menu's backdrop; the viewmodel gun is hidden while
-# the menu is up, so it cannot bleed through again).
-
-# Type roles (Pass 1 — one scale, five sizes, used across the menu,
-# results screen, settings panel and HUD): Display 110 (TRY HARDS),
-# Action 64 (PLAY / PLAY AGAIN), Button 36 (SETTINGS / MENU / labels),
-# Body 32 (status / ammo value), Caption 24 (hints / BEST / credits).
-# Anything that does not fit one of these is a bug, not a new size.
-# Round-3 F8: the display font is JetBrains Mono Bold (OFL, in
-# res://fonts/) — the brief's "monospace uppercase terminal" look.
-# The title gets a tracked FontVariation (spacing_glyph) for the
-# display-type feel; everything else uses the plain font.
 const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
 const COL_PANEL := Color(0.08, 0.08, 0.08, 1.0)
 const COL_INK := Color(0.93, 0.93, 0.93)
 const COL_MUTE := Color(0.54, 0.54, 0.54)
 const COL_ACCENT := Color(1.0, 0.30, 0.0)
 const COL_OK := Color(0.22, 0.85, 0.54)
+
+# UI stream: the Net stream's node, set by the rebuild lead in main.gd
+# (menu.set_net(node)). Null until Net lands — every flow degrades to
+# a solo demonstrable state instead of crashing. Contract:
+#   methods: start_host(), start_discovery(), stop_discovery(),
+#            join_host(host: Dictionary), start_match(), leave_match()
+#   signals: hosts_updated(hosts: Array),
+#            players_updated(players: Array),
+#            host_started(match_info: Dictionary),
+#            joined_match(match_info: Dictionary), match_started()
+# Host dict: {"id","name","player_count","max_players"}.
+# Player dict: {"name","is_host"}.
+var net: Node = null
+var local_player_name := "YOU"
 
 var state: int = GameState.MENU
 var match_length_secs := GameConfig.MATCH_LENGTH_SECS # Pass 3: main can
@@ -69,26 +63,55 @@ var _last_timer_second := -1 # HUD updates only when the second changes
 var _spawner: BotSpawner
 var _touch_ui: TouchUI
 var _menu_layer: CanvasLayer
+var _menu_root: Control
 var settings_panel: SettingsPanel # Depth 2: assigned by main.gd (owns the panel)
 var progress: TryHardsProgress: # Depth 3: assigned by main.gd (owns the save)
 	set(value):
 		progress = value
 		_refresh_best_label()
-var _results_layer: CanvasLayer
+var _results_layer: CanvasLayer # UI stream: the match-end screen's layer (the MatchEndUI itself) — kept so existing checks on _results_layer.visible keep working.
+var match_end_ui: MatchEndUI
+var _lobby_ui: LobbyUI
+var _join_ui: JoinUI
 var _pause_layer: CanvasLayer # Round-3 F2: the pause panel (RESUME / SETTINGS / QUIT TO MENU), layer 25 — above the HUD (10) and the menu (20), below settings (30).
-var _results_title: Label
-var _results_kills: Label
-var _results_stats: Label # Pass 3 answer: deaths + accuracy row.
-var _results_best: Label
 var _best_label: Label # Rebuild 3: no longer built (one-button home screen) — kept so _refresh_best_label stays a safe no-op.
 var _status_label: Label # Rebuild 3: no longer built (no loading status to show) — kept so _set_status stays a safe no-op.
 var _last_hitch_log := -100.0 # Review F4: the HITCH warning is rate-limited to 1/s (it fired on every llvmpipe frame and buried real warnings).
 var _spawning_bots := false
 var _last_frame_ms := 0.0
+var _join_search_token := 0 # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
 
 func setup(spawner: BotSpawner, touch_ui: TouchUI) -> void:
 	_spawner = spawner
 	_touch_ui = touch_ui
+
+## The lead calls this from main.gd once the Net stream's node exists.
+## Hooks Net's signals to the lobby/join screens; safe to call with null.
+func set_net(n: Node) -> void:
+	if net != null:
+		if net.has_signal("hosts_updated") and net.hosts_updated.is_connected(_on_net_hosts_updated):
+			net.hosts_updated.disconnect(_on_net_hosts_updated)
+		if net.has_signal("players_updated") and net.players_updated.is_connected(_on_net_players_updated):
+			net.players_updated.disconnect(_on_net_players_updated)
+		if net.has_signal("host_started") and net.host_started.is_connected(_on_net_host_started):
+			net.host_started.disconnect(_on_net_host_started)
+		if net.has_signal("joined_match") and net.joined_match.is_connected(_on_net_joined_match):
+			net.joined_match.disconnect(_on_net_joined_match)
+		if net.has_signal("match_started") and net.match_started.is_connected(_on_net_match_started):
+			net.match_started.disconnect(_on_net_match_started)
+	net = n
+	if net == null:
+		return
+	if net.has_signal("hosts_updated"):
+		net.hosts_updated.connect(_on_net_hosts_updated)
+	if net.has_signal("players_updated"):
+		net.players_updated.connect(_on_net_players_updated)
+	if net.has_signal("host_started"):
+		net.host_started.connect(_on_net_host_started)
+	if net.has_signal("joined_match"):
+		net.joined_match.connect(_on_net_joined_match)
+	if net.has_signal("match_started"):
+		net.match_started.connect(_on_net_match_started)
 
 func _ready() -> void:
 	# Round-3 F2: the menu controller must keep processing while the
@@ -97,30 +120,47 @@ func _ready() -> void:
 	# PLAYING, so it cannot run while paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_menu()
+	_build_lobby()
+	_build_join()
 	# The HUD starts hidden; PLAY shows it.
 	if _touch_ui != null:
 		_touch_ui.visible = false
-	# Rebuild 3: the home screen loads nothing up front — the game
-	# opens straight onto the menu, no LOADING state, no warm-up.
 	state = GameState.MENU
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+
+func _on_viewport_size_changed() -> void:
+	# The BUILD 4/5 lesson: rebuild the home screen from the live size
+	# when the window settles or changes (gesture bar, split-screen).
+	# Only while the menu is up — rebuilding mid-match would fight the HUD.
+	if state == GameState.MENU and _menu_layer != null and _menu_layer.visible:
+		_rebuild_menu()
 
 func _build_menu() -> void:
 	_menu_layer = CanvasLayer.new()
 	_menu_layer.name = "MenuLayer"
 	_menu_layer.layer = 20
 	add_child(_menu_layer)
-	var root := Control.new()
-	root.name = "MenuRoot"
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_layer.add_child(root)
+	_rebuild_menu()
+
+func _rebuild_menu() -> void:
+	if _menu_root != null:
+		_menu_root.queue_free()
+		_menu_root = null
+	var vp := get_viewport()
+	var scale := TryHardsUiKit.scale_factor(vp)
+	_menu_root = Control.new()
+	_menu_root.name = "MenuRoot"
+	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_layer.add_child(_menu_root)
 	var bg := ColorRect.new()
 	bg.color = COL_BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(bg)
+	_menu_root.add_child(bg)
 
 	var title := Label.new()
 	title.text = "TRY HARDS"
-	title.add_theme_font_size_override("font_size", 110)
+	title.add_theme_font_size_override("font_size", int(110 * scale))
 	# Round-3 F8: the title is the Display role — JetBrains Mono Bold,
 	# tracked (FontVariation spacing_glyph) for the terminal look.
 	var title_font := FontVariation.new()
@@ -131,156 +171,191 @@ func _build_menu() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.set_anchors_preset(Control.PRESET_CENTER)
-	title.position = Vector2(-500, -380)
-	title.size = Vector2(1000, 170)
-	root.add_child(title)
+	title.position = Vector2(-500, -380) * scale
+	title.size = Vector2(1000, 170) * scale
+	_menu_root.add_child(title)
 
 	var rule := ColorRect.new()
 	rule.color = COL_ACCENT
 	rule.set_anchors_preset(Control.PRESET_CENTER)
-	rule.position = Vector2(-295, -200)
-	rule.size = Vector2(590, 8) # Pass 1 answer: as wide as the title
-	# (was 440x6 — read as an arbitrary dash, not an underline).
-	root.add_child(rule)
+	rule.position = Vector2(-295, -200) * scale
+	rule.size = Vector2(590, 8) * scale
+	_menu_root.add_child(rule)
 
-	# THE ONLY BUTTON (phone-test rebuild 3, 2026-12-04): one big
-	# TAP TO PLAY, centred, that takes the player straight to the
-	# training ground. No settings, no mode picks, no character
-	# cards on this screen — the old menu's extra controls are gone.
-	var play := Button.new()
+	# Home buttons (UI stream): PLAY is the primary — solo with bots.
+	# HOST MATCH / JOIN MATCH are the LAN flow (Net stream); SETTINGS
+	# opens the settings panel. All four are thumb-sized (>= 100 ref
+	# px tall) and stacked with a 20 px gap.
+	var play := TryHardsUiKit.centred_button(_menu_root, vp, scale, "PLAY", Vector2(0, -120), Vector2(560, 110), 56)
 	play.name = "PlayButton"
-	play.text = "TAP TO PLAY"
-	play.add_theme_font_size_override("font_size", 72)
-	play.add_theme_font_override("font", DISPLAY_FONT)
-	play.add_theme_color_override("font_color", Color.WHITE)
-	play.set_anchors_preset(Control.PRESET_CENTER)
-	play.position = Vector2(-280, -110)
-	play.size = Vector2(560, 180)
-	var normal := StyleBoxFlat.new()
-	# Round-5 F10: the primary is the brief's accent #FF4D00 (orange),
-	# not green — the brief says accent #FF4D00 for PLAY and the
-	# primary action, and green contradicted it (the orange only
-	# survived as the title underline). The FIRE button stays blood
-	# red (the one rule broken on purpose).
-	normal.bg_color = Color(1.0, 0.30, 0.0, 0.85)
-	normal.set_corner_radius_all(12)
-	# A 2 px lighter-orange border so PLAY reads as a tactile button,
-	# not a flat rectangle.
-	normal.set_border_width_all(2)
-	normal.border_color = Color(1.0, 0.55, 0.25)
-	play.add_theme_stylebox_override("normal", normal)
-	var hover := StyleBoxFlat.new()
-	hover.bg_color = Color(1.0, 0.45, 0.10, 0.95)
-	hover.set_corner_radius_all(12)
-	hover.set_border_width_all(2)
-	hover.border_color = Color(1.0, 0.55, 0.25)
-	play.add_theme_stylebox_override("hover", hover)
 	play.pressed.connect(on_play_pressed)
-	root.add_child(play)
+	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST MATCH", Vector2(0, 20), Vector2(560, 100), 40, false)
+	host_btn.name = "HostButton"
+	host_btn.pressed.connect(_on_host_pressed)
+	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN MATCH", Vector2(0, 140), Vector2(560, 100), 40, false)
+	join_btn.name = "JoinButton"
+	join_btn.pressed.connect(_on_join_pressed)
+	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "SETTINGS", Vector2(0, 260), Vector2(560, 100), 40, false)
+	settings_btn.name = "SettingsButton"
+	settings_btn.pressed.connect(_on_settings_pressed)
 
 	# Build label: the player can see which build is installed, so a
 	# "still the same" report can be checked against the build number
 	# instead of guessed.
 	var version := Label.new()
 	version.text = "BUILD 8"
-	version.add_theme_font_size_override("font_size", 24)
+	version.add_theme_font_size_override("font_size", int(24 * scale))
 	version.add_theme_font_override("font", DISPLAY_FONT)
 	version.add_theme_color_override("font_color", COL_MUTE)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	version.set_anchors_preset(Control.PRESET_CENTER)
-	version.position = Vector2(-550, 300)
-	version.size = Vector2(1100, 40)
-	root.add_child(version)
+	version.position = Vector2(-550, 380) * scale
+	version.size = Vector2(1100, 40) * scale
+	_menu_root.add_child(version)
+
+func _build_lobby() -> void:
+	_lobby_ui = LobbyUI.new()
+	_lobby_ui.name = "LobbyUI"
+	add_child(_lobby_ui)
+	_lobby_ui.start_requested.connect(_on_lobby_start_pressed)
+	_lobby_ui.leave_requested.connect(_on_lobby_leave_pressed)
+
+func _build_join() -> void:
+	_join_ui = JoinUI.new()
+	_join_ui.name = "JoinUI"
+	add_child(_join_ui)
+	_join_ui.host_selected.connect(_on_join_host_selected)
+	_join_ui.back_requested.connect(_on_join_back_pressed)
+	_join_ui.refresh_requested.connect(_on_join_refresh_pressed)
 
 func _on_settings_pressed() -> void:
 	if settings_panel != null:
 		settings_panel.visible = true
 
-## Match-end screen (Depth 3): TIME UP + this match's kills + the best,
-## with PLAY AGAIN and MENU. Built once, hidden until a match ends.
-func _build_results() -> void:
-	_results_layer = CanvasLayer.new()
-	_results_layer.name = "ResultsLayer"
-	_results_layer.layer = 25
-	_results_layer.visible = false
-	add_child(_results_layer)
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_results_layer.add_child(root)
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.07, 0.09, 0.85)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(bg)
-	# Panel (Pass 3 answer, major 1): the results were three lines
-	# floating in empty dark space. A card behind the stack anchors
-	# the moment — title + kills + stats + best + two buttons, framed.
-	var panel := Panel.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.position = Vector2(-320, -330)
-	panel.size = Vector2(640, 660)
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.08, 0.10, 0.13, 0.92)
-	panel_style.set_corner_radius_all(20)
-	panel_style.set_border_width_all(2)
-	panel_style.border_color = Color(0.25, 0.28, 0.32)
-	panel.add_theme_stylebox_override("panel", panel_style)
-	root.add_child(panel)
-	_results_title = _results_label("TIME UP", Vector2(-400, -260), Vector2(800, 90), 72)
-	root.add_child(_results_title)
-	_results_kills = _results_label("", Vector2(-400, -140), Vector2(800, 60), 44)
-	root.add_child(_results_kills)
-	_results_stats = _results_label("", Vector2(-400, -70), Vector2(800, 50), 28)
-	_results_stats.add_theme_color_override("font_color", COL_MUTE)
-	root.add_child(_results_stats)
-	_results_best = _results_label("", Vector2(-400, -10), Vector2(800, 60), 36)
-	root.add_child(_results_best)
-	var again := _results_button("PLAY AGAIN", Vector2(-220, 40), Vector2(440, 110), 64) # Action role (64), matching PLAY — one clear primary action.
-	again.pressed.connect(_on_play_again_pressed)
-	root.add_child(again)
-	var menu_btn := _results_button("MENU", Vector2(-140, 180), Vector2(280, 80), 36, true) # Pass 3 answer (minor 1): ghost style — the secondary button must not wear the primary's green.
-	menu_btn.pressed.connect(_on_results_menu_pressed)
-	root.add_child(menu_btn)
-
-func _results_label(text: String, pos: Vector2, size: Vector2, font_size: int) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_font_override("font", DISPLAY_FONT)
-	l.add_theme_color_override("font_color", COL_INK)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.set_anchors_preset(Control.PRESET_CENTER)
-	l.position = pos
-	l.size = size
-	return l
-
-func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int, ghost: bool = false) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.add_theme_font_size_override("font_size", font_size)
-	b.add_theme_font_override("font", DISPLAY_FONT)
-	b.add_theme_color_override("font_color", Color.WHITE)
-	b.set_anchors_preset(Control.PRESET_CENTER)
-	b.position = pos
-	b.size = size
-	var normal := StyleBoxFlat.new()
-	if ghost:
-		# Ghost style (Pass 3 answer, minor 1): the secondary button
-		# is a dark fill + a border, not the primary's orange — the
-		# hierarchy must not rest on size alone.
-		normal.bg_color = Color(0.15, 0.18, 0.22, 0.85)
-		normal.set_border_width_all(2)
-		normal.border_color = Color(0.45, 0.48, 0.52)
+## HOST MATCH: Net creates the LAN match and the lobby opens when Net
+## says host_started. Without Net (not landed yet) the lobby opens
+## with just the local player and START MATCH runs a solo match, so
+## the screen is demonstrable and the flow never dead-ends.
+func _on_host_pressed() -> void:
+	if state != GameState.MENU:
+		return
+	if _menu_layer != null:
+		_menu_layer.visible = false
+	if net != null and net.has_method("start_host"):
+		net.start_host()
+		_lobby_ui.show_lobby([{"name": local_player_name, "is_host": true}], true, "HOST MATCH")
 	else:
-		# Round-5 F10: the primary is the brief's accent #FF4D00
-		# (orange), not green — PLAY AGAIN and RESUME are primaries
-		# too, so they share PLAY's orange.
-		normal.bg_color = Color(1.0, 0.30, 0.0, 0.85)
-		normal.set_border_width_all(2)
-		normal.border_color = Color(1.0, 0.55, 0.25)
-	normal.set_corner_radius_all(12)
-	b.add_theme_stylebox_override("normal", normal)
-	return b
+		_lobby_ui.show_lobby([{"name": local_player_name, "is_host": true}], true, "HOST MATCH")
+
+## JOIN MATCH: the join screen opens in SEARCHING; Net feeds it hosts
+## via hosts_updated. Without Net, a 3 s simulated search ends in NO
+## MATCHES FOUND (the honest state — there is no discovery yet).
+func _on_join_pressed() -> void:
+	if state != GameState.MENU:
+		return
+	if _menu_layer != null:
+		_menu_layer.visible = false
+	_join_ui.show_join()
+	if net != null and net.has_method("start_discovery"):
+		net.start_discovery()
+	else:
+		_simulate_join_search()
+
+func _simulate_join_search() -> void:
+	_join_search_token += 1
+	var token := _join_search_token
+	await get_tree().create_timer(3.0).timeout
+	if token != _join_search_token:
+		return # a newer search started; this timer is stale
+	if _join_ui != null and _join_ui.visible and _join_ui.is_searching():
+		_join_ui.set_hosts([])
+
+func _on_join_refresh_pressed() -> void:
+	_join_ui.show_join()
+	if net != null and net.has_method("start_discovery"):
+		net.start_discovery()
+	else:
+		_simulate_join_search()
+
+func _on_join_back_pressed() -> void:
+	if net != null and net.has_method("stop_discovery"):
+		net.stop_discovery()
+	_join_ui.hide_join()
+	if _menu_layer != null:
+		_menu_layer.visible = true
+
+func _on_join_host_selected(host: Dictionary) -> void:
+	if net != null and net.has_method("join_host"):
+		net.join_host(host)
+	# Without Net there are no hosts to select (the list is empty),
+	# so there is nothing to do here.
+
+func _on_lobby_start_pressed() -> void:
+	if net != null and net.has_method("start_match"):
+		net.start_match()
+		return
+	# No Net: START MATCH runs the solo match (bots), same as PLAY.
+	_lobby_ui.hide_lobby()
+	on_play_pressed()
+
+func _on_lobby_leave_pressed() -> void:
+	if net != null and net.has_method("leave_match"):
+		net.leave_match()
+	_lobby_ui.hide_lobby()
+	if _menu_layer != null:
+		_menu_layer.visible = true
+
+# --- Net signal handlers (no-ops until the lead wires set_net) ---
+func _on_net_hosts_updated(hosts: Array) -> void:
+	if _join_ui != null:
+		_join_ui.set_hosts(hosts)
+
+func _on_net_players_updated(players: Array) -> void:
+	if _lobby_ui != null:
+		_lobby_ui.set_players(players)
+
+func _on_net_host_started(_match_info: Dictionary) -> void:
+	if _lobby_ui != null:
+		_lobby_ui.show_lobby([{"name": local_player_name, "is_host": true}], true, "HOST MATCH")
+
+func _on_net_joined_match(_match_info: Dictionary) -> void:
+	if _join_ui != null:
+		_join_ui.hide_join()
+	if _lobby_ui != null:
+		_lobby_ui.show_lobby([{"name": local_player_name, "is_host": false}], false, "LOBBY")
+
+func _on_net_match_started() -> void:
+	if _lobby_ui != null:
+		_lobby_ui.hide_lobby()
+	on_play_pressed()
+
+## Match-end screen (UI stream): the MatchEndUI owns the panel now
+## (winner + per-player kills/deaths + PLAY AGAIN / HOME). Built once,
+## hidden until a match ends. _results_layer stays as the alias so
+## existing checks on it keep working.
+func _build_match_end() -> void:
+	match_end_ui = MatchEndUI.new()
+	match_end_ui.name = "MatchEndUI"
+	add_child(match_end_ui)
+	_results_layer = match_end_ui
+	match_end_ui.play_again_requested.connect(_on_play_again_pressed)
+	match_end_ui.home_requested.connect(_on_results_menu_pressed)
+
+func _on_play_again_pressed() -> void:
+	if match_end_ui != null:
+		match_end_ui.hide_match_end()
+	if _results_layer != null:
+		_results_layer.visible = false
+	on_play_pressed()
+
+func _on_results_menu_pressed() -> void:
+	if match_end_ui != null:
+		match_end_ui.hide_match_end()
+	if _results_layer != null:
+		_results_layer.visible = false
+	_refresh_best_label()
+	if _menu_layer != null:
+		_menu_layer.visible = true
 
 func _refresh_best_label() -> void:
 	if _best_label == null:
@@ -289,18 +364,6 @@ func _refresh_best_label() -> void:
 		_best_label.text = "BEST KILLS %d  •  %d %s" % [progress.best_kills, progress.matches_played, "MATCH" if progress.matches_played == 1 else "MATCHES"]
 	else:
 		_best_label.text = ""
-
-func _on_play_again_pressed() -> void:
-	if _results_layer != null:
-		_results_layer.visible = false
-	on_play_pressed()
-
-func _on_results_menu_pressed() -> void:
-	if _results_layer != null:
-		_results_layer.visible = false
-	_refresh_best_label()
-	if _menu_layer != null:
-		_menu_layer.visible = true
 
 func _set_status(s: String) -> void:
 	if _status_label != null:
@@ -323,9 +386,15 @@ func on_play_pressed() -> void:
 		_touch_ui.combat.hits = 0
 	if _menu_layer != null:
 		_menu_layer.visible = false
-	# A state flip into PLAYING hides EVERY menu screen — the results
+	if _lobby_ui != null:
+		_lobby_ui.hide_lobby()
+	if _join_ui != null:
+		_join_ui.hide_join()
+	# A state flip into PLAYING hides EVERY menu screen — the match-end
 	# layer too, or it strands on top of the HUD (the demo re-PLAYed
 	# after a match ended and left TIME UP over the game).
+	if match_end_ui != null:
+		match_end_ui.hide_match_end()
 	if _results_layer != null:
 		_results_layer.visible = false
 	if _touch_ui != null:
@@ -373,6 +442,10 @@ func quit_to_menu() -> void:
 		_pause_layer.visible = false
 	if settings_panel != null:
 		settings_panel.visible = false
+	if _lobby_ui != null:
+		_lobby_ui.hide_lobby()
+	if _join_ui != null:
+		_join_ui.hide_join()
 	get_tree().paused = false
 	state = GameState.MENU
 	match_time_left = match_length_secs
@@ -417,6 +490,47 @@ func _on_pause_settings_pressed() -> void:
 	if settings_panel != null:
 		settings_panel.visible = true
 
+func _results_label(text: String, pos: Vector2, size: Vector2, font_size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_font_override("font", DISPLAY_FONT)
+	l.add_theme_color_override("font_color", COL_INK)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.set_anchors_preset(Control.PRESET_CENTER)
+	l.position = pos
+	l.size = size
+	return l
+
+func _results_button(text: String, pos: Vector2, size: Vector2, font_size: int, ghost: bool = false) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_font_override("font", DISPLAY_FONT)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.set_anchors_preset(Control.PRESET_CENTER)
+	b.position = pos
+	b.size = size
+	var normal := StyleBoxFlat.new()
+	if ghost:
+		# Ghost style (Pass 3 answer, minor 1): the secondary button
+		# is a dark fill + a border, not the primary's orange — the
+		# hierarchy must not rest on size alone.
+		normal.bg_color = Color(0.15, 0.18, 0.22, 0.85)
+		normal.set_border_width_all(2)
+		normal.border_color = Color(0.45, 0.48, 0.52)
+	else:
+		# Round-5 F10: the primary is the brief's accent #FF4D00
+		# (orange), not green — PLAY AGAIN and RESUME are primaries
+		# too, so they share PLAY's orange.
+		normal.bg_color = Color(1.0, 0.30, 0.0, 0.85)
+		normal.set_border_width_all(2)
+		normal.border_color = Color(1.0, 0.55, 0.25)
+	normal.set_corner_radius_all(12)
+	b.add_theme_stylebox_override("normal", normal)
+	return b
+
 func _unhandled_input(event: InputEvent) -> void:
 	# ESC (desktop) pauses / resumes — the touch pause button is the
 	# phone path; ESC is the desktop equivalent.
@@ -434,29 +548,27 @@ func _end_match() -> void:
 		_spawner.reset()
 	if _touch_ui != null:
 		_touch_ui.visible = false
-	# Depth 3: record the match + show the results screen (not the menu).
+	# Depth 3: record the match + show the match-end screen.
 	var kills := 0
+	var deaths := 0
 	if _touch_ui != null and _touch_ui.combat != null:
 		kills = _touch_ui.combat.kills
+		deaths = _touch_ui.combat.deaths
 	var is_best := false
 	if progress != null:
 		is_best = progress.record_match(kills)
-	if _results_layer == null:
-		_build_results()
-	_results_title.text = "NEW BEST!" if is_best else "TIME UP"
-	_results_kills.text = "KILLS %d" % kills
-	# Stats row (Pass 3 answer, minor 2): deaths + accuracy, so the
-	# screen is more than two lines even when kills is 0.
+	if match_end_ui == null:
+		_build_match_end()
+	# Solo table: only the local player scores (bots do not kill each
+	# other). The Play stream replaces this row set with the real
+	# per-player table in PvP — see docs/ui-integration.md.
+	var rows: Array = [{"name": local_player_name, "kills": kills, "deaths": deaths}]
+	var winner := local_player_name if kills > 0 else "NOBODY"
+	var local_stats := ""
 	if _touch_ui != null and _touch_ui.combat != null:
 		var c := _touch_ui.combat
-		_results_stats.text = "DEATHS %d  •  ACCURACY %d%%" % [c.deaths, int(round(c.accuracy() * 100.0))]
-	else:
-		_results_stats.text = ""
-	if progress != null:
-		_results_best.text = "BEST %d  •  %d %s" % [progress.best_kills, progress.matches_played, "MATCH" if progress.matches_played == 1 else "MATCHES"]
-	else:
-		_results_best.text = ""
-	_results_layer.visible = true
+		local_stats = "DEATHS %d  •  ACCURACY %d%%" % [c.deaths, int(round(c.accuracy() * 100.0))]
+	match_end_ui.show_match_end(winner, rows, is_best, local_stats)
 	_set_status("Match over — tap PLAY to restart.")
 
 func _process(_delta: float) -> void:
@@ -475,7 +587,7 @@ func _process(_delta: float) -> void:
 
 	# Hitch logger: any frame over 25 ms, with context. Rate-limited
 	# to one warning a second (Review F4: on llvmpipe every frame is
-	# >25 ms, so it fired 59 times in ~33 s and buried real warnings).
+	# >25 ms, so it fired on every llvmpipe frame and buried real warnings).
 	# Round-2 F4: only while PLAYING and only when the game is actually
 	# running at a real frame rate (fps >= 20). On llvmpipe every frame
 	# is >25 ms (1–7 fps), so the warning fired ~1/s for the whole run
