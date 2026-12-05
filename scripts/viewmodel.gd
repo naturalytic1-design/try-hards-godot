@@ -2,8 +2,8 @@
 ##
 ## The viewmodel node itself is placed under the FPS Camera3D by main.gd
 ## (PlayerMovement also holds it as @export viewmodel and lowers it on tac
-## sprint / slide). The procedural gun (boxes/cylinders built in code,
-## NO copied art — see below) lives under _gun_root.
+## sprint / slide). The procedural gun (tapered prisms / cylinders built
+## in code, NO copied art — see below) lives under _gun_root.
 ##
 ## RESEARCH CHECKLIST — which item feeds which part (for
 ## .100x/animation-checklist.md):
@@ -23,12 +23,29 @@
 ## - gdquest-demos godot-4-FPS-arms (code MIT, art CC-BY-NC-SA 4.0):
 ##   the SubViewport + own-camera viewmodel structure, and the arms-view
 ##   sway-from-angular-velocity pattern. ART NEVER COPIED: no .glb, no
-##   textures from that repo are used; our gun is procedural boxes.
+##   textures from that repo are used; our gun is procedural.
 ## - Bukkbeek GodotFPS-Template weapon.gd: focused_aim_fov 60 and the
 ##   standard/focused aim-position pair (hip_pos / ads_pos here).
 ## - Finding 4 (movement feel): sprint widens FOV + adds headbob, ADS
 ##   narrows FOV + lowers sensitivity (per-weapon multiplier via
 ##   get_ads_sensitivity_multiplier()).
+##
+## GUN SHAPE (BUILD 9, Gun stream) — why it no longer reads as a box slab:
+## the receiver, stock, grip and magazine are TAPERED PRISMS (flat-shaded
+## ArrayMesh, top cross-section != bottom cross-section), not BoxMesh:
+## the receiver narrows toward the top, the stock widens toward the butt,
+## the magazine tapers and CURVES (two segments, the lower one tilted
+## further — the AK banana-mag read), the grip tapers toward the bottom.
+## The handguard is a round cylinder (BUILD 8), the barrel / muzzle brake
+## / gas tube are cylinders, and the sights are real parts (front post
+## with protective ears, rear notch of two posts + top bar) instead of
+## flat boxes. Wood-tone furniture (stock / grip / handguard / foregrip)
+## separates the gun into readable pieces against the gunmetal receiver.
+## No external model is used: a free licensed gun model (Kenney /
+## Quaternius) would still need per-weapon proportion work and an import
+## that must survive the Compatibility renderer on Android, while the
+## procedural gun already matches AK / MP5 / Glock proportions exactly
+## and costs nothing to load — see SOURCES.md.
 ##
 ## RENDERING PATH — CHOSEN: camera-child (default), SubViewport optional.
 ## The gun is a normal child of the FPS camera (via this node) with the
@@ -58,6 +75,14 @@
 ## same effect as PlayerMovement's +5/+8/+10 kick, and applying both
 ## would double-widen the FOV on sprint.
 ##
+## WEAPON SWITCHING — the viewmodel does NOT own the swap (PlayerCombat
+## does: swap_weapon() + the weapon_changed signal + per-weapon ammo).
+## This file only LISTENS: setup() connects combat.weapon_changed and
+## swaps the viewmodel shape + plays the draw animation, so the gun the
+## player sees always matches the weapon combat is firing. Ammo, fire
+## rate and damage stay combat's numbers (WeaponDefs); the .tres files
+## mirror them for the viewmodel's recoil / ADS / reload timings.
+##
 ## Other rules: NO sound (no AudioStreamPlayers anywhere in this file).
 ## Muzzle flash is a pooled mesh quad, NOT GPUParticles — particles
 ## silently fail on the Compatibility renderer. No Unity / CODM code or art.
@@ -83,6 +108,19 @@ const RECOIL_BASE_SPEED := 7.0
 const RECOIL_TARGET_SPEED := 8.0
 const RECOIL_MAX_PITCH := 0.25
 const BOB_BASE_AMPLITUDE := 0.022 # was 0.008 (8 mm) — invisible on a phone; the gun barely moved when walking, so the game read as having no animation at all
+## Gun kick on fire: the gun itself jumps back toward the camera and
+## pitches up, on top of the camera recoil. 1.0 on the shot, decays
+## exponentially; the offsets are applied in _update_gun_transform().
+const KICK_BACK_M := 0.045
+const KICK_PITCH_RAD := 0.06
+const KICK_DECAY := 9.0
+
+## WeaponResource path per WeaponKind (WeaponDefs.WeaponKind).
+const WEAPON_RESOURCES := {
+	0: "res://resources/weapons/ak47.tres",
+	1: "res://resources/weapons/mp5.tres",
+	2: "res://resources/weapons/glock.tres",
+}
 
 var _combat: PlayerCombat
 var _movement: PlayerMovement
@@ -92,12 +130,23 @@ var _weapon: WeaponResource
 var hip_fov_override := -1.0 # Depth 2 settings: >= 0 wins over the feel preset's hip_fov
 
 var _gun_root: Node3D
+var _receiver: MeshInstance3D
+var _top_cover: MeshInstance3D
 var _barrel: MeshInstance3D
 var _muzzle_brake: MeshInstance3D
-var _magazine: MeshInstance3D
+var _brake_rings: Array[MeshInstance3D] = []
+var _gas_tube: MeshInstance3D
+var _gas_block: MeshInstance3D
+var _magazine_root: Node3D
+var _mag_base_pos := Vector3.ZERO
 var _stock: MeshInstance3D
+var _butt_plate: MeshInstance3D
 var _handguard: MeshInstance3D
-var _receiver_mesh: BoxMesh
+var _handguard_ribs: Array[MeshInstance3D] = []
+var _foregrip: MeshInstance3D
+var _grip: MeshInstance3D
+var _front_sight: Node3D
+var _rear_sight: Node3D
 
 var _viewport: SubViewport
 var _vp_root: Node3D
@@ -108,14 +157,27 @@ var _ads_blend := 0.0
 var _fov_kick := 0.0
 var _recoil_target := Vector3.ZERO
 var _recoil_current := Vector3.ZERO
+var _gun_kick := 0.0
 var _bob_phase := 0.0
 var _bob_offset := Vector3.ZERO
 var _sway_rot := Vector3.ZERO
 var _look_vel := Vector2.ZERO
 var _prev_rig_rot := Vector3.ZERO
 var _flash_pool: Array[MeshInstance3D] = []
+var _flash_core_pool: Array[MeshInstance3D] = []
 var _flash_timers: Array[float] = []
 var _flash_next := 0
+# Reload animation state: driven by play_reload(); _process() also
+# starts it when combat.is_reloading flips on, and cancels it when
+# combat drops the reload (swap / death cancels the reload in combat).
+var _reloading := false
+var _reload_t := 0.0
+var _reload_duration := 2.3
+# Draw (equip) animation state: the gun rises into frame on every
+# weapon switch and on spawn.
+var _drawing := false
+var _draw_t := 0.0
+var _draw_duration := 0.5
 
 
 func _ready() -> void:
@@ -131,22 +193,65 @@ func setup(combat: PlayerCombat, movement: PlayerMovement, feel: FeelPreset, cam
 	_camera = camera
 	if _combat != null and not _combat.fired.is_connected(_on_combat_fired):
 		_combat.fired.connect(_on_combat_fired)
+	if _combat != null and not _combat.weapon_changed.is_connected(_on_combat_weapon_changed):
+		_combat.weapon_changed.connect(_on_combat_weapon_changed)
 	if _camera != null and render_mode == RenderMode.CAMERA_CHILD:
 		# Camera-child path: pull the near plane in so the gun (0.5 m out)
 		# never near-clips. SubViewport mode leaves the main camera alone.
 		_camera.near = 0.05
 	if _weapon == null:
-		var ak: WeaponResource = load("res://resources/weapons/ak47.tres") as WeaponResource
-		if ak != null:
-			set_weapon(ak)
+		var start_kind: int = WeaponDefs.WeaponKind.AK
+		if _combat != null:
+			start_kind = _combat.current_weapon
+		var res: WeaponResource = _load_weapon_resource(start_kind)
+		if res != null:
+			set_weapon(res)
 	_apply_render_mode()
 
 
 func set_weapon(res: WeaponResource) -> void:
+	var changed: bool = _weapon != res
 	_weapon = res
 	if _gun_root == null or res == null:
 		return
 	_apply_weapon_shape(res)
+	if changed:
+		# Equip animation: the new gun rises into frame over its
+		# draw time. Also plays on the very first weapon (spawn).
+		play_draw(res.draw_secs)
+
+
+## Equip animation: the gun starts dipped low and pitched up, and
+## eases into the hip position over `duration_secs`.
+func play_draw(duration_secs: float) -> void:
+	_drawing = true
+	_draw_t = 0.0
+	_draw_duration = maxf(duration_secs, 0.05)
+	# Apply the starting pose NOW, not on the next _process: the draw
+	# must START dipped low the moment the weapon is equipped, with no
+	# one-frame flash of the hip pose.
+	_update_gun_transform()
+
+
+## Reload animation: the gun dips down and rolls to expose the mag
+## well, the magazine drops out and a fresh one seats, then the gun
+## recovers — all over `duration_secs`, which must match the combat
+## reload time so the ammo refills exactly as the gun comes back up.
+## Called automatically when combat starts a reload; a probe or a
+## test may call it directly.
+func play_reload(duration_secs: float) -> void:
+	_reloading = true
+	_reload_t = 0.0
+	_reload_duration = maxf(duration_secs, 0.1)
+	_drawing = false
+
+
+func is_reloading_anim() -> bool:
+	return _reloading
+
+
+func is_drawing_anim() -> bool:
+	return _drawing
 
 
 func set_ads(on: bool) -> void:
@@ -175,6 +280,7 @@ func get_ads_sensitivity_multiplier() -> float:
 ## (pitch_kick, yaw_random_range, roll_random_range); it is scaled by the
 ## feel preset's recoil_scale (COBRA 0.7). Called automatically from the
 ## combat `fired` signal; the coordinator may also call it directly.
+## Also sets the GUN kick: the gun itself jumps back + pitches up.
 func add_recoil(amount: Vector3) -> void:
 	var scale: float = _feel.recoil_scale if _feel != null else 1.0
 	_recoil_target += Vector3(
@@ -183,6 +289,7 @@ func add_recoil(amount: Vector3) -> void:
 		randf_range(-amount.z, amount.z) * scale
 	)
 	_recoil_target.x = clampf(_recoil_target.x, -RECOIL_MAX_PITCH, RECOIL_MAX_PITCH)
+	_gun_kick = 1.0
 
 
 ## Show one muzzle-flash quad for a single shot. Called automatically
@@ -192,11 +299,14 @@ func flash() -> void:
 		return
 	var idx: int = _flash_next
 	var quad: MeshInstance3D = _flash_pool[idx]
+	var core: MeshInstance3D = _flash_core_pool[idx]
 	_flash_next = (_flash_next + 1) % FLASH_POOL_SIZE
 	quad.visible = true
+	core.visible = true
 	quad.rotation.z = randf() * TAU
 	var s: float = randf_range(0.8, 1.3)
 	quad.scale = Vector3(s, s, 1.0)
+	core.scale = Vector3(randf_range(0.8, 1.2), randf_range(0.8, 1.2), 1.0)
 	_flash_timers[idx] = FLASH_VISIBLE_SECS
 
 
@@ -217,6 +327,8 @@ func _process(delta: float) -> void:
 	_update_bob(delta)
 	_update_sway(delta)
 	_update_flash(delta)
+	_update_reload_state(delta)
+	_update_draw_state(delta)
 	_update_gun_transform()
 	_sync_subviewport_camera()
 
@@ -226,6 +338,19 @@ func _on_combat_fired() -> void:
 		add_recoil(_weapon.recoil)
 	flash()
 
+
+func _on_combat_weapon_changed(kind: int) -> void:
+	var res: WeaponResource = _load_weapon_resource(kind)
+	if res != null:
+		set_weapon(res)
+
+
+func _load_weapon_resource(kind: int) -> WeaponResource:
+	if not WEAPON_RESOURCES.has(kind):
+		return null
+	# load() (not FileAccess) — it respects the export remap, per the
+	# BUILD 7 lesson; a missing resource returns null, never a crash.
+	return load(WEAPON_RESOURCES[kind]) as WeaponResource
 
 # --- FOV: viewmodel is the final writer (see header split) ---
 
@@ -265,6 +390,11 @@ func _update_recoil(delta: float) -> void:
 	var w_current: float = 1.0 - exp(-RECOIL_TARGET_SPEED * delta)
 	_recoil_target = _recoil_target.lerp(Vector3.ZERO, w_target)
 	_recoil_current = _recoil_current.lerp(_recoil_target, w_current)
+	# The gun kick decays on its own clock (fast: the gun snaps back
+	# and settles in ~0.3 s, while the camera recoil recovers slower).
+	_gun_kick *= exp(-KICK_DECAY * delta)
+	if _gun_kick < 0.001:
+		_gun_kick = 0.0
 	if _camera != null:
 		# The camera node's own local rotation is the recoil layer; the
 		# view_rig above it still owns yaw/pitch/roll from the look code.
@@ -316,11 +446,78 @@ func _update_sway(delta: float) -> void:
 	_sway_rot = _sway_rot.lerp(target, 1.0 - exp(-10.0 * delta))
 
 
+# --- Reload / draw state machines (timers only; poses in _update_gun_transform) ---
+
+func _update_reload_state(delta: float) -> void:
+	if _combat != null:
+		if _combat.is_reloading and not _reloading:
+			var dur: float = _weapon.reload_secs if _weapon != null else 2.3
+			play_reload(dur)
+		elif not _combat.is_reloading and _reloading:
+			# Combat cancelled the reload (swap / death) — snap the
+			# gun back instead of finishing a reload that no longer
+			# exists. The mag pose resets in _update_gun_transform().
+			_reloading = false
+			_reload_t = 0.0
+	if _reloading:
+		_reload_t += delta
+		if _reload_t >= _reload_duration:
+			_reloading = false
+			_reload_t = 0.0
+
+
+func _update_draw_state(delta: float) -> void:
+	if _drawing:
+		_draw_t += delta
+		if _draw_t >= _draw_duration:
+			_drawing = false
+			_draw_t = 0.0
+
+
+## Trapezoid pulse: 0 before `a`, ramps to 1 at `b`, holds to `c`,
+## ramps back to 0 at `d`. Used for the magazine drop-out / seat-in.
+static func _trapezoid(t: float, a: float, b: float, c: float, d: float) -> float:
+	if t < a or t > d:
+		return 0.0
+	if t < b:
+		return (t - a) / (b - a)
+	if t <= c:
+		return 1.0
+	return (d - t) / (d - c)
+
+
 func _update_gun_transform() -> void:
 	if _gun_root == null:
 		return
-	_gun_root.position = HIP_POS.lerp(ADS_POS, _ads_blend) + _bob_offset
-	_gun_root.rotation = _sway_rot
+	var dip := 0.0
+	var pitch := 0.0
+	var roll := 0.0
+	if _reloading:
+		var t: float = clampf(_reload_t / _reload_duration, 0.0, 1.0)
+		# Dip + roll: the gun drops and tilts to show the mag well.
+		var dip_curve := sin(PI * t)
+		dip = 0.13 * dip_curve
+		roll = -0.45 * dip_curve
+		pitch = 0.12 * dip_curve
+		# Magazine: out 0.25–0.40, held out, back in 0.60–0.80.
+		var mag_curve := _trapezoid(t, 0.25, 0.40, 0.60, 0.80)
+		if _magazine_root != null:
+			_magazine_root.position = _mag_base_pos + Vector3(0.0, -0.17 * mag_curve, 0.03 * mag_curve)
+	elif _magazine_root != null:
+		_magazine_root.position = _mag_base_pos
+	if _drawing:
+		var p: float = clampf(_draw_t / _draw_duration, 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - p, 3.0) # ease-out cubic
+		# D-05 fix: the draw dip must be POSITIVE — _gun_root.position
+		# subtracts `dip` (Vector3(0, -dip, ...)), so a negative dip
+		# RAISED the gun instead of dipping it low. The old
+		# `dip += -0.22 * (1.0 - e)` started the draw 0.22 m ABOVE the
+		# hip pose; now it starts 0.22 m below and rises into place.
+		dip += 0.22 * (1.0 - e)
+		pitch += 0.35 * (1.0 - e)
+	_gun_root.position = HIP_POS.lerp(ADS_POS, _ads_blend) + _bob_offset \
+		+ Vector3(0.0, -dip, _gun_kick * KICK_BACK_M)
+	_gun_root.rotation = _sway_rot + Vector3(pitch + _gun_kick * KICK_PITCH_RAD, 0.0, roll)
 
 
 func _update_flash(delta: float) -> void:
@@ -329,6 +526,7 @@ func _update_flash(delta: float) -> void:
 			_flash_timers[i] -= delta
 			if _flash_timers[i] <= 0.0:
 				_flash_pool[i].visible = false
+				_flash_core_pool[i].visible = false
 
 
 # --- Rendering paths ---
@@ -388,8 +586,12 @@ func _sync_subviewport_camera() -> void:
 	_vp_root.global_transform = _camera.global_transform
 	_vp_camera.fov = _camera.fov
 
-
-# --- Procedural gun (boxes/cylinders only — no copied art) ---
+# --- Procedural gun (tapered prisms / cylinders only — no copied art) ---
+#
+# Silhouette rule: no flat box slab reads as "the gun". Every big part
+# is tapered (receiver narrows to the top, stock widens to the butt,
+# magazine tapers and curves, grip tapers down) and the furniture is
+# wood-tone so the gun reads as separate pieces, not one grey plank.
 
 func _build_gun() -> void:
 	_gun_root = Node3D.new()
@@ -415,26 +617,41 @@ func _build_gun() -> void:
 	polymer.roughness = 0.9
 	polymer.emission_enabled = true
 	polymer.emission = Color(0.10, 0.10, 0.11)
-	# Dark polymer (round-5 F3): the small parts (trigger, guard, grip,
-	# handguard, foregrip, ejection port) use this so they read as
-	# separate pieces against the light receiver metal. Defined here
-	# (before the handguard) because the handguard uses it.
+	# Dark polymer (round-5 F3): the small parts (trigger, guard,
+	# ejection port, selector) use this so they read as separate
+	# pieces against the light receiver metal.
 	var dark_polymer := StandardMaterial3D.new()
 	dark_polymer.albedo_color = Color(0.14, 0.14, 0.16)
 	dark_polymer.roughness = 0.9
 	dark_polymer.emission_enabled = true
 	dark_polymer.emission = Color(0.04, 0.04, 0.05)
-	# Receiver (kept so set_weapon can shorten it per weapon).
-	_receiver_mesh = BoxMesh.new()
-	_receiver_mesh.size = Vector3(0.07, 0.09, 0.42)
-	var receiver := MeshInstance3D.new()
-	receiver.name = "Receiver"
-	receiver.mesh = _receiver_mesh
-	receiver.material_override = metal
-	_gun_root.add_child(receiver)
+	# Wood furniture (BUILD 9): the AK's stock / grip / handguard /
+	# foregrip are warm wood, not grey polymer — the colour split is
+	# what makes the silhouette read as a rifle at the hip angle
+	# instead of one grey slab. Slight emission so it never goes
+	# black in shadow on the Compatibility renderer.
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.26, 0.13)
+	wood.roughness = 0.8
+	wood.emission_enabled = true
+	wood.emission = Color(0.10, 0.06, 0.03)
+	# Receiver: TAPERED prism — 0.075 wide at the bottom, 0.06 at the
+	# top — so the top edge catches a highlight and the slab look is
+	# gone. Kept as a node (not a bare mesh) so set_weapon can scale
+	# it per weapon.
+	_receiver = _prism(0.06, 0.42, 0.075, 0.44, 0.085, metal)
+	_receiver.name = "Receiver"
+	_gun_root.add_child(_receiver)
+	# Dust cover: a thin tapered lid on the receiver top — a second
+	# horizontal line that separates the receiver from the sights.
+	_top_cover = _prism(0.05, 0.40, 0.058, 0.42, 0.014, metal)
+	_top_cover.name = "TopCover"
+	_top_cover.position = Vector3(0.0, 0.049, 0.0)
+	_gun_root.add_child(_top_cover)
 	# Handguard: ROUND (cylinder), not a box — the box handguard was the
 	# most visible "blocky" slab on the gun (Patrick: the character/gun
 	# looks blocky). A round handguard reads as a rifle part, not a plank.
+	# Wood now, with two dark rib rings so it reads as a gripped part.
 	_handguard = MeshInstance3D.new()
 	_handguard.name = "Handguard"
 	var hg := CylinderMesh.new()
@@ -443,20 +660,31 @@ func _build_gun() -> void:
 	hg.height = 0.2
 	hg.radial_segments = 16
 	_handguard.mesh = hg
-	_handguard.material_override = dark_polymer
+	_handguard.material_override = wood
 	_handguard.rotation.x = PI / 2.0
 	_handguard.position = Vector3(0.0, 0.0, -0.22)
 	_gun_root.add_child(_handguard)
-	# Round-5 F3: the handguard is now a clear STEP down from the
-	# receiver (narrower, shorter, dark polymer vs light metal) so the
-	# two read as separate pieces at the hip angle instead of one slab.
-	# Foregrip: a short vertical grip under the handguard (dark
-	# polymer), angled slightly forward — a visible part on the
-	# underside that breaks the flat profile.
-	var foregrip := _box(Vector3(0.04, 0.09, 0.05), Vector3(0.0, -0.07, -0.24), dark_polymer)
-	foregrip.rotation.x = 0.15
-	foregrip.name = "Foregrip"
-	_gun_root.add_child(foregrip)
+	for i in 2:
+		var rib := MeshInstance3D.new()
+		rib.name = "HandguardRib%d" % i
+		var rcyl := CylinderMesh.new()
+		rcyl.top_radius = 0.036
+		rcyl.bottom_radius = 0.036
+		rcyl.height = 0.012
+		rcyl.radial_segments = 16
+		rib.mesh = rcyl
+		rib.material_override = dark_polymer
+		rib.rotation.x = PI / 2.0
+		rib.position = Vector3(0.0, 0.0, -0.16 - float(i) * 0.12)
+		_gun_root.add_child(rib)
+		_handguard_ribs.append(rib)
+	# Foregrip: a short vertical grip under the handguard (wood),
+	# angled slightly forward — a visible part on the underside that
+	# breaks the flat profile.
+	_foregrip = _box(Vector3(0.04, 0.09, 0.05), Vector3(0.0, -0.07, -0.24), wood)
+	_foregrip.rotation.x = 0.15
+	_foregrip.name = "Foregrip"
+	_gun_root.add_child(_foregrip)
 	# Ejection-port slot: a dark recessed box on the LEFT side of the
 	# receiver (the face the player sees at the hip angle — the gun
 	# sits right of the camera at HIP_POS x +0.30 with zero rotation,
@@ -467,6 +695,10 @@ func _build_gun() -> void:
 	var port := _box(Vector3(0.006, 0.03, 0.09), Vector3(-0.036, 0.01, -0.08), dark_polymer)
 	port.name = "EjectionPort"
 	_gun_root.add_child(port)
+	# Selector switch: a tiny lever on the left face, above the grip.
+	var selector := _box(Vector3(0.006, 0.012, 0.05), Vector3(-0.038, 0.02, 0.04), dark_polymer)
+	selector.name = "Selector"
+	_gun_root.add_child(selector)
 	# Barrel (cylinder along -Z) + muzzle at its tip. Thinner (0.014)
 	# Round-5 F3: the barrel metal is now DARK (0.25) against the light
 	# receiver (0.55) — the old bright barrel (0.65) was barely
@@ -491,6 +723,24 @@ func _build_gun() -> void:
 	_barrel.rotation.x = PI / 2.0
 	_barrel.position = Vector3(0.0, 0.015, -0.33)
 	_gun_root.add_child(_barrel)
+	# Gas tube: the thin cylinder ABOVE the barrel (y 0.045) is the
+	# AK's signature second line — without it the barrel reads as a
+	# bare stick. Gas block at its front end.
+	_gas_tube = MeshInstance3D.new()
+	_gas_tube.name = "GasTube"
+	var gt := CylinderMesh.new()
+	gt.top_radius = 0.011
+	gt.bottom_radius = 0.011
+	gt.height = 0.17
+	gt.radial_segments = 10
+	_gas_tube.mesh = gt
+	_gas_tube.material_override = barrel_metal
+	_gas_tube.rotation.x = PI / 2.0
+	_gas_tube.position = Vector3(0.0, 0.045, -0.26)
+	_gun_root.add_child(_gas_tube)
+	_gas_block = _box(Vector3(0.03, 0.035, 0.03), Vector3(0.0, 0.03, -0.335), barrel_metal)
+	_gas_block.name = "GasBlock"
+	_gun_root.add_child(_gas_block)
 	# Muzzle brake: a slightly wider short cylinder at the barrel tip,
 	# so the far end reads as a muzzle, not a cut-off plank.
 	_muzzle_brake = MeshInstance3D.new()
@@ -505,62 +755,99 @@ func _build_gun() -> void:
 	_muzzle_brake.rotation.x = PI / 2.0
 	_muzzle_brake.position = Vector3(0.0, 0.015, -0.44)
 	_gun_root.add_child(_muzzle_brake)
+	# Muzzle-brake rings (round-3 F4): two thin rings around the brake
+	# so the far end reads as a brake with slots, not a plain cylinder.
+	for i in 2:
+		var ring := MeshInstance3D.new()
+		ring.name = "BrakeRing%d" % i
+		var rcyl2 := CylinderMesh.new()
+		rcyl2.top_radius = 0.025
+		rcyl2.bottom_radius = 0.025
+		rcyl2.height = 0.008
+		rcyl2.radial_segments = 12
+		ring.mesh = rcyl2
+		ring.material_override = barrel_metal
+		ring.rotation.x = PI / 2.0
+		ring.position = Vector3(0.0, 0.015, -0.425 - float(i) * 0.02)
+		_gun_root.add_child(ring)
+		_brake_rings.append(ring)
 	# Trigger + trigger guard (were missing — the gun had no trigger).
-	# Round-3 F4: the small parts use a DARK polymer so they read as
-	# separate pieces against the now-light metal — at the hip angle
-	# the mid-grey polymer vanished into the receiver. (The material
-	# is defined above, before the handguard, which also uses it.)
 	var trigger := _box(Vector3(0.012, 0.035, 0.015), Vector3(0.0, -0.06, 0.05), dark_polymer)
 	trigger.name = "Trigger"
 	_gun_root.add_child(trigger)
 	var guard := _box(Vector3(0.05, 0.008, 0.08), Vector3(0.0, -0.085, 0.05), dark_polymer)
 	guard.name = "TriggerGuard"
 	_gun_root.add_child(guard)
-	# Grip, magazine, stock, sights.
-	var grip := _box(Vector3(0.05, 0.13, 0.06), Vector3(0.0, -0.09, 0.12), dark_polymer)
-	grip.rotation.x = 0.35
-	grip.name = "Grip"
-	_gun_root.add_child(grip)
-	# Round-6 F3: the magazine is dark polymer now, not mid-grey — a
-	# clear dark slab under the receiver, so the mag silhouette reads
-	# as a separate piece instead of blending into the receiver.
-	_magazine = _box(Vector3(0.045, 0.17, 0.08), Vector3(0.0, -0.11, -0.05), dark_polymer)
-	_magazine.name = "Magazine"
-	_magazine.rotation.x = 0.12
-	_gun_root.add_child(_magazine)
-	_stock = _box(Vector3(0.06, 0.08, 0.16), Vector3(0.0, -0.005, 0.27), polymer)
+	# Grip: TAPERED prism (wider at the top), wood, tilted back.
+	_grip = _prism(0.05, 0.06, 0.04, 0.05, 0.13, wood)
+	_grip.name = "Grip"
+	_grip.position = Vector3(0.0, -0.09, 0.12)
+	_grip.rotation.x = 0.35
+	_gun_root.add_child(_grip)
+	# Magazine: a ROOT so the reload animation can drop the whole mag
+	# as one piece. Two tapered segments — the lower one tilted further
+	# forward — so the mag reads as the AK's curved banana mag, not a
+	# straight slab. Plus a base plate.
+	_magazine_root = Node3D.new()
+	_magazine_root.name = "Magazine"
+	_magazine_root.position = Vector3(0.0, -0.03, -0.05)
+	_magazine_root.rotation.x = 0.12
+	_gun_root.add_child(_magazine_root)
+	_mag_base_pos = _magazine_root.position
+	var mag_upper := _prism(0.045, 0.075, 0.05, 0.08, 0.09, dark_polymer)
+	mag_upper.name = "MagUpper"
+	mag_upper.position = Vector3(0.0, -0.045, 0.0)
+	_magazine_root.add_child(mag_upper)
+	var mag_lower := _prism(0.05, 0.08, 0.042, 0.07, 0.09, dark_polymer)
+	mag_lower.name = "MagLower"
+	mag_lower.position = Vector3(0.0, -0.12, 0.008)
+	mag_lower.rotation.x = 0.18
+	_magazine_root.add_child(mag_lower)
+	var mag_base := _box(Vector3(0.055, 0.015, 0.085), Vector3(0.0, -0.168, 0.016), dark_polymer)
+	mag_base.name = "MagBasePlate"
+	_magazine_root.add_child(mag_base)
+	# Stock: TAPERED prism laid along -Z (rotation.x = -PI/2 maps the
+	# prism's +Y "top" to -Z, so the top cross-section is the FRONT).
+	# Narrow + short at the receiver (0.055 x 0.07), wide + tall at
+	# the butt (0.065 x 0.11) — a rifle butt, not a plank end.
+	_stock = _prism(0.055, 0.07, 0.065, 0.11, 0.17, wood)
 	_stock.name = "Stock"
+	_stock.rotation.x = -PI / 2.0
+	_stock.position = Vector3(0.0, -0.01, 0.295)
 	_gun_root.add_child(_stock)
-	# Top rail (round-3 F4): a thin bright bar along the receiver top —
-	# an edge highlight that separates the receiver from the handguard
-	# and gives the gun a readable spine at the hip angle.
-	var rail := _box(Vector3(0.025, 0.015, 0.40), Vector3(0.0, 0.052, -0.02), barrel_metal)
-	rail.name = "TopRail"
-	_gun_root.add_child(rail)
-	# Muzzle-brake rings (round-3 F4): two thin rings around the brake
-	# so the far end reads as a brake with slots, not a plain cylinder.
-	for i in 2:
-		var ring := MeshInstance3D.new()
-		ring.name = "BrakeRing%d" % i
-		var rcyl := CylinderMesh.new()
-		rcyl.top_radius = 0.025
-		rcyl.bottom_radius = 0.025
-		rcyl.height = 0.008
-		rcyl.radial_segments = 12
-		ring.mesh = rcyl
-		ring.material_override = barrel_metal
-		ring.rotation.x = PI / 2.0
-		ring.position = Vector3(0.0, 0.015, -0.425 - float(i) * 0.02)
-		_gun_root.add_child(ring)
-	# Front sight: lowered to y=0.055 so its base touches the barrel
-	# top (was 0.07 — it floated 0.012 above the barrel and read as a
-	# stray post, Pass 2 answer minor 3).
-	var front_sight := _box(Vector3(0.012, 0.05, 0.012), Vector3(0.0, 0.055, -0.36), metal)
-	front_sight.name = "FrontSight"
-	_gun_root.add_child(front_sight)
-	var rear_sight := _box(Vector3(0.05, 0.03, 0.02), Vector3(0.0, 0.06, 0.12), metal)
-	rear_sight.name = "RearSight"
-	_gun_root.add_child(rear_sight)
+	_butt_plate = _box(Vector3(0.07, 0.12, 0.015), Vector3(0.0, -0.01, 0.385), dark_polymer)
+	_butt_plate.name = "ButtPlate"
+	_gun_root.add_child(_butt_plate)
+	# Front sight: a proper post with protective ears (a Node3D root
+	# so set_weapon can slide it along the barrel per weapon). The
+	# post top (y 0.08) is the ADS sight line: at ADS_POS y -0.08 it
+	# sits exactly on screen centre.
+	_front_sight = Node3D.new()
+	_front_sight.name = "FrontSight"
+	_front_sight.position = Vector3(0.0, 0.0, -0.36)
+	_gun_root.add_child(_front_sight)
+	var fs_post := _box(Vector3(0.012, 0.05, 0.012), Vector3(0.0, 0.055, 0.0), metal)
+	fs_post.name = "Post"
+	_front_sight.add_child(fs_post)
+	for side in [-1.0, 1.0]:
+		var ear := _box(Vector3(0.008, 0.04, 0.01), Vector3(side * 0.016, 0.05, 0.0), metal)
+		ear.name = "Ear%d" % int(side)
+		_front_sight.add_child(ear)
+	# Rear sight: a notch — two posts + a top bar — on the receiver.
+	_rear_sight = Node3D.new()
+	_rear_sight.name = "RearSight"
+	_rear_sight.position = Vector3(0.0, 0.0, 0.12)
+	_gun_root.add_child(_rear_sight)
+	for side in [-1.0, 1.0]:
+		var post := _box(Vector3(0.008, 0.035, 0.01), Vector3(side * 0.018, 0.06, 0.0), metal)
+		post.name = "Post%d" % int(side)
+		_rear_sight.add_child(post)
+	var rs_bar := _box(Vector3(0.044, 0.008, 0.01), Vector3(0.0, 0.078, 0.0), metal)
+	rs_bar.name = "TopBar"
+	_rear_sight.add_child(rs_bar)
+	var rs_base := _box(Vector3(0.05, 0.012, 0.03), Vector3(0.0, 0.05, 0.0), metal)
+	rs_base.name = "Base"
+	_rear_sight.add_child(rs_base)
 	muzzle = Node3D.new()
 	muzzle.name = "Muzzle"
 	muzzle.position = Vector3(0.0, 0.015, -0.46)
@@ -568,32 +855,63 @@ func _build_gun() -> void:
 
 
 func _apply_weapon_shape(res: WeaponResource) -> void:
-	# Placeholder proportions per weapon (a proper per-weapon mesh rebuild
-	# is a later pass). AK: long barrel, long tilted mag, stock. MP5:
-	# shorter barrel/mag, stock. Glock: pistol — no stock/handguard,
-	# short barrel and mag.
+	# Per-weapon proportions. AK: long barrel, curved mag, stock,
+	# gas tube. MP5: shorter barrel/mag, shorter handguard, no gas
+	# tube, stock kept. Glock: pistol — no stock/handguard/brake/
+	# gas tube, short barrel and mag, receiver halved.
 	var barrel_len := 0.24
-	var mag_len := 0.17
+	var mag_scale := 1.0
 	var show_stock := true
 	var show_handguard := true
+	var show_gas := true
+	var show_brake := true
+	var receiver_scale_z := 1.0
+	var handguard_scale_z := 1.0
+	var front_sight_z := -0.36
 	match res.weapon_id:
 		WeaponDefs.WeaponKind.MP5:
 			barrel_len = 0.16
-			mag_len = 0.13
+			mag_scale = 0.8
+			show_gas = false
+			handguard_scale_z = 0.7
+			receiver_scale_z = 0.85
+			front_sight_z = -0.30
 		WeaponDefs.WeaponKind.GLOCK:
 			barrel_len = 0.10
-			mag_len = 0.11
+			mag_scale = 0.65
 			show_stock = false
 			show_handguard = false
+			show_gas = false
+			show_brake = false
+			receiver_scale_z = 0.5
+			front_sight_z = -0.17
 	(_barrel.mesh as CylinderMesh).height = barrel_len
 	_barrel.position = Vector3(0.0, 0.015, -(0.21 + barrel_len / 2.0))
 	# The muzzle brake follows the barrel tip (per weapon).
 	if _muzzle_brake != null:
+		_muzzle_brake.visible = show_brake
 		_muzzle_brake.position = Vector3(0.0, 0.015, -(0.21 + barrel_len) + 0.01)
-	(_magazine.mesh as BoxMesh).size = Vector3(0.045, mag_len, 0.08)
-	_magazine.position = Vector3(0.0, -(0.03 + mag_len / 2.0), -0.05)
-	_stock.visible = show_stock
+	for i in _brake_rings.size():
+		_brake_rings[i].visible = show_brake
+		_brake_rings[i].position = Vector3(0.0, 0.015, -(0.21 + barrel_len) + 0.025 - float(i) * 0.02)
+	_receiver.scale = Vector3(1.0, 1.0, receiver_scale_z)
+	_top_cover.scale = Vector3(1.0, 1.0, receiver_scale_z)
+	# Handguard keeps its rear edge at the receiver: centre moves with
+	# the scaled length (0.12 + half the scaled length).
 	_handguard.visible = show_handguard
+	_handguard.scale = Vector3(1.0, 1.0, handguard_scale_z)
+	_handguard.position = Vector3(0.0, 0.0, -(0.12 + 0.1 * handguard_scale_z))
+	for i in _handguard_ribs.size():
+		_handguard_ribs[i].visible = show_handguard
+		_handguard_ribs[i].position = Vector3(0.0, 0.0, _handguard.position.z - 0.045 + float(i) * 0.09)
+	_foregrip.visible = show_handguard
+	_gas_tube.visible = show_gas
+	_gas_block.visible = show_gas
+	_stock.visible = show_stock
+	_butt_plate.visible = show_stock
+	_magazine_root.scale = Vector3(1.0, mag_scale, 1.0)
+	_front_sight.position = Vector3(0.0, 0.0, front_sight_z)
+	_rear_sight.position = Vector3(0.0, 0.0, 0.12 * receiver_scale_z)
 	if muzzle != null:
 		muzzle.position = Vector3(0.0, 0.015, -(0.21 + barrel_len) - 0.02)
 
@@ -606,18 +924,36 @@ func _build_flash_pool() -> void:
 	mat.albedo_color = Color(1.0, 0.8, 0.3)
 	mat.emission_enabled = true
 	mat.emission = Color(1.0, 0.6, 0.15)
-	mat.emission_energy_multiplier = 2.5
+	mat.emission_energy_multiplier = 3.0
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.albedo_color = Color(1.0, 0.95, 0.7)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(1.0, 0.9, 0.5)
+	core_mat.emission_energy_multiplier = 4.0
 	for i in FLASH_POOL_SIZE:
 		var quad := MeshInstance3D.new()
 		quad.name = "Flash%d" % i
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.16, 0.16)
+		qm.size = Vector2(0.22, 0.22)
 		quad.mesh = qm
 		quad.material_override = mat
 		quad.position = Vector3(0.0, 0.0, -0.02)
 		quad.visible = false
 		muzzle.add_child(quad)
 		_flash_pool.append(quad)
+		# Bright core: a smaller quad in front of the main flash so
+		# the shot reads as a burst, not a pale square.
+		var core := MeshInstance3D.new()
+		core.name = "FlashCore%d" % i
+		var cm := QuadMesh.new()
+		cm.size = Vector2(0.09, 0.09)
+		core.mesh = cm
+		core.material_override = core_mat
+		core.position = Vector3(0.0, 0.0, -0.03)
+		core.visible = false
+		muzzle.add_child(core)
+		_flash_core_pool.append(core)
 		_flash_timers.append(0.0)
 
 
@@ -629,3 +965,49 @@ func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	mi.material_override = mat
 	mi.position = pos
 	return mi
+
+
+## Tapered prism: a box whose top cross-section (top_x, top_z) differs
+## from its bottom cross-section (bot_x, bot_z), `height` tall along Y,
+## centred on the origin, flat-shaded (one normal per face). This is
+## what makes the gun read as machined / moulded parts instead of a
+## box slab — BoxMesh cannot taper.
+func _prism(top_x: float, top_z: float, bot_x: float, bot_z: float, height: float, mat: Material) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hx_t := top_x * 0.5
+	var hz_t := top_z * 0.5
+	var hx_b := bot_x * 0.5
+	var hz_b := bot_z * 0.5
+	var y_t := height * 0.5
+	var y_b := -height * 0.5
+	var t0 := Vector3(hx_t, y_t, hz_t)
+	var t1 := Vector3(-hx_t, y_t, hz_t)
+	var t2 := Vector3(-hx_t, y_t, -hz_t)
+	var t3 := Vector3(hx_t, y_t, -hz_t)
+	var b0 := Vector3(hx_b, y_b, hz_b)
+	var b1 := Vector3(-hx_b, y_b, hz_b)
+	var b2 := Vector3(-hx_b, y_b, -hz_b)
+	var b3 := Vector3(hx_b, y_b, -hz_b)
+	_add_face(st, [t0, t1, t2, t3], Vector3.UP)
+	_add_face(st, [b0, b3, b2, b1], Vector3.DOWN)
+	_add_face(st, [t0, b0, b1, t1], Vector3.BACK) # +Z face (BACK is +Z in Godot)
+	_add_face(st, [t2, b2, b3, t3], Vector3.FORWARD) # -Z face (FORWARD is -Z)
+	_add_face(st, [t3, b3, b0, t0], Vector3.RIGHT)
+	_add_face(st, [t1, b1, b2, t2], Vector3.LEFT)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	return mi
+
+
+## One quad face of a prism: two triangles with a single flat normal.
+## The winding is auto-corrected so the normal points along `outward`.
+static func _add_face(st: SurfaceTool, verts: Array, outward: Vector3) -> void:
+	var n: Vector3 = (verts[1] - verts[0]).cross(verts[2] - verts[0])
+	if n.dot(outward) < 0.0:
+		verts.reverse()
+	n = (verts[1] - verts[0]).cross(verts[2] - verts[0]).normalized()
+	for idx in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(n)
+		st.add_vertex(verts[idx])
