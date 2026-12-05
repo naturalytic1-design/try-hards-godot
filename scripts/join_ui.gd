@@ -17,10 +17,13 @@ extends CanvasLayer
 signal host_selected(host: Dictionary)
 signal back_requested
 signal refresh_requested
+signal join_ip_requested(address: String)
 
 var _root: Control
 var _hosts: Array = []
 var _searching := true
+var _ip_field: LineEdit
+var _ip_text := "" # typed IP survives _build() rebuilds (viewport resize)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -84,6 +87,41 @@ func _build() -> void:
 			var captured: Dictionary = h.duplicate()
 			row.pressed.connect(func() -> void: host_selected.emit(captured))
 			y += 110.0
+	# Direct-IP row: visible in ALL states, below the host list / empty
+	# message and above BACK. No LineEdit helper in UiKit, so it is built
+	# directly following the same centred/viewport-scaled pattern.
+	var ip := LineEdit.new()
+	ip.name = "IpField"
+	ip.placeholder_text = "HOST IP — e.g. 192.168.1.5"
+	ip.text = _ip_text
+	ip.add_theme_font_size_override("font_size", int(32 * scale))
+	ip.add_theme_font_override("font", TryHardsUiKit.DISPLAY_FONT)
+	ip.add_theme_color_override("font_color", TryHardsUiKit.COL_INK)
+	ip.add_theme_color_override("font_placeholder_color", TryHardsUiKit.COL_MUTE)
+	var ip_bg := StyleBoxFlat.new()
+	ip_bg.bg_color = TryHardsUiKit.COL_PANEL
+	ip_bg.set_corner_radius_all(12)
+	ip_bg.set_border_width_all(2)
+	ip_bg.border_color = Color(0.45, 0.48, 0.52)
+	ip.add_theme_stylebox_override("normal", ip_bg)
+	ip.add_theme_stylebox_override("focus", ip_bg)
+	ip.set_anchors_preset(Control.PRESET_CENTER)
+	ip.position = (Vector2(-140, 220) - Vector2(480, 90) / 2.0) * scale
+	ip.size = Vector2(480, 90) * scale
+	ip.text_changed.connect(func(new_text: String) -> void: _ip_text = new_text)
+	_root.add_child(ip)
+	_ip_field = ip
+	var join_ip_btn := TryHardsUiKit.centred_button(_root, vp, scale, "JOIN", Vector2(270, 220), Vector2(220, 90), 36, false)
+	join_ip_btn.name = "JoinIpButton"
+	join_ip_btn.pressed.connect(_on_join_ip_pressed)
 	var back_x := -190.0 if _hosts.is_empty() and not _searching else 0.0
 	var back := TryHardsUiKit.centred_button(_root, vp, scale, "BACK", Vector2(back_x, 340), Vector2(300, 90), 36, false)
 	back.pressed.connect(func() -> void: back_requested.emit())
+
+func _on_join_ip_pressed() -> void:
+	var address := ""
+	if _ip_field != null:
+		address = _ip_field.text.strip_edges()
+	if address.is_empty():
+		return
+	join_ip_requested.emit(address)
