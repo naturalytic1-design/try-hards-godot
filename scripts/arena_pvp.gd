@@ -166,9 +166,12 @@ func _make_ground_texture() -> ImageTexture:
 	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = PLACEMENT_SEED
-	var base := Color(0.56, 0.55, 0.51) # warm concrete, not slate
-	var line := Color(0.47, 0.46, 0.43) # 2 m slab joints
-	var stain := Color(0.44, 0.43, 0.40)
+	var base := Color(0.60, 0.52, 0.42) # warm concrete: the sky ambient
+	# is blue, so the texture needs a clear warm bias (R-B 0.18) or the
+	# rendered ground reads as slate blue, not concrete (same lesson
+	# as ArenaBuilder's Pass 2 ground fix).
+	var line := Color(0.51, 0.44, 0.36) # 2 m slab joints
+	var stain := Color(0.48, 0.41, 0.34)
 	var blobs: Array = []
 	for b in range(8):
 		blobs.append([rng.randf_range(0.0, 256.0), rng.randf_range(0.0, 256.0), rng.randf_range(12.0, 30.0)])

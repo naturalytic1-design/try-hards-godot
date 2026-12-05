@@ -49,8 +49,9 @@ func _initialize() -> void:
 	_place_shot(0)
 
 func _place_shot(i: int) -> void:
-	_cam.position = _shots[i][0]
-	_cam.look_at(_shots[i][1], Vector3.UP)
+	# look_at() needs the node inside the tree (false during
+	# _initialize); look_at_from_position() works immediately.
+	_cam.look_at_from_position(_shots[i][0], _shots[i][1], Vector3.UP)
 
 func _process(_delta: float) -> bool:
 	_frame += 1
