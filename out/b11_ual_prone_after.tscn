@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3 uid="uid://proneafter1"]
+[ext_resource type="Script" path="res://out/b11_ual_prone_after.gd" id="1"]
+[node name="ProneAfter" type="Node3D"]
+script = ExtResource("1")

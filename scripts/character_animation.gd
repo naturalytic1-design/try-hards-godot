@@ -42,11 +42,13 @@
 ##   Alive (BlendTree): Locomotion (BlendSpace2D: x = strafe, y = forward)
 ##     -> TimeScale (step matching) -> AdsBlend (Blend2: hip <-> ADS
 ##     locomotion) -> CrouchBlend (Blend2: hip/ADS <-> crouch locomotion,
-##     own TimeScale) -> FireShot (OneShot, upper-body filter) ->
+##     own TimeScale) -> ProneBlend (Blend2: hip/crouch <-> held lying
+##     pose, pronefix/ProneHold) -> FireShot (OneShot, upper-body filter) ->
 ##     ReloadShot (OneShot, upper-body filter) -> ... Swap/Knife/Grenade
 ##     (OneShot, upper-body) -> MantleShot (OneShot, FULL body) ->
-##     JumpShot -> SlideShot -> DiveShot (OneShots, FULL body, outermost
-##     so they override everything while active) -> output
+##     JumpShot -> SlideShot -> DiveShot -> ProneEntryShot / ProneExitShot
+##     (OneShots, FULL body, outermost so a prone transition overrides
+##     everything while it plays) -> output
 ##   Dead (Animation "trimmed/DeadTrimmed" — the UAL "Death01" clip;
 ##   no stand/rise preamble on UAL, so the trim is 0.0 and the fall
 ##   starts at once) — full body, holds until travel("Alive").
@@ -56,14 +58,16 @@
 ## BlendSpace topped out at Sprint 2.72 m/s while the game runs at walk
 ## 4.8 / sprint 5.5 / tac 7.0, so EVERY gait played a sprint clip at
 ## 1.76-2.57x speed — legs blurred, walk and run were indistinguishable.
-## The BlendSpace now runs Idle 0 -> Walk 1.20 -> Jog_Fwd 2.34 ->
-## Sprint 4.83 (UAL, merged library), so walk plays at rate ~0.99 and
-## tac sprint at ~1.45: a full, readable stride at every game speed.
-## Crouch has its own CrouchBlend branch (Crouch_Idle / Crouch_Fwd,
-## pelvis 0.47-0.52 m vs 0.87-0.92 standing). The space is 2D since
-## BUILD 10 (BlendEngine): forward speed on y, strafe speed on x.
-## Strafe points are the Stage 2 retarget targets (no UAL strafe clips
-## exist yet); until they land, strafing blends the nearest forward clip.
+## The UAL BlendSpace runs Idle 0 -> Walk 0.92 -> Jog_Fwd 2.49 ->
+## Sprint 3.01 (measured natives, docs/clip-speeds.md §UAL), so tac
+## sprint plays the Sprint clip at 2.33x — the 2.32x sprint read at PvP
+## distance is a Stage 3 check. Strafe is the retargeted Mixamo clips
+## at ±1.39 m/s (BUILD 11, Stage 2). Crouch has its own CrouchBlend
+## branch (Crouch_Idle / Crouch_Fwd, pelvis 0.47-0.52 m vs 0.87-0.92
+## standing), and prone has its own ProneBlend branch (held LayToIdle
+## first frame, pelvis 0.04 m — a real flat lie, not the crouch branch).
+## The space is 2D since BUILD 10 (BlendEngine): forward speed on y,
+## strafe speed on x.
 ## Jump uses extra/Jump (the UAL airborne hold; the scripted jump provides
 ## the height — UAL is in-place, so the clip holds the tucked pose while
 ## the body rises). Slide uses the profile hold clip (Cinevva "Slide",
@@ -72,9 +76,9 @@
 ## (Start -> Hold -> Exit) with a grip-pose right arm and a rifle prop;
 ## see _build_slide_fix_clips. The driver is rig-profiled (Cinevva
 ## 72-joint vs UAL 65-joint) — _detect_rig_profile — so the slide
-## survives the rig swap. Prone shares the crouch branch in Stage 1;
-## the LayToIdle prone branch (reversed entry + held lying pose) is
-## Stage 3.
+## survives the rig swap. Prone has its own branch since Stage 3
+## (reversed LayToIdle entry + held lying pose — see
+## _build_prone_clips); it replaces the crouch branch for PRONE.
 ##
 ## REMOTE PLAYERS (Net stream): call drive_remote(speed_mps, state) every
 ## frame with the replicated speed + state (see RemoteState below). It is
@@ -94,11 +98,12 @@
 ## (extra_library.tres, weapon_library.tres) are RETIRED as the base:
 ## their clips are on a different skeleton and cannot play on the UAL rig.
 ## KNOWN GAPS (do not claim fixed): no rifle ADS/reload/grenade/knife
-## clips (pistol only); no strafe L/R clips (Stage 2 retarget from
-## Mixamo full16); no standing backward clip; no dive clip (nobody fakes
-## a dive); no prone-crawl clip (no source in Mixamo/Cinevva — hand-key
-## or new source, Stage 2/3). Weapon actions are procedural until the
-## retargets land (viewmodel kick, muzzle flash, HUD feedback). The Fire
+## clips (pistol only); strafe L/R are retargeted Mixamo clips
+## (landed Stage 2, ±1.39 m/s); no standing backward clip; no dive clip
+## (nobody fakes a dive); no prone-crawl clip (no source in
+## Mixamo/Cinevva — hand-key or new source, Stage 2/3). Weapon actions
+## are procedural until the retargets land (viewmodel kick, muzzle
+## flash, HUD feedback). The Fire
 ## OneShot is only built when a real fire clip exists on the rig — the
 ## player is first person, so the body fire clip is invisible in the
 ## prototype anyway. The UAL Jump loop holds its arms WIDE (hands
@@ -135,6 +140,10 @@ var _has_jump := false
 var _has_slide := false
 var _has_dive := false
 var _crouch_blend := 0.0 # current CrouchBlend amount (lerped toward the target)
+var _prone_blend := 0.0 # current ProneBlend amount (lerped toward the target)
+var _prone := false # latch: true while the pose is PRONE (entry/exit OneShots fire once per transition)
+var _has_prone := false # true when the pronefix clips exist on this rig
+var _prone_entry_len := 0.0 # LayToIdle length (the entry is the reversed clip, same length)
 # Latches so a transient pose fires its OneShot exactly once per entry
 # (drive() runs every physics frame; re-firing would restart the clip).
 var _diving := false
@@ -225,7 +234,9 @@ var _remote_state := RemoteState.IDLE
 ## JUMP/SLIDE/DIVE fire their OneShot once on entry and fade out on exit
 ## (BlendEngine.exit_request — FADE_OUT blends back over fadeout_time), so
 ## a remote jumper shows the jump for exactly as long as they are airborne.
-## CROUCH/PRONE use the crouch branch (deep crouch, pelvis 0.47-0.52 m on UAL).
+## CROUCH uses the crouch branch (deep crouch, pelvis 0.47-0.52 m on UAL);
+## PRONE uses the prone branch (held lying pose, pelvis 0.04 m — see
+## _build_prone_clips). The two branches do not stack.
 ## DEAD travels to the Dead state (fall + hold); any other state after
 ## DEAD travels back to Alive (respawn).
 enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD }
@@ -255,11 +266,11 @@ const DEAD_TRIM_SECS := 0.0
 # READABILITY: the points MUST cover the real game speeds (walk 4.8 /
 # sprint 5.5 / tac 7.0 m/s). The old list topped out at Sprint 2.72, so
 # walk played a sprint clip at rate 1.76 and tac sprint at 2.57 — a leg
-# blur, not a gait. The UAL ladder (Walk 1.20, Jog_Fwd 2.34, Sprint 4.83)
-# covers the range: walk 4.8 now plays at rate ~0.99, sprint 5.5 at
-# ~1.14, tac 7.0 at ~1.45. Walk vs sprint differ by cadence (same clip,
-# 15% apart in speed) — that is the game speeds being close, not a blend
-# bug; tac sprint is clearly faster than both.
+# blur, not a gait. The UAL ladder (Walk 0.92, Jog_Fwd 2.49, Sprint 3.01,
+# strafe ±1.39) covers the range: walk 4.8 plays the Sprint clip at
+# ~1.59x, sprint 5.5 at ~1.83x, tac 7.0 at ~2.33x. Walk vs sprint differ
+# by cadence (same clip, 15% apart in speed) — that is the game speeds
+# being close, not a blend bug; tac sprint is clearly faster than both.
 
 # ADS locomotion (Depth 1): the weapon library's aim clips as a second
 # 1D blend — ads_idle at 0, ads_walk at its measured native 0.79 m/s
@@ -294,6 +305,9 @@ const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
 const P_SLIDE_START_REQ := "parameters/Alive/SlideStartShot/request"
 const P_SLIDE_EXIT_REQ := "parameters/Alive/SlideExitShot/request"
 const P_DIVE_REQ := "parameters/Alive/DiveShot/request"
+const P_PRONE_BLEND := "parameters/Alive/ProneBlend/blend_amount"
+const P_PRONE_ENTRY_REQ := "parameters/Alive/ProneEntryShot/request"
+const P_PRONE_EXIT_REQ := "parameters/Alive/ProneExitShot/request"
 
 func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapon_library: AnimationLibrary = null) -> void:
 	# Instantiate the rig (Skeleton3D + meshes + its own AnimationPlayer
@@ -341,6 +355,10 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
 	_build_slide_fix_clips()
+	# Prone clips (BUILD 11, Stream B, Stage 3): reversed LayToIdle
+	# entry + held lying pose — must exist before _build_tree() wires
+	# the ProneBlend branch and the entry/exit OneShots to them.
+	_build_prone_clips()
 	_build_rifle_prop()
 	# Twist driver runs after the animation, every frame.
 	twist_driver = TwistDriver.new()
@@ -557,6 +575,63 @@ func _build_slide_fix_clips() -> void:
 		_has_slide_exit = true
 		_slide_exit_len = anim_player.get_animation(_slide_exit_clip).length
 
+## Prone clips (BUILD 11, Stream B, Stage 3): UAL2 "LayToIdle" is a
+## GET-UP clip (lying -> standing, 1.53 s — measured 2026-12-06,
+## out/b11_ual_landmarks.gd: pelvis 0.04 at t=0, 0.88 at the end), so
+## prone entry is the clip REVERSED and the hold is its first frame
+## held. Both are built at setup from the authored clip (the source is
+## never modified) and registered in a runtime "pronefix" library (the
+## "slidefix"/"trimmed" pattern). Fallback: if LayToIdle is missing the
+## clips are skipped, _has_prone stays false, and PRONE falls back to
+## the crouch branch (the Stage 1 behaviour) rather than breaking the rig.
+func _reverse_clip(anim: Animation) -> Animation:
+	var out: Animation = anim.duplicate() as Animation
+	var length: float = anim.length
+	for t in range(out.get_track_count()):
+		var type: int = out.track_get_type(t)
+		if type != Animation.TYPE_POSITION_3D and type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_SCALE_3D:
+			continue
+		var reversed_keys: Array = []
+		# Iterate newest-first so the rebuilt key times ascend.
+		for k in range(out.track_get_key_count(t) - 1, -1, -1):
+			reversed_keys.append([length - out.track_get_key_time(t, k), out.track_get_key_value(t, k)])
+		for k in range(out.track_get_key_count(t) - 1, -1, -1):
+			out.track_remove_key(t, k)
+		for kv in reversed_keys:
+			out.track_insert_key(t, float(kv[0]), kv[1])
+	return out
+
+func _hold_first_frame(anim: Animation, hold_secs: float = 1.0) -> Animation:
+	var out: Animation = anim.duplicate() as Animation
+	out.length = hold_secs
+	for t in range(out.get_track_count()):
+		var type: int = out.track_get_type(t)
+		if type != Animation.TYPE_POSITION_3D and type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_SCALE_3D:
+			continue
+		if out.track_get_key_count(t) == 0:
+			continue
+		var first_value: Variant = out.track_get_key_value(t, 0)
+		for k in range(out.track_get_key_count(t) - 1, -1, -1):
+			out.track_remove_key(t, k)
+		out.track_insert_key(t, 0.0, first_value)
+		out.track_insert_key(t, hold_secs, first_value)
+	out.loop_mode = Animation.LOOP_LINEAR
+	return out
+
+func _build_prone_clips() -> void:
+	if not anim_library_has("extra/LayToIdle"):
+		push_warning("[TryHards] CharacterAnimation: no LayToIdle clip — prone falls back to the crouch branch")
+		return
+	var lay: Animation = anim_player.get_animation("extra/LayToIdle")
+	var lib := AnimationLibrary.new()
+	var entry: Animation = _reverse_clip(lay)
+	entry.loop_mode = Animation.LOOP_NONE
+	lib.add_animation("ProneEntry", entry)
+	lib.add_animation("ProneHold", _hold_first_frame(lay))
+	anim_player.add_animation_library("pronefix", lib)
+	_has_prone = true
+	_prone_entry_len = lay.length
+
 ## Rifle prop on the profile's prop bone (BUILD 11, Stream C). The model
 ## is the CC0 Quaternius rifle already in the repo (assets/weapons/
 ## rifle-quaternius-zombie.glb, SOURCES.md) — our asset, not a
@@ -703,6 +778,24 @@ func _build_tree() -> void:
 		_has_crouch = true
 	else:
 		push_warning("[TryHards] CharacterAnimation: no crouch clips on the rig — CrouchBlend skipped")
+
+	# Prone branch (BUILD 11, Stream B, Stage 3): a Blend2 that swaps
+	# the hip/crouch locomotion for the held lying pose
+	# (pronefix/ProneHold — the first frame of LayToIdle, pelvis
+	# 0.04 m). The entry/exit transitions are the ProneEntry/ProneExit
+	# OneShots below; the blend lerps at the crouch rate (~10/s), so
+	# the body lowers over ~0.1 s like the eye height does. When prone
+	# the crouch blend is 0 — the prone branch replaces the crouch
+	# branch, it does not stack on it (see _apply_locomotion).
+	if _has_prone:
+		alive.add_node("Prone", _anim_node("pronefix/ProneHold"))
+		var prone_blend := AnimationNodeBlend2.new()
+		alive.add_node("ProneBlend", prone_blend)
+		alive.connect_node("ProneBlend", 0, last_layer)
+		alive.connect_node("ProneBlend", 1, "Prone")
+		last_layer = "ProneBlend"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no prone clips — PRONE falls back to the crouch branch")
 
 	# Fire OneShot — the rifle clip is "weapon/hipfire" (retargeted weapon
 	# library); "Pistol Fire" is in NO source GLB, kept only as a fallback.
@@ -888,6 +981,31 @@ func _build_tree() -> void:
 	else:
 		push_warning("[TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)")
 
+	# Prone Entry / Exit OneShots (BUILD 11, Stream B, Stage 3) —
+	# FULL body, OUTERMOST in the chain (after DiveShot) so a prone
+	# transition overrides everything while it plays. Entry is the
+	# reversed LayToIdle (standing -> lying, 1.53 s); exit is the
+	# authored LayToIdle forward (lying -> standing). When the entry
+	# ends, the ProneBlend (already at 1) holds the lying pose; when
+	# the exit ends, the blend (back at 0) shows the hip chain.
+	if _has_prone:
+		alive.add_node("ProneEntry", _anim_node("pronefix/ProneEntry"))
+		var prone_entry_shot := AnimationNodeOneShot.new()
+		prone_entry_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		prone_entry_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("ProneEntryShot", prone_entry_shot)
+		alive.connect_node("ProneEntryShot", 0, last_layer)
+		alive.connect_node("ProneEntryShot", 1, "ProneEntry")
+		last_layer = "ProneEntryShot"
+		alive.add_node("ProneExit", _anim_node("extra/LayToIdle"))
+		var prone_exit_shot := AnimationNodeOneShot.new()
+		prone_exit_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		prone_exit_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("ProneExitShot", prone_exit_shot)
+		alive.connect_node("ProneExitShot", 0, last_layer)
+		alive.connect_node("ProneExitShot", 1, "ProneExit")
+		last_layer = "ProneExitShot"
+
 	alive.connect_node("output", 0, last_layer)
 
 	# --- Life: StateMachine root (Alive holds, Dead holds) ---
@@ -945,7 +1063,7 @@ func _build_tree() -> void:
 	# OneShot clips must NOT loop (see _unloop_clip): the UAL importer
 	# marks Slide_Loop/Jump_Loop LOOP_LINEAR, and a looping OneShot
 	# never ends. Un-loop every OneShot clip that exists on this rig.
-	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_clip, _slide_start_clip, _slide_exit_clip]:
+	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_clip, _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "extra/LayToIdle"]:
 		if one_shot_clip != "":
 			_unloop_clip(one_shot_clip)
 	# The trimmed death is a duplicate of Death01 — it inherits the
@@ -1026,7 +1144,7 @@ func anim_library_has(clip_name: String) -> bool:
 # reads its own PlayerMovement) and drive_remote() (Net, fed speed +
 # state + optional move direction) both call this, so local and remote
 # characters animate identically.
-func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0) -> void:
+func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false) -> void:
 	if anim_tree == null:
 		return
 	var dt: float = maxf(get_physics_process_delta_time(), 1.0 / 60.0)
@@ -1083,6 +1201,17 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			crouch_rate = clampf(speed / CROUCH_WALK_NATIVE, GameConfig.STEP_RATE_MIN, CROUCH_RATE_MAX)
 		_set_guarded(P_CROUCH_TIMESCALE, crouch_rate)
 
+	# Prone branch (BUILD 11, Stream B, Stage 3): lerp toward 1
+	# (lying flat) or 0 at the crouch rate (~10/s). When prone the
+	# crouch blend is 0 — the callers pass crouched=false for PRONE,
+	# so the prone branch replaces the crouch branch, it does not
+	# stack on it (a stacked blend would show a crouched body under
+	# the lying pose).
+	if _has_prone:
+		var prone_target := 1.0 if prone else 0.0
+		_prone_blend = move_toward(_prone_blend, prone_target, BlendEngine.CROUCH_LERP_RATE * dt)
+		_set_guarded(P_PRONE_BLEND, _prone_blend)
+
 	# Additive layer: recoil kick + sway, ticked every frame by the
 	# driver (deterministic decay/damping — see AdditiveDriver).
 	if additive_driver != null:
@@ -1094,10 +1223,11 @@ func drive(movement: PlayerMovement) -> void:
 		return
 	var speed: float = movement.speed
 	var pose: int = movement.current_pose
-	# CROUCH and PRONE share the crouch branch: there is no prone-loop
-	# clip in the library (only the stand_to_prone / crouch_to_prone
-	# transitions), and the deep crouch is the closest low pose.
-	var crouched: bool = pose == PlayerMovement.Pose.CROUCH or pose == PlayerMovement.Pose.PRONE
+	# CROUCH uses the crouch branch; PRONE uses the prone branch
+	# (reversed LayToIdle entry + held lying pose, Stage 3) — the two
+	# branches do not stack (see _apply_locomotion).
+	var crouched: bool = pose == PlayerMovement.Pose.CROUCH
+	var prone: bool = pose == PlayerMovement.Pose.PRONE
 	# Body-local move direction for the 2D blend space (x = strafe,
 	# y = forward): the real horizontal velocity in body space, so the
 	# blend follows where the body actually goes — including slides and
@@ -1111,7 +1241,7 @@ func drive(movement: PlayerMovement) -> void:
 	_prev_yaw = yaw
 	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(movement.transform.basis.x)
 	var sway_target: float = clampf(-turn_rate * BlendEngine.SWAY_TURN_GAIN, -BlendEngine.SWAY_MAX, BlendEngine.SWAY_MAX)
-	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target)
+	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone)
 
 	# Transient poses fire their full-body OneShot once per entry and
 	# FADE OUT on exit, so the clip lasts exactly as long as the pose does
@@ -1127,6 +1257,16 @@ func drive(movement: PlayerMovement) -> void:
 	# Exit) instead of a bare fire/fadeout: the exit clip is the
 	# cancel read, and the drop-in is the entry read.
 	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE)
+	# Prone fires its entry/exit OneShots once per transition (the
+	# hold itself is the ProneBlend, driven by _apply_locomotion).
+	if pose == PlayerMovement.Pose.PRONE:
+		if not _prone:
+			play_prone_entry()
+		_prone = true
+	else:
+		if _prone:
+			play_prone_exit()
+		_prone = false
 	if pose == PlayerMovement.Pose.DIVE:
 		if not _diving:
 			play_dive()
@@ -1192,14 +1332,19 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 		_fadeout_jump()
 	elif _remote_state == RemoteState.DIVE and state != RemoteState.DIVE:
 		_fadeout_dive()
-	var crouched: bool = state == RemoteState.CROUCH or state == RemoteState.PRONE
-	_apply_locomotion(speed, crouched, ads, move_dir)
+	var crouched: bool = state == RemoteState.CROUCH
+	var prone: bool = state == RemoteState.PRONE
+	_apply_locomotion(speed, crouched, ads, move_dir, 0.0, prone)
 	_update_slide_phases(state == RemoteState.SLIDE)
 	# One-shot fires on state entry only.
 	if state == RemoteState.JUMP and _remote_state != RemoteState.JUMP:
 		play_jump()
 	elif state == RemoteState.DIVE and _remote_state != RemoteState.DIVE:
 		play_dive()
+	if state == RemoteState.PRONE and _remote_state != RemoteState.PRONE:
+		play_prone_entry()
+	elif _remote_state == RemoteState.PRONE and state != RemoteState.PRONE:
+		play_prone_exit()
 	_remote_state = state
 
 func drive_bot(bot: BotController) -> void:
@@ -1265,6 +1410,9 @@ func play_respawn() -> void:
 	# died mid-slide would otherwise push up out of a slide they are
 	# no longer in when the next live state arrives.
 	_reset_slide_phase()
+	# Same for prone: a remote who died prone must not keep the prone
+	# latch, or the next prone entry would never fire its OneShot.
+	_prone = false
 	_travel("Alive")
 
 func play_mantle(tall: bool) -> void:
@@ -1284,6 +1432,20 @@ func play_jump() -> void:
 		_cancel_slide_exit()
 	if _has_jump:
 		anim_tree.set(P_JUMP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_prone_entry() -> void:
+	# Prone entry: the reversed LayToIdle (standing -> lying). The
+	# ProneBlend ramps to 1 in parallel (see _apply_locomotion), so
+	# when the 1.53 s entry ends the hold takes over seamlessly.
+	if _has_prone:
+		anim_tree.set(P_PRONE_ENTRY_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_prone_exit() -> void:
+	# Prone exit: the authored LayToIdle forward (lying -> standing).
+	# The ProneBlend ramps to 0 in parallel, so when the 1.53 s exit
+	# ends the hip chain takes over seamlessly.
+	if _has_prone:
+		anim_tree.set(P_PRONE_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_slide() -> void:
 	if _has_slide:
@@ -1450,6 +1612,9 @@ func current_blend_vector() -> Vector2:
 ## and whether the Life machine is holding Dead.
 func current_crouch_blend() -> float:
 	return _tree_param_float(P_CROUCH_BLEND)
+
+func current_prone_blend() -> float:
+	return _tree_param_float(P_PRONE_BLEND)
 
 func current_step_rate() -> float:
 	return _tree_param_float(P_TIMESCALE)

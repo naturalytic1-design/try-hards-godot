@@ -109,6 +109,39 @@ func test_crouch_branch_is_distinct_and_low() -> void:
 		await get_tree().physics_frame
 	assert_almost_eq(anim.current_crouch_blend(), 0.0, 0.05, "standing releases the crouch branch")
 
+# --- Prone is a real flat lie, not the crouch branch (Stage 3) ---
+func test_prone_branch_is_flat_not_crouch() -> void:
+	var anim := _make_anim()
+	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	assert_true(alive.has_node("ProneBlend"), "the prone Blend2 is in the tree")
+	assert_true(alive.has_node("ProneEntryShot"), "the prone entry OneShot is in the tree")
+	assert_true(alive.has_node("ProneExitShot"), "the prone exit OneShot is in the tree")
+	assert_true(anim._has_prone, "the driver knows the prone branch")
+	# The derived clips exist: entry is LayToIdle REVERSED (its first
+	# key equals the source's last key), hold is the first frame held.
+	assert_true(anim.anim_player.has_animation("pronefix/ProneEntry"), "the reversed prone entry clip is registered")
+	assert_true(anim.anim_player.has_animation("pronefix/ProneHold"), "the held lying pose clip is registered")
+	var lay: Animation = anim.anim_player.get_animation("extra/LayToIdle")
+	var entry: Animation = anim.anim_player.get_animation("pronefix/ProneEntry")
+	assert_almost_eq(entry.length, lay.length, 0.01, "the entry is the full LayToIdle reversed (%.2f s)" % lay.length)
+	var hold: Animation = anim.anim_player.get_animation("pronefix/ProneHold")
+	assert_eq(hold.loop_mode, Animation.LOOP_LINEAR, "the hold loops (a prone that outlasts the clip never freezes)")
+	assert_almost_eq(entry.length, 1.53, 0.05, "LayToIdle is 1.53 s (measured)")
+	# Go prone: the entry (1.53 s) + the blend ramp (~0.1 s) need ~2 s.
+	for i in range(120):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.PRONE)
+		await get_tree().physics_frame
+	assert_almost_eq(anim.current_prone_blend(), 1.0, 0.05, "prone blend converges to 1")
+	assert_almost_eq(anim.current_crouch_blend(), 0.0, 0.05, "prone does NOT stack on the crouch branch")
+	assert_true(_hips_y(anim) < 0.15, "prone lies flat (global pelvis %.2f m, not the 0.47-0.52 m crouch)" % _hips_y(anim))
+	# Standing back up releases the branch (exit is 1.53 s too).
+	for i in range(120):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+		await get_tree().physics_frame
+	assert_almost_eq(anim.current_prone_blend(), 0.0, 0.05, "standing releases the prone branch")
+	assert_true(_hips_y(anim) > 0.8, "standing back up restores the pelvis (%.2f m)" % _hips_y(anim))
+
 # --- Death is a distinct fall that holds (not a freeze, not a stand-up) ---
 func test_death_falls_and_holds() -> void:
 	var anim := _make_anim()
