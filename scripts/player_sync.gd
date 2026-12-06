@@ -8,10 +8,16 @@
 ##     endpoint that sends state to the server and receives health.
 ##   - A REMOTE player's node is a visible hittable puppet: capsule body
 ##     on collision layer 2 (same as bots, so player_combat.gd's hitscan
-##     hits it), a capsule mesh + name label, and it interpolates toward
-##     the state the server relays. Its apply_damage() is the interface
-##     the local hitscan already calls — in a match it routes to the
-##     server instead of applying locally.
+##     hits it), the real Cinevva character rig + name label, and it
+##     interpolates toward the state the server relays. Its apply_damage()
+##     is the interface the local hitscan already calls — in a match it
+##     routes to the server instead of applying locally.
+##     The rig is driven from the interpolated movement: speed is derived
+##     from the position delta per frame (state packets carry pos/yaw/
+##     pitch only) and fed to CharacterAnimation.drive_remote(), the same
+##     drive path the bots use — so a remote player who is running LOOKS
+##     like they are running on your screen. The collision capsule is the
+##     HITBOX, not the visual: it stays, the capsule MESH is gone.
 ##
 ## Authority: the host (peer 1) owns all health/kills. State flows
 ## client -> server -> all (the server relays _rpc_state); health/kills
@@ -47,9 +53,53 @@ var _target_pitch := 0.0
 var _has_target := false
 var _shape: CollisionShape3D = null
 var _label: Label3D = null
+## The CharacterAnimation driver for this remote player's rig (null on
+## the local node, which is logic-only and has no visual).
+var character_anim: CharacterAnimation = null
+## The rig starts hidden and is revealed once its AnimationTree has
+## entered Alive (see _reveal_rig_when_ready): the tree's travel() only
+## takes effect on the next processed frame, so the first frames would
+## show the bind pose — the same Review F3 lesson the bots carry
+## (BotController._hide_frames).
+var _rig_revealed := false
 
 const INTERP_RATE := 12.0 # /s; snap instead when further than this
 const SNAP_DISTANCE := 6.0
+
+## Rig assets — the same paths main.gd uses for the player and the bots.
+const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/extra_library.tres"
+const WEAPON_LIBRARY_PATH := "res://assets/characters/weapon_library.tres"
+
+## Shared rig assets, loaded ONCE and reused by every remote player:
+## main already loads RIG_PATH at startup (player + bot template), so by
+## the time a remote player spawns the resource is cached and load()
+## does zero asset I/O; this static holds it for the whole match so a
+## spawn is only an instantiate + setup, like the bots (Chimera lesson).
+static var _rig_scene: PackedScene = null
+static var _extra_library: AnimationLibrary = null
+static var _weapon_library: AnimationLibrary = null
+static var _assets_loaded := false
+
+static func _load_shared_assets() -> void:
+	if _assets_loaded:
+		return
+	_assets_loaded = true
+	_rig_scene = load(RIG_PATH) as PackedScene
+	if _rig_scene == null:
+		push_error("[TryHards] PlayerSync: could not load rig: %s" % RIG_PATH)
+	# ResourceLoader.exists — NEVER FileAccess.file_exists() on .tres
+	# paths in an export (BUILD 7: it returns FALSE in an APK and the
+	# load silently never happens).
+	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
+		_extra_library = load(EXTRA_LIBRARY_PATH) as AnimationLibrary
+	if ResourceLoader.exists(WEAPON_LIBRARY_PATH):
+		_weapon_library = load(WEAPON_LIBRARY_PATH) as AnimationLibrary
+
+## The cached rig scene shared by all remote players (null until the
+## first remote player loads it). Tests use this to prove the share.
+static func shared_rig_scene() -> PackedScene:
+	return _rig_scene
 
 func _ready() -> void:
 	collision_mask = 0
@@ -62,14 +112,56 @@ func _ready() -> void:
 	_build_visual()
 
 func _process(delta: float) -> void:
-	if is_local or not _has_target:
+	if is_local:
 		return
+	_reveal_rig_when_ready()
+	if not _has_target:
+		return
+	var prev_pos: Vector3 = global_position
+	var did_snap := false
 	var dist: float = global_position.distance_to(_target_position)
 	if dist > SNAP_DISTANCE:
 		global_position = _target_position
+		did_snap = true
 	else:
 		global_position = global_position.lerp(_target_position, minf(1.0, delta * INTERP_RATE))
 	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * INTERP_RATE))
+	_drive_from_movement(prev_pos, delta, did_snap)
+
+## Reveal the rig once its AnimationTree has entered Alive. The tree
+## is still in Start on the first frames after setup (travel() applies
+## on the next processed frame), and a Start tree plays no animation —
+## the rig would stand in its bind pose. Hidden until Alive, like the
+## bots' two-frame hide, so the bind pose is never on screen. Runs
+## before the _has_target early return, so the reveal does not wait for
+## the first state packet.
+func _reveal_rig_when_ready() -> void:
+	if _rig_revealed or character_anim == null:
+		return
+	if character_anim.current_tree_state() == "Alive":
+		character_anim.visible = true
+		_rig_revealed = true
+
+## Drive the rig from the interpolated movement. State packets carry
+## pos/yaw/pitch only, so speed is derived from the horizontal position
+## delta this frame — no protocol change. A snap (teleport) is not
+## movement, so it drives speed 0 instead of a spike. Dead drives the
+## DEAD state so the tree is back in Alive on respawn (the node is
+## hidden while dead — apply_remote_health — so the fall itself is not
+## seen, but the state machine stays correct across death/respawn).
+func _drive_from_movement(prev_pos: Vector3, delta: float, did_snap: bool) -> void:
+	if character_anim == null:
+		return
+	if health <= 0.0:
+		character_anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
+		return
+	var speed := 0.0
+	if not did_snap and delta > 0.0:
+		var moved: Vector3 = global_position - prev_pos
+		moved.y = 0.0
+		speed = moved.length() / delta
+	var state: int = CharacterAnimation.RemoteState.IDLE if speed < 0.1 else CharacterAnimation.RemoteState.MOVE
+	character_anim.drive_remote(speed, state)
 
 func _build_body() -> void:
 	_shape = CollisionShape3D.new()
@@ -81,22 +173,28 @@ func _build_body() -> void:
 	_shape.position = Vector3(0.0, 0.9, 0.0)
 	add_child(_shape)
 
+## The real Cinevva character rig (72 joints) + floating name label.
+## Mirrors the bot template in main.gd exactly: CharacterAnimation
+## setup with the shared rig scene + extra/weapon libraries, rig
+## rotated PI (Mixamo/Cinevva rigs face +Z, the body faces -Z), meshes
+## VISIBLE (unlike the local first-person player, whose meshes are
+## hidden). There is deliberately NO fallback visual here: if the rig
+## fails to load, the error above is loud and the puppet has no body —
+## Patrick's rule is never to ship a placeholder stand-in.
+## The collision capsule is the HITBOX and lives in _build_body(); it
+## is NOT a mesh and is untouched by this function.
 func _build_visual() -> void:
-	# Placeholder body (the lead swaps this for the Cinevva rig): a
-	# capsule in a per-player colour + a floating name label.
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.name = "BodyMesh"
-	var capsule_mesh := CapsuleMesh.new()
-	capsule_mesh.radius = 0.4
-	capsule_mesh.height = 1.8
-	mesh_inst.mesh = capsule_mesh
-	var mat := StandardMaterial3D.new()
-	var hue := fmod(float(peer_id % 10) * 0.13 + 0.05, 1.0)
-	mat.albedo_color = Color.from_hsv(hue, 0.7, 0.85)
-	mat.roughness = 0.6
-	mesh_inst.material_override = mat
-	mesh_inst.position = Vector3(0.0, 0.9, 0.0)
-	add_child(mesh_inst)
+	_load_shared_assets()
+	character_anim = CharacterAnimation.new()
+	character_anim.name = "CharacterAnimation"
+	add_child(character_anim)
+	if _rig_scene != null:
+		character_anim.setup(_rig_scene, _extra_library, _weapon_library)
+		var rig: Node = character_anim.get_child(0)
+		if rig is Node3D:
+			(rig as Node3D).rotation.y = PI
+		# Hidden until the tree enters Alive (see _reveal_rig_when_ready).
+		character_anim.visible = false
 	_label = Label3D.new()
 	_label.name = "NameLabel"
 	_label.text = player_name
