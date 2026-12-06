@@ -100,6 +100,7 @@ var _nades_button: Button # Round-3 F5: the NADES button, so its count + spent s
 var _pause_button: Button # Round-3 F2: the pause button ("II", top-right), emits pause_pressed.
 var _health_label: Label
 var _health_bar: ColorRect
+var _stamina_bar: ColorRect # BUILD 11 (Stream A): tac-sprint stamina fill, resized in _process from movement.stamina
 var _score_label: Label
 var _timer_label: Label
 var _crosshair: Label
@@ -176,6 +177,14 @@ func _process(delta: float) -> void:
 		var c := _damage_flash.color
 		c.a = maxf(0.0, c.a - delta / 0.35 * 0.28)
 		_damage_flash.color = c
+	# Tac-sprint stamina bar (BUILD 11, Stream A): the fill tracks
+	# movement.stamina 0..1. Amber while tac sprint is available,
+	# red below the 0.5 lockout-release line — the pool must refill
+	# past half before tac sprint engages again.
+	if _stamina_bar != null and movement != null:
+		var frac: float = clampf(movement.stamina, 0.0, 1.0)
+		_stamina_bar.size.x = 220.0 * _scale * frac
+		_stamina_bar.color = Color(0.95, 0.75, 0.2) if frac >= GameConfig.TAC_STAMINA_LOCKOUT_RELEASE else Color(0.9, 0.25, 0.2)
 
 func _scale_factor() -> float:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -300,6 +309,29 @@ func _build_hud() -> void:
 	_health_bar.size = Vector2(220.0, 14.0) * _scale
 	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bar)
+	# Tac-sprint stamina (BUILD 11, Stream A): the shared tac+slide
+	# pool (GameConfig.TAC_STAMINA_SECS = 3 s) as a bar under the
+	# health bar, same track/fill pattern as health. The COD
+	# reference shows its stamina the same way (TacSprintStaminaBar);
+	# ours is a thin amber bar with a STAMINA label, resized every
+	# frame in _process from movement.stamina. It rebuilds with the
+	# HUD (rebuild_hud), like the health bar.
+	var _stamina_track := ColorRect.new()
+	_stamina_track.name = "StaminaTrack"
+	_stamina_track.color = Color(0.0, 0.0, 0.0, 0.45)
+	_stamina_track.position = _to_screen(Vector2(-114.0, -428.0))
+	_stamina_track.size = Vector2(228.0, 16.0) * _scale
+	_stamina_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_stamina_track)
+	_stamina_bar = ColorRect.new()
+	_stamina_bar.name = "StaminaBar"
+	_stamina_bar.color = Color(0.95, 0.75, 0.2) # amber
+	_stamina_bar.position = _to_screen(Vector2(-110.0, -425.0))
+	_stamina_bar.size = Vector2(220.0, 10.0) * _scale
+	_stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_stamina_bar)
+	var _stamina_label := _make_label("STAMINA", Vector2(-270.0, -428.0), Vector2(140.0, 16.0), 20)
+	_stamina_label.name = "StaminaLabel"
 	# Round-1 judge minor: the weapon/ammo labels sat bare on the world,
 	# so a bot walking behind them put white text on moving mid-grey
 	# legs. One dark translucent panel behind both labels (added before
@@ -1063,6 +1095,9 @@ func _physics_process(_delta: float) -> void:
 	movement.jump_held = _jump_held or Input.is_physical_key_pressed(KEY_SPACE)
 	movement.crouch_held = _crouch_held or Input.is_physical_key_pressed(KEY_C)
 	movement.sprint_held = stick.length() > STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT)
+	# BUILD 11 (Stream A): the sprint/tac camera tilt reads this so
+	# ADS zeroes the tilt instead of fighting the ADS camera.
+	movement.ads_active = combat.is_ads
 	# Review F5: the FIRE press edge (button + mouse). A semi-auto
 	# weapon fires once per press; an automatic weapon fires while
 	# held. The edge is consumed here, one frame only.
