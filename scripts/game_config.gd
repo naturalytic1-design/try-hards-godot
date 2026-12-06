@@ -61,6 +61,8 @@ const MANTLE_MAX_HEIGHT := 1.4
 const MANTLE_MED_HEIGHT := 1.1
 const MANTLE_MIN_HEIGHT := 0.7
 const MANTLE_REACH := 0.9
+const MANTLE_CLIMB_SECS := 0.5 # scripted climb, low ledge (<= 1.1 m) — pull up, then swing over
+const MANTLE_CLIMB_SECS_TALL := 0.65 # scripted climb, med ledge (> 1.1 m)
 const CLIP_BLEND_SECS := 0.12
 const TRANSITION_BLEND_SECS := 0.08
 const TRANSITION_SECS := 7.0 / 24.0
@@ -72,6 +74,8 @@ const SLIDE_VIEW_HEIGHT := 0.7
 const PRONE_VIEW_HEIGHT := 0.5
 const POSE_HEIGHT_LERP_SECS := 0.15
 const PRONE_SPEED := 2.0
+const PRONE_ADS_RECOIL_MULT := 0.6 # prone ADS is the steadiest pose (CODM); combat/viewmodel read it via PlayerMovement.prone_ads_recoil_mult — applying it lives in player_combat.gd / viewmodel.gd (lead)
+const CROUCH_TO_PRONE_SECS := 0.25 # hold Crouch this long while crouched to drop to prone (so a slide-end tap does not instantly prone the player)
 
 # --- Dive ---
 const DIVE_HOLD_SECS := 0.25

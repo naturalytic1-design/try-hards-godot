@@ -7,7 +7,10 @@
 ##   AnimationPlayer.play() while the tree is active; drive it with travel()
 ##   and blend_position, guarded so a parameter is only set when it changes
 ##   (cache invalidation stutters). Root motion avoided for locomotion —
-##   scripted velocity is the control; mantle is a scripted one-shot.
+##   scripted velocity is the control; mantle is a scripted climb
+##   (Pose.MANTLE persists 0.5-0.65 s while the body interpolates up and
+##   over — PlayerMovement._update_mantle) with the MantleShot OneShot
+##   fired at the start and ABORTed when the climb ends, like Jump/Slide.
 ## - Finding 3 (layering): upper-body actions are OneShot nodes FILTERED to
 ##   Spine1 and above, so the legs keep walking while the arms act. glTF
 ##   pads every clip with every joint, so an unfiltered OneShot would snap
@@ -105,6 +108,7 @@ var _crouch_blend := 0.0 # current CrouchBlend amount (lerped toward the target)
 var _sliding := false
 var _diving := false
 var _airborne := false
+var _mantling := false # MantleShot is fired by _try_mantle (it knows low/med); drive() only ABORTs it when the climb ends, so the clip never outlasts the 0.5-0.65 s climb
 # Remote-player drive state (drive_remote): the last state we were fed, so
 # one-shots fire once per entry and are ABORTed on exit.
 var _remote_state := RemoteState.IDLE
@@ -677,6 +681,12 @@ func drive(movement: PlayerMovement) -> void:
 	# ABORT on exit, so the clip lasts exactly as long as the pose does
 	# (a jump clip is 1.93 s but airtime is ~0.7 s — without the abort
 	# the character would keep "jumping" a second after landing).
+	if pose == PlayerMovement.Pose.MANTLE:
+		_mantling = true # the OneShot was already fired by _try_mantle (low/med); just latch it
+	else:
+		if _mantling:
+			_abort_mantle()
+		_mantling = false
 	if pose == PlayerMovement.Pose.SLIDE:
 		if not _sliding:
 			play_slide()
@@ -837,6 +847,10 @@ func play_dive() -> void:
 # ABORT cuts a OneShot short and blends back over its fadeout_time —
 # without this the 1.93 s jump clip would keep playing a second after a
 # 0.7 s jump lands, and the 2.0 s slide clip would outlast a 1.2 s slide.
+func _abort_mantle() -> void:
+	if _has_mantle:
+		anim_tree.set(P_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+
 func _abort_jump() -> void:
 	if _has_jump:
 		anim_tree.set(P_JUMP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)

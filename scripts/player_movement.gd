@@ -11,8 +11,10 @@
 ## - Slide: sprinting > 5.0 m/s + Crouch. Starts at 120% of sprint (6.6 m/s),
 ##   1.2 s, near-zero friction, hipfire allowed, ADS allowed (BO6 core).
 ##   Downhill slides gain speed, steep uphill ends the slide.
-## - Slide-cancel: jump mid-slide keeps momentum into a bunny hop; sprint
-##   again cancels back to full sprint.
+## - Slide-cancel: jump mid-slide keeps momentum into a bunny hop (and
+##   stands the player up, explicitly); sprint again cancels back to
+##   full sprint (STAND, speed kept); ADS engages mid-slide and survives
+##   the cancel (BO6 core).
 ## - Tac sprint + slide share ONE stamina pool (~4 s tac, slide costs 0.25,
 ##   lockout until pool refills past half, knife out = unlimited).
 ## - Bunny hop: hold Jump = auto re-jump on landing. Landing from a real
@@ -20,7 +22,17 @@
 ## - Dive: sprint + hold Crouch 0.25 s, or jump then hold Crouch in the air.
 ## - G-slide: jump, hold Crouch through the landing = +38% slide boost.
 ## - Mantle: hold Jump near a ledge up to 1.4 m (low <= 1.1 m, med above).
+##   Mantle takes priority over the jump when a ledge is in reach, and
+##   the climb is SCRIPTED (Pose.MANTLE persists ~0.5-0.65 s, body
+##   interpolated pull-up then swing-over) — never a teleport.
 ## - Drop shot: fire + Crouch drops straight to prone while still shooting.
+## - Low poses (Phase 2): hold Crouch on the ground to crouch; hold it
+##   0.25 s while crouched to drop to prone; release Crouch to stand
+##   back up (prone -> crouch -> stand); sprint + move input stands the
+##   player up from crouch or prone. Prone entered by firing (drop-shot)
+##   or a dive landing is STICKY — release does not stand you up; a fresh
+##   Crouch tap, sprint or jump exits. Prone ADS recoil mult 0.6
+##   (prone_ads_recoil_mult; combat reads it, movement only exposes it).
 ## - Eye heights: stand 1.7, crouch 1.2, slide 0.7, prone 0.5; eased over
 ##   0.15 s. FOV kick: +5 sprint, +8 tac, +10 slide, eased at 8/s.
 ##   Camera rolls into slides.
@@ -48,6 +60,10 @@ var current_pose: int = Pose.STAND
 var speed := 0.0
 var stamina := 1.0 # 0..1 shared tac+slide pool
 var is_tac_sprinting := false
+# Prone ADS recoil multiplier (GameConfig.PRONE_ADS_RECOIL_MULT): the
+# steadiest ADS pose. Movement only EXPOSES it — combat/viewmodel apply
+# it (player_combat.gd / viewmodel.gd touch, left for the lead).
+var prone_ads_recoil_mult: float = GameConfig.PRONE_ADS_RECOIL_MULT
 
 var is_sliding: bool:
 	get:
@@ -61,6 +77,13 @@ var _land_slow_timer := 0.0
 var _crouch_hold_timer := 0.0
 var _air_time := 0.0
 var _stamina_locked_out := false
+var _just_jumped := false # set on the frame the jump fires: the landing branch must not eat it (floor snap still reads grounded that frame)
+var _prone_hold_timer := 0.0 # Crouch held while CROUCHED: 0.25 s drops to prone
+var _prone_hold_exit := false # PRONE entered by HOLDING Crouch exits on release; PRONE entered by drop-shot / dive landing is sticky (needs a Crouch tap, sprint or jump)
+var _mantle_timer := 0.0 # scripted climb progress (seconds)
+var _mantle_duration := GameConfig.MANTLE_CLIMB_SECS
+var _mantle_from := Vector3.ZERO # climb start (feet at the ledge base)
+var _mantle_to := Vector3.ZERO # climb end (feet on the ledge top)
 var _eye_height := GameConfig.STAND_VIEW_HEIGHT
 var _fov_kick := 0.0
 var _camera_roll := 0.0
@@ -87,6 +110,22 @@ func _physics_process(delta: float) -> void:
 	if wish_dir.length_squared() > 0.0001:
 		wish_dir = wish_dir.normalized()
 	var wish_mag: float = clampf(move_input.length(), 0.0, 1.0)
+
+	# --- Mantle climb: the pose persists across frames while the body is
+	# interpolated up and over the ledge. No gravity, no jump, no slide
+	# while climbing; the shared tail (timers / pose height / FOV / anim)
+	# still runs, then this frame returns.
+	if current_pose == Pose.MANTLE:
+		_update_mantle(delta)
+		_slide_cooldown -= delta
+		_dive_cooldown -= delta
+		_land_slow_timer -= delta
+		crouch_pressed = false
+		_update_pose_height(delta)
+		_update_fov_and_roll(delta)
+		if character_anim != null and character_anim.has_method("drive"):
+			character_anim.drive(self)
+		return
 
 	# --- Stamina pool (tac sprint + slide share it) ---
 	var want_tac: bool = sprint_held and wish_mag > 0.9 and current_pose != Pose.SLIDE \
@@ -118,7 +157,46 @@ func _physics_process(delta: float) -> void:
 		and current_pose != Pose.SLIDE and current_pose != Pose.PRONE:
 		_start_slide(wish_dir)
 
+	# --- Low poses: hold Crouch to crouch, hold it longer to go prone,
+	# release (or sprint) to stand back up. The missing edges from the
+	# Phase 1 audit — without these the low poses were a dead end: the
+	# only way out of CROUCH/PRONE was jumping, and crouch-walk was only
+	# reachable by sliding first.
+	if is_on_floor() and current_pose != Pose.SLIDE and current_pose != Pose.DIVE:
+		if current_pose == Pose.STAND:
+			if crouch_held and not sprint_held and speed <= GameConfig.SLIDE_MIN_SPEED:
+				current_pose = Pose.CROUCH
+				_prone_hold_timer = 0.0
+		elif current_pose == Pose.CROUCH:
+			if sprint_held and wish_mag > 0.5:
+				_stand_up() # sprinting stands the player up (fixes stuck-crouch after a slide ends on its timer)
+				_prone_hold_timer = 0.0
+			elif crouch_held:
+				_prone_hold_timer += delta
+				if _prone_hold_timer >= GameConfig.CROUCH_TO_PRONE_SECS:
+					current_pose = Pose.PRONE
+					_prone_hold_exit = true # entered by holding Crouch: release exits
+					_prone_hold_timer = 0.0
+			else:
+				_stand_up() # release Crouch: back on feet
+				_prone_hold_timer = 0.0
+		elif current_pose == Pose.PRONE:
+			if sprint_held and wish_mag > 0.5:
+				_stand_up() # sprinting from prone stands the player up
+				_prone_hold_timer = 0.0
+			elif crouch_pressed:
+				current_pose = Pose.CROUCH # fresh Crouch tap exits sticky prone
+				_prone_hold_timer = 0.0
+			elif _prone_hold_exit and not crouch_held:
+				current_pose = Pose.CROUCH # release Crouch exits hold-entered prone
+				_prone_hold_timer = 0.0
+
 	# --- Slide update ---
+	if current_pose == Pose.SLIDE and sprint_held and wish_mag > 0.5:
+		# Slide-cancel into sprint: back on feet, slide speed kept
+		# (tac sprint engages from here if sprint is still held).
+		_end_slide()
+		_stand_up()
 	if current_pose == Pose.SLIDE:
 		_slide_timer -= delta
 		var grade: float = _downhill_grade()
@@ -150,14 +228,21 @@ func _physics_process(delta: float) -> void:
 		velocity.x = horizontal.x
 		velocity.z = horizontal.z
 
-	# --- Jump / bunny hop: hold Jump = re-jump the instant you land ---
+	# --- Jump / bunny hop: hold Jump = re-jump the instant you land.
+	# Mantle takes priority over the jump when a ledge is in reach
+	# (BO6): try the climb first, only jump if no mantle started.
 	if jump_held and is_on_floor() and _land_slow_timer <= 0.0:
-		_vertical_speed = _jump_speed(GameConfig.JUMP_HEIGHT)
-		_was_grounded = false
-		if current_pose == Pose.SLIDE:
-			_end_slide() # slide-cancel into bhop
-		if current_pose == Pose.PRONE or current_pose == Pose.CROUCH:
-			_stand_up()
+		if _try_mantle():
+			pass # climbing — the MANTLE branch drives the next frames
+		else:
+			_vertical_speed = _jump_speed(GameConfig.JUMP_HEIGHT)
+			_was_grounded = false
+			_just_jumped = true # the landing branch must not eat this jump on its own first frame (floor snap still reads grounded)
+			if current_pose == Pose.SLIDE:
+				_end_slide()
+				_stand_up() # slide-cancel into a bunny hop: explicit, no fall-through
+			elif current_pose == Pose.PRONE or current_pose == Pose.CROUCH:
+				_stand_up()
 
 	# --- Gravity + landing ---
 	_vertical_speed -= GameConfig.GRAVITY * delta
@@ -167,7 +252,7 @@ func _physics_process(delta: float) -> void:
 	_vertical_speed = velocity.y
 	speed = Vector2(velocity.x, velocity.z).length()
 
-	if is_on_floor():
+	if is_on_floor() and not _just_jumped:
 		if not _was_grounded:
 			# Landed: Warzone landing slowdown — clamp to sprint, hold off re-jump.
 			if _air_time > GameConfig.GSLIDE_MIN_AIR_SECS and crouch_held:
@@ -181,13 +266,10 @@ func _physics_process(delta: float) -> void:
 			if current_pose == Pose.DIVE:
 				_land_prone()
 		_vertical_speed = -0.5 # ground snap
-	else:
+	elif not is_on_floor():
 		_air_time += delta
+	_just_jumped = false
 	_was_grounded = is_on_floor()
-
-	# --- Mantle: hold Jump near a ledge (up to 1.4 m) ---
-	if jump_held and is_on_floor():
-		_try_mantle()
 
 	# --- Footsteps: every 2.2 m of ground travel while moving ---
 	if is_on_floor() and speed > 0.5:
@@ -218,6 +300,7 @@ func drop_shot() -> void:
 	# Drop shot: fire + Crouch drops straight to prone while still shooting.
 	if current_pose == Pose.STAND or current_pose == Pose.CROUCH:
 		current_pose = Pose.PRONE
+		_prone_hold_exit = false # sticky prone: entered by firing, not by holding Crouch — release does not stand you up (a fresh Crouch tap, sprint or jump exits)
 		velocity *= 0.3
 
 func _start_slide(dir: Vector3) -> void:
@@ -252,6 +335,7 @@ func _start_dive() -> void:
 
 func _land_prone() -> void:
 	current_pose = Pose.PRONE
+	_prone_hold_exit = false # sticky prone, same as a drop-shot: release does not stand you up
 
 func _start_gslide() -> void:
 	# Landing momentum converts to a +38% slide boost instead of a flat landing.
@@ -265,35 +349,70 @@ func _start_gslide() -> void:
 func _stand_up() -> void:
 	current_pose = Pose.STAND
 
-func _try_mantle() -> void:
-	# Raycast ahead for a ledge top within reach (0.7–1.4 m above feet).
+func _try_mantle() -> bool:
+	# Mantle: hold Jump near a ledge (documented window 0.7–1.4 m above
+	# feet). Two forward rays — the low one (feet + 0.55 m) sees ledges
+	# the old chest ray (feet + 1.2 m) passed clean over, so the window
+	# is really 0.7–1.4 m now, not 1.2–1.4 m; the high ray is the
+	# fallback for a low obstacle in front of a taller face. The
+	# downward ray starts above the max mantle height, 0.35 m past the
+	# face, so it lands on the ledge top (or the floor, which the height
+	# check rejects). On success this STARTS a scripted climb
+	# (Pose.MANTLE, driven by _update_mantle) and returns true — the
+	# player is never teleported onto the ledge.
+	if current_pose == Pose.MANTLE or current_pose == Pose.DIVE or current_pose == Pose.SLIDE:
+		return false
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var origin: Vector3 = global_position + Vector3.UP * 1.2
 	var forward: Vector3 = -transform.basis.z
-	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + forward * GameConfig.MANTLE_REACH)
-	query.exclude = [get_rid()]
-	var wall: Dictionary = space.intersect_ray(query)
-	if wall.is_empty():
-		return
-	var top: Vector3 = wall["position"] + Vector3.UP * 0.05
-	var query2: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(top + Vector3.UP * 0.5, top + Vector3.UP * 0.5 + Vector3.DOWN * 1.0)
-	query2.exclude = [get_rid()]
-	var ledge: Dictionary = space.intersect_ray(query2)
-	if ledge.is_empty():
-		return
-	var ledge_height: float = (ledge["position"] as Vector3).y - global_position.y
-	if ledge_height < GameConfig.MANTLE_MIN_HEIGHT or ledge_height > GameConfig.MANTLE_MAX_HEIGHT:
-		return
-	current_pose = Pose.MANTLE
-	var tall: bool = ledge_height > GameConfig.MANTLE_MED_HEIGHT
-	if character_anim != null and character_anim.has_method("play_mantle"):
-		character_anim.play_mantle(tall)
-	# Pull up onto the ledge: move up and forward.
-	var dest: Vector3 = ledge["position"] + forward * 0.4
-	global_position = dest
-	_vertical_speed = 0.0
+	for ray_height in [0.55, 1.2]:
+		var origin: Vector3 = global_position + Vector3.UP * ray_height
+		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + forward * GameConfig.MANTLE_REACH)
+		query.exclude = [get_rid()]
+		var wall: Dictionary = space.intersect_ray(query)
+		if wall.is_empty():
+			continue
+		var face: Vector3 = wall["position"]
+		var top_origin: Vector3 = face + forward * 0.35 + Vector3.UP * (GameConfig.MANTLE_MAX_HEIGHT + 0.3)
+		var query2: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(top_origin, top_origin + Vector3.DOWN * 2.5)
+		query2.exclude = [get_rid()]
+		var ledge: Dictionary = space.intersect_ray(query2)
+		if ledge.is_empty():
+			continue
+		var ledge_height: float = (ledge["position"] as Vector3).y - global_position.y
+		if ledge_height < GameConfig.MANTLE_MIN_HEIGHT or ledge_height > GameConfig.MANTLE_MAX_HEIGHT:
+			continue
+		_mantle_from = global_position
+		_mantle_to = (ledge["position"] as Vector3) + forward * 0.4
+		_mantle_timer = 0.0
+		var tall: bool = ledge_height > GameConfig.MANTLE_MED_HEIGHT
+		_mantle_duration = GameConfig.MANTLE_CLIMB_SECS_TALL if tall else GameConfig.MANTLE_CLIMB_SECS
+		current_pose = Pose.MANTLE
+		velocity = Vector3.ZERO
+		_vertical_speed = 0.0
+		if character_anim != null and character_anim.has_method("play_mantle"):
+			character_anim.play_mantle(tall)
+		return true
+	return false
+
+func _update_mantle(delta: float) -> void:
+	# Scripted climb: the MANTLE pose persists across frames while the
+	# body is interpolated from the ledge base to the ledge top.
+	# Two-phase so the body never sweeps through the ledge: rise first
+	# (pull up against the face), then swing forward over the top.
+	_mantle_timer += delta
+	var s: float = clampf(_mantle_timer / _mantle_duration, 0.0, 1.0)
+	var rise: float = smoothstep(0.0, 0.5, s) # 0..1 over the first half
+	var over: float = smoothstep(0.5, 1.0, s) # 0..1 over the second half
+	var pos: Vector3 = _mantle_from
+	pos.y = lerpf(_mantle_from.y, _mantle_to.y, rise)
+	pos.x = lerpf(_mantle_from.x, _mantle_to.x, over)
+	pos.z = lerpf(_mantle_from.z, _mantle_to.z, over)
+	global_position = pos
 	velocity = Vector3.ZERO
-	current_pose = Pose.STAND
+	_vertical_speed = 0.0
+	if s >= 1.0:
+		global_position = _mantle_to
+		current_pose = Pose.STAND
 
 func _downhill_grade() -> float:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
