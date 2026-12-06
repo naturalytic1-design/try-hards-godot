@@ -1,0 +1,513 @@
+[
+ {
+  "time": 0.0,
+  "seg": 0,
+  "label": "TRY HARDS  BUILD 11 - BLENDED UAL SHOWCASE",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 0.0}"
+ },
+ {
+  "time": 1.5,
+  "seg": 1,
+  "label": "1  IDLE",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 0.0}"
+ },
+ {
+  "time": 3.0,
+  "seg": 2,
+  "label": "1  IDLE -> WALK",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 2.0}"
+ },
+ {
+  "time": 5.0,
+  "seg": 3,
+  "label": "1  WALK -> JOG",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 4.0}"
+ },
+ {
+  "time": 7.0,
+  "seg": 4,
+  "label": "1  JOG -> SPRINT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 9.0,
+  "seg": 5,
+  "label": "3  SPRINT -> SLIDE",
+  "kind": "oneshot-fire",
+  "detail": "SlideStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 9.7,
+  "seg": 5,
+  "label": "3  SPRINT -> SLIDE",
+  "kind": "oneshot-fire",
+  "detail": "SlideLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 10.7,
+  "seg": 5,
+  "label": "3  SPRINT -> SLIDE",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "SlideExitShot fires, SlideLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 12.0,
+  "seg": 6,
+  "label": "3  SLIDE EXIT -> RUN",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 13.5,
+  "seg": 7,
+  "label": "4  RUN -> WALK",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 2.0}"
+ },
+ {
+  "time": 15.0,
+  "seg": 8,
+  "label": "4  WALK -> CROUCH",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 0.0, \"crouch\": true}"
+ },
+ {
+  "time": 16.5,
+  "seg": 9,
+  "label": "4  CROUCH WALK",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 1.0, \"crouch\": true}"
+ },
+ {
+  "time": 18.5,
+  "seg": 10,
+  "label": "4  CROUCH -> STAND",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 0.0, \"crouch\": false}"
+ },
+ {
+  "time": 20.0,
+  "seg": 11,
+  "label": "5  RUN -> JUMP",
+  "kind": "oneshot-fire",
+  "detail": "JumpStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 21.13,
+  "seg": 11,
+  "label": "5  RUN -> JUMP",
+  "kind": "oneshot-fire",
+  "detail": "JumpLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 22.03,
+  "seg": 11,
+  "label": "5  RUN -> JUMP",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "JumpLandShot fires, JumpLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 23.6,
+  "seg": 12,
+  "label": "5  LAND -> RUN",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 24.6,
+  "seg": 13,
+  "label": "5  NINJA JUMP",
+  "kind": "oneshot-fire",
+  "detail": "NinjaStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 25.37,
+  "seg": 13,
+  "label": "5  NINJA JUMP",
+  "kind": "oneshot-fire",
+  "detail": "JumpLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 26.270000000000003,
+  "seg": 13,
+  "label": "5  NINJA JUMP",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "NinjaLandShot fires, JumpLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 27.900000000000002,
+  "seg": 14,
+  "label": "5  LAND -> RUN",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 28.900000000000002,
+  "seg": 15,
+  "label": "6  IDLE -> PISTOL AIM",
+  "kind": "oneshot-fire",
+  "detail": "AimShot (fade-in 0.08s, held)"
+ },
+ {
+  "time": 30.900000000000002,
+  "seg": 16,
+  "label": "6  FIRE",
+  "kind": "oneshot-fire",
+  "detail": "FireShot #1 (fade-in 0.08s) + recoil kick"
+ },
+ {
+  "time": 31.6,
+  "seg": 16,
+  "label": "6  FIRE",
+  "kind": "oneshot-fire",
+  "detail": "FireShot #2 (fade-in 0.08s) + recoil kick"
+ },
+ {
+  "time": 32.5,
+  "seg": 17,
+  "label": "6  RELOAD",
+  "kind": "oneshot-fire",
+  "detail": "ReloadShot (fade-in 0.10s)"
+ },
+ {
+  "time": 34.7,
+  "seg": 18,
+  "label": "6  AIM -> IDLE",
+  "kind": "oneshot-fadeout",
+  "detail": "AimShot FADE_OUT (0.15s)"
+ },
+ {
+  "time": 36.2,
+  "seg": 19,
+  "label": "7  WALK -> MANTLE",
+  "kind": "move+yaw",
+  "detail": "walk to ledge, yaw target set, camera override -> side view"
+ },
+ {
+  "time": 36.2,
+  "seg": 19,
+  "label": "7  WALK -> MANTLE",
+  "kind": "camera",
+  "detail": "camera override -> side view (slew <=2.5 rad/s)"
+ },
+ {
+  "time": 39.2,
+  "seg": 20,
+  "label": "7  CLIMB UP 1m",
+  "kind": "oneshot-fire",
+  "detail": "MantleShot (fade-in 0.08s in reel; game uses 0.10s)"
+ },
+ {
+  "time": 39.2,
+  "seg": 20,
+  "label": "7  CLIMB UP 1m",
+  "kind": "camera",
+  "detail": "camera override -> side view (slew <=2.5 rad/s)"
+ },
+ {
+  "time": 40.800000000000004,
+  "seg": 21,
+  "label": "7  ON TOP - JUMP DOWN",
+  "kind": "oneshot-fire",
+  "detail": "JumpStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 41.93000000000001,
+  "seg": 21,
+  "label": "7  ON TOP - JUMP DOWN",
+  "kind": "oneshot-fire",
+  "detail": "JumpLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 42.830000000000005,
+  "seg": 21,
+  "label": "7  ON TOP - JUMP DOWN",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "JumpLandShot fires, JumpLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 44.400000000000006,
+  "seg": 22,
+  "label": "7  LAND -> RUN",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 44.400000000000006,
+  "seg": 22,
+  "label": "7  LAND -> RUN",
+  "kind": "set-change",
+  "detail": "ledge box hidden (visible=false)"
+ },
+ {
+  "time": 45.400000000000006,
+  "seg": 23,
+  "label": "8  IDLE -> PRONE",
+  "kind": "state-travel",
+  "detail": "travel Prone (xfade 0.15s)"
+ },
+ {
+  "time": 47.900000000000006,
+  "seg": 24,
+  "label": "8  PRONE -> STAND",
+  "kind": "state-travel",
+  "detail": "travel Alive (xfade 0.25s, lying->standing)"
+ },
+ {
+  "time": 49.900000000000006,
+  "seg": 25,
+  "label": "9  HIT - CHEST",
+  "kind": "oneshot-fire",
+  "detail": "Hit_Chest (fade-in 0.08s)"
+ },
+ {
+  "time": 51.10000000000001,
+  "seg": 26,
+  "label": "9  IDLE",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 0.0}"
+ },
+ {
+  "time": 51.900000000000006,
+  "seg": 27,
+  "label": "9  HIT - HEAD",
+  "kind": "oneshot-fire",
+  "detail": "Hit_Head (fade-in 0.08s)"
+ },
+ {
+  "time": 53.10000000000001,
+  "seg": 28,
+  "label": "9  HEAVY HIT - KNOCKBACK",
+  "kind": "oneshot-fire",
+  "detail": "Hit_Knockback (fade-in 0.08s)"
+ },
+ {
+  "time": 54.60000000000001,
+  "seg": 29,
+  "label": "9  HIT -> DEATH",
+  "kind": "state-travel",
+  "detail": "travel Dead (xfade 0.25s)"
+ },
+ {
+  "time": 56.80000000000001,
+  "seg": 30,
+  "label": "9  RESPAWN -> IDLE",
+  "kind": "state-travel",
+  "detail": "travel Alive (xfade 0.25s, dead->standing)"
+ },
+ {
+  "time": 58.30000000000001,
+  "seg": 31,
+  "label": "10  RUN",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 59.500000000000014,
+  "seg": 32,
+  "label": "10  RUN -> MELEE HOOK",
+  "kind": "oneshot-fire",
+  "detail": "MeleeShot (fade-in 0.08s)"
+ },
+ {
+  "time": 61.100000000000016,
+  "seg": 33,
+  "label": "10  RUN",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 62.100000000000016,
+  "seg": 34,
+  "label": "10  RUN -> ROLL (DODGE)",
+  "kind": "oneshot-fire",
+  "detail": "RollShot (fade-in 0.08s)"
+ },
+ {
+  "time": 64.10000000000002,
+  "seg": 35,
+  "label": "10  RUN -> IDLE",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 0.0}"
+ },
+ {
+  "time": 65.30000000000003,
+  "seg": 36,
+  "label": "OMNI  SPRINT FORWARD",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": 0.0}"
+ },
+ {
+  "time": 67.30000000000003,
+  "seg": 37,
+  "label": "OMNI  CUT LEFT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": PI / 2.0}"
+ },
+ {
+  "time": 67.90000000000002,
+  "seg": 38,
+  "label": "OMNI  SLIDE LEFT",
+  "kind": "oneshot-fire",
+  "detail": "SlideStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 68.60000000000002,
+  "seg": 38,
+  "label": "OMNI  SLIDE LEFT",
+  "kind": "oneshot-fire",
+  "detail": "SlideLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 69.60000000000002,
+  "seg": 38,
+  "label": "OMNI  SLIDE LEFT",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "SlideExitShot fires, SlideLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 70.90000000000002,
+  "seg": 39,
+  "label": "OMNI  SLIDE EXIT -> SPRINT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 71.90000000000002,
+  "seg": 40,
+  "label": "OMNI  CUT RIGHT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": -PI / 2.0}"
+ },
+ {
+  "time": 72.50000000000001,
+  "seg": 41,
+  "label": "OMNI  SLIDE RIGHT",
+  "kind": "oneshot-fire",
+  "detail": "SlideStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 73.20000000000002,
+  "seg": 41,
+  "label": "OMNI  SLIDE RIGHT",
+  "kind": "oneshot-fire",
+  "detail": "SlideLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 74.20000000000002,
+  "seg": 41,
+  "label": "OMNI  SLIDE RIGHT",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "SlideExitShot fires, SlideLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 75.50000000000001,
+  "seg": 42,
+  "label": "OMNI  SLIDE EXIT -> SPRINT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 76.50000000000001,
+  "seg": 43,
+  "label": "OMNI  CUT BACK",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": PI}"
+ },
+ {
+  "time": 77.10000000000001,
+  "seg": 44,
+  "label": "OMNI  SLIDE BACKWARDS",
+  "kind": "oneshot-fire",
+  "detail": "SlideStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 77.80000000000001,
+  "seg": 44,
+  "label": "OMNI  SLIDE BACKWARDS",
+  "kind": "oneshot-fire",
+  "detail": "SlideLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 78.80000000000001,
+  "seg": 44,
+  "label": "OMNI  SLIDE BACKWARDS",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "SlideExitShot fires, SlideLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 80.10000000000001,
+  "seg": 45,
+  "label": "OMNI  SLIDE EXIT -> SPRINT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 81.10000000000001,
+  "seg": 46,
+  "label": "OMNI  360 FLOW - SPRINT FORWARD",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": 0.0}"
+ },
+ {
+  "time": 82.60000000000001,
+  "seg": 47,
+  "label": "OMNI  360 FLOW - CUT LEFT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": PI / 2.0}"
+ },
+ {
+  "time": 83.2,
+  "seg": 48,
+  "label": "OMNI  360 FLOW - SLIDE LEFT",
+  "kind": "oneshot-fire",
+  "detail": "SlideStartShot (fade-in 0.08s)"
+ },
+ {
+  "time": 83.9,
+  "seg": 48,
+  "label": "OMNI  360 FLOW - SLIDE LEFT",
+  "kind": "oneshot-fire",
+  "detail": "SlideLoopShot (fade-in 0.08s)"
+ },
+ {
+  "time": 84.9,
+  "seg": 48,
+  "label": "OMNI  360 FLOW - SLIDE LEFT",
+  "kind": "oneshot-fire+fadeout",
+  "detail": "SlideExitShot fires, SlideLoopShot FADE_OUT (0.25s)"
+ },
+ {
+  "time": 86.2,
+  "seg": 49,
+  "label": "OMNI  360 FLOW - BACK TO SPRINT",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0}"
+ },
+ {
+  "time": 87.7,
+  "seg": 50,
+  "label": "OMNI  360 FLOW - CUT FORWARD",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": 0.0}"
+ },
+ {
+  "time": 88.3,
+  "seg": 51,
+  "label": "OMNI  360 FLOW - SPRINT FORWARD",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 6.0, \"yaw\": 0.0}"
+ },
+ {
+  "time": 89.8,
+  "seg": 52,
+  "label": "END  TRY HARDS BUILD 11",
+  "kind": "blend-step",
+  "detail": "speed/yaw/crouch target -> {\"speed\": 0.0}"
+ }
+]
