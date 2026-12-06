@@ -1,0 +1,45 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[UAL-G2] === Sprint rate=1.45 len=0.67 ===
+[UAL-G2] window 0.0-0.3: thighL range 85.2 deg, thighR range 76.6 deg (n=18)
+[UAL-G2] window 0.3-0.6: thighL range 108.9 deg, thighR range 106.3 deg (n=18)
+[UAL-G2] window 0.6-0.9: thighL range 105.5 deg, thighR range 106.0 deg (n=18)
+[UAL-G2] window 0.9-1.2: thighL range 85.5 deg, thighR range 85.8 deg (n=18)
+[UAL-G2] window 1.2-1.5: thighL range 110.0 deg, thighR range 105.3 deg (n=19)
+[UAL-G2] window 1.5-1.8: thighL range 105.9 deg, thighR range 107.1 deg (n=18)
+[UAL-G2] window 1.8-2.1: thighL range 84.6 deg, thighR range 87.1 deg (n=12)
+[UAL-G2] 0.3s-apart t=0.0->0.3: thighL d=38.2 thighR d=57.1 pelvis d=0.06
+[UAL-G2] 0.3s-apart t=0.3->0.6: thighL d=95.1 thighR d=19.6 pelvis d=0.13
+[UAL-G2] 0.3s-apart t=0.6->0.9: thighL d=58.5 thighR d=86.3 pelvis d=0.04
+[UAL-G2] 0.3s-apart t=0.9->1.2: thighL d=14.9 thighR d=75.2 pelvis d=0.10
+[UAL-G2] 0.3s-apart t=1.2->1.5: thighL d=74.1 thighR d=11.4 pelvis d=0.14
+[UAL-G2] full-run thighL range 111.8 deg, footL lift 0.43 m
+[UAL-G2] === Sprint rate=1.00 len=0.67 ===
+[UAL-G2] window 0.0-0.3: thighL range 86.8 deg, thighR range 77.1 deg (n=18)
+[UAL-G2] window 0.3-0.6: thighL range 85.8 deg, thighR range 98.4 deg (n=18)
+[UAL-G2] window 0.6-0.9: thighL range 86.8 deg, thighR range 97.0 deg (n=18)
+[UAL-G2] window 0.9-1.2: thighL range 100.0 deg, thighR range 102.1 deg (n=18)
+[UAL-G2] window 1.2-1.5: thighL range 101.6 deg, thighR range 105.6 deg (n=19)
+[UAL-G2] window 1.5-1.8: thighL range 109.4 deg, thighR range 48.9 deg (n=18)
+[UAL-G2] window 1.8-2.1: thighL range 47.5 deg, thighR range 32.1 deg (n=12)
+[UAL-G2] 0.3s-apart t=0.0->0.3: thighL d=37.0 thighR d=49.7 pelvis d=0.04
+[UAL-G2] 0.3s-apart t=0.3->0.6: thighL d=44.9 thighR d=69.6 pelvis d=0.02
+[UAL-G2] 0.3s-apart t=0.6->0.9: thighL d=59.2 thighR d=93.5 pelvis d=0.01
+[UAL-G2] 0.3s-apart t=0.9->1.2: thighL d=89.2 thighR d=104.6 pelvis d=0.00
+[UAL-G2] 0.3s-apart t=1.2->1.5: thighL d=98.6 thighR d=106.8 pelvis d=0.02
+[UAL-G2] full-run thighL range 112.5 deg, footL lift 0.43 m
+[UAL-G2] === Walk rate=1.00 len=1.33 ===
+[UAL-G2] window 0.0-0.3: thighL range 86.8 deg, thighR range 77.1 deg (n=18)
+[UAL-G2] window 0.3-0.6: thighL range 85.8 deg, thighR range 98.4 deg (n=18)
+[UAL-G2] window 0.6-0.9: thighL range 86.8 deg, thighR range 97.0 deg (n=18)
+[UAL-G2] window 0.9-1.2: thighL range 100.0 deg, thighR range 102.1 deg (n=18)
+[UAL-G2] window 1.2-1.5: thighL range 101.6 deg, thighR range 105.6 deg (n=19)
+[UAL-G2] window 1.5-1.8: thighL range 109.4 deg, thighR range 48.9 deg (n=18)
+[UAL-G2] window 1.8-2.1: thighL range 47.5 deg, thighR range 32.1 deg (n=12)
+[UAL-G2] 0.3s-apart t=0.0->0.3: thighL d=37.0 thighR d=49.7 pelvis d=0.04
+[UAL-G2] 0.3s-apart t=0.3->0.6: thighL d=44.9 thighR d=69.6 pelvis d=0.02
+[UAL-G2] 0.3s-apart t=0.6->0.9: thighL d=59.2 thighR d=93.5 pelvis d=0.01
+[UAL-G2] 0.3s-apart t=0.9->1.2: thighL d=89.2 thighR d=104.6 pelvis d=0.00
+[UAL-G2] 0.3s-apart t=1.2->1.5: thighL d=98.6 thighR d=106.8 pelvis d=0.02
+[UAL-G2] full-run thighL range 112.5 deg, footL lift 0.43 m
+[UAL-G2] DONE
