@@ -58,6 +58,12 @@ func host_count() -> int:
 	return _hosts.size()
 
 func _build() -> void:
+	# The IP field must survive rebuilds with its focus: when the
+	# virtual keyboard appears the viewport resizes, _on_viewport_size_
+	# changed rebuilds this screen, and a rebuilt LineEdit loses focus
+	# (the keyboard then dismisses and the player can never type an
+	# IP). Capture focus first, restore it on the new field.
+	var ip_had_focus := _ip_field != null and _ip_field.has_focus()
 	if _root != null:
 		_root.queue_free()
 		_root = null
@@ -111,6 +117,8 @@ func _build() -> void:
 	ip.text_changed.connect(func(new_text: String) -> void: _ip_text = new_text)
 	_root.add_child(ip)
 	_ip_field = ip
+	if ip_had_focus:
+		ip.grab_focus()
 	var join_ip_btn := TryHardsUiKit.centred_button(_root, vp, scale, "JOIN", Vector2(270, 220), Vector2(220, 90), 36, false)
 	join_ip_btn.name = "JoinIpButton"
 	join_ip_btn.pressed.connect(_on_join_ip_pressed)
