@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://b11blendreel0"]
+
+[ext_resource type="Script" path="res://out/b11_blended_reel.gd" id="1"]
+
+[node name="B11BlendedReel" type="Node3D"]
+script = ExtResource("1")
