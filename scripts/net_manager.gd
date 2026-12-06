@@ -461,7 +461,12 @@ func _update_registry_kills(peer_id: int, new_kills: int) -> void:
 func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: bool, shooter_peer_id: int) -> bool:
 	if not _players.has(target_peer_id):
 		return false
-	if match_controller != null and match_controller.is_spawn_protected(str(target_peer_id)):
+	# The controller rosters the host as "local", never as "1" — map
+	# the target peer id to the controller id, or the host would never
+	# be spawn-protected server-side (a remote could kill the host
+	# during its 3 s post-respawn window).
+	var controller_id := "local" if target_peer_id == local_peer_id() else str(target_peer_id)
+	if match_controller != null and match_controller.is_spawn_protected(controller_id):
 		return false
 	var entry: Dictionary = _players[target_peer_id]
 	var hp: float = float(entry["health"]) - damage

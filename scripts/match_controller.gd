@@ -232,6 +232,39 @@ func get_player_name(p_id: String) -> String:
 		return ""
 	return String(_players[p_id]["name"])
 
+## Client-side snapshot remap (Net replication). The host's snapshot
+## names the host "local" and every client str(peer_id) — but on a
+## client "local" must stay the CLIENT itself, or the client's own
+## kills/deaths (recorded as "local" by main.gd) would credit the
+## host, and its own spawn protection would read the host's record.
+## So swap the two ids: host "local" -> "1" (the host is always peer
+## 1), and str(local_peer_id) -> "local". The winner id gets the same
+## swap. The client's own display name is preserved (the host calls
+## it "Player N", the client calls itself "YOU"). Returns a deep copy;
+## the host's snapshot is never mutated. Callers pass a peer id < 2
+## only when confused — then the snapshot is returned unchanged.
+static func remap_snapshot_for_client(snapshot: Dictionary, local_peer_id: int, local_name: String = "") -> Dictionary:
+	var out: Dictionary = snapshot.duplicate(true)
+	if local_peer_id < 2:
+		return out
+	var mine := str(local_peer_id)
+	var players: Array = out.get("players", [])
+	for p in players:
+		var pd: Dictionary = p
+		var pid := String(pd.get("id", ""))
+		if pid == "local":
+			pd["id"] = "1"
+		elif pid == mine:
+			pd["id"] = "local"
+			if local_name != "":
+				pd["name"] = local_name
+	var w := String(out.get("winner_id", ""))
+	if w == "local":
+		out["winner_id"] = "1"
+	elif w == mine:
+		out["winner_id"] = "local"
+	return out
+
 func is_bot(p_id: String) -> bool:
 	return _players.has(p_id) and bool(_players[p_id]["is_bot"])
 

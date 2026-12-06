@@ -329,3 +329,31 @@ func test_snapshot_reapply_same_state_emits_nothing() -> void:
 	assert_signal_not_emitted(mc, "match_started", "re-applying the same PLAYING snapshot emits nothing")
 	assert_signal_not_emitted(mc, "match_ended", "re-applying the same PLAYING snapshot emits nothing")
 	host.free()
+
+# --- Snapshot client identity (judge round 2) ---
+# The host's snapshot names the host "local" and the client "2".
+# The client must keep "local" = itself after applying it, or its own
+# kills/deaths (recorded as "local") would credit the host.
+
+func test_snapshot_remap_keeps_client_local_identity() -> void:
+	var host := MatchController.new()
+	host.add_local_player("YOU")
+	host.add_player("2", "FRIEND", false)
+	host.start_match()
+	host.record_kill("local", "bot-1", AK) # host has 1 kill
+	var snap := host.get_snapshot()
+	var mc := _make_controller()
+	mc.add_local_player("YOU")
+	mc.add_player("1", "HOST", false)
+	mc.start_match()
+	mc.apply_snapshot(MatchController.remap_snapshot_for_client(snap, 2, "YOU"))
+	assert_eq(mc.get_kills("1"), 1, "the host's kill stays on the host's record")
+	assert_eq(mc.get_kills("local"), 0, "the client's own kills are its own, not the host's")
+	assert_eq(mc.get_deaths("local"), 0, "the client's own deaths are its own")
+	assert_eq(mc.get_player_name("local"), "YOU", "the client's own display name survives the remap")
+	assert_true(mc.record_kill("local", "1", AK), "the client can kill the host")
+	assert_eq(mc.get_kills("local"), 1, "the client's kill credits the client")
+	assert_eq(mc.get_deaths("1"), 1, "the host's death is recorded")
+	assert_true(mc.record_death("local", AK, "1"), "the client can die to the host")
+	assert_eq(mc.get_deaths("local"), 1, "the client's death credits the client")
+	host.free()

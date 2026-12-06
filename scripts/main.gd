@@ -325,13 +325,18 @@ func _on_controller_score_changed(_player_id: String, _kills: int, _deaths: int)
 	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
 		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
 
-## Client only: the host's snapshot arrived — apply it. The
-## controller emits match_started / match_ended on the transitions,
-## so a mid-match joiner starts and every peer ends together.
+## Client only: the host's snapshot arrived — remap identities, then
+## apply it. The remap keeps "local" = us (the host's snapshot calls
+## the host "local" and us str(peer_id); applying it raw would make
+## our own kills/deaths credit the host). The controller emits
+## match_started / match_ended on the transitions, so a mid-match
+## joiner starts and every peer ends together.
 func _on_net_match_snapshot(snapshot: Dictionary) -> void:
 	if _net_manager == null or _net_manager.is_server() or _match_controller == null:
 		return
-	_match_controller.apply_snapshot(snapshot)
+	var remapped := MatchController.remap_snapshot_for_client(
+		snapshot, _net_manager.local_peer_id(), _match_controller.get_player_name("local"))
+	_match_controller.apply_snapshot(remapped)
 
 func _on_pvp_kill(shooter_peer_id: int, victim_peer_id: int) -> void:
 	# HOST ONLY (only the server runs the damage authority). Records a

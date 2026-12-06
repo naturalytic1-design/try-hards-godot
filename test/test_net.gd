@@ -178,17 +178,50 @@ func test_hit_confirm_victim_zero_on_nonlethal() -> void:
 	var params: Array = get_signal_parameters(_net, "remote_hit_confirmed", 0)
 	assert_eq(int(params[3]), 0, "a non-killing confirmation names no victim")
 
+func _step_controller(mc: MatchController, secs: float) -> void:
+	var remaining := secs
+	while remaining > 0.0:
+		var dt := minf(remaining, 0.1)
+		mc._process(dt)
+		remaining -= dt
+
 func test_spawn_protected_target_takes_no_server_damage() -> void:
 	assert_eq(_net.host_match("Host"), OK, "host first")
 	_net._add_remote_player(7, "Bob")
 	var mc := MatchController.new()
 	add_child_autofree(mc)
 	mc.add_player("7", "Bob", false)
-	mc._players["7"]["protection_until"] = 9999.0
+	mc.add_local_player("YOU")
+	mc.start_match()
+	# Real respawn flow (not a hand-set flag): kill 7, step past the
+	# respawn delay so _do_respawn grants protection.
+	mc.record_death("7", WeaponDefs.WeaponKind.AK)
+	_step_controller(mc, 3.5)
+	assert_true(mc.is_spawn_protected("7"), "the respawn flow grants protection")
 	_net.match_controller = mc
 	var killed := _net._apply_damage_authoritative(7, 200.0, false, 1)
 	assert_false(killed, "a spawn-protected target cannot be killed by the server")
 	assert_eq(float(_net.get_player_info(7)["health"]), 100.0, "a spawn-protected target takes no damage")
+
+func test_spawn_protected_host_takes_no_server_damage() -> void:
+	assert_eq(_net.host_match("Host"), OK, "host first")
+	_net._add_remote_player(7, "Bob")
+	var mc := MatchController.new()
+	add_child_autofree(mc)
+	mc.add_player("7", "Bob", false)
+	mc.add_local_player("YOU")
+	mc.start_match()
+	# The host dies and respawns through the real flow. The server
+	# must map peer 1 to the controller's "local" id — the host is
+	# never rostered as "1", so without the map it would never be
+	# protected server-side.
+	mc.record_death("local", WeaponDefs.WeaponKind.AK)
+	_step_controller(mc, 3.5)
+	assert_true(mc.is_spawn_protected("local"), "the host's respawn grants protection")
+	_net.match_controller = mc
+	var killed := _net._apply_damage_authoritative(1, 200.0, false, 7)
+	assert_false(killed, "a spawn-protected host cannot be killed by the server")
+	assert_eq(float(_net.get_player_info(1)["health"]), 100.0, "a spawn-protected host takes no damage")
 
 func test_match_snapshot_rpc_forwards_to_signal() -> void:
 	assert_eq(_net.host_match("Host"), OK, "host first")
