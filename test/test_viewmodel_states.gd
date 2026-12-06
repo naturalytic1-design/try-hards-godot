@@ -177,6 +177,23 @@ func test_ads_spring_settles_at_large_step() -> void:
 	assert_almost_eq(_vm._ads_blend, 0.0, 0.02, "leaving ADS settles back at dt 0.05")
 
 
+# --- SubViewport owns its world: the viewmodel viewport must NOT
+# share the main World3D, or the main scene (walls, floor) renders
+# into the viewmodel texture and occludes the gun (regression:
+# the probe's no-clip wall hid the receiver/mag/grip entirely).
+func test_subviewport_owns_its_world() -> void:
+	var vm := TryHardsViewmodel.new()
+	vm.render_mode = TryHardsViewmodel.RenderMode.SUBVIEWPORT
+	_camera.add_child(vm)
+	vm.setup(null, null, FeelPreset.new(), _camera)
+	assert_not_null(vm._viewport, "subviewport exists in SUBVIEWPORT mode")
+	assert_true(vm._viewport.own_world_3d,
+		"viewmodel viewport must own its world (no shared-world occlusion)")
+	assert_not_null(vm._viewport.find_child("ViewmodelKey", true, false),
+		"viewport world has its own key light")
+	vm.queue_free()
+
+
 # --- Arms held off by default: the full-body rig's head sits
 # in-frame (see viewmodel.gd arms_enabled note) until the IK rework.
 # The arms node still exists and is testable; it just does not render.

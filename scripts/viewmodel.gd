@@ -1002,6 +1002,16 @@ func _build_subviewport() -> void:
 	_viewport = SubViewport.new()
 	_viewport.name = "ViewmodelViewport"
 	_viewport.transparent_bg = true
+	# OWN WORLD (2026-12-06, probe frame-check): a SubViewport shares
+	# the parent viewport's World3D by default, so it renders the
+	# WHOLE main scene into the viewmodel texture — the probe's
+	# no-clip wall (and floor/sky) ended up IN the texture and the
+	# wall occluded the gun's middle (receiver / mag / grip never
+	# rendered; only the muzzle and the stock, which sit outside the
+	# wall's screen area, showed). With own_world_3d the viewport
+	# renders ONLY its own subtree (the gun), so the gun composites
+	# cleanly over the main view and can never clip a wall.
+	_viewport.own_world_3d = true
 	_viewport.handle_input_locally = false
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var vp_size := Vector2i(1152, 648)
@@ -1011,9 +1021,27 @@ func _build_subviewport() -> void:
 			vp_size = Vector2i(rect_size)
 	_viewport.size = vp_size
 	add_child(_viewport)
+	# The viewport's own world needs its own light: a sky-coloured
+	# ambient (so the gun never goes black) plus a fixed key light
+	# that rides with the camera, so the viewmodel is lit identically
+	# whatever level it is in. Background stays clear (transparent).
+	var wenv := WorldEnvironment.new()
+	var wenv_e := Environment.new()
+	wenv_e.background_mode = Environment.BG_CLEAR_COLOR
+	wenv_e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	wenv_e.ambient_light_color = Color(0.55, 0.58, 0.62)
+	wenv_e.ambient_light_energy = 1.0
+	wenv.environment = wenv_e
+	_viewport.add_child(wenv)
 	_vp_root = Node3D.new()
 	_vp_root.name = "Root"
 	_viewport.add_child(_vp_root)
+	var key := DirectionalLight3D.new()
+	key.name = "ViewmodelKey"
+	key.rotation = Vector3(-0.9, 0.4, 0.0)
+	key.shadow_enabled = false
+	key.light_energy = 1.0
+	_vp_root.add_child(key)
 	_vp_camera = Camera3D.new()
 	_vp_camera.name = "ViewmodelCamera"
 	_vp_camera.current = true
