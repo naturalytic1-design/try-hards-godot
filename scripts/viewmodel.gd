@@ -267,7 +267,26 @@ var _idle_t := 0.0
 var _smoke_pool: Array = []
 var _smoke_next := 0
 ## Cinevva rig arms (TryHardsViewmodelArms), child of _gun_root.
+## HELD OFF by default (arms_enabled = false): the full-body rig's
+## aim pose puts its HEAD 0.33 m ahead of the camera at the frame's
+## bottom edge (diagnosed 2026-12-06, out/qa_vm_diag.gd + probe
+## frame-check: the head fills the lower-right corner and occludes
+## the gun; in ADS it is 0.10 m from the camera and fills the frame).
+## The aim clip's hands sit only 0.27-0.40 m ahead of the head, so no
+## rigid offset can put the head behind the camera AND the hands on
+## the gun — the correct fix is two-bone IK arms (hands pinned to the
+## grip/foregrip, head at/behind the camera), which is also the right
+## moment to switch the arms to the UAL rig. Until then the viewmodel
+## ships gun-only; the arms system stays built, tested, and togglable
+## via set_arms_enabled(true) for the IK rework.
 var _arms: TryHardsViewmodelArms
+var arms_enabled := false
+
+
+func set_arms_enabled(enabled: bool) -> void:
+	arms_enabled = enabled
+	if _arms != null:
+		_arms.visible = enabled
 
 
 func _ready() -> void:
@@ -283,6 +302,9 @@ func _build_arms() -> void:
 		return
 	_arms = TryHardsViewmodelArms.new()
 	_arms.name = "Arms"
+	# Held off by default (see the arms_enabled note above): the rig's
+	# head sits in-frame until the IK arms rework lands.
+	_arms.visible = arms_enabled
 	_gun_root.add_child(_arms)
 
 

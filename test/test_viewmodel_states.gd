@@ -177,6 +177,19 @@ func test_ads_spring_settles_at_large_step() -> void:
 	assert_almost_eq(_vm._ads_blend, 0.0, 0.02, "leaving ADS settles back at dt 0.05")
 
 
+# --- Arms held off by default: the full-body rig's head sits
+# in-frame (see viewmodel.gd arms_enabled note) until the IK rework.
+# The arms node still exists and is testable; it just does not render.
+func test_arms_hidden_by_default() -> void:
+	assert_false(_vm.arms_enabled, "arms ship hidden until the IK rework")
+	assert_not_null(_vm._arms, "arms node still built (testable)")
+	assert_false(_vm._arms.visible, "arms node invisible by default")
+	_vm.set_arms_enabled(true)
+	assert_true(_vm._arms.visible, "set_arms_enabled(true) shows the arms")
+	_vm.set_arms_enabled(false)
+	assert_false(_vm._arms.visible, "set_arms_enabled(false) hides them again")
+
+
 # --- Tac-raise: tac sprint springs the gun to its raised carry ---
 
 func test_tac_raise_springs_gun_up() -> void:
