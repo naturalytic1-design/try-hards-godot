@@ -1,0 +1,1489 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://.gut-batch-b/test_anim.gd
+[0m* test_blendspace_has_fast_points_to_tac_sprint
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_blendspace_has_fast_points_to_tac_sprint (res://.gut-batch-b/test_anim.gd:47)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [5] test_scripts (res://addons/gut/gut.gd:1047)
+         [6] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [7] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [8] main (res://addons/gut/cli/gut_cli.gd:297)
+         [9] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_blendspace_has_fast_points_to_tac_sprint (res://.gut-batch-b/test_anim.gd:47)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [6] test_scripts (res://addons/gut/gut.gd:1047)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_blendspace_has_fast_points_to_tac_sprint (res://.gut-batch-b/test_anim.gd:47)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [6] test_scripts (res://addons/gut/gut.gd:1047)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+* test_blend_position_follows_real_speed
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_blend_position_follows_real_speed (res://.gut-batch-b/test_anim.gd:70)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_blend_position_follows_real_speed (res://.gut-batch-b/test_anim.gd:70)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_blend_position_follows_real_speed (res://.gut-batch-b/test_anim.gd:70)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_step_rate_near_one_at_game_speeds
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_step_rate_near_one_at_game_speeds (res://.gut-batch-b/test_anim.gd:84)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_step_rate_near_one_at_game_speeds (res://.gut-batch-b/test_anim.gd:84)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_step_rate_near_one_at_game_speeds (res://.gut-batch-b/test_anim.gd:84)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[ANIM] UAL sprint rate at tac 7.0 is 2.33x — above the old 1.6 blur cap (Stage 3 PvP check)
+* test_crouch_branch_is_distinct_and_low
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_crouch_branch_is_distinct_and_low (res://.gut-batch-b/test_anim.gd:96)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_crouch_branch_is_distinct_and_low (res://.gut-batch-b/test_anim.gd:96)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_crouch_branch_is_distinct_and_low (res://.gut-batch-b/test_anim.gd:96)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_prone_branch_is_flat_not_crouch
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_prone_branch_is_flat_not_crouch (res://.gut-batch-b/test_anim.gd:114)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_prone_branch_is_flat_not_crouch (res://.gut-batch-b/test_anim.gd:114)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_prone_branch_is_flat_not_crouch (res://.gut-batch-b/test_anim.gd:114)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_jump_holds_weapon_not_jumping_jack
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_jump_holds_weapon_not_jumping_jack (res://.gut-batch-b/test_anim.gd:147)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_jump_holds_weapon_not_jumping_jack (res://.gut-batch-b/test_anim.gd:147)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_jump_holds_weapon_not_jumping_jack (res://.gut-batch-b/test_anim.gd:147)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_death_falls_and_holds
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_death_falls_and_holds (res://.gut-batch-b/test_anim.gd:171)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_death_falls_and_holds (res://.gut-batch-b/test_anim.gd:171)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_death_falls_and_holds (res://.gut-batch-b/test_anim.gd:171)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_drive_remote_jump_slide_dive_fire
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_drive_remote_jump_slide_dive_fire (res://.gut-batch-b/test_anim.gd:210)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_drive_remote_jump_slide_dive_fire (res://.gut-batch-b/test_anim.gd:210)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_drive_remote_jump_slide_dive_fire (res://.gut-batch-b/test_anim.gd:210)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_drive_bot_uses_remote_path
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [2] test_drive_bot_uses_remote_path (res://.gut-batch-b/test_anim.gd:229)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_drive_bot_uses_remote_path (res://.gut-batch-b/test_anim.gd:229)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_anim.gd:23)
+         [3] test_drive_bot_uses_remote_path (res://.gut-batch-b/test_anim.gd:229)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[1m9/9 passed.
+[0m[4m
+
+res://.gut-batch-b/test_blend_engine.gd
+[0m* test_blend_idle_to_walk_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_idle_to_walk_no_pop (res://.gut-batch-b/test_blend_engine.gd:279)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_idle_to_walk_no_pop (res://.gut-batch-b/test_blend_engine.gd:279)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_idle_to_walk_no_pop (res://.gut-batch-b/test_blend_engine.gd:279)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] idle->walk                   worst=thigh_r(pos) max_delta=0.071 pop_ratio=1.43 CLEAN
+* test_blend_walk_to_sprint_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_walk_to_sprint_no_pop (res://.gut-batch-b/test_blend_engine.gd:285)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_walk_to_sprint_no_pop (res://.gut-batch-b/test_blend_engine.gd:285)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_walk_to_sprint_no_pop (res://.gut-batch-b/test_blend_engine.gd:285)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] walk->sprint                 worst=thigh_r(rot) max_delta=38.662 pop_ratio=1.24 CLEAN
+* test_blend_sprint_to_tac_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_sprint_to_tac_no_pop (res://.gut-batch-b/test_blend_engine.gd:291)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_sprint_to_tac_no_pop (res://.gut-batch-b/test_blend_engine.gd:291)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_sprint_to_tac_no_pop (res://.gut-batch-b/test_blend_engine.gd:291)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] sprint->tac                  worst=thigh_r(rot) max_delta=49.263 pop_ratio=1.87 CLEAN
+* test_blend_tac_to_walk_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_tac_to_walk_no_pop (res://.gut-batch-b/test_blend_engine.gd:301)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_tac_to_walk_no_pop (res://.gut-batch-b/test_blend_engine.gd:301)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_tac_to_walk_no_pop (res://.gut-batch-b/test_blend_engine.gd:301)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] tac->walk                    worst=thigh_r(rot) max_delta=43.212 pop_ratio=1.58 CLEAN
+* test_blend_run_to_stop_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_run_to_stop_no_pop (res://.gut-batch-b/test_blend_engine.gd:307)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_stop_no_pop (res://.gut-batch-b/test_blend_engine.gd:307)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_stop_no_pop (res://.gut-batch-b/test_blend_engine.gd:307)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] sprint->idle                 worst=thigh_l(rot) max_delta=26.071 pop_ratio=1.90 CLEAN
+* test_blend_run_to_crouch_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_run_to_crouch_no_pop (res://.gut-batch-b/test_blend_engine.gd:315)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_crouch_no_pop (res://.gut-batch-b/test_blend_engine.gd:315)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_crouch_no_pop (res://.gut-batch-b/test_blend_engine.gd:315)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] run->crouch                  worst=upperarm_r(rot) max_delta=29.118 pop_ratio=2.12 CLEAN
+* test_blend_crouch_to_run_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_crouch_to_run_no_pop (res://.gut-batch-b/test_blend_engine.gd:322)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_crouch_to_run_no_pop (res://.gut-batch-b/test_blend_engine.gd:322)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_crouch_to_run_no_pop (res://.gut-batch-b/test_blend_engine.gd:322)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] crouch->run                  worst=thigh_l(rot) max_delta=42.705 pop_ratio=1.53 CLEAN
+* test_blend_crouch_to_prone_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_crouch_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:328)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_crouch_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:328)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_crouch_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:328)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] crouch->prone                worst=thigh_l(rot) max_delta=14.425 pop_ratio=1.33 CLEAN
+* test_blend_drop_shot_stand_to_prone_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_drop_shot_stand_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:335)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_drop_shot_stand_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:335)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_drop_shot_stand_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:335)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] drop-shot stand->prone       worst=spine_02(pos) max_delta=0.185 pop_ratio=1.08 CLEAN
+* test_blend_run_to_slide_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_run_to_slide_no_pop (res://.gut-batch-b/test_blend_engine.gd:343)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_slide_no_pop (res://.gut-batch-b/test_blend_engine.gd:343)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_slide_no_pop (res://.gut-batch-b/test_blend_engine.gd:343)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] run->slide                   worst=thigh_l(rot) max_delta=49.387 pop_ratio=2.14 CLEAN
+* test_blend_slide_cancel_to_sprint_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_slide_cancel_to_sprint_no_pop (res://.gut-batch-b/test_blend_engine.gd:352)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_slide_cancel_to_sprint_no_pop (res://.gut-batch-b/test_blend_engine.gd:352)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_slide_cancel_to_sprint_no_pop (res://.gut-batch-b/test_blend_engine.gd:352)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] slide-cancel->sprint         worst=pelvis(rot) max_delta=6.518 pop_ratio=1.06 CLEAN
+* test_blend_slide_to_crouch_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_slide_to_crouch_no_pop (res://.gut-batch-b/test_blend_engine.gd:365)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_slide_to_crouch_no_pop (res://.gut-batch-b/test_blend_engine.gd:365)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_slide_to_crouch_no_pop (res://.gut-batch-b/test_blend_engine.gd:365)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] slide->crouch                worst=thigh_r(rot) max_delta=20.522 pop_ratio=1.14 CLEAN
+* test_blend_run_to_jump_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_run_to_jump_no_pop (res://.gut-batch-b/test_blend_engine.gd:371)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_jump_no_pop (res://.gut-batch-b/test_blend_engine.gd:371)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_jump_no_pop (res://.gut-batch-b/test_blend_engine.gd:371)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] run->jump                    worst=spine_02(pos) max_delta=0.063 pop_ratio=1.53 CLEAN
+* test_blend_jump_landing_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_jump_landing_no_pop (res://.gut-batch-b/test_blend_engine.gd:377)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_jump_landing_no_pop (res://.gut-batch-b/test_blend_engine.gd:377)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_jump_landing_no_pop (res://.gut-batch-b/test_blend_engine.gd:377)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] jump->land(run)              worst=thigh_r(rot) max_delta=45.013 pop_ratio=1.60 CLEAN
+* test_blend_run_to_dive_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_run_to_dive_no_pop (res://.gut-batch-b/test_blend_engine.gd:385)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_dive_no_pop (res://.gut-batch-b/test_blend_engine.gd:385)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_dive_no_pop (res://.gut-batch-b/test_blend_engine.gd:385)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] run->dive                    worst=thigh_l(rot) max_delta=38.464 pop_ratio=1.74 CLEAN
+* test_blend_dive_to_prone_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_dive_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:391)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_dive_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:391)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_dive_to_prone_no_pop (res://.gut-batch-b/test_blend_engine.gd:391)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] dive->prone                  worst=upperarm_l(pos) max_delta=0.263 pop_ratio=1.23 CLEAN
+* test_blend_mantle_climb_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_mantle_climb_no_pop (res://.gut-batch-b/test_blend_engine.gd:399)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_mantle_climb_no_pop (res://.gut-batch-b/test_blend_engine.gd:399)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_mantle_climb_no_pop (res://.gut-batch-b/test_blend_engine.gd:399)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] mantle climb                 worst=spine_02(rot) max_delta=12.553 pop_ratio=1.16 CLEAN
+[BLEND] mantle world Y rise 0.04 -> 1.30 max_dip=0.000
+[BLEND] mantle clip length=0.67 climb duration=0.65 (only the first ~17% of the clip plays)
+* test_blend_mantle_fadeout_on_exit_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_mantle_fadeout_on_exit_no_pop (res://.gut-batch-b/test_blend_engine.gd:446)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_mantle_fadeout_on_exit_no_pop (res://.gut-batch-b/test_blend_engine.gd:446)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_mantle_fadeout_on_exit_no_pop (res://.gut-batch-b/test_blend_engine.gd:446)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] mantle FADE_OUT hips [0.96955877542496, 0.97408139705658, 0.96520900726318, 0.95644325017929, 0.95128762722015, 0.94546014070511, 0.94103389978409, 0.93534350395203, 0.92891722917557, 0.92101526260376, 0.91124999523163, 0.90024775266647, 0.88802528381348, 0.87458074092865, 0.8744215965271, 0.87426376342773, 0.87410587072372, 0.87394803762436, 0.87379014492035, 0.87362599372864, 0.87346178293228] max_step=0.013
+* test_blend_run_to_death_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_run_to_death_no_pop (res://.gut-batch-b/test_blend_engine.gd:470)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_death_no_pop (res://.gut-batch-b/test_blend_engine.gd:470)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_run_to_death_no_pop (res://.gut-batch-b/test_blend_engine.gd:470)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] run->dead                    worst=thigh_r(rot) max_delta=14.195 pop_ratio=1.61 CLEAN
+* test_blend_respawn_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_respawn_no_pop (res://.gut-batch-b/test_blend_engine.gd:476)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_respawn_no_pop (res://.gut-batch-b/test_blend_engine.gd:476)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_respawn_no_pop (res://.gut-batch-b/test_blend_engine.gd:476)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] dead->respawn                worst=spine_02(pos) max_delta=0.015 pop_ratio=1.05 CLEAN
+* test_blend_respawn_xfade_is_quarter_second
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_respawn_xfade_is_quarter_second (res://.gut-batch-b/test_blend_engine.gd:485)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_respawn_xfade_is_quarter_second (res://.gut-batch-b/test_blend_engine.gd:485)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_respawn_xfade_is_quarter_second (res://.gut-batch-b/test_blend_engine.gd:485)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_blend_hip_to_ads_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_hip_to_ads_no_pop (res://.gut-batch-b/test_blend_engine.gd:508)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_hip_to_ads_no_pop (res://.gut-batch-b/test_blend_engine.gd:508)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_hip_to_ads_no_pop (res://.gut-batch-b/test_blend_engine.gd:508)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] ADS skipped gracefully on UAL (no weapon library)
+* test_blend_slide_cancel_into_ads_no_pop
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_slide_cancel_into_ads_no_pop (res://.gut-batch-b/test_blend_engine.gd:542)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_slide_cancel_into_ads_no_pop (res://.gut-batch-b/test_blend_engine.gd:542)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_slide_cancel_into_ads_no_pop (res://.gut-batch-b/test_blend_engine.gd:542)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] slide-cancel+ADS             worst=pelvis(rot) max_delta=6.518 pop_ratio=1.06 CLEAN
+* test_layer_fire_keeps_legs_running
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_layer_fire_keeps_legs_running (res://.gut-batch-b/test_blend_engine.gd:552)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_layer_fire_keeps_legs_running (res://.gut-batch-b/test_blend_engine.gd:552)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_layer_fire_keeps_legs_running (res://.gut-batch-b/test_blend_engine.gd:552)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] fire-over-run thigh_l leg range baseline=37.25 firing=70.01
+[BLEND] fire-over-run thigh_r leg range baseline=66.39 firing=61.63
+* test_layer_fire_moves_upper_body_not_legs
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_layer_fire_moves_upper_body_not_legs (res://.gut-batch-b/test_blend_engine.gd:575)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_layer_fire_moves_upper_body_not_legs (res://.gut-batch-b/test_blend_engine.gd:575)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_layer_fire_moves_upper_body_not_legs (res://.gut-batch-b/test_blend_engine.gd:575)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] FireShot filter bones=53 spine_02_filtered=true leg_filtered=false
+[BLEND] hips while firing: before=0.88 range=[0.81, 0.93]
+* test_layer_reload_keeps_legs_running
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_layer_reload_keeps_legs_running (res://.gut-batch-b/test_blend_engine.gd:613)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_layer_reload_keeps_legs_running (res://.gut-batch-b/test_blend_engine.gd:613)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_layer_reload_keeps_legs_running (res://.gut-batch-b/test_blend_engine.gd:613)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] reload-over-run thigh_l leg range baseline=37.25 reloading=70.01
+[BLEND] reload-over-run thigh_r leg range baseline=66.39 reloading=61.63
+* test_additive_banking_lean_does_not_break_legs
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_additive_banking_lean_does_not_break_legs (res://.gut-batch-b/test_blend_engine.gd:640)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_banking_lean_does_not_break_legs (res://.gut-batch-b/test_blend_engine.gd:640)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_banking_lean_does_not_break_legs (res://.gut-batch-b/test_blend_engine.gd:640)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] banking lean roll -> -0.220 rad (cap 0.22)
+* test_additive_twist_driver_follows_arms
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_additive_twist_driver_follows_arms (res://.gut-batch-b/test_blend_engine.gd:665)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_twist_driver_follows_arms (res://.gut-batch-b/test_blend_engine.gd:665)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_twist_driver_follows_arms (res://.gut-batch-b/test_blend_engine.gd:665)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] twist driver silent no-op on UAL (no twist bones)
+* test_additive_driver_exists_and_kicks_recoil
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_additive_driver_exists_and_kicks_recoil (res://.gut-batch-b/test_blend_engine.gd:683)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_driver_exists_and_kicks_recoil (res://.gut-batch-b/test_blend_engine.gd:683)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_driver_exists_and_kicks_recoil (res://.gut-batch-b/test_blend_engine.gd:683)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] recoil kick applied spine pitch 6.88 deg (engine max 6.88)
+* test_additive_sway_follows_turn_rate
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_additive_sway_follows_turn_rate (res://.gut-batch-b/test_blend_engine.gd:709)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_sway_follows_turn_rate (res://.gut-batch-b/test_blend_engine.gd:709)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_additive_sway_follows_turn_rate (res://.gut-batch-b/test_blend_engine.gd:709)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] sway after sustained turn: -0.100 rad (max 0.10)
+* test_blendspace2d_shape_and_points
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blendspace2d_shape_and_points (res://.gut-batch-b/test_blend_engine.gd:726)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blendspace2d_shape_and_points (res://.gut-batch-b/test_blend_engine.gd:726)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blendspace2d_shape_and_points (res://.gut-batch-b/test_blend_engine.gd:726)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] 2D points forward_y=[-0.9200000166893, 0.0, 0.9200000166893, 2.49000000953674, 3.00999999046326] strafe_x=[-1.38999998569489, 1.38999998569489]
+* test_blend_strafe_uses_strafe_axis
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_strafe_uses_strafe_axis (res://.gut-batch-b/test_blend_engine.gd:766)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_strafe_uses_strafe_axis (res://.gut-batch-b/test_blend_engine.gd:766)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_strafe_uses_strafe_axis (res://.gut-batch-b/test_blend_engine.gd:766)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] strafe-right blend vector (4.0, 0.0) (target (4, 0))
+* test_blend_diagonal_uses_both_axes
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_diagonal_uses_both_axes (res://.gut-batch-b/test_blend_engine.gd:777)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_diagonal_uses_both_axes (res://.gut-batch-b/test_blend_engine.gd:777)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_diagonal_uses_both_axes (res://.gut-batch-b/test_blend_engine.gd:777)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] diagonal blend vector (2.998132, 2.998132) (target (3, 3))
+* test_blend_backward_uses_backward_point
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_blend_backward_uses_backward_point (res://.gut-batch-b/test_blend_engine.gd:790)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_backward_uses_backward_point (res://.gut-batch-b/test_blend_engine.gd:790)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_blend_backward_uses_backward_point (res://.gut-batch-b/test_blend_engine.gd:790)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] backward blend vector (0.0, -1.2) (target (0, -1.2))
+* test_damping_speed_step_spreads_over_frames
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_damping_speed_step_spreads_over_frames (res://.gut-batch-b/test_blend_engine.gd:806)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_damping_speed_step_spreads_over_frames (res://.gut-batch-b/test_blend_engine.gd:806)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_damping_speed_step_spreads_over_frames (res://.gut-batch-b/test_blend_engine.gd:806)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] damping 0->7: after 1 frame 0.20, after 2 frames 0.40 (undamped would be 7.0 at once)
+* test_damping_step_rate_stays_bounded_on_a_step
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_damping_step_rate_stays_bounded_on_a_step (res://.gut-batch-b/test_blend_engine.gd:825)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_damping_step_rate_stays_bounded_on_a_step (res://.gut-batch-b/test_blend_engine.gd:825)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_damping_step_rate_stays_bounded_on_a_step (res://.gut-batch-b/test_blend_engine.gd:825)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] worst step rate during a 0->7 step: 3.00 (cap 3.00)
+* test_fadeout_slide_exit_rises_gradually
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_fadeout_slide_exit_rises_gradually (res://.gut-batch-b/test_blend_engine.gd:845)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_fadeout_slide_exit_rises_gradually (res://.gut-batch-b/test_blend_engine.gd:845)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_fadeout_slide_exit_rises_gradually (res://.gut-batch-b/test_blend_engine.gd:845)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] slide FADE_OUT exit max one-frame hips step 0.068 (ABORT was 0.86)
+* test_slide_oneshot_path_blend_times
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_slide_oneshot_path_blend_times (res://.gut-batch-b/test_blend_engine.gd:871)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_slide_oneshot_path_blend_times (res://.gut-batch-b/test_blend_engine.gd:871)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_slide_oneshot_path_blend_times (res://.gut-batch-b/test_blend_engine.gd:871)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] SlideShot fadein=0.08 fadeout=0.25 (engine table: 0.08 / 0.25)
+[BLEND] current slide clip length=2.00 s, slide state lasts 1.20 s
+* test_locomotion_clips_loop_but_oneshots_do_not
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_locomotion_clips_loop_but_oneshots_do_not (res://.gut-batch-b/test_blend_engine.gd:890)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_locomotion_clips_loop_but_oneshots_do_not (res://.gut-batch-b/test_blend_engine.gd:890)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_locomotion_clips_loop_but_oneshots_do_not (res://.gut-batch-b/test_blend_engine.gd:890)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_legs_keep_moving_past_one_clip_cycle
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [2] test_legs_keep_moving_past_one_clip_cycle (res://.gut-batch-b/test_blend_engine.gd:914)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_legs_keep_moving_past_one_clip_cycle (res://.gut-batch-b/test_blend_engine.gd:914)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] _make_anim (res://.gut-batch-b/test_blend_engine.gd:82)
+         [3] test_legs_keep_moving_past_one_clip_cycle (res://.gut-batch-b/test_blend_engine.gd:914)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[BLEND] leg range over frames 60-90 of running: 68.34 deg (diag11 froze at 0.00)
+[1m40/40 passed.
+[0m[4m
+
+res://.gut-batch-b/test_logic.gd
+[0m* test_fire_lowers_ammo_by_exactly_one
+* test_fire_with_no_ammo_does_not_go_negative
+* test_reload_refills_mag
+* test_bot_hit_lowers_health_by_weapon_damage
+* test_bot_health_never_negative
+* test_dead_bot_stops_moving
+* test_player_health_never_negative
+* test_player_stays_in_arena_bounds
+* test_match_timer_never_below_zero
+WARNING: [TryHards] HITCH 400.0 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:692)
+         [1] test_match_timer_never_below_zero (res://.gut-batch-b/test_logic.gd:159)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_movement_walk_speed
+* test_movement_sprint_speed
+* test_movement_tac_sprint_speed
+* test_menu_play_reaches_arena_in_one_tap
+* test_grenade_fuse_explodes_once
+* test_kill_increments_score
+* test_bot_without_target_never_shoots_player
+* test_bot_with_target_damages_player
+* test_settings_save_load_round_trip
+* test_progress_save_load_and_best
+* test_match_end_shows_results_and_records_best
+* test_damage_flash_and_kill_pop
+* test_combat_stats_and_results_row
+* test_match_initial_state_in_range
+* test_home_screen_has_five_buttons
+* test_can_fire_refuses_empty_mag
+* test_left_half_touch_routes_to_stick
+* test_swap_keeps_each_weapons_mag
+* test_glock_fires_only_on_press_edge
+* test_grenade_kill_counts
+* test_pause_resume_quit
+* test_nades_button_shows_count_and_dims_when_spent
+* test_weapon_label_names_the_weapon
+* test_ammo_label_shows_mag_count_only
+* test_mantle_clip_resolves_from_extra_library
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:350)
+         [1] test_mantle_clip_resolves_from_extra_library (res://.gut-batch-b/test_logic.gd:610)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1117)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] test_mantle_clip_resolves_from_extra_library (res://.gut-batch-b/test_logic.gd:610)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1267)
+         [1] setup (res://scripts/character_animation.gd:390)
+         [2] test_mantle_clip_resolves_from_extra_library (res://.gut-batch-b/test_logic.gd:610)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_dummy_hit_shows_hitmarker_no_damage_no_score
+* test_bots_hold_until_player_advances
+* test_player_walks_past_ramp_foot_to_keep
+[1m37/37 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               3
+Tests                86
+Passing Tests        86
+Asserts             419
+Time              123.846s
+
+
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to res://out/b11-e-junit-batch-b.xml
