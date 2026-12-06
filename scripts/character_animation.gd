@@ -198,13 +198,13 @@ var _prof_spine_bone := "Spine1"
 # composed on the reclined slide torso, points the muzzle up-back
 # (0.04, 0.92, -0.40); a prop rotation cannot fix it without
 # misaligning the grip (measured 2026-12-06, probe_prop_calc.gd:
-# levelling needs a ~114 deg rotation in the hand). The muzzle-up
-# read is a known slide limitation (see the slide-fix header): the
-# fix is a hand-keyed arm re-pose for the slide, a follow-up, not a
-# prop rotation. A 0.5 rad pitch was tried and reverted — it only
-# moved the muzzle sideways (-0.43, 0.78, -0.46) and perturbed the
-# run rifle. Cinevva: untuned (ZERO) — the retiring rig's prop was
-# never visually tuned.
+# levelling needs a ~114 deg rotation in the hand). The muzzle is
+# levelled by the hand-keyed wrist fix instead (Stream G,
+# apply_muzzle_fix — per-key hand rotations, prop stays ZERO). A 0.5
+# rad pitch was tried and reverted — it only moved the muzzle
+# sideways (-0.43, 0.78, -0.46) and perturbed the run rifle.
+# Cinevva: untuned (ZERO) — the retiring rig's prop was never
+# visually tuned.
 var _prof_prop_rotation := Vector3.ZERO
 # Third-person rifle prop (BUILD 11, Stream C): the CC0 Quaternius
 # rifle on the profile's prop bone, so the slide reads with a weapon
@@ -374,6 +374,10 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	# jump chain — must exist before _build_tree() wires the Jump
 	# OneShot to the fixed clip.
 	_build_jump_fix_clips()
+	# Aim/fire fix (BUILD 11, Stream G): muzzle-fixed copies of the
+	# pistol aim + shoot clips — must exist before _build_tree() wires
+	# the Fire OneShot to its fallback.
+	_build_aim_fix_clips()
 	_build_rifle_prop()
 	# Twist driver runs after the animation, every frame.
 	twist_driver = TwistDriver.new()
@@ -521,16 +525,13 @@ func _upper_body_filters() -> PackedStringArray:
 ## Fallbacks: if no grip source is found the arm fix is skipped
 ## (the authored clips are used as-is) and setup still succeeds —
 ## the slide stays weaponless rather than breaking the rig.
-## KNOWN LIMITATION (measured 2026-12-06, probe_prop_calc.gd): the
-## pistol-aim grip is authored for an upright torso, so on the
-## reclined slide torso the rifle's muzzle points UP-BACK
-## (0.04, 0.92, -0.40) instead of forward — the gun is up and in
-## hand, but not aimed in the direction of travel. A prop rotation
-## cannot fix it (levelling needs ~114 deg in the hand, which
-## misaligns the grip; Pistol_Idle is the same aim pose, not a
-## low-ready). The fix is a hand-keyed arm re-pose for the slide
-## (pitch the upperarm forward relative to the torso) — a follow-up
-## for the next pass, not this one.
+## MUZZLE (fixed 2026-12-06, Stream G): the pistol-aim grip pointed
+## the rifle's muzzle UP-BACK (0.04, 0.92, -0.40), 113.5 deg off
+## forward — a prop rotation cannot fix it (levelling needs ~114 deg
+## in the hand, which misaligns the grip). The slidefix copies now get
+## the wrist-only per-key muzzle fix (apply_muzzle_fix): muzzle 0 deg
+## at the sample time, 0-11 deg across the hold (measured,
+## probe_muzzle_sweep.gd), hand position untouched.
 func _rotation_track(anim: Animation, bone: String) -> int:
 	for t in range(anim.get_track_count()):
 		if anim.track_get_type(t) != Animation.TYPE_ROTATION_3D:
@@ -544,6 +545,165 @@ func _find_grip_clip() -> Animation:
 		if anim_library_has(String(candidate)):
 			return anim_player.get_animation(String(candidate))
 	return null
+
+## --- Muzzle-direction fix (BUILD 11, Stream G) ---
+## The pistol-aim grip (the slide/jump grip source) points the rifle
+## prop's muzzle UP, not forward — measured 2026-12-06 by direct track
+## sampling (out/probe_muzzle_g.gd): slide hold (0.04, 0.92, -0.40),
+## 113.5 deg off forward; aim 100.5 deg; fire 109.6 deg; jump 85.7 deg.
+## In every grip pose the muzzle sits ~96 deg from the forearm: the
+## grip is authored for a pistol whose barrel aligns with a different
+## hand axis than the rifle prop's +Z (the prop is NOT rotated — a prop
+## rotation would misalign the grip, Stream C's 114-deg measurement).
+## The fix is wrist-only: per-key rotations of hand_r (and hand_l on
+## two-handed holds) that arc the muzzle onto the character's forward
+## (+Z in skeleton space). Sweep (out/probe_muzzle_sweep.gd): hand-only
+## lands the muzzle at 0.0 deg at the sample time and 0-11 deg across
+## each clip, with ZERO hand displacement and the hand ending aligned
+## with the forearm (aim 8.6 deg — a natural rifle grip). Distributing
+## the rotation across shoulder/elbow was measured and REJECTED: it
+## swings the hand up to 0.56 m off the authored stance and cocks the
+## wrist 36-79 deg. The deltas are PER KEY (not one constant): the
+## slide's torso reclines through Start/Exit, so one constant delta
+## leaves the start 59 deg off at t=0.2; per-key deltas track it.
+## The left hand gets the RIGHT hand's rotation, so it keeps its grip
+## on the weapon (both hands rotate with the rifle, positions unchanged).
+## UAL arm-chain bone names, for the grip-pose statics (the reel driver
+## builds its fixed clips from the same API).
+const UAL_ARM_BONES_R := ["clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"]
+const UAL_ARM_BONES_L := ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l"]
+
+static func _rotation_track_static(anim: Animation, bone: String) -> int:
+	for t in range(anim.get_track_count()):
+		if anim.track_get_type(t) != Animation.TYPE_ROTATION_3D:
+			continue
+		if str(anim.track_get_path(t)).ends_with(":" + bone):
+			return t
+	return -1
+
+static func _in_subtree_static(skel: Skeleton3D, idx: int, ancestor_name: String) -> bool:
+	var ancestor := skel.find_bone(ancestor_name)
+	var p := idx
+	while p != -1:
+		if p == ancestor:
+			return true
+		p = skel.get_bone_parent(p)
+	return false
+
+static func _bone_local_static(anim: Animation, skel: Skeleton3D, idx: int, t: float) -> Transform3D:
+	var rest: Transform3D = skel.get_bone_rest(idx)
+	var pos: Vector3 = rest.origin
+	var rot: Quaternion = rest.basis.get_rotation_quaternion()
+	var scl: Vector3 = rest.basis.get_scale()
+	var bone_name: String = skel.get_bone_name(idx)
+	if anim != null:
+		for ti in range(anim.get_track_count()):
+			if not str(anim.track_get_path(ti)).ends_with(":" + bone_name):
+				continue
+			var type: int = anim.track_get_type(ti)
+			if type == Animation.TYPE_POSITION_3D:
+				pos = anim.position_track_interpolate(ti, t)
+			elif type == Animation.TYPE_ROTATION_3D:
+				rot = anim.rotation_track_interpolate(ti, t)
+			elif type == Animation.TYPE_SCALE_3D:
+				scl = anim.scale_track_interpolate(ti, t)
+	return Transform3D(Basis(rot).scaled(scl), pos)
+
+## Bone-global sampler (direct track sampling — the probe pattern, not
+## the live tree). Bones at-or-below `spine_bone` come from `anim`;
+## everything above it comes from `base_anim` when given (the
+## upper-body-OneShot composition: aim/fire play over idle legs), else
+## from `anim`. Missing tracks fall back to the rest pose.
+static func sample_bone_global(anim: Animation, base_anim: Animation, skel: Skeleton3D, bone: String, t: float, spine_bone: String = "spine_01") -> Transform3D:
+	var idx := skel.find_bone(bone)
+	if idx < 0:
+		return Transform3D()
+	var use: Animation = anim
+	if base_anim != null and not _in_subtree_static(skel, idx, spine_bone):
+		use = base_anim
+	var local := _bone_local_static(use, skel, idx, t)
+	var parent := skel.get_bone_parent(idx)
+	if parent < 0:
+		return local
+	return sample_bone_global(anim, base_anim, skel, skel.get_bone_name(parent), t, spine_bone) * local
+
+## Angle (deg) between the rifle muzzle (hand_r global basis * +Z, prop
+## rotation zero) and the character's forward (+Z in skeleton space).
+static func muzzle_angle_deg(anim: Animation, base_anim: Animation, skel: Skeleton3D, t: float, spine_bone: String = "spine_01") -> float:
+	var hg := sample_bone_global(anim, base_anim, skel, "hand_r", t, spine_bone)
+	var m: Vector3 = (hg.basis * Vector3(0, 0, 1)).normalized()
+	return rad_to_deg(m.angle_to(Vector3(0, 0, 1)))
+
+## First-key rotation quats of the grip source for the given bones.
+static func grip_pose_quats(player: AnimationPlayer, grip_name: String, bones: Array) -> Dictionary:
+	var out := {}
+	if player == null or not player.has_animation(grip_name):
+		return out
+	var grip: Animation = player.get_animation(grip_name)
+	for bone in bones:
+		var track := _rotation_track_static(grip, String(bone))
+		if track >= 0 and grip.track_get_key_count(track) > 0:
+			out[String(bone)] = grip.track_get_key_value(track, 0)
+	return out
+
+## Overwrite every key of the given bones' rotation tracks with the
+## supplied quats (the slidefix/jumpfix grip overwrite, extracted).
+static func overwrite_arm_tracks(anim: Animation, quats: Dictionary) -> void:
+	for bone in quats:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		for k in range(anim.track_get_key_count(track)):
+			anim.track_set_key_value(track, k, quats[bone])
+
+## Per-key wrist fix (see the header above): for every key time of the
+## hand tracks, arc the sampled muzzle onto `target` and pre-multiply
+## the hand key by d = P^-1 * Q * P (P = the lowerarm's global basis),
+## which rotates the hand by Q in skeleton space without moving it.
+## Two-handed: hand_l gets hand_r's Q at each key time (keeps its grip
+## on the weapon). Only the hand keys change — positions, fingers and
+## the rest of the chain are untouched.
+static func apply_muzzle_fix(anim: Animation, skel: Skeleton3D, two_handed: bool, base_anim: Animation = null, spine_bone: String = "spine_01", target: Vector3 = Vector3(0, 0, 1)) -> void:
+	var hands: Array = ["hand_r"]
+	if two_handed:
+		hands.append("hand_l")
+	# Pass 1: the right hand's correction Q at every key time of either
+	# hand track, sampled from the UNMODIFIED clip.
+	var key_times: Array = []
+	for bone in hands:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		for k in range(anim.track_get_key_count(track)):
+			var t: float = anim.track_get_key_time(track, k)
+			if not key_times.has(t):
+				key_times.append(t)
+	if key_times.is_empty():
+		return
+	var q_by_time := {}
+	for t in key_times:
+		var hg := sample_bone_global(anim, base_anim, skel, "hand_r", float(t), spine_bone)
+		var m: Vector3 = (hg.basis * Vector3(0, 0, 1)).normalized()
+		if m.angle_to(target) > deg_to_rad(0.5):
+			q_by_time[float(t)] = Quaternion(m, target)
+		else:
+			q_by_time[float(t)] = Quaternion.IDENTITY
+	# Pass 2: pre-multiply each hand key by its per-key delta.
+	for bone in hands:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		var parent_bone := "lowerarm_r" if String(bone) == "hand_r" else "lowerarm_l"
+		for k in range(anim.track_get_key_count(track)):
+			var t: float = anim.track_get_key_time(track, k)
+			var q: Quaternion = q_by_time.get(t, Quaternion.IDENTITY)
+			if q == Quaternion.IDENTITY:
+				continue
+			var pg := sample_bone_global(anim, base_anim, skel, parent_bone, t, spine_bone)
+			var p_basis := Basis(pg.basis.get_rotation_quaternion())
+			var d: Quaternion = (p_basis.inverse() * Basis(q) * p_basis).get_rotation_quaternion()
+			var old_q: Quaternion = anim.track_get_key_value(track, k)
+			anim.track_set_key_value(track, k, d * old_q)
 
 func _build_slide_fix_clips() -> void:
 	var grip: Animation = _find_grip_clip()
@@ -572,6 +732,10 @@ func _build_slide_fix_clips() -> void:
 				continue
 			for k in range(fixed.track_get_key_count(track)):
 				fixed.track_set_key_value(track, k, grip_quats[bone])
+		# Muzzle fix (Stream G): the grip pose points the rifle up on
+		# the reclined torso — wrist-only per-key deltas level it to
+		# forward, right hand only (the left arm plants on the floor).
+		apply_muzzle_fix(fixed, skeleton, false)
 		if src_name == _prof_slide_hold:
 			BlendEngine.make_looping(fixed)
 		lib.add_animation(String(spec[1]), fixed)
@@ -655,10 +819,12 @@ func _build_prone_clips() -> void:
 ## quaternions (the slidefix pattern): in the aim pose the hands are
 ## 0.10 m apart, both forward (z +0.36-0.40) at chest height — a
 ## two-handed weapon hold. The legs keep their authored tuck (knees-up).
-## The torso is upright in the jump (pelvis flat at 0.87 m), so the
-## grip — authored for an upright torso — points the rifle forward,
-## unlike the reclined slide where it points up-back. The copies live
-## in a runtime "jumpfix" library; the source clips are never modified.
+## The grip pose alone points the rifle up-forward ~65 deg in the air
+## (85.7 deg off forward, measured 2026-12-06) — the upright torso does
+## NOT save it — so the copies also get the wrist-only per-key muzzle
+## fix (apply_muzzle_fix, both hands): muzzle 0-5 deg across the loop.
+## The copies live in a runtime "jumpfix" library; the source clips
+## are never modified.
 ## Fallback: if no grip source is found the fix is skipped and the tree
 ## uses the authored Jump (wide arms) rather than breaking the rig.
 func _build_jump_fix_clips() -> void:
@@ -688,6 +854,10 @@ func _build_jump_fix_clips() -> void:
 				continue
 			for k in range(fixed.track_get_key_count(track)):
 				fixed.track_set_key_value(track, k, grip_quats[bone])
+		# Muzzle fix (Stream G): the grip pose points the rifle
+		# up-forward ~65 deg in the air — wrist-only per-key deltas
+		# level it to forward, both hands (two-handed hold).
+		apply_muzzle_fix(fixed, skeleton, true)
 		lib.add_animation(String(spec[1]), fixed)
 		built[src_name] = String(spec[1])
 	if built.is_empty():
@@ -695,6 +865,49 @@ func _build_jump_fix_clips() -> void:
 	anim_player.add_animation_library("jumpfix", lib)
 	if built.has("extra/Jump"):
 		_jump_clip = "jumpfix/" + String(built["extra/Jump"])
+
+## First existing name for a clip that may live in the rig's default
+## library (UAL1) or the merged "extra" library (UAL2): "Name" then
+## "extra/Name". Returns "" when neither exists.
+func _resolve_clip_name(clip_name: String) -> String:
+	if anim_library_has(clip_name):
+		return clip_name
+	var extra_name := "extra/" + clip_name
+	if anim_library_has(extra_name):
+		return extra_name
+	return ""
+
+## Aim/fire fix clips (BUILD 11, Stream G): fixed copies of the UAL
+## pistol aim + shoot clips — no grip overwrite (they ARE the aim
+## pose), just the wrist-only muzzle fix, two-handed, composed over
+## the idle legs the way the upper-body OneShot plays them. The game
+## tree wires FireFixed as its fire fallback (no weapon library on
+## UAL); AimFixed is not wired to a game aim state (no ADS branch on
+## UAL) — it exists for the reel and the muzzle tests, and for a future
+## aim state. Fallback: if the clips are missing the library is skipped
+## and the game keeps its no-fire-clip behaviour. The sources resolve
+## through _resolve_clip_name: the UAL1 rig carries them in its default
+## library, the UAL2 rig only in "extra".
+func _build_aim_fix_clips() -> void:
+	if _rig_profile != RigProfile.UAL:
+		return
+	var idle: Animation = null
+	if anim_library_has("extra/Idle"):
+		idle = anim_player.get_animation("extra/Idle")
+	var lib := AnimationLibrary.new()
+	var built := false
+	for spec in [["Pistol_Aim_Neutral", "AimFixed"], ["Pistol_Shoot", "FireFixed"]]:
+		var src_name: String = _resolve_clip_name(String(spec[0]))
+		if src_name == "":
+			continue
+		var fixed: Animation = (anim_player.get_animation(src_name) as Animation).duplicate()
+		apply_muzzle_fix(fixed, skeleton, true, idle)
+		if String(spec[1]) == "AimFixed":
+			BlendEngine.make_looping(fixed)
+		lib.add_animation(String(spec[1]), fixed)
+		built = true
+	if built:
+		anim_player.add_animation_library("aimfix", lib)
 
 ## Rifle prop on the profile's prop bone (BUILD 11, Stream C). The model
 ## is the CC0 Quaternius rifle already in the repo (assets/weapons/
@@ -863,9 +1076,13 @@ func _build_tree() -> void:
 
 	# Fire OneShot — the rifle clip is "weapon/hipfire" (retargeted weapon
 	# library); "Pistol Fire" is in NO source GLB, kept only as a fallback.
+	# On UAL (no weapon library) the muzzle-fixed Pistol_Shoot copy is
+	# the fallback (Stream G) — the rifle finally has a fire clip.
 	var fire_clip := ""
 	if anim_library_has("weapon/hipfire"):
 		fire_clip = "weapon/hipfire"
+	elif anim_library_has("aimfix/FireFixed"):
+		fire_clip = "aimfix/FireFixed"
 	elif anim_library_has("Pistol Fire"):
 		fire_clip = "Pistol Fire"
 	if fire_clip != "":
@@ -1131,7 +1348,14 @@ func _build_tree() -> void:
 	# OneShot clips must NOT loop (see _unloop_clip): the UAL importer
 	# marks Slide_Loop/Jump_Loop LOOP_LINEAR, and a looping OneShot
 	# never ends. Un-loop every OneShot clip that exists on this rig.
-	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_clip, _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "extra/LayToIdle", "jumpfix/JumpFixed"]:
+	# EXEMPTION (Stream G): the slide HOLD (_slide_clip) is the one
+	# OneShot that is MEANT to sustain — it holds the low pose for the
+	# whole slide and is always ended by an explicit FADE_OUT
+	# (_fadeout_slide on every exit path), never by clip end. Stream C
+	# made it LOOP_LINEAR deliberately ("the hold loops, so a slide
+	# outlasting the clip never freezes") and test_slide asserts it;
+	# un-looping it here contradicted that and failed the test at HEAD.
+	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "extra/LayToIdle", "jumpfix/JumpFixed"]:
 		if one_shot_clip != "":
 			_unloop_clip(one_shot_clip)
 	# The trimmed death is a duplicate of Death01 — it inherits the

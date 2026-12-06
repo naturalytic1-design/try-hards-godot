@@ -16,6 +16,11 @@
 ## skeletons identical, track paths identical, all 25 picks present) and
 ## builds its own tree from the BlendEngine constants. When B lands the
 ## UAL rig rewire, this driver can be re-pointed at CharacterAnimation.
+## Muzzle fix (BUILD 11, Stream G): the reel's aim/fire/slide/jump
+## clips play through CharacterAnimation's static muzzle-fix API
+## (_build_reelfix -> "reelfix" library) — the raw pistol-aim grip
+## points the rifle straight up, so the OneShots point at the fixed
+## copies, never the raw clips.
 ##
 ## OMITTED (honest, per the brief — never faked):
 ##   - Combo 2 Sprint -> Tac Sprint (gun raised): Stream D's gun-raise
@@ -252,6 +257,12 @@ func _ready() -> void:
 	for c in LOOP_CLIPS:
 		if _player.has_animation(c):
 			BlendEngine.make_looping(_player.get_animation(c))
+	# Muzzle fix (BUILD 11, Stream G): fixed copies of the aim/fire/
+	# slide/jump clips with the rifle levelled to forward. The reel's
+	# OneShots point at these, not the raw clips — the raw pistol-aim
+	# grip points the rifle straight up (aim 100.5 deg off forward).
+	# Built from CharacterAnimation's statics, same fix as the game.
+	_build_reelfix()
 	# Rifle prop on hand_r (BUILD 11 Stream C pattern, UAL bone name).
 	_build_rifle()
 	# Additive layer (BlendEngine): looks up UAL spine_02 first, then
@@ -296,6 +307,60 @@ func _total_dur() -> float:
 	for s in _segs:
 		t += float(s[1])
 	return t
+
+func _fixed_clip(raw: String, fixed: String) -> String:
+	# The tree node plays the fixed copy when the reelfix build landed
+	# it, else the raw clip (never a dangling animation name).
+	if _player.has_animation("reelfix/" + fixed):
+		return "reelfix/" + fixed
+	return raw
+
+## Muzzle-fixed copies (BUILD 11, Stream G): the same wrist-only
+## per-key fix as the game's slidefix/jumpfix/aimfix libraries, built
+## here because this driver owns its own AnimationPlayer (it loads the
+## GLBs at runtime, it does not use CharacterAnimation's tree).
+##   aim/fire: the clips ARE the aim pose — muzzle fix only, two-handed,
+##     composed over Idle_Loop the way the upper-body OneShot plays them.
+##   slide: raw slide clip + pistol-aim grip overwrite (right arm, the
+##     game's slidefix pattern) + muzzle fix, right hand only.
+##   jump/ninja: raw clip + grip overwrite (both arms) + muzzle fix.
+## The sources are never modified; the fixed copies live in "reelfix".
+func _build_reelfix() -> void:
+	var lib := AnimationLibrary.new()
+	var idle: Animation = _player.get_animation("Idle_Loop") if _player.has_animation("Idle_Loop") else null
+	var grip_r: Dictionary = CharacterAnimation.grip_pose_quats(_player, "Pistol_Aim_Neutral", CharacterAnimation.UAL_ARM_BONES_R + CharacterAnimation.UAL_SLIDE_FINGER_BONES)
+	var grip_both: Dictionary = CharacterAnimation.grip_pose_quats(_player, "Pistol_Aim_Neutral", CharacterAnimation.UAL_ARM_BONES_R + CharacterAnimation.UAL_ARM_BONES_L + CharacterAnimation.UAL_SLIDE_FINGER_BONES + CharacterAnimation.UAL_JUMP_FINGER_BONES_L)
+	if grip_r.is_empty() or grip_both.is_empty():
+		push_warning("[REEL] no grip quats from Pistol_Aim_Neutral — reelfix skipped, raw clips play (muzzle-up defect remains)")
+		return
+	for spec in [["Pistol_Aim_Neutral", "AimFixed"], ["Pistol_Shoot", "FireFixed"]]:
+		if not _player.has_animation(String(spec[0])):
+			continue
+		var fixed: Animation = _player.get_animation(String(spec[0])).duplicate()
+		CharacterAnimation.apply_muzzle_fix(fixed, _skeleton, true, idle)
+		if String(spec[1]) == "AimFixed":
+			BlendEngine.make_looping(fixed)
+		lib.add_animation(String(spec[1]), fixed)
+	for spec in [["ual2/Slide_Start", "SlideStartFixed"], ["ual2/Slide_Loop", "SlideLoopFixed"], ["ual2/Slide_Exit", "SlideExitFixed"]]:
+		if not _player.has_animation(String(spec[0])):
+			continue
+		var fixed: Animation = _player.get_animation(String(spec[0])).duplicate()
+		CharacterAnimation.overwrite_arm_tracks(fixed, grip_r)
+		CharacterAnimation.apply_muzzle_fix(fixed, _skeleton, false)
+		if String(spec[1]) == "SlideLoopFixed":
+			BlendEngine.make_looping(fixed)
+		lib.add_animation(String(spec[1]), fixed)
+	for spec in [["Jump_Start", "JumpStartFixed"], ["Jump_Loop", "JumpLoopFixed"], ["Jump_Land", "JumpLandFixed"], ["ual2/NinjaJump_Start", "NinjaStartFixed"], ["ual2/NinjaJump_Land", "NinjaLandFixed"]]:
+		if not _player.has_animation(String(spec[0])):
+			continue
+		var fixed: Animation = _player.get_animation(String(spec[0])).duplicate()
+		CharacterAnimation.overwrite_arm_tracks(fixed, grip_both)
+		CharacterAnimation.apply_muzzle_fix(fixed, _skeleton, true)
+		if String(spec[1]) == "JumpLoopFixed":
+			BlendEngine.make_looping(fixed)
+		lib.add_animation(String(spec[1]), fixed)
+	_player.add_animation_library("reelfix", lib)
+	print("[REEL] reelfix library built: %s" % str(lib.get_animation_list()))
 
 func _build_rifle() -> void:
 	var bone := _skeleton.find_bone("hand_r")
@@ -427,7 +492,9 @@ func _build_tree() -> void:
 	last = "CrouchBlend"
 	var upper := _upper_filters()
 	# Upper-body OneShots: aim (looping pose, held), fire, reload.
-	for spec in [["Aim", "Pistol_Aim_Neutral", "AimShot"], ["Fire", "Pistol_Shoot", "FireShot"], ["Reload", "Pistol_Reload", "ReloadShot"]]:
+	# Aim/Fire play the muzzle-fixed copies (Stream G); Reload is raw
+	# (not part of the muzzle defect).
+	for spec in [["Aim", _fixed_clip("Pistol_Aim_Neutral", "AimFixed"), "AimShot"], ["Fire", _fixed_clip("Pistol_Shoot", "FireFixed"), "FireShot"], ["Reload", "Pistol_Reload", "ReloadShot"]]:
 		var clip: String = spec[1]
 		var shot_name: String = spec[2]
 		var fade_in := BlendEngine.FADE_IN_RELOAD if shot_name == "ReloadShot" else BlendEngine.FADE_IN_ACTION
@@ -445,14 +512,14 @@ func _build_tree() -> void:
 		["Knockback", "ual2/Hit_Knockback", "KnockbackShot"],
 		["Melee", "ual2/Melee_Hook", "MeleeShot"],
 		["Roll", "Roll", "RollShot"],
-		["JumpStart", "Jump_Start", "JumpStartShot"],
-		["JumpLoop", "Jump_Loop", "JumpLoopShot"],
-		["JumpLand", "Jump_Land", "JumpLandShot"],
-		["NinjaStart", "ual2/NinjaJump_Start", "NinjaStartShot"],
-		["NinjaLand", "ual2/NinjaJump_Land", "NinjaLandShot"],
-		["SlideStart", "ual2/Slide_Start", "SlideStartShot"],
-		["SlideLoop", "ual2/Slide_Loop", "SlideLoopShot"],
-		["SlideExit", "ual2/Slide_Exit", "SlideExitShot"],
+		["JumpStart", _fixed_clip("Jump_Start", "JumpStartFixed"), "JumpStartShot"],
+		["JumpLoop", _fixed_clip("Jump_Loop", "JumpLoopFixed"), "JumpLoopShot"],
+		["JumpLand", _fixed_clip("Jump_Land", "JumpLandFixed"), "JumpLandShot"],
+		["NinjaStart", _fixed_clip("ual2/NinjaJump_Start", "NinjaStartFixed"), "NinjaStartShot"],
+		["NinjaLand", _fixed_clip("ual2/NinjaJump_Land", "NinjaLandFixed"), "NinjaLandShot"],
+		["SlideStart", _fixed_clip("ual2/Slide_Start", "SlideStartFixed"), "SlideStartShot"],
+		["SlideLoop", _fixed_clip("ual2/Slide_Loop", "SlideLoopFixed"), "SlideLoopShot"],
+		["SlideExit", _fixed_clip("ual2/Slide_Exit", "SlideExitFixed"), "SlideExitShot"],
 		["Mantle", "ual2/ClimbUp_1m", "MantleShot"],
 	]
 	for spec in full:
