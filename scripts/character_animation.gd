@@ -10,14 +10,15 @@
 ##   scripted velocity is the control; mantle is a scripted climb
 ##   (Pose.MANTLE persists 0.5-0.65 s while the body interpolates up and
 ##   over — PlayerMovement._update_mantle) with the MantleShot OneShot
-##   fired at the start and ABORTed when the climb ends, like Jump/Slide.
+##   fired at the start and FADE_OUTed when the climb ends, like Jump/Slide
+##   (BlendEngine.exit_request — ABORT cuts in one frame, diag4).
 ## - Finding 3 (layering): upper-body actions are OneShot nodes FILTERED to
 ##   Spine1 and above, so the legs keep walking while the arms act. glTF
 ##   pads every clip with every joint, so an unfiltered OneShot would snap
 ##   unlisted bones to RESET — filters define the layers. BoomerShooter's
 ##   player_arms_viewport.tscn is the proven wiring: OneShot input 0 = the
 ##   layer below, input 1 = the action clip, `filters` = the bone paths,
-##   `request` = FIRE/ABORT.
+##   `request` = FIRE/FADE_OUT (ABORT cuts in one frame — BlendEngine).
 ## - Death is a StateMachine state (nested machine — zalldd
 ##   nested_state_machine.gd), NOT a OneShot: a OneShot blends back to
 ##   locomotion, a dead bot must HOLD the dead pose. Alive -> Dead and
@@ -28,14 +29,24 @@
 ## - CODM playbook: layered controllers (LowerBody + UpperBody + Weapon),
 ##   clips organised by moment x weapon x stance.
 ##
+## BLEND ENGINE (BUILD 10): scripts/blend_engine.gd owns the transition
+## table (every fade/lerp/damp/xfade time), the 2D locomotion blend space
+## layout, the damped blend parameters and the OneShot exit policy
+## (FADE_OUT, never ABORT — diag4). This file is the wiring layer that
+## applies the engine's decisions to the AnimationTree; the public drive
+## API (setup / drive / drive_remote / drive_bot / play_fire / play_mantle
+## / set_ads / current_blend) is STABLE. The additive layer is
+## scripts/additive_driver.gd (SkeletonModifier3D: recoil kick + sway).
+##
 ## Tree shape (root = StateMachine "Life"):
-##   Alive (BlendTree): Locomotion (BlendSpace1D) -> TimeScale (step matching)
-##     -> AdsBlend (Blend2: hip <-> ADS locomotion) -> CrouchBlend (Blend2:
-##     hip/ADS <-> crouch locomotion, own TimeScale) -> FireShot (OneShot,
-##     upper-body filter) -> ReloadShot (OneShot, upper-body filter) ->
-##     ... Swap/Knife/Grenade (OneShot, upper-body) -> MantleShot (OneShot,
-##     FULL body) -> JumpShot -> SlideShot -> DiveShot (OneShots, FULL body,
-##     outermost so they override everything while active) -> output
+##   Alive (BlendTree): Locomotion (BlendSpace2D: x = strafe, y = forward)
+##     -> TimeScale (step matching) -> AdsBlend (Blend2: hip <-> ADS
+##     locomotion) -> CrouchBlend (Blend2: hip/ADS <-> crouch locomotion,
+##     own TimeScale) -> FireShot (OneShot, upper-body filter) ->
+##     ReloadShot (OneShot, upper-body filter) -> ... Swap/Knife/Grenade
+##     (OneShot, upper-body) -> MantleShot (OneShot, FULL body) ->
+##     JumpShot -> SlideShot -> DiveShot (OneShots, FULL body, outermost
+##     so they override everything while active) -> output
 ##   Dead (Animation "trimmed/DeadTrimmed" — the "Dead" clip with its ~1.25 s
 ##   stand/rise preamble trimmed off, so the fall starts at once) —
 ##   full body, holds until travel("Alive").
@@ -50,7 +61,10 @@
 ## rate ~0.99 and tac sprint at ~1.45: a full, readable stride at every
 ## game speed. Crouch was also invisible (the crouch bot played an
 ## upright sprint clip at 3x rate); it now has its own CrouchBlend branch
-## (Crouch Idle / Crouch Forward, hips 0.55 m vs 0.97 standing).
+## (Crouch Idle / Crouch Forward, hips 0.55 m vs 0.97 standing). The
+## space is 2D since BUILD 10 (BlendEngine): forward speed on y, strafe
+## speed on x (strafe clips at +/-1 m/s), so a strafing player plays the
+## strafe clip instead of a forward run while moving sideways.
 ## Jump uses extra/jump (hips 0.54 -> 1.56 m — a real jump; the Cinevva
 ## "Jump" clip has frozen hips and is only a fallback). Slide uses the
 ## Cinevva "Slide" clip (hips 0.15-0.18 m the whole clip — a true low
@@ -82,6 +96,7 @@ var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
 var anim_tree: AnimationTree
 var twist_driver: TwistDriver
+var additive_driver: AdditiveDriver # BlendEngine additive layer (recoil + sway)
 var _rig: Node # the instantiated rig scene root (its AnimationPlayer is a direct child)
 
 var _bank := 0.0
@@ -89,8 +104,8 @@ var _prev_yaw := 0.0
 var _has_ads := false
 var _ads := false
 var _ads_blend := 0.0 # current AdsBlend amount (lerped toward the target)
-var _last_blend := -1.0
-var _last_speed := -1.0
+var _blend_vec := Vector2.ZERO # current Locomotion blend (damped toward the target by BlendEngine)
+var _last_blend_vec := Vector2(-999.0, -999.0) # last blend vector written to the tree (guarded set)
 var _has_fire := false
 var _has_reload := false
 var _has_reload_rifle := false
@@ -117,7 +132,8 @@ var _remote_state := RemoteState.IDLE
 ## contract: Net replicates (speed_mps, state) and calls
 ##   character_anim.drive_remote(speed_mps, RemoteState.MOVE)
 ## IDLE/MOVE differ only in speed (0 vs >0) — both are plain locomotion.
-## JUMP/SLIDE/DIVE fire their OneShot once on entry and abort on exit, so
+## JUMP/SLIDE/DIVE fire their OneShot once on entry and fade out on exit
+## (BlendEngine.exit_request — FADE_OUT blends back over fadeout_time), so
 ## a remote jumper shows the jump for exactly as long as they are airborne.
 ## CROUCH/PRONE use the crouch branch (deep crouch, hips ~0.55 m).
 ## DEAD travels to the Dead state (fall + hold); any other state after
@@ -138,12 +154,11 @@ const CROUCH_RATE_MAX := 2.0
 # trimmed clip starts at the standing stagger and falls at once.
 const DEAD_TRIM_SECS := 1.25
 
-# Locomotion blend points: animation name -> ground speed (m/s).
-# MEASURED clip speeds (tools/measure_clip_speeds.py, docs/clip-speeds.md):
-# the clips are in-place, so each point is the clip's true ground speed
-# (step length x cadence). Blend position = real speed; the TimeScale rate
-# uses the INTERPOLATED native of the blended clip (see _blended_native),
-# so the planted foot never slides.
+# Locomotion blend points live in BlendEngine.LOCOMOTION_POINTS_2D (2D:
+# x = strafe, y = forward, at the MEASURED clip natives —
+# docs/clip-speeds.md). Blend position = the damped blend vector; the
+# TimeScale rate uses the native at that vector (BlendEngine.
+# blended_native_2d), so the planted foot never slides.
 # READABILITY: the points MUST cover the real game speeds (walk 4.8 /
 # sprint 5.5 / tac 7.0 m/s). The old list topped out at Sprint 2.72, so
 # walk played a sprint clip at rate 1.76 and tac sprint at 2.57 — a leg
@@ -152,14 +167,6 @@ const DEAD_TRIM_SECS := 1.25
 # sprint 5.5 at ~1.14, tac 7.0 at ~1.45. Walk vs sprint differ by cadence
 # (same clip, 15% apart in speed) — that is the game speeds being close,
 # not a blend bug; tac sprint is clearly faster than both.
-const LOCOMOTION_POINTS := [
-	["Idle", 0.0],
-	["Walking", 1.20],
-	["Running", 2.34],
-	["Sprint", 2.72],
-	["RunFast", 3.86],
-	["extra/sprint", 4.83],
-]
 
 # ADS locomotion (Depth 1): the weapon library's aim clips as a second
 # 1D blend — ads_idle at 0, ads_walk at its measured native 0.79 m/s
@@ -215,6 +222,10 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	twist_driver = TwistDriver.new()
 	twist_driver.name = "TwistDriver"
 	skeleton.add_child(twist_driver)
+	# Additive driver (BlendEngine layer: recoil kick + sway), same pattern.
+	additive_driver = AdditiveDriver.new()
+	additive_driver.name = "AdditiveDriver"
+	skeleton.add_child(additive_driver)
 	_build_tree()
 	animation_ready.emit()
 
@@ -285,18 +296,27 @@ func _build_tree() -> void:
 	# --- Alive layer: BlendTree with the OneShot chain ---
 	var alive := AnimationNodeBlendTree.new()
 
-	var locomotion := AnimationNodeBlendSpace1D.new()
-	for point in LOCOMOTION_POINTS:
+	# Locomotion is a 2D blend space (BlendEngine.LOCOMOTION_POINTS_2D:
+	# x = strafe, y = forward). INTERPOLATED (default): smooth gait
+	# blending between points; out-of-hull positions hold the nearest
+	# clip (diag5), so tac sprint (0, 7.0) and the strafe bot (4, 0)
+	# play the top / strafe clip, not garbage. Every point's clip is
+	# made LOOPING (BlendEngine.make_looping): the imports ship with
+	# loop_mode NONE, and a non-looping locomotion clip holds its final
+	# pose after one playthrough — frozen legs mid-run (diag11).
+	var locomotion := AnimationNodeBlendSpace2D.new()
+	for point in BlendEngine.LOCOMOTION_POINTS_2D:
 		var anim_name: String = point[0]
+		var pos: Vector2 = point[1]
 		if anim_library_has(anim_name):
 			# Review F4: pass the name as the 4th argument, or the
 			# engine warns "No name provided, using safe index as
 			# reference" on every tree build (setting it after the
 			# add is too late — the warning fires at add time).
-			locomotion.add_blend_point(_anim_node(anim_name), point[1], -1, anim_name)
+			_loop_clip(anim_name)
+			locomotion.add_blend_point(_anim_node(anim_name), pos, -1, anim_name)
 		else:
 			push_warning("[TryHards] CharacterAnimation: missing locomotion clip: %s" % anim_name)
-	# INTERPOLATED (default): smooth gait blending between points.
 	alive.add_node("Locomotion", locomotion)
 
 	var time_scale := AnimationNodeTimeScale.new()
@@ -317,6 +337,7 @@ func _build_tree() -> void:
 		_has_ads = true
 		var ads_locomotion := AnimationNodeBlendSpace1D.new()
 		for point in ADS_POINTS:
+			_loop_clip(String(point[0]))
 			ads_locomotion.add_blend_point(_anim_node(String(point[0])), float(point[1]), -1, String(point[0])) # Review F4: name the point at add time (see above).
 		alive.add_node("AdsLocomotion", ads_locomotion)
 		var ads_blend := AnimationNodeBlend2.new()
@@ -336,7 +357,9 @@ func _build_tree() -> void:
 	# library, so this branch is always built. Its own TimeScale node
 	# plays the crouch walk at the capped rate (see CROUCH_RATE_MAX).
 	var crouch_locomotion := AnimationNodeBlendSpace1D.new()
+	_loop_clip("Crouch Idle")
 	crouch_locomotion.add_blend_point(_anim_node("Crouch Idle"), 0.0, -1, "Crouch Idle")
+	_loop_clip("Crouch Forward")
 	crouch_locomotion.add_blend_point(_anim_node("Crouch Forward"), CROUCH_WALK_NATIVE, -1, "Crouch Forward")
 	alive.add_node("CrouchLocomotion", crouch_locomotion)
 	var crouch_time_scale := AnimationNodeTimeScale.new()
@@ -360,8 +383,8 @@ func _build_tree() -> void:
 		_has_fire = true
 		alive.add_node("Fire", _anim_node(fire_clip))
 		var fire_shot := AnimationNodeOneShot.new()
-		fire_shot.fadein_time = 0.08
-		fire_shot.fadeout_time = 0.15
+		fire_shot.fadein_time = BlendEngine.FADE_IN_ACTION
+		fire_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
 		fire_shot.filter_enabled = true
 		fire_shot.filters = upper_filters
 		alive.add_node("FireShot", fire_shot)
@@ -376,8 +399,8 @@ func _build_tree() -> void:
 		_has_reload = true
 		alive.add_node("Reload", _anim_node("Pistol Reload"))
 		var reload_shot := AnimationNodeOneShot.new()
-		reload_shot.fadein_time = 0.1
-		reload_shot.fadeout_time = 0.15
+		reload_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
+		reload_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
 		reload_shot.filter_enabled = true
 		reload_shot.filters = upper_filters
 		alive.add_node("ReloadShot", reload_shot)
@@ -393,8 +416,8 @@ func _build_tree() -> void:
 		_has_reload_rifle = true
 		alive.add_node("ReloadRifle", _anim_node("weapon/reload"))
 		var reload_rifle_shot := AnimationNodeOneShot.new()
-		reload_rifle_shot.fadein_time = 0.1
-		reload_rifle_shot.fadeout_time = 0.15
+		reload_rifle_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
+		reload_rifle_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
 		reload_rifle_shot.filter_enabled = true
 		reload_rifle_shot.filters = upper_filters
 		alive.add_node("ReloadRifleShot", reload_rifle_shot)
@@ -422,8 +445,8 @@ func _build_tree() -> void:
 				_has_grenade = true
 		alive.add_node(action_name, _anim_node(clip))
 		var action_shot := AnimationNodeOneShot.new()
-		action_shot.fadein_time = 0.08
-		action_shot.fadeout_time = 0.15
+		action_shot.fadein_time = BlendEngine.FADE_IN_ACTION
+		action_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
 		action_shot.filter_enabled = true
 		action_shot.filters = upper_filters
 		var shot_name: String = str(action_name) + "Shot"
@@ -445,8 +468,8 @@ func _build_tree() -> void:
 		_has_mantle = true
 		alive.add_node("Mantle", _anim_node("extra/mantle"))
 		var mantle_shot := AnimationNodeOneShot.new()
-		mantle_shot.fadein_time = 0.1
-		mantle_shot.fadeout_time = 0.2
+		mantle_shot.fadein_time = BlendEngine.FADE_IN_MANTLE
+		mantle_shot.fadeout_time = BlendEngine.FADE_OUT_MANTLE
 		alive.add_node("MantleShot", mantle_shot)
 		alive.connect_node("MantleShot", 0, last_layer)
 		alive.connect_node("MantleShot", 1, "Mantle")
@@ -457,7 +480,7 @@ func _build_tree() -> void:
 	# Jump / Slide / Dive OneShots — FULL body, OUTERMOST in the chain
 	# (added last, after MantleShot) so a jump/slide/dive overrides
 	# everything below it while active, and blends back over fadeout
-	# when aborted on landing / slide end (see _abort_jump and friends).
+	# when faded out on landing / slide end (see _fadeout_jump and friends).
 	# Clip picks are MEASURED (tools/probe_anim_clips.gd, Dec 2026):
 	# - Jump: "extra/jump" (hips 0.54 -> 1.56 m, a real jump). The
 	#   Cinevva "Jump" clip has FROZEN hips (0.97 m start to end) and is
@@ -476,8 +499,8 @@ func _build_tree() -> void:
 		_has_jump = true
 		alive.add_node("Jump", _anim_node(jump_clip))
 		var jump_shot := AnimationNodeOneShot.new()
-		jump_shot.fadein_time = 0.08
-		jump_shot.fadeout_time = 0.25
+		jump_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		jump_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
 		alive.add_node("JumpShot", jump_shot)
 		alive.connect_node("JumpShot", 0, last_layer)
 		alive.connect_node("JumpShot", 1, "Jump")
@@ -488,8 +511,8 @@ func _build_tree() -> void:
 		_has_slide = true
 		alive.add_node("Slide", _anim_node("Slide"))
 		var slide_shot := AnimationNodeOneShot.new()
-		slide_shot.fadein_time = 0.08
-		slide_shot.fadeout_time = 0.25
+		slide_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		slide_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
 		alive.add_node("SlideShot", slide_shot)
 		alive.connect_node("SlideShot", 0, last_layer)
 		alive.connect_node("SlideShot", 1, "Slide")
@@ -500,8 +523,8 @@ func _build_tree() -> void:
 		_has_dive = true
 		alive.add_node("Dive", _anim_node("extra/dive"))
 		var dive_shot := AnimationNodeOneShot.new()
-		dive_shot.fadein_time = 0.08
-		dive_shot.fadeout_time = 0.25
+		dive_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		dive_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
 		alive.add_node("DiveShot", dive_shot)
 		alive.connect_node("DiveShot", 0, last_layer)
 		alive.connect_node("DiveShot", 1, "Dive")
@@ -536,10 +559,17 @@ func _build_tree() -> void:
 	# fall even started — a shot bot kept walking for up to ~0.7 s.
 	# Death must read at once; the 0.25 s crossfade covers the cut.
 	to_dead.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
-	to_dead.xfade_time = 0.25
+	to_dead.xfade_time = BlendEngine.XFADE_DEATH
 	life.add_transition("Alive", "Dead", to_dead)
 	var to_alive := AnimationNodeStateMachineTransition.new()
 	to_alive.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+	# IMMEDIATE, like death: a respawn must read at once, not wait for
+	# the dead clip to end. xfade 0.25 (BlendEngine) — the old default
+	# 0.0 snapped the legs 72.8 deg in one frame on respawn (pop ratio
+	# 145, baseline probe); the 0.25 s crossfade covers the cut, as it
+	# already did for run->dead.
+	to_alive.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+	to_alive.xfade_time = BlendEngine.XFADE_RESPAWN
 	life.add_transition("Dead", "Alive", to_alive)
 	# Entry: Godot 4 state machines have NO start_node property or
 	# set_start_node() method (verified against the 4.7.2 binary) — the
@@ -564,6 +594,15 @@ func _anim_node(clip_name: String) -> AnimationNodeAnimation:
 	var node := AnimationNodeAnimation.new()
 	node.animation = clip_name
 	return node
+
+## Loop a clip used in a CONTINUOUS blend space (BlendEngine.
+## make_looping). Runtime-only: it mutates the loaded Animation
+## resource, not the file on disk.
+func _loop_clip(clip_name: String) -> void:
+	if anim_player == null:
+		return
+	var clip: Animation = anim_player.get_animation(clip_name)
+	BlendEngine.make_looping(clip)
 
 ## Return a copy of `anim` with its first `cut_secs` seconds removed
 ## (all keys before the cut are dropped, later keys are re-timed to start
@@ -595,61 +634,58 @@ func anim_library_has(clip_name: String) -> bool:
 		return false
 	return anim_player.has_animation(clip_name)
 
-# Effective native speed of the clip the BlendSpace is playing at `speed`:
-# linear interpolation between the blend points (Idle 0 excluded — below
-# the first moving point the native is that point's speed; above the last
-# point it is the last point's speed). The points ARE the clip natives, so
-# the interpolation matches the blend weights exactly.
-func _blended_native(speed: float) -> float:
-	var pts: Array = LOCOMOTION_POINTS
-	var first_moving: float = float(pts[1][1])
-	if speed <= first_moving:
-		return first_moving
-	for i in range(1, pts.size() - 1):
-		var lo: float = float(pts[i][1])
-		var hi: float = float(pts[i + 1][1])
-		if speed <= hi:
-			var t: float = (speed - lo) / maxf(hi - lo, 0.001)
-			return lerpf(lo, hi, t)
-	return float(pts[pts.size() - 1][1])
+# (1D _blended_native removed in BUILD 10: the 2D native is
+# BlendEngine.blended_native_2d — the blend vector's magnitude, floored
+# at the first moving native and capped at the fastest point. On the
+# forward axis it reproduces the old interpolation exactly.)
 
 # --- Drive: called every physics frame from the owner (player or bot) ---
-# Shared locomotion core: blend position = real speed, TimeScale =
-# step matching, crouch branch lerp. drive() (player, reads its own
-# PlayerMovement) and drive_remote() (Net, fed speed + state) both call
-# this, so local and remote characters animate identically.
-func _apply_locomotion(speed: float, crouched: bool, ads: bool) -> void:
+# Shared locomotion core: damped blend vector = move direction x real
+# speed, TimeScale = step matching, crouch branch lerp. drive() (player,
+# reads its own PlayerMovement) and drive_remote() (Net, fed speed +
+# state + optional move direction) both call this, so local and remote
+# characters animate identically.
+func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0) -> void:
 	if anim_tree == null:
 		return
 	var dt: float = maxf(get_physics_process_delta_time(), 1.0 / 60.0)
+	# Damped blend vector (BlendEngine): the target is the body-local
+	# move direction scaled by the real speed — (strafe, forward) — and
+	# the vector eases toward it instead of jumping, so a speed step
+	# never pops the pose in one frame. A zero direction means "no
+	# steering info" (remote default): fall back to pure forward.
+	var dir: Vector2 = move_dir
+	if dir.length() < 0.01:
+		dir = Vector2(0.0, 1.0)
+	var target_vec: Vector2 = dir.normalized() * speed
+	_blend_vec = BlendEngine.damp_vector(_blend_vec, target_vec, dt)
+	if (_blend_vec - _last_blend_vec).length() > 0.01:
+		anim_tree.set(P_BLEND, _blend_vec)
+		_last_blend_vec = _blend_vec
 	# Step matching: rate = ground speed / native speed of the clip the
-	# BlendSpace is actually playing. The native is INTERPOLATED between
-	# the blend points (same weights as the blend), because the band
-	# native and the blended clip disagreed through most of the walk band
-	# (docs/clip-speeds.md: walk band at 4.8 m/s plays Sprint at 2.72,
-	# not Walking at 1.20 — a band native of 1.20 would demand rate 4.0
-	# and the feet would blur). With the extended points (RunFast 3.86,
-	# extra/sprint 4.83) the interpolated native at 4.8 m/s is ~4.79, so
-	# walk plays at rate ~0.99 — a full readable stride, not a blur.
-	var native: float = _blended_native(speed)
+	# BlendSpace is actually playing. The native is the damped blend
+	# vector's magnitude (BlendEngine.blended_native_2d): with the
+	# extended points (RunFast 3.86, extra/sprint 4.83) the native at
+	# 4.8 m/s is ~4.79, so walk plays at rate ~0.99 — a full readable
+	# stride, not a blur. The rate uses the TARGET speed over the DAMPED
+	# native, so the planted foot never slides even while the blend is
+	# still easing toward a step; STEP_RATE_MAX bounds the transient.
+	var native: float = BlendEngine.blended_native_2d(_blend_vec)
 	var hip_rate: float = clampf(speed / native, GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
 	var step_rate: float = hip_rate
 	if _has_ads:
 		# ADS blend lerps toward 1 (aiming) or 0 (hip) at ~8/s; the ADS
 		# blend position already encodes the speed (the ads_idle/ads_walk
 		# mix has ground speed = blend position), so the ADS rate is 1.0
-		# and the step rate blends between the hip rate and 1.0.
+		# and the step rate blends between the hip rate and 1.0. The ADS
+		# branch is 1D (forward only): its position is the FORWARD
+		# component of the blend vector, clamped to the ads_walk native.
 		var target_blend := 1.0 if ads else 0.0
-		_ads_blend = move_toward(_ads_blend, target_blend, 8.0 * dt)
+		_ads_blend = move_toward(_ads_blend, target_blend, BlendEngine.ADS_LERP_RATE * dt)
 		_set_guarded(P_ADS_BLEND, _ads_blend)
-		_set_guarded(P_ADS_BLEND_POS, clampf(speed, 0.0, 0.79))
+		_set_guarded(P_ADS_BLEND_POS, clampf(_blend_vec.y, 0.0, 0.79))
 		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
 	_set_guarded(P_TIMESCALE, step_rate)
-
-	# Locomotion blend position = real speed (guarded: only set on change).
-	if absf(speed - _last_speed) > 0.05:
-		anim_tree.set(P_BLEND, speed)
-		_last_speed = speed
 
 	# Crouch branch: lerp toward 1 (crouched / prone) or 0 at ~10/s, so
 	# the body lowers over ~0.1 s like the eye height does. The crouch
@@ -658,13 +694,19 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool) -> void:
 	# crouch TimeScale is capped at CROUCH_RATE_MAX (see the const).
 	if _has_crouch:
 		var crouch_target := 1.0 if crouched else 0.0
-		_crouch_blend = move_toward(_crouch_blend, crouch_target, 10.0 * dt)
+		_crouch_blend = move_toward(_crouch_blend, crouch_target, BlendEngine.CROUCH_LERP_RATE * dt)
 		_set_guarded(P_CROUCH_BLEND, _crouch_blend)
 		_set_guarded(P_CROUCH_POS, clampf(speed, 0.0, CROUCH_WALK_NATIVE))
 		var crouch_rate := 1.0
 		if crouched:
 			crouch_rate = clampf(speed / CROUCH_WALK_NATIVE, GameConfig.STEP_RATE_MIN, CROUCH_RATE_MAX)
 		_set_guarded(P_CROUCH_TIMESCALE, crouch_rate)
+
+	# Additive layer: recoil kick + sway, ticked every frame by the
+	# driver (deterministic decay/damping — see AdditiveDriver).
+	if additive_driver != null:
+		additive_driver.set_sway(sway_target)
+		additive_driver.tick(dt)
 
 func drive(movement: PlayerMovement) -> void:
 	if anim_tree == null:
@@ -675,17 +717,30 @@ func drive(movement: PlayerMovement) -> void:
 	# clip in the library (only the stand_to_prone / crouch_to_prone
 	# transitions), and the deep crouch is the closest low pose.
 	var crouched: bool = pose == PlayerMovement.Pose.CROUCH or pose == PlayerMovement.Pose.PRONE
-	_apply_locomotion(speed, crouched, _ads)
+	# Body-local move direction for the 2D blend space (x = strafe,
+	# y = forward): the real horizontal velocity in body space, so the
+	# blend follows where the body actually goes — including slides and
+	# knockback, not just the stick.
+	var vel_local: Vector3 = movement.transform.basis.inverse() * Vector3(movement.velocity.x, 0.0, movement.velocity.z)
+	var move_dir := Vector2(vel_local.x, -vel_local.z)
+	# Turn rate + lateral velocity (banking lean + additive sway share
+	# these inputs; computed once, before the locomotion core).
+	var yaw: float = movement.rotation.y
+	var turn_rate: float = wrapf(yaw - _prev_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
+	_prev_yaw = yaw
+	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(movement.transform.basis.x)
+	var sway_target: float = clampf(-turn_rate * BlendEngine.SWAY_TURN_GAIN, -BlendEngine.SWAY_MAX, BlendEngine.SWAY_MAX)
+	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target)
 
 	# Transient poses fire their full-body OneShot once per entry and
-	# ABORT on exit, so the clip lasts exactly as long as the pose does
-	# (a jump clip is 1.93 s but airtime is ~0.7 s — without the abort
+	# FADE OUT on exit, so the clip lasts exactly as long as the pose does
+	# (a jump clip is 1.93 s but airtime is ~0.7 s — without the fadeout
 	# the character would keep "jumping" a second after landing).
 	if pose == PlayerMovement.Pose.MANTLE:
 		_mantling = true # the OneShot was already fired by _try_mantle (low/med); just latch it
 	else:
 		if _mantling:
-			_abort_mantle()
+			_fadeout_mantle()
 		_mantling = false
 	if pose == PlayerMovement.Pose.SLIDE:
 		if not _sliding:
@@ -693,7 +748,7 @@ func drive(movement: PlayerMovement) -> void:
 		_sliding = true
 	else:
 		if _sliding:
-			_abort_slide()
+			_fadeout_slide()
 		_sliding = false
 	if pose == PlayerMovement.Pose.DIVE:
 		if not _diving:
@@ -701,11 +756,11 @@ func drive(movement: PlayerMovement) -> void:
 		_diving = true
 	else:
 		if _diving:
-			_abort_dive()
+			_fadeout_dive()
 		_diving = false
 	if movement.is_on_floor():
 		if _airborne:
-			_abort_jump()
+			_fadeout_jump()
 		_airborne = false
 	else:
 		if not _airborne and movement.velocity.y > 0.5:
@@ -713,10 +768,6 @@ func drive(movement: PlayerMovement) -> void:
 		_airborne = true
 
 	# Banking lean: roll into turns + strafes, capped, smoothed.
-	var yaw: float = movement.rotation.y
-	var turn_rate: float = wrapf(yaw - _prev_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
-	_prev_yaw = yaw
-	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(movement.transform.basis.x)
 	var target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN + lateral * GameConfig.BANK_STRAFE_GAIN, -GameConfig.BANK_MAX, GameConfig.BANK_MAX)
 	_bank = move_toward(_bank, target, GameConfig.BANK_SMOOTH * get_physics_process_delta_time())
 	rotation = Vector3(0.0, 0.0, _bank)
@@ -739,7 +790,13 @@ func drive(movement: PlayerMovement) -> void:
 ##                                             after DEAD travels back to Alive)
 ## `ads` is optional: pass true while the remote player is aiming and the
 ## ADS locomotion branch blends in like the local player's.
-func drive_remote(speed: float, state: int, ads: bool = false) -> void:
+## `move_dir` is optional (default pure forward): the remote player's
+## body-local move direction (x = strafe, y = forward), so a strafing
+## remote plays the strafe clip in the 2D space instead of a forward run.
+## The Net stream does not replicate direction yet (packets carry pos/yaw/
+## pitch only) — until it does, remotes default to forward. Sway is 0.0
+## for remotes for the same reason (no turn rate in the packet).
+func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0)) -> void:
 	if anim_tree == null:
 		return
 	if state == RemoteState.DEAD:
@@ -751,15 +808,15 @@ func drive_remote(speed: float, state: int, ads: bool = false) -> void:
 		return
 	if _remote_state == RemoteState.DEAD:
 		play_respawn()
-	# One-shot aborts on state exit (the matching fire is on entry, below).
+	# One-shot fadeouts on state exit (the matching fire is on entry, below).
 	if _remote_state == RemoteState.JUMP and state != RemoteState.JUMP:
-		_abort_jump()
+		_fadeout_jump()
 	elif _remote_state == RemoteState.SLIDE and state != RemoteState.SLIDE:
-		_abort_slide()
+		_fadeout_slide()
 	elif _remote_state == RemoteState.DIVE and state != RemoteState.DIVE:
-		_abort_dive()
+		_fadeout_dive()
 	var crouched: bool = state == RemoteState.CROUCH or state == RemoteState.PRONE
-	_apply_locomotion(speed, crouched, ads)
+	_apply_locomotion(speed, crouched, ads, move_dir)
 	# One-shot fires on state entry only.
 	if state == RemoteState.JUMP and _remote_state != RemoteState.JUMP:
 		play_jump()
@@ -774,16 +831,17 @@ func drive_bot(bot: BotController) -> void:
 		return
 	# Bots have no jump/slide in their fixed patterns; the crouch bot
 	# uses the crouch branch, every other live bot is plain locomotion.
-	# (STRAFE is MOVE here: there is no strafe branch yet — a 2D blend
-	# is the follow-up. The strafe bot plays a forward run while moving
-	# sideways; see the header notes.)
+	# The STRAFE bot moves sideways (velocity along body x) — its
+	# body-local velocity feeds the 2D space, so it plays the strafe
+	# clip instead of a forward run while moving sideways.
 	var state: int = RemoteState.MOVE
 	if bot.health <= 0.0:
 		state = RemoteState.DEAD
 	elif bot.pattern == BotController.BotPattern.CROUCH:
 		state = RemoteState.CROUCH
 	var speed: float = bot.bot_speed if bot.health > 0.0 else 0.0
-	drive_remote(speed, state)
+	var vel_local: Vector3 = bot.global_transform.basis.inverse() * Vector3(bot.velocity.x, 0.0, bot.velocity.z)
+	drive_remote(speed, state, false, Vector2(vel_local.x, -vel_local.z))
 
 func _set_guarded(param: String, value: float) -> void:
 	var current: Variant = anim_tree.get(param)
@@ -794,6 +852,11 @@ func _set_guarded(param: String, value: float) -> void:
 func play_fire() -> void:
 	if _has_fire:
 		anim_tree.set(P_FIRE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	# Additive recoil kick on the body (Spine1 pitch-back) — the FireShot
+	# clip animates the arms; this is the torso accent, and it is what a
+	# remote player's body shows when they fire (the viewmodel is local).
+	if additive_driver != null:
+		additive_driver.kick()
 
 func play_reload(is_rifle: bool = false) -> void:
 	# Rifle (AK/MP5) reloads play the weapon-library clip; the pistol
@@ -844,26 +907,29 @@ func play_dive() -> void:
 		# distinct shape for a superman dive.
 		anim_tree.set(P_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
-# ABORT cuts a OneShot short and blends back over its fadeout_time —
-# without this the 1.93 s jump clip would keep playing a second after a
-# 0.7 s jump lands, and the 2.0 s slide clip would outlast a 1.2 s slide.
-func _abort_mantle() -> void:
+# FADE_OUT blends a OneShot back over its fadeout_time — without this
+# the 1.93 s jump clip would keep playing a second after a 0.7 s jump
+# lands, and the 2.0 s slide clip would outlast a 1.2 s slide. ABORT was
+# used here before BUILD 10, but it CUTS in one frame (diag4: slide hips
+# 0.169 -> 1.022 m in a single frame); FADE_OUT is the only request that
+# blends the exit. BlendEngine.exit_request() owns the choice.
+func _fadeout_mantle() -> void:
 	if _has_mantle:
-		anim_tree.set(P_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		anim_tree.set(P_MANTLE_REQ, BlendEngine.exit_request())
 
-func _abort_jump() -> void:
+func _fadeout_jump() -> void:
 	if _has_jump:
-		anim_tree.set(P_JUMP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		anim_tree.set(P_JUMP_REQ, BlendEngine.exit_request())
 
-func _abort_slide() -> void:
+func _fadeout_slide() -> void:
 	if _has_slide:
-		anim_tree.set(P_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		anim_tree.set(P_SLIDE_REQ, BlendEngine.exit_request())
 
-func _abort_dive() -> void:
+func _fadeout_dive() -> void:
 	if _has_dive:
-		anim_tree.set(P_DIVE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		anim_tree.set(P_DIVE_REQ, BlendEngine.exit_request())
 	elif _has_slide:
-		anim_tree.set(P_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		anim_tree.set(P_SLIDE_REQ, BlendEngine.exit_request())
 
 func set_ads(on: bool) -> void:
 	_ads = on
@@ -887,7 +953,13 @@ func current_tree_state() -> String:
 	return playback.get_current_node()
 
 func current_blend() -> float:
-	return _tree_param_float(P_BLEND)
+	# Blend MAGNITUDE (m/s) — the damped blend vector's length, so
+	# existing callers/tests keep working (idle 0, walk 4.8, tac 7.0).
+	# Use current_blend_vector() for the 2D value (strafe + forward).
+	return _blend_vec.length()
+
+func current_blend_vector() -> Vector2:
+	return _blend_vec
 
 ## Runtime state for verification: crouch branch amount (1 = fully
 ## crouched), hip step rate (1.0 = the clip plays at its native speed),

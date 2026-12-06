@@ -24,10 +24,18 @@ func _make_anim() -> CharacterAnimation:
 	anim.setup(rig_scene, extra, weapon)
 	return anim
 
-func _locomotion(anim: CharacterAnimation) -> AnimationNodeBlendSpace1D:
+func _locomotion(anim: CharacterAnimation) -> AnimationNodeBlendSpace2D:
 	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
 	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
-	return alive.get_node("Locomotion") as AnimationNodeBlendSpace1D
+	return alive.get_node("Locomotion") as AnimationNodeBlendSpace2D
+
+## Drive until the damped blend settles (the engine eases the blend
+## vector at 12 m/s per second — a 0->7 step takes ~0.58 s — so a single
+## drive call no longer lands on the target at once; see BlendEngine).
+func _drive_until_settled(anim: CharacterAnimation, speed: float, state: int, frames: int = 40) -> void:
+	for i in range(frames):
+		anim.drive_remote(speed, state)
+		await get_tree().physics_frame
 
 func _hips_y(anim: CharacterAnimation) -> float:
 	var hips: int = anim.skeleton.find_bone("mixamorig_Hips")
@@ -35,32 +43,39 @@ func _hips_y(anim: CharacterAnimation) -> float:
 		return -999.0
 	return anim.skeleton.get_bone_global_pose(hips).origin.y
 
-# --- The BlendSpace covers the real game speeds ---
+# --- The BlendSpace covers the real game speeds (2D since BUILD 10) ---
 func test_blendspace_has_fast_points_to_tac_sprint() -> void:
 	var anim := _make_anim()
 	var loco := _locomotion(anim)
-	assert_eq(loco.get_blend_point_count(), 6, "Idle/Walk/Run/Sprint/RunFast/extra-sprint: 6 points")
-	assert_almost_eq(loco.get_blend_point_position(5), 4.83, 0.01, "the top point is extra/sprint at its measured 4.83 m/s")
-	assert_almost_eq(loco.get_blend_point_position(4), 3.86, 0.01, "RunFast sits at its measured 3.86 m/s")
+	assert_eq(loco.get_blend_point_count(), 9, "6 forward + 2 strafe + 1 backward: 9 points")
+	# Forward axis keeps the measured natives (sorted by y).
+	var forward_y := []
+	for i in range(loco.get_blend_point_count()):
+		var p: Vector2 = loco.get_blend_point_position(i)
+		if absf(p.x) < 0.01:
+			forward_y.append(p.y)
+	forward_y.sort()
+	assert_true(forward_y.has(4.83), "the top forward point is extra/sprint at its measured 4.83 m/s")
+	assert_true(forward_y.has(3.86), "RunFast sits at its measured 3.86 m/s")
 
 # --- Blend position follows the real (replicated) speed ---
 func test_blend_position_follows_real_speed() -> void:
 	var anim := _make_anim()
-	anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+	await _drive_until_settled(anim, 0.0, CharacterAnimation.RemoteState.IDLE)
 	assert_almost_eq(anim.current_blend(), 0.0, 0.01, "standing still blends to Idle")
-	anim.drive_remote(4.8, CharacterAnimation.RemoteState.MOVE)
+	await _drive_until_settled(anim, 4.8, CharacterAnimation.RemoteState.MOVE)
 	assert_almost_eq(anim.current_blend(), 4.8, 0.01, "walk 4.8 blends to the 4.8 point, not a saturated Sprint")
-	anim.drive_remote(5.5, CharacterAnimation.RemoteState.MOVE)
+	await _drive_until_settled(anim, 5.5, CharacterAnimation.RemoteState.MOVE)
 	assert_almost_eq(anim.current_blend(), 5.5, 0.01, "sprint 5.5 blends to the 5.5 point")
-	anim.drive_remote(7.0, CharacterAnimation.RemoteState.MOVE)
+	await _drive_until_settled(anim, 7.0, CharacterAnimation.RemoteState.MOVE)
 	assert_almost_eq(anim.current_blend(), 7.0, 0.01, "tac sprint 7.0 blends to the 7.0 point")
 
 # --- Step rate stays near 1.0 at game speeds (the old code: 1.76 / 2.57) ---
 func test_step_rate_near_one_at_game_speeds() -> void:
 	var anim := _make_anim()
-	anim.drive_remote(4.8, CharacterAnimation.RemoteState.MOVE)
+	await _drive_until_settled(anim, 4.8, CharacterAnimation.RemoteState.MOVE)
 	assert_almost_eq(anim.current_step_rate(), 0.99, 0.06, "walk 4.8 plays at ~native rate, not 1.76x blur")
-	anim.drive_remote(7.0, CharacterAnimation.RemoteState.MOVE)
+	await _drive_until_settled(anim, 7.0, CharacterAnimation.RemoteState.MOVE)
 	assert_almost_eq(anim.current_step_rate(), 1.45, 0.06, "tac 7.0 plays at ~1.45x, not 2.57x blur")
 	assert_true(anim.current_step_rate() < 1.6, "no game speed ever demands a leg-blurring rate")
 
