@@ -67,6 +67,11 @@ extends Resource
 ## Muzzle velocity in m/s. Own tuning (close range is hitscan; beyond a
 ## velocity-dependent distance travel time applies — playbook §5).
 @export var bullet_velocity_mps := 650.0
+## Move-speed multiplier from attachments + perks (lightweight 1.06,
+## heavy barrel 0.97, ...). 1.0 = stock speed. Carried on the tuning
+## (not in to_stats only) so the movement code can read it from the
+## same tuning combat reads; 1.0 keeps stock behaviour exactly.
+@export var move_speed_mult := 1.0
 
 ## Per-weapon fields WeaponDefs does not have. Own tuning, chosen for
 ## feel against the weapon's role (rifle slow/steady, SMG fast,
@@ -160,19 +165,26 @@ func to_stats() -> Dictionary:
 		"recoil_vertical": recoil_vertical,
 		"recoil_horizontal": recoil_horizontal,
 		"bullet_velocity": bullet_velocity_mps,
-		"move_speed": 1.0,
+		# Current multiplier, not a hardcoded 1.0: with_perks() runs
+		# after with_attachments() on the same tuning, so a hardcoded
+		# 1.0 here would silently drop the attachments' speed mods.
+		"move_speed": move_speed_mult,
 	}
 
 ## A copy of this tuning with flat stats applied back onto the fields.
 ## "range" is a multiplier on both band boundaries; "damage" scales all
-## three band damages; "move_speed" has no field here (movement owns
-## speed) and is carried only in the stats dict.
+## three band damages; "move_speed" lands on move_speed_mult (movement
+## reads it from here — it has no other field on this Resource).
 static func from_stats(base: WeaponTuning, stats: Dictionary) -> WeaponTuning:
 	var t := base.duplicate() as WeaponTuning
 	var dmg_mult: float = float(stats.get("damage", base.damage_close)) / base.damage_close if base.damage_close > 0.0 else 1.0
 	t.damage_close = float(stats.get("damage", base.damage_close))
 	t.damage_mid = base.damage_mid * dmg_mult
 	t.damage_far = base.damage_far * dmg_mult
+	# The compose step multiplies the CURRENT move_speed_mult (which
+	# already holds the attachment pass), so this assignment must use
+	# the composed value, not re-derive it from the base.
+	t.move_speed_mult = float(stats.get("move_speed", base.move_speed_mult))
 	var range_mult: float = float(stats.get("range", 1.0))
 	t.range_close_m = base.range_close_m * range_mult
 	t.range_far_m = base.range_far_m * range_mult

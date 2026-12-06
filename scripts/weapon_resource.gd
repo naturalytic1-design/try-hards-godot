@@ -25,6 +25,42 @@ extends Resource
 
 enum WeaponType { HITSCAN, PROJECTILE }
 
+## Stock .tres per WeaponKind (WeaponDefs.WeaponKind). Same map the
+## viewmodel keeps (viewmodel.gd WEAPON_RESOURCES); duplicated here so
+## the loadout can build a tuned resource without the viewmodel.
+const RESOURCE_PATHS := {
+	WeaponDefs.WeaponKind.AK: "res://resources/weapons/ak47.tres",
+	WeaponDefs.WeaponKind.MP5: "res://resources/weapons/mp5.tres",
+	WeaponDefs.WeaponKind.GLOCK: "res://resources/weapons/glock.tres",
+}
+
+## The stock resource for a weapon kind, or null when the kind has
+## no .tres (knife / grenade). load() respects the export remap.
+static func load_for_kind(kind: int) -> WeaponResource:
+	if not RESOURCE_PATHS.has(kind):
+		return null
+	return load(RESOURCE_PATHS[kind]) as WeaponResource
+
+## A COPY of this resource with a WeaponTuning applied: the fields
+## combat and the viewmodel read (damage, fire rate, mag, reload,
+## draw, recoil, spread) come from the tuning, so a tuned resource
+## IS the weapon the player fires with. The shared .tres is never
+## mutated — the caller gets a duplicate. ads_fov and
+## ads_sensitivity_multiplier are not tuning fields and stay stock.
+func with_tuning(t: WeaponTuning) -> WeaponResource:
+	var r := duplicate() as WeaponResource
+	r.weapon_name = t.weapon_name
+	r.weapon_id = t.weapon_id
+	r.damage = t.damage_close
+	r.fire_rate = t.fire_rate
+	r.can_auto_shoot = t.automatic
+	r.total_ammo_in_mag = t.mag_size
+	r.reload_secs = t.reload_secs
+	r.draw_secs = t.draw_secs
+	r.recoil = Vector3(t.recoil_vertical, t.recoil_horizontal, 0.0)
+	r.spread_degrees = t.hip_spread_deg
+	return r
+
 @export_group("General")
 @export var weapon_name := ""
 @export var weapon_id := 0

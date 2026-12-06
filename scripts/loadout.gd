@@ -9,8 +9,11 @@
 ##
 ## effective_tuning(kind) is the plug-in API: the stock WeaponTuning
 ## for the weapon with this loadout's attachments and perks applied.
-## The combat/viewmodel streams read it after the prototype is
-## verified; until then it is exercised by tests only.
+## The menu owns the loadout (loads it from LoadoutStore, shows the
+## LoadoutUI, saves on every change); combat / viewmodel read the
+## effective tuning / resource at match start — see the Integrate
+## call-site list in the GunWire report (player_combat.gd still reads
+## WeaponDefs directly until that step lands).
 class_name Loadout
 extends RefCounted
 
@@ -103,6 +106,38 @@ func effective_tuning(kind: int) -> WeaponTuning:
 ## The effective tuning for the primary weapon.
 func effective_primary_tuning() -> WeaponTuning:
 	return effective_tuning(primary_kind)
+
+## The move-speed multiplier the equipped weapon gives (lightweight
+## 1.06, heavy barrel 0.97, ...). Movement reads this from the
+## effective tuning; 1.0 is stock speed.
+func move_speed_mult_for(kind: int) -> float:
+	return effective_tuning(kind).move_speed_mult
+
+## The merged gameplay flags for this loadout's perks (later perks
+## win on a clash). Stat perks are already in effective_tuning();
+## these are the non-stat effects combat reads: {"flinch_mult": 0.6}
+## (toughness) and {"ammo_on_kill": true} (scavenger). Both flags are
+## exposed here for real, but neither has a consumer yet — there is
+## no flinch system and no reserve-ammo system in the game, so the
+## Integrate step wires the call sites (see the GunWire report).
+func perk_flags() -> Dictionary:
+	return PerkDefs.flags_for(perks)
+
+## The effective WEAPON RESOURCE for a weapon in this loadout: the
+## stock .tres duplicated with the effective tuning applied. This is
+## what combat / the viewmodel read at match start — the tuned
+## damage, fire rate, mag, reload, draw, recoil and spread, not the
+## stock numbers. Null only when the kind has no .tres (never for a
+## gun kind: the loadout only holds guns).
+func effective_resource(kind: int) -> WeaponResource:
+	var stock := WeaponResource.load_for_kind(kind)
+	if stock == null:
+		return null
+	return stock.with_tuning(effective_tuning(kind))
+
+## The effective resource for the primary weapon.
+func effective_primary_resource() -> WeaponResource:
+	return effective_resource(primary_kind)
 
 func to_dict() -> Dictionary:
 	var att := {}

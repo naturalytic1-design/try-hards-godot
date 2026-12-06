@@ -1,7 +1,8 @@
 ## MenuController — the home screen + match flow (UI stream).
 ##
-## Home screen: TRY HARDS + PLAY (solo with bots) + HOST MATCH + JOIN
-## MATCH + SETTINGS + a BUILD label. HOST/JOIN/Lobby are the LAN flow —
+## Home screen: TRY HARDS + PLAY (solo with bots) + LOADOUT +
+## HOST MATCH + JOIN MATCH + SETTINGS + a BUILD label. HOST/JOIN/Lobby
+## are the LAN flow —
 ## the screens render here, Net owns discovery/hosting (see
 ## docs/ui-integration.md for the exact Net/Play contract). Until Net
 ## lands, HOST opens a solo lobby and JOIN shows SEARCHING then NO
@@ -74,6 +75,8 @@ var progress: TryHardsProgress: # Depth 3: assigned by main.gd (owns the save)
 		_refresh_best_label()
 var _results_layer: CanvasLayer # UI stream: the match-end screen's layer (the MatchEndUI itself) — kept so existing checks on _results_layer.visible keep working.
 var match_end_ui: MatchEndUI
+var loadout: Loadout # Gunsmith: the player's loadout, loaded from LoadoutStore at startup, saved on every change / close. current_loadout() is what main.gd hands combat at match start.
+var _loadout_ui: LoadoutUI # Gunsmith: built lazily on first LOADOUT press.
 var _lobby_ui: LobbyUI
 var _join_ui: JoinUI
 var _pause_layer: CanvasLayer # Round-3 F2: the pause panel (RESUME / SETTINGS / QUIT TO MENU), layer 25 — above the HUD (10) and the menu (20), below settings (30).
@@ -121,6 +124,9 @@ func _ready() -> void:
 	# QUIT) would be dead. The match timer is guarded by state ==
 	# PLAYING, so it cannot run while paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Gunsmith: the saved loadout (or the default on first run) is
+	# the one the loadout screen edits and the match starts with.
+	loadout = LoadoutStore.load()
 	_build_menu()
 	_build_lobby()
 	_build_join()
@@ -185,19 +191,23 @@ func _rebuild_menu() -> void:
 	_menu_root.add_child(rule)
 
 	# Home buttons (UI stream): PLAY is the primary — solo with bots.
-	# HOST MATCH / JOIN MATCH are the LAN flow (Net stream); SETTINGS
-	# opens the settings panel. All four are thumb-sized (>= 100 ref
-	# px tall) and stacked with a 20 px gap.
+	# LOADOUT opens the gunsmith (Gunsmith stream); HOST MATCH /
+	# JOIN MATCH are the LAN flow (Net stream); SETTINGS opens the
+	# settings panel. All five are thumb-sized (>= 90 ref px tall)
+	# and stacked with a 20 px gap.
 	var play := TryHardsUiKit.centred_button(_menu_root, vp, scale, "PLAY", Vector2(0, -120), Vector2(560, 110), 56)
 	play.name = "PlayButton"
 	play.pressed.connect(on_play_pressed)
-	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST MATCH", Vector2(0, 20), Vector2(560, 100), 40, false)
+	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "LOADOUT", Vector2(0, 10), Vector2(560, 100), 40, false)
+	loadout_btn.name = "LoadoutButton"
+	loadout_btn.pressed.connect(_on_loadout_pressed)
+	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST MATCH", Vector2(0, 130), Vector2(560, 100), 40, false)
 	host_btn.name = "HostButton"
 	host_btn.pressed.connect(_on_host_pressed)
-	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN MATCH", Vector2(0, 140), Vector2(560, 100), 40, false)
+	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN MATCH", Vector2(0, 250), Vector2(560, 100), 40, false)
 	join_btn.name = "JoinButton"
 	join_btn.pressed.connect(_on_join_pressed)
-	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "SETTINGS", Vector2(0, 260), Vector2(560, 100), 40, false)
+	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "SETTINGS", Vector2(0, 370), Vector2(560, 90), 40, false)
 	settings_btn.name = "SettingsButton"
 	settings_btn.pressed.connect(_on_settings_pressed)
 
@@ -211,7 +221,7 @@ func _rebuild_menu() -> void:
 	version.add_theme_color_override("font_color", COL_MUTE)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	version.set_anchors_preset(Control.PRESET_CENTER)
-	version.position = Vector2(-550, 380) * scale
+	version.position = Vector2(-550, 480) * scale
 	version.size = Vector2(1100, 40) * scale
 	_menu_root.add_child(version)
 
@@ -235,6 +245,39 @@ func _on_settings_pressed() -> void:
 	AudioManager.play_ui_click()
 	if settings_panel != null:
 		settings_panel.visible = true
+
+## Gunsmith: LOADOUT opens the loadout screen over the home screen.
+## The screen edits the menu's loadout in place; every change saves
+## immediately (loadout_changed), and closing saves once more and
+## returns to the home screen. The match starts with this loadout:
+## main.gd hands current_loadout() to combat at match start (the
+## Integrate step — combat still reads WeaponDefs until then).
+func current_loadout() -> Loadout:
+	return loadout
+
+func _on_loadout_pressed() -> void:
+	AudioManager.play_ui_click()
+	if state != GameState.MENU:
+		return
+	if _loadout_ui == null:
+		_loadout_ui = LoadoutUI.new()
+		_loadout_ui.name = "LoadoutUI"
+		add_child(_loadout_ui)
+		_loadout_ui.setup(loadout)
+		_loadout_ui.loadout_changed.connect(_on_loadout_changed)
+		_loadout_ui.closed.connect(_on_loadout_closed)
+	if _menu_layer != null:
+		_menu_layer.visible = false
+	_loadout_ui.show_loadout()
+
+func _on_loadout_changed(l: Loadout) -> void:
+	loadout = l
+	LoadoutStore.save(loadout)
+
+func _on_loadout_closed() -> void:
+	LoadoutStore.save(loadout)
+	if _menu_layer != null:
+		_menu_layer.visible = true
 
 ## HOST MATCH: Net creates the LAN match and the lobby opens when Net
 ## says host_started. Without Net (not landed yet) the lobby opens
