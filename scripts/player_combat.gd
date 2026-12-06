@@ -30,6 +30,11 @@ var grenades := 1 # 1 grenade per life
 var health := GameConfig.MAX_HEALTH
 var kills := 0 # bot kills this match (score); gun, knife and grenade kills all count (Review F9).
 var ammo_by_weapon: Dictionary = {} # Review F5: the mag each weapon holds, so swapping cannot refill it. Keyed by WeaponKind; a weapon never fired yet starts full.
+## Gunsmith (BUILD 10): the equipped loadout's tuned resources, keyed
+## by WeaponKind. When a resource exists for the current weapon, its
+## tuned stats override the stock WeaponDefs numbers (damage, fire
+## rate, mag, reload, draw, spread, automatic); falloff and head
+## multiplier stay stock. Empty = stock stats exactly.
 var deaths := 0 # times the player died this match (Pass 3 answer: stats row)
 var shots := 0 # shots fired this match (Pass 3 answer: accuracy)
 var hits := 0 # shots that hit a damageable collider (Pass 3 answer: accuracy)
@@ -58,8 +63,42 @@ var _yy_fire_delay := 0.0
 var _last_swap_time := -10.0
 var _respawn_timer := 0.0
 
+var tuned_resources: Dictionary = {}
+
 func _ready() -> void:
-	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
+	ammo_in_mag = _def()["mag"]
+
+## The stat dict for the current weapon: stock WeaponDefs, overridden
+## with the equipped loadout's tuned resource when one exists for it.
+func _def() -> Dictionary:
+	var d: Dictionary = WeaponDefs.for_kind(current_weapon).duplicate()
+	var res: WeaponResource = tuned_resources.get(current_weapon, null)
+	if res != null:
+		d["damage"] = res.damage
+		d["interval_secs"] = res.fire_rate
+		d["automatic"] = res.can_auto_shoot
+		d["mag"] = res.total_ammo_in_mag
+		d["reload_secs"] = res.reload_secs
+		d["draw_secs"] = res.draw_secs
+		d["spread_stand"] = res.spread_degrees
+	return d
+
+## Apply an equipped loadout: the tuned resource for each weapon in
+## it, and the starting weapons. Call at match start only (the
+## loadout screen is menu-only, never mid-match). A fresh match starts
+## with full tuned mags; with no loadout the stock numbers stand.
+func apply_loadout(loadout: Loadout) -> void:
+	tuned_resources.clear()
+	if loadout == null:
+		return
+	current_weapon = loadout.primary_kind
+	previous_weapon = loadout.secondary_kind
+	for kind in [loadout.primary_kind, loadout.secondary_kind]:
+		var res: WeaponResource = loadout.effective_resource(kind)
+		if res != null:
+			tuned_resources[kind] = res
+	ammo_by_weapon.clear()
+	ammo_in_mag = _def()["mag"]
 
 func _process(delta: float) -> void:
 	_fire_timer -= delta
@@ -84,7 +123,7 @@ func can_fire() -> bool:
 func try_fire(held: bool, pressed: bool = false) -> void:
 	if not held or not can_fire() or _fire_timer > 0.0:
 		return
-	var def: Dictionary = WeaponDefs.for_kind(current_weapon)
+	var def: Dictionary = _def()
 	# Review F5: a semi-auto weapon fires only on the rising edge of
 	# the FIRE button. Every call site used to pass held=true, so the
 	# old `not held` guard was dead code and the Glock fired full-auto.
@@ -214,7 +253,7 @@ func start_reload() -> void:
 	AudioManager.play_reload()
 	if is_reloading or is_dead:
 		return
-	var def: Dictionary = WeaponDefs.for_kind(current_weapon)
+	var def: Dictionary = _def()
 	if ammo_in_mag == def["mag"]:
 		return
 	is_reloading = true
@@ -226,8 +265,8 @@ func start_reload() -> void:
 
 func _finish_reload() -> void:
 	is_reloading = false
-	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
-	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
+	ammo_in_mag = _def()["mag"]
+	ammo_changed.emit(ammo_in_mag, _def()["mag"])
 
 ## Weapon swap. Single tap = normal swap. Rapid double-tap within 200 ms,
 ## before the draw animation ends = YY: 0.5 s cooldown, 0.25 s fire delay.
@@ -260,9 +299,9 @@ func swap_weapon() -> void:
 	if ammo_by_weapon.has(current_weapon):
 		ammo_in_mag = int(ammo_by_weapon[current_weapon])
 	else:
-		ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
-	_draw_timer = WeaponDefs.for_kind(current_weapon)["draw_secs"]
-	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
+		ammo_in_mag = _def()["mag"]
+	_draw_timer = _def()["draw_secs"]
+	ammo_changed.emit(ammo_in_mag, _def()["mag"])
 	weapon_changed.emit(current_weapon)
 
 func toggle_ads(on: bool) -> void:
@@ -403,13 +442,13 @@ func _respawn() -> void:
 	if character_anim != null and character_anim.has_method("set_ads"):
 		character_anim.set_ads(false)
 	ammo_by_weapon.clear() # a fresh life starts with full mags
-	ammo_in_mag = WeaponDefs.for_kind(current_weapon)["mag"]
+	ammo_in_mag = _def()["mag"]
 	# Combat is a child of the player — move the PLAYER (movement), not
 	# this node, or the combat node would teleport off the player.
 	if movement != null:
 		movement.global_position = ArenaPvP.random_spawn()
 	health_changed.emit(health)
-	ammo_changed.emit(ammo_in_mag, WeaponDefs.for_kind(current_weapon)["mag"])
+	ammo_changed.emit(ammo_in_mag, _def()["mag"])
 	if character_anim != null and character_anim.has_method("play_respawn"):
 		character_anim.play_respawn()
 	respawned.emit()

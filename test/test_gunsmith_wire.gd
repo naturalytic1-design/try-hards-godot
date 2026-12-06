@@ -290,3 +290,77 @@ func test_menu_loadout_close_returns_home_and_saves() -> void:
 	assert_false(ui.visible, "CLOSE hides the loadout screen")
 	assert_true(menu.get_node("MenuLayer").visible, "the home screen comes back")
 	assert_eq(LoadoutStore.load().perks, ["quickdraw"], "closing saves the picked perk")
+
+# --- (5) combat fires the tuned weapon, not the stock numbers ---
+# (BUILD 10 Integrate: PlayerCombat.apply_loadout hands the equipped
+# loadout's tuned resources to combat; _def() overrides the stock
+# WeaponDefs numbers with them. No loadout = stock exactly.)
+
+func _make_combat() -> PlayerCombat:
+	var m := PlayerMovement.new()
+	var shape := CollisionShape3D.new()
+	shape.name = "CollisionShape3D"
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.4
+	cap.height = 1.8
+	shape.shape = cap
+	shape.position = Vector3(0.0, 0.9, 0.0)
+	m.add_child(shape)
+	add_child_autofree(m)
+	var c := PlayerCombat.new()
+	c.movement = m
+	add_child_autofree(c)
+	return c
+
+func test_combat_starts_with_stock_stats_when_no_loadout_applied() -> void:
+	var c := _make_combat()
+	assert_eq(c.ammo_in_mag, 30, "stock AK mag is 30")
+	assert_almost_eq(c._def()["damage"], 34.0, 0.001, "stock AK damage is 34")
+	assert_almost_eq(c._def()["reload_secs"], 2.3, 0.001, "stock AK reload is 2.3 s")
+	assert_almost_eq(c._def()["interval_secs"], 0.10, 0.0001, "stock AK fire interval is 0.10 s")
+
+func test_combat_reads_tuned_mag_and_reload() -> void:
+	var l := Loadout.new()
+	l.set_primary(AK)
+	l.set_attachment(AK, "ammo", "extended_mag")
+	var c := _make_combat()
+	c.apply_loadout(l)
+	assert_eq(c.ammo_in_mag, 40, "extended mag: combat starts with 40 rounds")
+	assert_almost_eq(c._def()["reload_secs"], 2.3 * 1.08, 0.001, "extended mag slows the reload")
+	assert_almost_eq(c._def()["damage"], 34.0, 0.001, "no damage attachment: damage stays stock")
+
+func test_combat_reads_tuned_damage() -> void:
+	var l := Loadout.new()
+	l.set_primary(AK)
+	l.set_attachment(AK, "ammo", "hollow_point")
+	var c := _make_combat()
+	c.apply_loadout(l)
+	assert_almost_eq(c._def()["damage"], 34.0 * 1.08, 0.001, "hollow point raises combat damage")
+	c.try_fire(true)
+	assert_eq(c.ammo_in_mag, 29, "one shot from the tuned 30-round mag")
+
+func test_combat_starts_on_the_loadout_primary() -> void:
+	var l := Loadout.new()
+	l.set_primary(MP5)
+	l.set_secondary(AK)
+	var c := _make_combat()
+	c.apply_loadout(l)
+	assert_eq(c.current_weapon, MP5, "combat starts on the loadout primary")
+	assert_eq(c.previous_weapon, AK, "combat secondary is the loadout secondary")
+	assert_eq(c.ammo_in_mag, 30, "MP5 stock mag is 30")
+	c.swap_weapon()
+	assert_eq(c.current_weapon, AK, "swap goes to the loadout secondary")
+	assert_eq(c.ammo_in_mag, 30, "swapped AK starts full")
+
+func test_combat_swap_keeps_tuned_stats() -> void:
+	var l := Loadout.new()
+	l.set_primary(AK)
+	l.set_secondary(MP5)
+	l.set_attachment(MP5, "ammo", "extended_mag")
+	var c := _make_combat()
+	c.apply_loadout(l)
+	c.swap_weapon()
+	assert_eq(c.current_weapon, MP5, "swapped to the secondary")
+	assert_eq(c.ammo_in_mag, 40, "swapped MP5 has the tuned 40-round mag")
+	assert_almost_eq(c._def()["reload_secs"], 2.0 * 1.08, 0.001, "swapped MP5 reload is tuned")
+	assert_almost_eq(c._def()["damage"], 24.0, 0.001, "swapped MP5 damage is stock (no damage attachment)")

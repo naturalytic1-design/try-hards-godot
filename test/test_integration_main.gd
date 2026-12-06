@@ -59,6 +59,14 @@ func test_full_pvp_flow() -> void:
 	assert_eq(_controller().spawn_points.size(), 8, "the controller uses the PvP spawn points")
 	assert_true(_controller().has_player("local"), "the local player is on the roster")
 
+	# 1b. FeelWire (BUILD 10): Main._apply_settings wires the feel
+	# systems (damage numbers, per-scope sens, gyro, aim assist, HUD
+	# layout) into TouchUI — not just the look sensitivity.
+	assert_not_null(_touch_ui().settings, "Main applied the settings object to TouchUI (FeelWire)")
+	assert_eq(_touch_ui().aim_assist.enabled, _touch_ui().settings.aim_assist, "aim assist follows the saved setting")
+	assert_eq(_touch_ui().gyro_aim.mode, _touch_ui().settings.gyro_mode, "gyro mode follows the saved setting")
+	assert_eq(_touch_ui().gyro_aim.sensitivity, _touch_ui().settings.gyro_sensitivity, "gyro sensitivity follows the saved setting")
+
 	# 2. PLAY starts the match and four bots fill it.
 	_menu().match_length_secs = 2.0
 	_menu().on_play_pressed()

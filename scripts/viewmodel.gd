@@ -127,6 +127,10 @@ var _movement: PlayerMovement
 var _feel: FeelPreset
 var _camera: Camera3D
 var _weapon: WeaponResource
+## Gunsmith (BUILD 10): the equipped loadout's tuned resources, keyed
+## by WeaponKind (set by Main at match start). A swap prefers the
+## tuned resource for that weapon and falls back to the stock .tres.
+var tuned_resources: Dictionary = {}
 var hip_fov_override := -1.0 # Depth 2 settings: >= 0 wins over the feel preset's hip_fov
 
 var _gun_root: Node3D
@@ -340,7 +344,9 @@ func _on_combat_fired() -> void:
 
 
 func _on_combat_weapon_changed(kind: int) -> void:
-	var res: WeaponResource = _load_weapon_resource(kind)
+	var res: WeaponResource = tuned_resources.get(kind, null)
+	if res == null:
+		res = _load_weapon_resource(kind)
 	if res != null:
 		set_weapon(res)
 

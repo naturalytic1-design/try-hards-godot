@@ -166,10 +166,31 @@ func _wire_match() -> void:
 	_match_controller.bots_needed_changed.connect(_on_bots_needed_changed)
 
 func _on_play_started() -> void:
+	# Gunsmith (BUILD 10): the equipped loadout's tuned resources reach
+	# combat and the viewmodel at match start — the loadout's primary is
+	# the starting weapon, and a tuned mag/reload/damage is what fires.
+	_apply_loadout()
 	# The roster was cleared by quit_to_home; rebuild it for the new match.
 	if not _match_controller.has_player("local"):
 		_match_controller.add_local_player("YOU")
 	_match_controller.start_match(_menu.match_length_secs)
+
+## Gunsmith (BUILD 10): hand the menu's current loadout to combat
+## (tuned stats + starting weapons) and to the viewmodel (tuned gun
+## shape/recoil, and tuned resources for later swaps). Match start
+## only — the loadout screen is menu-only, never mid-match.
+func _apply_loadout() -> void:
+	if _menu == null or _combat == null:
+		return
+	var loadout: Loadout = _menu.current_loadout()
+	if loadout == null:
+		return
+	_combat.apply_loadout(loadout)
+	if _viewmodel != null:
+		_viewmodel.tuned_resources = _combat.tuned_resources.duplicate()
+		var res: WeaponResource = _combat.tuned_resources.get(_combat.current_weapon, null)
+		if res != null:
+			_viewmodel.set_weapon(res)
 
 func _on_match_abandoned() -> void:
 	_match_controller.quit_to_home()
@@ -416,6 +437,9 @@ func _apply_settings() -> void:
 			_set_sun_shadows(true)
 	if _touch_ui != null:
 		_touch_ui.look_sensitivity = _settings.look_sensitivity
+		# FeelWire (BUILD 10): damage numbers, per-scope sens, gyro,
+		# aim assist, HUD layout — applied here, not just stored.
+		_touch_ui.apply_feel_settings(_settings)
 	if _viewmodel != null and "hip_fov_override" in _viewmodel:
 		_viewmodel.hip_fov_override = _settings.hip_fov
 
