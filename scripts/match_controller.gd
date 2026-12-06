@@ -239,10 +239,13 @@ func get_player_name(p_id: String) -> String:
 ## host, and its own spawn protection would read the host's record.
 ## So swap the two ids: host "local" -> "1" (the host is always peer
 ## 1), and str(local_peer_id) -> "local". The winner id gets the same
-## swap. The client's own display name is preserved (the host calls
-## it "Player N", the client calls itself "YOU"). Returns a deep copy;
-## the host's snapshot is never mutated. Callers pass a peer id < 2
-## only when confused — then the snapshot is returned unchanged.
+## swap. The host's entry is renamed "HOST": the host calls itself
+## "YOU", and copied verbatim a losing client would see "YOU WIN"
+## (and its standings would list two "YOU"s). The client's own
+## display name is preserved (the host calls it "Player N", the
+## client calls itself "YOU"). Returns a deep copy; the host's
+## snapshot is never mutated. Callers pass a peer id < 2 only when
+## confused — then the snapshot is returned unchanged.
 static func remap_snapshot_for_client(snapshot: Dictionary, local_peer_id: int, local_name: String = "") -> Dictionary:
 	var out: Dictionary = snapshot.duplicate(true)
 	if local_peer_id < 2:
@@ -254,6 +257,7 @@ static func remap_snapshot_for_client(snapshot: Dictionary, local_peer_id: int, 
 		var pid := String(pd.get("id", ""))
 		if pid == "local":
 			pd["id"] = "1"
+			pd["name"] = "HOST"
 		elif pid == mine:
 			pd["id"] = "local"
 			if local_name != "":
@@ -263,6 +267,16 @@ static func remap_snapshot_for_client(snapshot: Dictionary, local_peer_id: int, 
 		out["winner_id"] = "1"
 	elif w == mine:
 		out["winner_id"] = "local"
+	# Winner name follows the winner id: look it up in the remapped
+	# players, so the client sees the right banner (host wins ->
+	# "HOST", client wins -> "YOU"). Without this the host's "YOU"
+	# would be copied verbatim and a losing client shown "YOU WIN".
+	if String(out.get("winner_id", "")) != "":
+		for p in players:
+			var pd2: Dictionary = p
+			if String(pd2.get("id", "")) == String(out.get("winner_id", "")):
+				out["winner_name"] = String(pd2.get("name", ""))
+				break
 	return out
 
 func is_bot(p_id: String) -> bool:

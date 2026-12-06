@@ -357,3 +357,36 @@ func test_snapshot_remap_keeps_client_local_identity() -> void:
 	assert_true(mc.record_death("local", AK, "1"), "the client can die to the host")
 	assert_eq(mc.get_deaths("local"), 1, "the client's death credits the client")
 	host.free()
+
+func test_snapshot_remap_winner_name_both_directions() -> void:
+	# Host wins: the client must NOT see "YOU WIN" — the remapped
+	# winner is the host ("1", "HOST").
+	var host := MatchController.new()
+	host.add_local_player("YOU")
+	host.add_player("2", "FRIEND", false)
+	host.start_match()
+	host.record_kill("local", "bot-1", AK) # host has 1 kill
+	host.time_left = 0.5
+	_step(host, 1.0) # host wins on the timer (1 kill vs 0)
+	assert_eq(host.state, MatchController.MatchState.ENDED, "host ended on the timer")
+	var snap := host.get_snapshot()
+	assert_eq(String(snap["winner_id"]), "local", "host snapshot names the host local")
+	var remapped := MatchController.remap_snapshot_for_client(snap, 2, "YOU")
+	assert_eq(String(remapped["winner_id"]), "1", "host win remaps to peer 1")
+	assert_eq(String(remapped["winner_name"]), "HOST", "host win shows HOST, never YOU WIN to the client")
+	# Client wins: the client must see "YOU WIN".
+	var host2 := MatchController.new()
+	host2.add_local_player("YOU")
+	host2.add_player("2", "FRIEND", false)
+	host2.start_match()
+	host2.record_kill("2", "bot-1", AK) # client (peer 2) has the kill
+	host2.time_left = 0.5
+	_step(host2, 1.0) # client wins on the timer
+	assert_eq(host2.state, MatchController.MatchState.ENDED, "host2 ended on the timer")
+	var snap2 := host2.get_snapshot()
+	assert_eq(String(snap2["winner_id"]), "2", "client-win snapshot names peer 2")
+	var remapped2 := MatchController.remap_snapshot_for_client(snap2, 2, "YOU")
+	assert_eq(String(remapped2["winner_id"]), "local", "client win remaps to local")
+	assert_eq(String(remapped2["winner_name"]), "YOU", "client win shows YOU WIN")
+	host.free()
+	host2.free()
