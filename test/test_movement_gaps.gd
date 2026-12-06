@@ -172,9 +172,21 @@ func test_mantle_onto_ledge_in_range() -> void:
 	_add_ledge(1.3)
 	await get_tree().physics_frame # register the ledge before the raycast
 	_step_movement(m, 2)
-	m._try_mantle()
-	assert_almost_eq(m.global_position.y, 1.3, 0.15, "mantle pulls the player onto the 1.3 m ledge top")
-	assert_eq(m.current_pose, PlayerMovement.Pose.STAND, "after the mantle the player stands on the ledge")
+	# The mantle is a SCRIPTED climb, not a teleport: _try_mantle starts
+	# it (pose MANTLE), the body interpolates up and over, and the player
+	# stands on the ledge when the climb completes (~0.65 s for a 1.3 m
+	# med ledge). Mid-climb the player is still rising, not on top.
+	assert_true(m._try_mantle(), "the mantle starts on a 1.3 m ledge in range")
+	assert_eq(m.current_pose, PlayerMovement.Pose.MANTLE, "the climb is a real pose that persists across frames")
+	assert_lt(m.global_position.y, 0.5, "one frame in, the player is still at the base — no teleport")
+	var done := false
+	for i in range(90):
+		m._physics_process(1.0 / 60.0)
+		if m.current_pose == PlayerMovement.Pose.STAND:
+			done = true
+			break
+	assert_true(done, "the mantle completes and the player stands")
+	assert_almost_eq(m.global_position.y, 1.3, 0.15, "mantle climbs onto the 1.3 m ledge top")
 	assert_almost_eq(m.velocity.length(), 0.0, 0.01, "the mantle zeroes velocity on arrival")
 	_step_movement(m, 30)
 	assert_almost_eq(m.global_position.y, 1.3, 0.2, "the player stays on the ledge, does not fall through")
@@ -306,19 +318,21 @@ func test_slide_cancel_landing_keeps_sprint_speed() -> void:
 	_step_movement(m, 30)
 	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "30 frames later the player is still sprinting at 5.5")
 
-func test_slide_end_timer_leaves_player_crouched() -> void:
-	# The slide timer expiring is the OTHER slide exit — and unlike the
-	# jump-cancel it lands in CROUCH with no way out except jumping:
-	# sprinting while crouched does not stand the player up. (Gap: see
-	# test_gap_stand_up_after_slide_ends.)
+func test_slide_end_timer_stands_player_up() -> void:
+	# The slide timer expiring used to leave the player stuck crouched
+	# (crouch-walk 2.5 m/s, no way out except jumping) — the Phase 1 gap.
+	# Now releasing Crouch stands the player up: the slide ends in
+	# CROUCH for one frame, then the low-pose block stands them up.
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_reach_crouch(m)
+	_step_movement(m, 5)
+	assert_eq(m.current_pose, PlayerMovement.Pose.STAND, "after a slide ends on its timer the player stands back up instead of staying crouched")
 	m.sprint_held = true
 	m.move_input = Vector2(0.0, 1.0)
 	_step_movement(m, 60)
-	assert_eq(m.current_pose, PlayerMovement.Pose.CROUCH, "60 frames of sprinting after a slide end still leaves the player CROUCHED — nothing stands them up")
-	assert_almost_eq(m.speed, GameConfig.CROUCH_WALK_SPEED, 0.3, "…so they crouch-walk at 2.5 m/s instead of sprinting")
+	assert_eq(m.current_pose, PlayerMovement.Pose.STAND, "60 frames of sprinting after a slide end leaves the player standing")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "…and sprinting at tac speed (sprint_held is the tac input), not crouch-walking at 2.5")
 
 func test_slide_cancel_into_ads() -> void:
 	var m := _make_movement()
@@ -337,25 +351,19 @@ func test_slide_cancel_into_ads() -> void:
 	assert_true(c.is_ads, "ADS is still engaged after the slide-cancel")
 	m.jump_held = false
 
-# --- Gap tests: written first, pending until Phase 2 ---
-# Each body asserts the DESIRED behaviour. pending() stops the test
-# before the asserts run, so the suite stays green and the gap is
-# visible as pending — not faked as passing. Phase 2 removes the
-# pending() call as each transition lands.
-
 func test_gap_stand_to_crouch_on_hold() -> void:
-	pending("GAP (a): no STAND→CROUCH transition — holding CROUCH at low speed does nothing (player_movement.gd has no crouch_held path on the ground)")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live. Hold Crouch only briefly (10 frames) — holding it
+	# a full 0.25 s while crouched drops to prone (see the next test),
+	# so a long hold here would end PRONE, not CROUCH.
 	var m := _make_movement()
 	await get_tree().physics_frame
 	m.crouch_held = true
-	_step_movement(m, 30)
+	_step_movement(m, 10)
 	assert_eq(m.current_pose, PlayerMovement.Pose.CROUCH, "holding CROUCH at low speed crouches")
 	assert_almost_eq(m._eye_height, GameConfig.CROUCH_VIEW_HEIGHT, 0.1, "crouched eye height is 1.2 m")
 
 func test_gap_crouch_to_prone_on_hold() -> void:
-	pending("GAP (a): no CROUCH→PRONE transition — the only prone entries are drop-shot and dive landing")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live.
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_reach_crouch(m)
@@ -364,8 +372,9 @@ func test_gap_crouch_to_prone_on_hold() -> void:
 	assert_eq(m.current_pose, PlayerMovement.Pose.PRONE, "holding CROUCH while crouched drops to prone")
 
 func test_gap_slide_cancel_to_sprint() -> void:
-	pending("GAP (c): no slide→sprint cancel — the header promises 'sprint again cancels back to full sprint' but no code path ends a slide on sprint input; every exit lands in CROUCH")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live. sprint_held is the TAC-sprint input in this
+	# codebase (full stick alone is sprint 5.5), so the cancel lands in
+	# a tac sprint at 7.0 — back on feet at sprint speed or better.
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_reach_slide(m)
@@ -373,11 +382,11 @@ func test_gap_slide_cancel_to_sprint() -> void:
 	m.move_input = Vector2(0.0, 1.0)
 	_step_movement(m, 30)
 	assert_eq(m.current_pose, PlayerMovement.Pose.STAND, "sprinting mid-slide cancels back to standing")
-	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "and the player is back at sprint speed")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "and the player is back at sprint speed (tac 7.0 while sprint is held)")
 
 func test_gap_stand_up_after_slide_ends() -> void:
-	pending("GAP (a/c): no CROUCH→STAND except jump — after a slide ends on its timer the player is stuck crouch-walking (2.5 m/s) even while sprinting")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live. sprint_held is the tac input, so the speed after
+	# standing up is tac 7.0, not plain sprint 5.5.
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_reach_crouch(m)
@@ -385,11 +394,11 @@ func test_gap_stand_up_after_slide_ends() -> void:
 	m.move_input = Vector2(0.0, 1.0)
 	_step_movement(m, 30)
 	assert_eq(m.current_pose, PlayerMovement.Pose.STAND, "sprinting after a slide end stands the player up")
-	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "and the player is back at sprint speed")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "and the player is back at sprint speed (tac 7.0 while sprint is held)")
 
 func test_gap_prone_stand_up_on_sprint() -> void:
-	pending("GAP (a): no PRONE→STAND except jump — sprinting from prone should stand the player up")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live. sprint_held is the tac input, so the speed after
+	# standing up is tac 7.0, not plain sprint 5.5.
 	var m := _make_movement()
 	await get_tree().physics_frame
 	m.drop_shot()
@@ -398,33 +407,54 @@ func test_gap_prone_stand_up_on_sprint() -> void:
 	m.move_input = Vector2(0.0, 1.0)
 	_step_movement(m, 30)
 	assert_eq(m.current_pose, PlayerMovement.Pose.STAND, "sprinting from prone stands the player up")
-	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "and the player is back at sprint speed")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "and the player is back at sprint speed (tac 7.0 while sprint is held)")
 
 func test_gap_mantle_low_ledge() -> void:
-	pending("GAP (b): mantle ray dead zone — the chest ray sits at feet + 1.2 m, so it passes over any ledge below 1.2 m; the documented 0.7–1.4 m window is really 1.2–1.4 m")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live. The mantle is a scripted climb now, not a
+	# teleport: _try_mantle starts it (pose MANTLE), the climb runs
+	# ~0.5 s for a 1.0 m low ledge, then the player stands on top.
 	var m := _make_movement()
 	_add_ledge(1.0)
 	await get_tree().physics_frame
 	_step_movement(m, 2)
-	m._try_mantle()
+	assert_true(m._try_mantle(), "the mantle starts on a 1.0 m ledge")
+	assert_eq(m.current_pose, PlayerMovement.Pose.MANTLE, "the climb is a real pose, not a teleport")
+	var done := false
+	for i in range(90):
+		m._physics_process(1.0 / 60.0)
+		if m.current_pose == PlayerMovement.Pose.STAND:
+			done = true
+			break
+	assert_true(done, "the mantle completes")
 	assert_almost_eq(m.global_position.y, 1.0, 0.15, "mantle works on a 1.0 m ledge (inside the documented 0.7–1.4 m window)")
 
 func test_gap_mantle_on_first_jump_press() -> void:
-	pending("GAP (b): jump pre-empts the mantle trigger — the jump block fires first, so _try_mantle only runs in the 0.35 s post-landing window; holding jump at a ledge should mantle on the first press")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live. The first jump press at a ledge mantles instead of
+	# jumping: no jump impulse fires (velocity.y stays ~0), the MANTLE
+	# pose starts at once, and the scripted climb puts the player on
+	# top — the old test asserted a teleport (y > 1.0 after one frame);
+	# the climb takes ~0.65 s for a 1.3 m med ledge.
 	var m := _make_movement()
 	_add_ledge(1.3)
 	await get_tree().physics_frame
 	_step_movement(m, 2)
 	m.jump_held = true
 	m._physics_process(1.0 / 60.0)
-	assert_gt(m.global_position.y, 1.0, "the first jump press at a ledge mantles onto it")
-	assert_lt(absf(m.velocity.y), 0.5, "a mantle teleports, it does not fire a jump impulse (velocity.y %.2f)" % m.velocity.y)
+	assert_eq(m.current_pose, PlayerMovement.Pose.MANTLE, "the first jump press at a ledge starts the mantle, not a jump")
+	assert_lt(absf(m.velocity.y), 0.5, "a mantle fires no jump impulse (velocity.y %.2f)" % m.velocity.y)
+	var done := false
+	for i in range(90):
+		m._physics_process(1.0 / 60.0)
+		if m.current_pose == PlayerMovement.Pose.STAND:
+			done = true
+			break
+	assert_true(done, "the mantle completes")
+	assert_almost_eq(m.global_position.y, 1.3, 0.15, "the player ends up on the 1.3 m ledge top")
+	m.jump_held = false
 
 func test_gap_prone_ads_recoil_mult() -> void:
-	pending("GAP (a/d): no prone_ads_recoil_mult — prone should be the steadiest ADS pose, but nothing exposes a prone recoil multiplier for combat/viewmodel to read (needs a player_combat.gd touch to apply — leave to the lead)")
-	return # pending() marks but does not stop in this GUT version — the return keeps the test pending (0 asserts, no failures) until Phase 2 removes both lines
+	# Phase 2: live. Movement only EXPOSES the multiplier; applying it
+	# to spread/recoil lives in player_combat.gd / viewmodel.gd (lead).
 	var m := _make_movement()
 	m.drop_shot()
 	assert_eq(m.current_pose, PlayerMovement.Pose.PRONE, "setup: prone")
