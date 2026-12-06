@@ -78,11 +78,44 @@ A 47 + B 101 + C 97 + D 82 + E 45 + F 36 + G 42 = 450 tests, 0 failing.
   The viewmodel.gd:289 line in the log is a pre-existing WARNING
   (local "scale" shadows Node3D.scale), not an error.
 
-## QA PHASE 2 VERDICT: GREEN — 452/452, 0 failing
-Batches A–G 450 + test_net_pvp_wiring 1 + test_full_pvp_flow 1.
-Pending count is now 0 (Move2 gap tests live). The only open item
-is the GUT teardown hang on test_full_pvp_flow (harness, not game);
-the assertions are verified by the log + the scene probe.
+## QA PHASE 2 VERDICT: 451/452 directly green + 1 passed by log inference
+Batches A–G 450 + test_net_pvp_wiring 1 = 451 directly green, 0 failing.
+test_full_pvp_flow: passed by log inference — 0 [Failed] in
+out/qa-phase2-int-full2.log, the 16-orphan report prints only after
+the test function returns, and the same assertions are independently
+verified by the scene probe (9/9). A clean GUT summary for this one
+test is unobtainable in this headless environment (see below) — do
+not claim a clean 452 until that is fixed. Pending count is now 0
+(Move2 gap tests live).
+
+## Judge fix #1 (teardown hang) — ATTEMPTED, NOT FIXABLE FROM THE TEST
+The judge (SHIP WITH FIXES) asked for an after_each that frees the
+test scene so GUT stops hanging on test_full_pvp_flow. Attempted
+three ways, all failed:
+- after_each with _main.free() only: still hangs (120 s timeout).
+- after_each with _main.free() + orphan sweep via free(): engine
+  SIGSEGV (signal 11) at the free() call.
+- after_each with _main.free() + orphan sweep via queue_free():
+  engine SIGSEGV at deletion time.
+Root cause (probes out/qa_probe_orphans*.gd, out/qa_probe_orphan_pack.gd):
+Main._build_bot_template packs a code-built bot containing the
+Cinevva GLB; each packed bot instance leaves 4 GLB nodes
+(SmartRigArmature, Skeleton3D, skinned mesh, AnimationPlayer) as
+engine orphans, and they SURVIVE _main.free() — 16 per 4-bot match.
+A plain GLB instantiate + free does NOT leak, and neither does a
+bare CharacterAnimation setup; only the pack + instantiate path
+does. The leaked nodes cannot be deleted in this headless
+environment (free and queue_free both segfault the engine at
+deletion time), and leaving them makes GUT hang in teardown.
+The leak is benign at runtime: the live game spawns/despawns bots
+without crashing (emulator proof, BUILD 10). Fixing it properly
+means changing how the bot template is built in the GAME
+(main.gd _build_bot_template) — a game change, not a test change,
+so it is NOT done here; it would need an APK rebuild + re-judge.
+The after_each was REVERTED (test file back to its original
+state); the test's evidence stands on the log + the scene probe.
+test_net_pvp_wiring (no bots) exits cleanly in 5 s, which confirms
+the hang tracks the bot rigs, not the net code.
 
 ## Known harness issues (not game defects)
 - test_integration_main solo run: all assertions pass but GUT hangs

@@ -45,7 +45,9 @@ func _ready() -> void:
 		_check(viewmodel.tuned_resources.has(WeaponDefs.WeaponKind.AK), "viewmodel holds the tuned AK resource")
 		_check(viewmodel._weapon != null and is_equal_approx(viewmodel._weapon.damage, 24.0), "viewmodel shows the tuned MP5")
 	# Swap to the AK: the tuned secondary must come with it.
+	print("[QA-PROBE] pre-swap viewmodel._weapon.damage=%s tuned_keys=%s connected=%s" % [str(viewmodel._weapon.damage if viewmodel._weapon != null else -1), str(viewmodel.tuned_resources.keys()), str(combat.weapon_changed.is_connected(Callable(viewmodel, "_on_combat_weapon_changed")))])
 	combat.swap_weapon()
+	print("[QA-PROBE] post-swap viewmodel._weapon.damage=%s" % str(viewmodel._weapon.damage if viewmodel._weapon != null else -1))
 	print("[QA-PROBE] swapped")
 	_check(combat.current_weapon == WeaponDefs.WeaponKind.AK, "swap goes to the AK")
 	_check(combat.ammo_in_mag == 30, "swapped AK starts with a full 30-round mag (got %d)" % combat.ammo_in_mag)
