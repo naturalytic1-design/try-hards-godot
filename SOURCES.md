@@ -455,3 +455,16 @@ Cinevva rig (`mixamorig_*` bones; rig MD5 above), import into Godot.
 **The Rokoko upload is a BROWSER step — no subagent can do it. It is NOT
 done; it waits on the main agent.** Plask free is NON-COMMERCIAL — never use
 it for this game. DeepMotion free is also non-commercial — never use it.
+## Universal Animation Library 1 (Standard) — ADOPTED 2026-12-06 (Patrick's decision)
+- Source: references/universal-animation-library/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb (7.6 MB, non-root-motion, Godot-native). _RM variants NOT used.
+- File used: assets/characters/character-ual-standard.glb (MD5 3c58e6b67e0c1ef7fa30eb5267becd86).
+- Licence: CC0 1.0 Public Domain — commercial use OK, no attribution needed. Models by @Quaternius.
+- Rig: 65-joint skeleton (root, pelvis, spine_01/02/03, neck_01, Head, clavicle/upperarm/lowerarm/hand + full fingers, thigh/calf/foot/ball), 43 animations. Verified in Godot 2026-12-06 (Stream B): 65 bones + 43 animations load; AnimationPlayer is a direct child of the rig root; rest pose is T-pose, pelvis 0.92 m, toes face +Z.
+- Role: MAIN source material alongside UAL2 (BUILD 11). Base locomotion (Walk, Jog_Fwd, Sprint, Crouch_Fwd/Idle, Jump_Start/Loop/Land, Death01, Pistol_*).
+## Universal Animation Library 2 (Standard) — ADOPTED 2026-12-06 (Patrick's decision)
+- Source: ~/workspace/user/files/Universal_Animation_Library_2_Standard__2_j2qr.zip (18.7 MB), extracted at references/universal-animation-library-2/Universal Animation Library 2[Standard]/
+- File used: Unreal-Godot/UAL2_Standard.glb (8.1 MB, non-root-motion, Godot-native). _RM variants NOT used.
+- Licence: CC0 1.0 Public Domain — commercial use OK, no attribution needed. Models by @Quaternius.
+- Rig: SAME 65-joint skeleton as UAL1 (identical joint names) — UAL1 + UAL2 animations interchangeable on one rig. Combined library = 86 animations (85 unique — A_TPose is in both).
+- Key additions over UAL1: Slide_Start, Slide_Loop, Slide_Exit (full slide sequence), ClimbUp_1m (mantle/climb), LayToIdle (lying down / prone), NinjaJump_Start/Land, Hit_Knockback, Melee_Hook.
+- Role: MAIN source material alongside UAL1 (BUILD 11). Gap states remaining: rifle ADS/reload, tac sprint (procedural), prone walk/crawl, dolphin dive.

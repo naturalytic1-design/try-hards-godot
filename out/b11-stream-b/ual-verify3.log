@@ -1,0 +1,131 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[UAL] === res://assets/characters/character-ual-standard.glb ===
+[UAL] character-ual-standard (Node3D)
+[UAL]   Armature (Node3D)
+[UAL]     Skeleton3D (Skeleton3D)
+[UAL]       Mannequin (MeshInstance3D)
+[UAL]   AnimationPlayer (AnimationPlayer)
+[UAL] skeleton 'Skeleton3D': 65 bones
+[UAL] bones: ["root", "pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "index_01_l", "index_02_l", "index_03_l", "index_04_leaf_l", "middle_01_l", "middle_02_l", "middle_03_l", "middle_04_leaf_l", "pinky_01_l", "pinky_02_l", "pinky_03_l", "pinky_04_leaf_l", "ring_01_l", "ring_02_l", "ring_03_l", "ring_04_leaf_l", "thumb_01_l", "thumb_02_l", "thumb_03_l", "thumb_04_leaf_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "index_01_r", "index_02_r", "index_03_r", "index_04_leaf_r", "middle_01_r", "middle_02_r", "middle_03_r", "middle_04_leaf_r", "pinky_01_r", "pinky_02_r", "pinky_03_r", "pinky_04_leaf_r", "ring_01_r", "ring_02_r", "ring_03_r", "ring_04_leaf_r", "thumb_01_r", "thumb_02_r", "thumb_03_r", "thumb_04_leaf_r", "thigh_l", "calf_l", "foot_l", "ball_l", "ball_leaf_l", "thigh_r", "calf_r", "foot_r", "ball_r", "ball_leaf_r"]
+[UAL] animations: 43
+[UAL]   A_TPose                  len=2.50 loop=0 tracks=56
+[UAL]   Crouch_Fwd               len=2.00 loop=1 tracks=56
+[UAL]   Crouch_Idle              len=2.93 loop=1 tracks=56
+[UAL]   Dance                    len=1.00 loop=1 tracks=56
+[UAL]   Death01                  len=2.40 loop=0 tracks=56
+[UAL]   Driving                  len=1.67 loop=1 tracks=56
+[UAL]   Fixing_Kneeling          len=5.20 loop=0 tracks=56
+[UAL]   Hit_Chest                len=0.33 loop=0 tracks=56
+[UAL]   Hit_Head                 len=0.43 loop=0 tracks=56
+[UAL]   Idle                     len=2.50 loop=1 tracks=56
+[UAL]   Idle_Talking             len=2.93 loop=1 tracks=56
+[UAL]   Idle_Torch               len=1.27 loop=1 tracks=56
+[UAL]   Interact                 len=2.00 loop=0 tracks=56
+[UAL]   Jog_Fwd                  len=0.93 loop=1 tracks=56
+[UAL]   Jump                     len=2.50 loop=1 tracks=56
+[UAL]   Jump_Land                len=1.27 loop=0 tracks=56
+[UAL]   Jump_Start               len=1.33 loop=0 tracks=56
+[UAL]   PickUp_Table             len=0.83 loop=0 tracks=56
+[UAL]   Pistol_Aim_Down          len=0.17 loop=0 tracks=56
+[UAL]   Pistol_Aim_Neutral       len=0.17 loop=0 tracks=56
+[UAL]   Pistol_Aim_Up            len=0.17 loop=0 tracks=56
+[UAL]   Pistol_Idle              len=1.67 loop=1 tracks=56
+[UAL]   Pistol_Reload            len=1.67 loop=0 tracks=56
+[UAL]   Pistol_Shoot             len=0.63 loop=0 tracks=56
+[UAL]   Punch_Cross              len=1.00 loop=0 tracks=56
+[UAL]   Punch_Jab                len=0.87 loop=0 tracks=56
+[UAL]   Push                     len=2.67 loop=1 tracks=56
+[UAL]   Roll                     len=1.47 loop=0 tracks=56
+[UAL]   Sitting_Enter            len=1.30 loop=0 tracks=56
+[UAL]   Sitting_Exit             len=1.03 loop=0 tracks=56
+[UAL]   Sitting_Idle             len=1.67 loop=1 tracks=56
+[UAL]   Sitting_Talking          len=2.93 loop=1 tracks=56
+[UAL]   Spell_Simple_Enter       len=0.53 loop=0 tracks=56
+[UAL]   Spell_Simple_Exit        len=0.43 loop=0 tracks=56
+[UAL]   Spell_Simple_Idle        len=2.10 loop=1 tracks=56
+[UAL]   Spell_Simple_Shoot       len=0.50 loop=0 tracks=56
+[UAL]   Sprint                   len=0.67 loop=1 tracks=56
+[UAL]   Swim_Fwd                 len=1.33 loop=1 tracks=56
+[UAL]   Swim_Idle                len=3.33 loop=1 tracks=56
+[UAL]   Sword_Attack             len=1.53 loop=0 tracks=56
+[UAL]   Sword_Idle               len=1.67 loop=0 tracks=56
+[UAL]   Walk                     len=1.33 loop=1 tracks=56
+[UAL]   Walk_Formal              len=1.33 loop=1 tracks=56
+[UAL] rest root: (0.00, 0.00, 0.00)
+[UAL] rest pelvis: (0.00, 0.92, -0.05)
+[UAL] rest spine_01: (0.00, 1.05, -0.02)
+[UAL] rest hand_l: (0.74, 1.44, -0.07)
+[UAL] rest hand_r: (-0.74, 1.44, -0.07)
+[UAL] rest foot_l: (0.09, 0.10, -0.04)
+[UAL] rest foot_r: (-0.09, 0.10, -0.04)
+[UAL] rest ball_l: (0.09, 0.02, 0.11)
+[UAL] rest ball_r: (-0.09, 0.02, 0.11)
+[UAL] rest thigh_l: (0.09, 0.93, 0.00)
+[UAL] rest upperarm_l: (0.19, 1.44, -0.07)
+[UAL] root rotation: (0.0, 0.0, 0.0) scale: (1.0, 1.0, 1.0)
+[UAL] === res://assets/characters/character-ual2-standard.glb ===
+[UAL] character-ual2-standard (Node3D)
+[UAL]   Armature (Node3D)
+[UAL]     Skeleton3D (Skeleton3D)
+[UAL]       Mannequin (MeshInstance3D)
+[UAL]   AnimationPlayer (AnimationPlayer)
+[UAL] skeleton 'Skeleton3D': 65 bones
+[UAL] bones: ["root", "pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "index_01_l", "index_02_l", "index_03_l", "index_04_leaf_l", "middle_01_l", "middle_02_l", "middle_03_l", "middle_04_leaf_l", "pinky_01_l", "pinky_02_l", "pinky_03_l", "pinky_04_leaf_l", "ring_01_l", "ring_02_l", "ring_03_l", "ring_04_leaf_l", "thumb_01_l", "thumb_02_l", "thumb_03_l", "thumb_04_leaf_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "index_01_r", "index_02_r", "index_03_r", "index_04_leaf_r", "middle_01_r", "middle_02_r", "middle_03_r", "middle_04_leaf_r", "pinky_01_r", "pinky_02_r", "pinky_03_r", "pinky_04_leaf_r", "ring_01_r", "ring_02_r", "ring_03_r", "ring_04_leaf_r", "thumb_01_r", "thumb_02_r", "thumb_03_r", "thumb_04_leaf_r", "thigh_l", "calf_l", "foot_l", "ball_l", "ball_leaf_l", "thigh_r", "calf_r", "foot_r", "ball_r", "ball_leaf_r"]
+[UAL] animations: 43
+[UAL]   A_TPose                  len=2.50 loop=0 tracks=56
+[UAL]   Chest_Open               len=1.37 loop=0 tracks=56
+[UAL]   ClimbUp_1m               len=0.67 loop=0 tracks=56
+[UAL]   Consume                  len=1.33 loop=0 tracks=56
+[UAL]   Farm_Harvest             len=2.50 loop=0 tracks=56
+[UAL]   Farm_PlantSeed           len=2.77 loop=0 tracks=56
+[UAL]   Farm_Watering            len=3.80 loop=0 tracks=56
+[UAL]   Hit_Knockback            len=0.83 loop=0 tracks=56
+[UAL]   Idle_FoldArms            len=2.50 loop=1 tracks=56
+[UAL]   Idle_Lantern             len=2.50 loop=1 tracks=56
+[UAL]   Idle_No                  len=2.50 loop=1 tracks=56
+[UAL]   Idle_Rail                len=2.50 loop=1 tracks=56
+[UAL]   Idle_Rail_Call           len=2.50 loop=0 tracks=56
+[UAL]   Idle_Shield              len=2.50 loop=1 tracks=56
+[UAL]   Idle_Shield_Break        len=1.07 loop=0 tracks=56
+[UAL]   Idle_TalkingPhone        len=2.93 loop=1 tracks=56
+[UAL]   LayToIdle                len=1.53 loop=0 tracks=56
+[UAL]   Melee_Hook               len=0.47 loop=0 tracks=56
+[UAL]   Melee_Hook_Rec           len=0.60 loop=0 tracks=56
+[UAL]   NinjaJump_Idle           len=2.00 loop=1 tracks=56
+[UAL]   NinjaJump_Land           len=1.27 loop=0 tracks=56
+[UAL]   NinjaJump_Start          len=0.97 loop=0 tracks=56
+[UAL]   OverhandThrow            len=1.33 loop=0 tracks=56
+[UAL]   Shield_Dash              len=1.10 loop=0 tracks=56
+[UAL]   Shield_OneShot           len=0.83 loop=0 tracks=56
+[UAL]   Slide                    len=2.00 loop=1 tracks=56
+[UAL]   Slide_Exit               len=0.50 loop=0 tracks=56
+[UAL]   Slide_Start              len=0.83 loop=0 tracks=56
+[UAL]   Sword_Block              len=1.23 loop=0 tracks=56
+[UAL]   Sword_Dash               len=1.57 loop=0 tracks=56
+[UAL]   Sword_Heavy_Combo        len=4.33 loop=0 tracks=56
+[UAL]   Sword_Regular_A          len=0.43 loop=0 tracks=56
+[UAL]   Sword_Regular_A_Rec      len=0.97 loop=0 tracks=56
+[UAL]   Sword_Regular_B          len=0.53 loop=0 tracks=56
+[UAL]   Sword_Regular_B_Rec      len=1.03 loop=0 tracks=56
+[UAL]   Sword_Regular_C          len=2.00 loop=0 tracks=56
+[UAL]   Sword_Regular_Combo      len=3.00 loop=0 tracks=56
+[UAL]   TreeChopping             len=0.97 loop=1 tracks=56
+[UAL]   Walk_Carry               len=2.00 loop=1 tracks=56
+[UAL]   Yes                      len=2.50 loop=0 tracks=56
+[UAL]   Zombie_Idle              len=1.33 loop=1 tracks=56
+[UAL]   Zombie_Scratch           len=1.80 loop=0 tracks=56
+[UAL]   Zombie_Walk_Fwd          len=1.33 loop=1 tracks=56
+[UAL] rest root: (0.00, 0.00, 0.00)
+[UAL] rest pelvis: (0.00, 0.92, -0.05)
+[UAL] rest spine_01: (0.00, 1.05, -0.02)
+[UAL] rest hand_l: (0.74, 1.44, -0.07)
+[UAL] rest hand_r: (-0.74, 1.44, -0.07)
+[UAL] rest foot_l: (0.09, 0.10, -0.04)
+[UAL] rest foot_r: (-0.09, 0.10, -0.04)
+[UAL] rest ball_l: (0.09, 0.02, 0.11)
+[UAL] rest ball_r: (-0.09, 0.02, 0.11)
+[UAL] rest thigh_l: (0.09, 0.93, 0.00)
+[UAL] rest upperarm_l: (0.19, 1.44, -0.07)
+[UAL] root rotation: (0.0, 0.0, 0.0) scale: (1.0, 1.0, 1.0)
+[UAL] DONE
