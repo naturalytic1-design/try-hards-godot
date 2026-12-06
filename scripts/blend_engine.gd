@@ -28,16 +28,42 @@
 ##      and sway on top of the animated pose; the times/gains live here.
 ##
 ## Out-of-hull positions are FINE (diag5): a blend position beyond the
-## outermost point (tac sprint (0, 7.0) vs top point 4.83; strafe bot
+## outermost point (tac sprint (0, 7.0) vs top point 3.01; strafe bot
 ## (4, 0) vs strafe point 1.06) holds the nearest clip — no NaN, no
 ## inverted weights. The blend vector is deliberately NOT clamped to the
 ## hull, so current_blend() keeps returning the true speed magnitude.
 ## Backward: no standing backward locomotion clip exists (only Crouch
-## Backward 0.57), so the (0, -1.20) point reuses the forward Walking
+## Backward 0.57), so the (0, -0.92) point reuses the forward Walk
 ## clip — the same compromise as the old 1D space (forward-run-while-
 ## moving-backward). A backward clip is a mocap follow-up, not this build.
+## Strafe L/R: NO UAL strafe clips exist — the points name the Stage 2
+## retarget targets ("extra/strafe_left/right"); until the retarget
+## lands the tree warns and skips them, and strafing blends the nearest
+## forward clip (the old 1D behaviour).
+## TRIANGULATION ANCHORS (BUILD 11, Stream B — TEMPORARY, remove when
+## the strafe retarget lands): a BlendSpace2D needs non-collinear points
+## (Delaunay triangulation). With only forward-axis points the space is
+## degenerate and outputs the REST POSE for every speed — the whole
+## locomotion tree freezes (proven 2026-12-06, out/b11_ual_tri_test.gd:
+## 0.0 deg thigh range without anchors, 70.9 deg with them). The anchors
+## are the real "extra/Walk" clip at (+/-1.0, 0) — a DOCUMENTED fallback,
+## the same compromise as backward: strafing plays a forward walk until
+## the retarget lands. They are NOT strafe clips and must not be presented
+## as such (Stream F: omit or label the strafe section honestly).
 class_name BlendEngine
 extends RefCounted
+
+const LOCOMOTION_POINTS_2D := [
+	["extra/Idle", Vector2(0.0, 0.0)],
+	["extra/Walk", Vector2(0.0, 0.92)],
+	["extra/Jog_Fwd", Vector2(0.0, 2.49)],
+	["extra/Sprint", Vector2(0.0, 3.01)],
+	["extra/Walk", Vector2(-1.0, 0.0), "strafe_anchor_l"],
+	["extra/Walk", Vector2(1.0, 0.0), "strafe_anchor_r"],
+	["extra/strafe_left", Vector2(-0.99, 0.0)],
+	["extra/strafe_right", Vector2(1.06, 0.0)],
+	["extra/Walk", Vector2(0.0, -0.92)], # backward: no backward clip exists, forward walk is the documented compromise
+]
 
 ## --- Transition table (seconds unless noted) ---
 ## Responsive band (Blood Strike reference): 0.1-0.2 s feels responsive;
@@ -70,29 +96,14 @@ const CROUCH_LERP_RATE := 10.0
 ## (respawn, teleport, net state changes).
 const LOCOMOTION_DAMP_RATE := 12.0
 
-## --- Locomotion blend space (2D: x = strafe speed, y = forward speed) ---
-## Points are [clip_name, Vector2(strafe, forward)] at the clip's
-## MEASURED native ground speed (docs/clip-speeds.md). Forward axis is
-## the old 1D list verbatim (Idle 0 -> extra/sprint 4.83); strafe points
-## are the full16 clips (native 0.99 left / 1.06 right) that sat unused.
-const LOCOMOTION_POINTS_2D := [
-	["Idle", Vector2(0.0, 0.0)],
-	["Walking", Vector2(0.0, 1.20)],
-	["Running", Vector2(0.0, 2.34)],
-	["Sprint", Vector2(0.0, 2.72)],
-	["RunFast", Vector2(0.0, 3.86)],
-	["extra/sprint", Vector2(0.0, 4.83)],
-	["extra/strafe_left", Vector2(-0.99, 0.0)],
-	["extra/strafe_right", Vector2(1.06, 0.0)],
-	["Walking", Vector2(0.0, -1.20)], # backward: no backward clip exists, forward walk is the documented compromise
-]
-
-## Natives for step matching: the first moving point (Walking 1.20) is
+## Natives for step matching: the first moving point (Walk 0.92) is
 ## the floor (below it the rate would divide by ~0), the fastest point
-## (extra/sprint 4.83) is the ceiling (above it tac sprint plays at
-## 7.0 / 4.83 = 1.45x, as before).
-const FIRST_MOVING_NATIVE := 1.20
-const MAX_NATIVE := 4.83
+## (Sprint 3.01) is the ceiling (above it tac sprint plays at
+## 7.0 / 3.01 = 2.32x). Measured on UAL 2026-12-06 by the foot-travel
+## method (tools/measure_ual_clip_speeds.py, out/b11-stream-b/ual-clip-speeds.json):
+## Walk 0.917, Jog_Fwd 2.488, Sprint 3.013, Crouch_Fwd 0.579.
+const FIRST_MOVING_NATIVE := 0.92
+const MAX_NATIVE := 3.01
 
 ## --- Additive layer (AdditiveDriver) ---
 const RECOIL_PITCH_MAX := 0.12 # rad (~7 deg) spine pitch-back at full kick
@@ -109,7 +120,7 @@ static func damp_vector(current: Vector2, target: Vector2, delta: float) -> Vect
 ## position `v`: the magnitude of the blend vector, floored at the first
 ## moving native and capped at the fastest point. On the forward axis
 ## this reproduces the old 1D _blended_native exactly (native = speed
-## within [1.20, 4.83]); for strafe/diagonal it is the magnitude of the
+## within [0.92, 3.01]); for strafe/diagonal it is the magnitude of the
 ## mixed clip, so step matching (rate = speed / native) stays ~1.0.
 static func blended_native_2d(v: Vector2) -> float:
 	return clampf(v.length(), FIRST_MOVING_NATIVE, MAX_NATIVE)
