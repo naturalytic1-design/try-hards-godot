@@ -35,13 +35,24 @@ func _settings() -> TryHardsSettings:
 
 
 func _make_rig() -> Dictionary:
+	# Mirrors test_ui._make_combat: movement with a capsule shape and
+	# combat both in the tree (add_child_autofree), so no orphans leak.
 	var m := PlayerMovement.new()
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.4
+	cap.height = 1.8
+	shape.shape = cap
+	shape.position = Vector3(0.0, 0.9, 0.0)
+	m.add_child(shape)
 	var rig := Node3D.new()
 	rig.name = "ViewRig"
 	m.add_child(rig)
 	m.view_rig = rig
+	add_child_autofree(m)
 	var c := PlayerCombat.new()
 	c.movement = m
+	add_child_autofree(c)
 	_touch.movement = m
 	_touch.combat = c
 	return {"movement": m, "rig": rig, "combat": c}
@@ -271,7 +282,8 @@ func test_hud_layout_move_and_resize_persist() -> void:
 	assert_eq(_touch.hud_layout.button_rect("FIRE")["pos"], Vector2(100, -100), "override records the new position")
 	assert_true(_touch.resize_hud_button("FIRE", 1.5), "FIRE resizes")
 	var btn: Button = _touch._hud_buttons["FIRE"]
-	assert_eq(btn.size, Vector2(200, 200) * 1.5 * _touch._scale, "button grows to 1.5x")
+	assert_almost_eq(btn.size.x, 200.0 * 1.5 * _touch._scale, 0.01, "button grows to 1.5x")
+	assert_almost_eq(btn.size.y, 200.0 * 1.5 * _touch._scale, 0.01, "button grows to 1.5x")
 	assert_false(_touch.move_hud_button("NOPE", Vector2.ZERO), "unknown buttons are refused")
 	# Persist: save the layout dict, reload, same rect.
 	s.hud_layout = _touch.hud_layout.to_dict()
