@@ -337,6 +337,63 @@ func test_accel_reaches_walk_speed_fast() -> void:
 	_step_movement(m, 15)
 	assert_gt(m.speed, 4.5, "0.25 s after pushing the stick the player is past 4.5 m/s (speed %.2f)" % m.speed)
 
+# --- (f) Omni movement: sprint / tac sprint in ANY direction ---
+# BO6 omnimovement, per the BUILD 11 omni task (Patrick, 2026-12-06):
+# sprint and tac sprint must work strafing left/right and backwards,
+# not just forward. There is NO forward-only gate in this code —
+# want_tac keys off stick magnitude (wish_mag > 0.9) and sprint_held
+# keys off stick magnitude (past the edge) or Shift, both direction
+# blind — and these tests pin that, so a future forward gate cannot
+# creep back in. (The COD reference Movement.cs DID gate its sprint
+# key on forward input; our port deliberately does not.)
+
+func test_tac_sprint_works_strafing_left() -> void:
+	var m := _make_movement()
+	await get_tree().physics_frame
+	m.sprint_held = true
+	m.move_input = Vector2(-1.0, 0.0) # strafe left, full deflection
+	_step_movement(m, 60)
+	assert_true(m.is_tac_sprinting, "tac sprint engages strafing left")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "strafe-left tac sprint is 7.0 m/s")
+	assert_lt(m.velocity.x, -6.0, "…moving left (velocity.x %.2f), not forward" % m.velocity.x)
+	assert_almost_eq(m.velocity.z, 0.0, 0.5, "…with no forward drift")
+	assert_almost_eq(m.stamina, 2.0 / 3.0, 0.05, "…and the pool drains the same strafing as forward")
+
+func test_tac_sprint_works_backwards() -> void:
+	var m := _make_movement()
+	await get_tree().physics_frame
+	m.sprint_held = true
+	m.move_input = Vector2(0.0, -1.0) # pull the stick DOWN = sprint backwards
+	_step_movement(m, 60)
+	assert_true(m.is_tac_sprinting, "tac sprint engages backwards")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "backwards tac sprint is 7.0 m/s")
+	assert_gt(m.velocity.z, 6.0, "…moving backwards (velocity.z %.2f)" % m.velocity.z)
+	assert_almost_eq(m._camera_roll, GameConfig.CAMERA_TILT_TAC_DEG, 0.3, "…and the tac tilt leans the same backwards as forward")
+
+func test_tac_sprint_works_strafing_right() -> void:
+	var m := _make_movement()
+	await get_tree().physics_frame
+	m.sprint_held = true
+	m.move_input = Vector2(1.0, 0.0) # strafe right, full deflection
+	_step_movement(m, 60)
+	assert_true(m.is_tac_sprinting, "tac sprint engages strafing right")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "strafe-right tac sprint is 7.0 m/s")
+	assert_gt(m.velocity.x, 6.0, "…moving right (velocity.x %.2f)" % m.velocity.x)
+
+func test_sprint_works_strafing_and_backwards() -> void:
+	# Plain sprint (no tac input) is omni too: full stick sideways
+	# or backwards is 5.5 m/s in that direction.
+	var m := _make_movement()
+	await get_tree().physics_frame
+	m.move_input = Vector2(-1.0, 0.0)
+	_step_movement(m, 60)
+	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "strafe-left sprint is 5.5 m/s")
+	assert_lt(m.velocity.x, -4.5, "…moving left")
+	m.move_input = Vector2(0.0, -1.0)
+	_step_movement(m, 60)
+	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "backwards sprint is 5.5 m/s")
+	assert_gt(m.velocity.z, 4.5, "…moving backwards")
+
 # --- (e) HUD: stamina bar + ADS feed ---
 
 func test_stamina_bar_tracks_movement_stamina() -> void:
