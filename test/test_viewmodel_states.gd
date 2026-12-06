@@ -158,6 +158,25 @@ func test_ads_spring_overshoots_and_settles() -> void:
 	assert_almost_eq(_camera.fov, 80.0, 1.0, "hip FOV returns to 80")
 
 
+# --- ADS spring at probe/hitch step size (dt 0.05): must settle,
+# not limit-cycle against the blend clamp (regression: the stiff ADS
+# spring oscillated forever at 20 fps steps before substepping) ---
+
+func test_ads_spring_settles_at_large_step() -> void:
+	_vm.set_ads(true)
+	for i in range(30): # 1.5 s at dt 0.05
+		_vm._process(0.05)
+	assert_almost_eq(_vm._ads_blend, 1.0, 0.02, "ADS settles at full blend even at dt 0.05")
+	for i in range(10):
+		_vm._process(0.05)
+		assert_true(_vm._ads_blend > 0.95 and _vm._ads_blend < 1.07,
+			"ADS stays settled (no limit cycle) at dt 0.05")
+	_vm.set_ads(false)
+	for i in range(30):
+		_vm._process(0.05)
+	assert_almost_eq(_vm._ads_blend, 0.0, 0.02, "leaving ADS settles back at dt 0.05")
+
+
 # --- Tac-raise: tac sprint springs the gun to its raised carry ---
 
 func test_tac_raise_springs_gun_up() -> void:

@@ -609,9 +609,18 @@ func _update_fire_state(delta: float) -> void:
 
 
 ## Semi-implicit-Euler spring step: returns Vector2(new_value, new_vel).
+## The integration is SUBSTEPPED (no substep longer than 1/120 s): at
+## 20 fps probe steps (dt 0.05) a single Euler step of the stiff ADS
+## spring (omega ~22 rad/s, omega*dt ~1.1) limit-cycles against the
+## blend clamp instead of settling — substepping keeps omega*dt <= 0.19
+## so the spring is stable at any frame rate, including hitch frames
+## on a low-end phone.
 static func _spring_step(current: float, vel: float, target: float, stiffness: float, damping: float, delta: float) -> Vector2:
-	vel += (stiffness * (target - current) - damping * vel) * delta
-	current += vel * delta
+	var steps := maxi(1, int(ceil(delta / (1.0 / 120.0))))
+	var h := delta / float(steps)
+	for i in range(steps):
+		vel += (stiffness * (target - current) - damping * vel) * h
+		current += vel * h
 	return Vector2(current, vel)
 
 
