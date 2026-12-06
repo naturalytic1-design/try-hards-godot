@@ -320,3 +320,126 @@ MD5 `0ae531c7a1cfc009ba74d70189796125` — matches the source of truth.
 - Videos are REFERENCE and (only if CC/free) mocap source for GENERIC human movement. Never copy a copyrighted character, choreography, or distinctive performance. Never lift video or audio into the game.
 - The current in-game slide already has BOTH hands trailing on the ground (WZ adjustment: right hand IK-baked to 0.07 m, torso 43.2° recline). What Patrick's slide adds is the asymmetry: ONE hand on the floor + WEAPON held ready in the other. No clip in the game has a rifle in hand — the weapon is parented in-game.
 - Local working copies of downloaded reference videos live OUTSIDE the repo at `~/workspace/mocap-src/` (not committed, not game assets). No video or audio from any source is shipped in the game.
+
+## Slide hunt + full move list (SlideHunt stream, BUILD 10, 2026-12-06)
+
+**SOURCE-RULE CORRECTION (Patrick, 2026-12-06): the "YouTube ONLY" order in the
+VideoMocap section above is SUPERSEDED. Patrick lifted all source restrictions
+("use any useful video from any source", "check instagram if you like", "pick
+the best ones"). Instagram and Facebook are approved sources, no login needed.
+DVIDS is back for the mantle pick below (Patrick put it on the list himself).**
+
+**Licence rule for this section — read first:** every Instagram / Facebook /
+YouTube video below is **Standard licence / platform terms (reference for
+hand-keyframing ONLY, never an AI mocap input)** unless marked otherwise.
+Licence check method: `yt-dlp --dump-json` returns no licence field for
+Standard-licence videos; all YouTube/IG/FB videos checked returned no licence
+field, and no page shows a CC notice. **The ONLY AI-mocap-legal clips found in
+this hunt are the two PUBLIC DOMAIN ones: DVIDS 955921 (U.S. Army video) and
+FC-11 (Wikimedia Commons, public domain).** That means the slide still has NO
+legal AI-mocap input — hand-keyframe it from the references. The mantle is
+the first move with a legal AI-mocap input (DVIDS, public domain).
+
+**Rig verified:** `~/workspace/rust-game/assets/character-cinevva-wz-adjusted.glb`
+MD5 `0ae531c7a1cfc009ba74d70189796125` — matches the source of truth.
+
+### THE SLIDE (priority: one hand on floor, weapon in the other)
+
+| # | Video | Author | Dur. | Licence | What it shows / vetting |
+|---|---|---|---|---|---|
+| 1 | https://www.facebook.com/reel/2137610943668619/ — "slide cancel is real" (Diablo on Rebirth Island) | Aggo Play (Facebook) | 29.8 s | Standard (FB terms) — reference only | BEST real-person slide material, but as published it is a **reaction video**: streamer picture-in-picture on top half for most of the 30 s, captions overlaid. Underlying Diablo airsoft footage: player sliding on knees through doorways, double-slide dodge, climbing over barriers, replica rifle. Slide moments ≈ 6–8 s (slide through doorway), ≈ 15–17 s (double slide), ≈ 26–28 s (low slide through doorway). Downloaded + frame-vetted (contact sheet `~/workspace/mocap-src/frames-slidehunt/fb-aggo-sheet.png`). Cuts + overlay + small in-frame size = poor mocap input; good vibe/keyframe reference. |
+| 2 | https://www.instagram.com/reel/DW7RerDDRqf/ — "Bro is out here slide cancelling irl" | World Clips (@world.clips6) | 14.7 s | Standard (IG terms) — reference only | Real person sliding across a dark indoor floor with a toy blaster, crouching low, aiming around corners. **FIRST-PERSON throughout** — the body is never visible, so the pose cannot be keyframed from it. Page opened + downloaded + frame-vetted (`ig-DW7RerDDRqf-sheet.png`). Proves the move exists; not a pose reference. |
+| 3 | https://www.instagram.com/reel/DfcjzDiMBe1/ — Hollow Point Group operator slide | Hollow Point Group (@hollowpointgroup_, verified, 313K followers) | 13.9 s | Standard (IG terms) — reference only | Single operator, full tactical gear, outdoor gravel range. Runs with rifle, drops into a knee-slide, kneels and fires, transitions rifle↔pistol. **First slide ≈ 2.0–3.5 s** (run → drop to knee-slide → kneel fire). Comments praise the slide's fluidity and compare it to COD slide-cancel. Page opened + downloaded + frame-vetted (`ig-hp1-sheet.png`). Rifle held two-handed throughout; no hand on the floor visible — knee-slide, not the exact Warzone pose. |
+| 4 | https://www.instagram.com/reel/Dd_0Dm7MsXd/ — Hollow Point Group slide #2 | Hollow Point Group (@hollowpointgroup_, verified) | 12.4 s | Standard (IG terms) — reference only | Single operator, outdoor range, gravel. Running → kneeling → prone behind green barricades with AR-style rifle, live fire. **Slide ≈ 0.5–1.5 s** (run → low slide → kneel). Comments praise the 'slide' as smooth and game-like, referencing COD slide-cancel. Page opened + downloaded + frame-vetted (`ig-hp2-sheet.png`). Rifle two-handed; knee-slide, not the exact Warzone pose. |
+| 5 | https://www.youtube.com/watch?v=MUbSk8GJQgg — "The #1 BEST Movement Guide for MW4 Warzone" | Ekota | 21:08 | Standard YouTube — reference only | IN-GAME reference for what the slide must LOOK like: slide-cancel 2:09, slide to prone 3:31, slide to prone through door 14:03, movement combos 16:32. Metadata-verified (yt-dlp). Activision game footage — timing only, never a mocap input. |
+| NEW | https://www.instagram.com/reel/DSDVEpSj8C1/ — "Rate the slide cancel" | Chris Caputo (@chriscaputo14) | 9.8 s | Standard (IG terms) — reference only | **SlideHunt find, best clean third-person slide for keyframing.** Single player, outdoor paintball turf, bright sun, slow motion, camera follows. Runs toward camera, drops to one knee, slides across turf with marker held up aiming, rises back to feet. **Slide ≈ 3.5–6.0 s.** Page opened + downloaded + frame-vetted (`ig-caputo-sheet.png`). Marker two-handed (aiming), no hand on floor — knee-slide, not the exact Warzone pose. Slow-mo means timing must be re-timed for the game; do NOT feed slow-mo to AI mocap as-is. |
+| NEW | https://www.instagram.com/reel/DSIuNGVEuFi/ — slide elimination | HOSTILE AIRSOFT (@hostileairsoft), co-authors SpeedQB / Valiant Airsoft / Tac City Airsoft | — | Standard (IG terms) — reference only | Indoor paintball arena, player rises from behind an obstacle and slides while holding a marker, aiming at a second player ("sliding into that last elimination"). Page opened + summary-verified; NOT downloaded/frame-vetted. Candidate, not a pick. |
+| — | https://www.youtube.com/shorts/IABRXFQQIdw — "SLIDE CANCEL IN REAL LIFE... #Paintball #Airsoft #Shorts" | CJK | 5.3 s | Standard YouTube — reference only | Real player on an outdoor paintball field runs, drops into a low knee-slide with marker shouldered, pops up behind a bunker. **Slide ≈ 3.6–4.4 s.** Page opened + downloaded + frame-vetted (`yt-IABRXFQQIdw-sheet.png`, frames at 4.0/4.4 s). Marker two-handed; knee-slide, not the exact Warzone pose. Near-miss, one line. |
+| — | https://www.youtube.com/watch?v=6nGibU2RSGY — "When You Forget to Slide Cancel IRL (Airsoft)" | Captain Buddy | 8 s | Standard YouTube — reference only | Description confirms: "Just a little spill I took during an airsoft game." A fall, not a controlled slide. Metadata-verified. Rejected. |
+| — | https://www.facebook.com/reel/908226445269694/ — "HOW TO PLAY COD WARZONE" staircase meme | Cane John | 13.5 s | Standard (FB terms) — reference only | Funny, but a tumble down stairs, not a clean slide. Reference only, not a pick. Metadata-verified. |
+| — | https://www.instagram.com/reel/DRtpK80jkt4/ — Diablo reaction | Nolan Haghian (@evaderszn) | — | Standard (IG terms) — reference only | Split-screen reaction to the SAME Diablo on Rebirth Island footage as pick #1. No new move footage. Not a pick. |
+| — | https://www.instagram.com/reel/DPhWJxOiP5T/ — DDG slide-cancel fail | StreamCreamTv (@streamcreamtv) | — | Standard (IG terms) — reference only | Streamer attempts a real-life slide cancel and tumbles (Peter Griffin fall). A fail, not a clean slide. Not a pick. |
+
+**Honest slide verdict after this hunt: NO video anywhere (YouTube, Instagram,
+Facebook) shows a real person doing the EXACT Warzone slide — feet-first,
+ONE hand on the floor, WEAPON in the other hand, full body visible. Every
+real-person slide found is a KNEE-slide with the weapon held two-handed
+(aiming). The hand-on-floor asymmetry exists only in the game animation
+itself (in-game Warzone footage, pick #5) and in the current in-game clip
+(both hands trailing). Keyframe the slide from Caputo (cleanest) + Hollow
+Point (rifle in hand) + Warzone timing, and add the planted hand from the
+game's own reference — do not wait for a real clip of the exact pose.**
+
+### TACTICAL SPRINT (running with rifle, full kit)
+
+| # | Video | Author | Dur. | Licence | What it shows / vetting |
+|---|---|---|---|---|---|
+| 6 | https://www.instagram.com/reel/DcauZKsKHiu/ — 100+ yard sprint in full kit | @sunhart_yt (15.7K followers) | 160 s | Standard (IG terms) — reference only | Man in full tactical gear (~30 lbs), tigerstripe camo, plate carrier, helmet. Talking intro, then **third-person run away from camera down a grass path ≈ 14–26 s** (full body, back view), first-person POV run 26–32 s, fires AK then pistol at silhouette targets, returns winded, reviews. Page opened + downloaded + frame-vetted (`ig-sunhart-sheet.png`). Back view + POV cut = keyframe reference, poor mocap input. |
+| 7 | https://www.instagram.com/reel/DbGEQCcKExw/ — 150-yard run | @sunhart_yt | — | Standard (IG terms) — reference only | Same series, 150-yard run. Metadata-verified (exists, uploader confirmed); NOT downloaded/frame-vetted. Backup to #6. |
+| 8 | https://www.instagram.com/reel/DdkBItmKwZJ/ — 150+ yard sprint, 30+ lbs gear | @sunhart_yt | — | Standard (IG terms) — reference only | Same series, 150+ yard sprint in 30+ lbs gear. Metadata-verified; NOT downloaded/frame-vetted. Backup to #6. |
+
+### DROP-SHOT / PRONE
+
+| # | Video | Author | Dur. | Licence | What it shows / vetting |
+|---|---|---|---|---|---|
+| 9 | https://www.youtube.com/watch?v=l4bKNAqZP94 — "Tactical Shooting Positions" | Range 11 Tactical | 5:49 | Standard YouTube — reference only | Standing → kneeling → prone, 5 rounds from each position, 50 yd steel target. Metadata-verified (yt-dlp). The standing→kneel→prone transitions are the drop-shot reference. (Earlier VideoMocap pick jwZw43NpT30 Brokos drill remains the cleaner single-shooter drop-shot; this is the parent's pick for the move.) |
+
+### MANTLE / CLIMB OVER A WALL
+
+| # | Video | Author | Dur. | Licence | What it shows / vetting |
+|---|---|---|---|---|---|
+| 10 | https://www.dvidshub.net/video/955921/18th-military-police-brigade-best-squad-competition | U.S. Army video by Carlos Marquez (DVIDS) | 2:48 | **PUBLIC DOMAIN (U.S. federal government work) — free to use, AI-mocap-legal** | Soldiers on an obstacle course, Oberdachstetten Training Area, Germany, 2025-03-19. DVIDS shot list: 0:12 climbing over obstacle, 0:18 climbing over log (low shot), 0:31 climbing inverted wall, 1:27 climbing obstacle, 1:37 climbing net, 1:44 climbs down net + falls on cushion. Page opened (shot list quoted) + downloaded (4K, 180 MB, `dvids-955921.mp4`) + frame strip checked at 0:12/0:18/0:31/1:27/1:37 (`dvids-mantle-strip.png`). **Best mantle window: 0:12–0:20 (climb over obstacle) or 0:31–0:37 (inverted wall). This is the FIRST legal AI-mocap input found in the whole hunt — run the mantle through Rokoko first, not the slide.** |
+
+### DEATH / COLLAPSE
+
+| # | Video | Author | Dur. | Licence | What it shows / vetting |
+|---|---|---|---|---|---|
+| 11 | https://www.instagram.com/reel/DOyn7-CERs0/ — "Diary of a FALL GIRL" | Jewelianna Ramos-Ortiz (@karate.jewels, verified, SAG-AFTRA stunt actress) | 16.6 s | Standard (IG terms) — reference only | Professional stuntwoman's staged-fall montage: falls backward into water, lands on a street beside a car, **collapses on a kitchen floor ≈ 4.5–6.5 s** (man steadying her), drops onto a bathroom floor ≈ 6.5–8 s, tumbles down stairs ≈ 8–9.5 s, then slow-mo replays. Page opened + downloaded + frame-vetted (`ig-fallgirl-sheet.png`). Montage with cuts, multiple locations, second person in the kitchen shot, medium/close framing — good visual reference for how a body collapses, POOR for AI mocap. (Earlier VideoMocap pick rMds59dFM8I judo side-fall remains the cleaner single-person collapse reference.) |
+
+### ADS / IDLE / RIFLE DRILLS / MOVEMENT
+
+| # | Video | Author | Dur. | Licence | What it shows / vetting |
+|---|---|---|---|---|---|
+| 12 | https://www.youtube.com/watch?v=kUH84f34nz0 — "Ronin Training Remix: Combat Rifle Drills with Green Beret Tu Lam" | Ronin Tactics Inc | 23:21 | Standard YouTube — reference only | Combat rifle drills, stance, high compressed ready, movement. Metadata-verified (yt-dlp). |
+| 13 | https://www.youtube.com/watch?v=ng4DofEr1IA — "The Yankee Hostile Drill" | Instructor Zero | 3:50 | Standard YouTube — reference only | Movement + shooting. Metadata-verified (yt-dlp). |
+| 14 | https://www.youtube.com/shorts/teoDcbe9u3A — "VTAC 9-Hole Barricade Drill in Body Armor (Team Runs)" | Freedom Fighters Co (SARGE) Kyle Femath | 2:57 | Standard YouTube — reference only | Positional shooting under pressure. Metadata-verified (yt-dlp). |
+| 15 | https://www.youtube.com/watch?v=XgCiKBr0Enw — "D.O.P.E. Drill OTM (Pistol slide gets shot off of Beretta)" | Garden2Guns | 29:55 | Standard YouTube — reference only | Rifle + pistol dynamic drill. Metadata-verified (yt-dlp). |
+| — | https://www.youtube.com/shorts/T9b6laxKY78 — Warzone slide-cancel clip | Lalaskii | 38 s | Standard YouTube — reference only | In-game Warzone slide-cancel clip. Metadata-verified. Timing reference only. |
+
+### JUMP — NEW CANDIDATE (gap partly closed)
+
+No clean single-take video of a person doing a plain jump (with or without a
+rifle) was found on YouTube/Instagram/Facebook that meets the mocap criteria
+(one person, full body, good light, minimal cuts, static camera). The earlier
+VideoMocap pick (StormFreerun "Basic Landing Tutorial", fRenDRUjtyU, 4:58)
+remains the jump/landing reference. NEW public-domain candidate found:
+
+| Video | Author | Dur. | Licence | What it shows / vetting |
+|---|---|---|---|---|
+| FC-11 Obstacle Course B-Roll Part 1 (2011) — https://findanyfootage.com/films/fc-11-obstacle-course-b-roll-part-1-2011 (Wikimedia Commons) | U.S. military B-roll, Fuerzas Comando 2011 | ~5:51 total | **PUBLIC DOMAIN — free to use, AI-mocap-legal** | Shot-by-shot index (page opened, shots quoted): **shot 609383, 3:55.6–4:02.7 (7.1 s): soldiers running and leaping over low obstacles** — closest to a plain running jump; **shot 609390, 4:32.7–4:43.2 (10.5 s): soldier jumping over a wooden obstacle wall**; shot 609371, 1:51.8–2:01.7: soldier jumping DOWN from an elevated frame (jump-down + landing). Find Any Footage offers a trimmed MP4 per shot. Full reel NOT downloaded; candidate, not a verified pick — download shot 609383 first and frame-check it before any Rokoko run. |
+
+### Mocap-prep summary (best clip + window per move)
+
+| Move | Best clip | Window | AI-mocap? |
+|---|---|---|---|
+| Slide | Caputo IG DSDVEpSj8C1 (cleanest third-person slide) + Hollow Point DfcjzDiMBe1 (rifle in hand) + Warzone MUbSk8GJQgg (timing) | Caputo 3.5–6.0 s (slow-mo — re-time); HP1 2.0–3.5 s | NO — all Standard licence. Hand-keyframe. |
+| Tactical sprint | sunhart DcauZKsKHiu | 14–26 s (third-person run, back view) | NO — Standard licence. Hand-keyframe. |
+| Drop-shot / prone | l4bKNAqZP94 (transitions) / Brokos jwZw43NpT30 (cleaner) | l4bKNAqZP94: standing→kneel→prone sequence (pin exact seconds on re-watch) | NO — Standard licence. Hand-keyframe. |
+| Mantle | **DVIDS 955921** | **0:12–0:20 (climb over obstacle) or 0:31–0:37 (inverted wall)** | **YES — public domain. First Rokoko run.** |
+| Death / collapse | karate.jewels DOyn7-CERs0 (kitchen collapse 4.5–6.5 s) / Ruustic rMds59dFM8I (cleaner) | Kitchen collapse 4.5–6.5 s | NO — Standard licence. Hand-keyframe. |
+| Jump | FC-11 shot 609383 (running leap) / StormFreerun fRenDRUjtyU (landing) | FC-11 3:55.6–4:02.7 | FC-11 YES (public domain, once frame-checked); StormFreerun NO. |
+| ADS / drills | kUH84f34nz0 / ng4DofEr1IA / teoDcbe9u3A / XgCiKBr0Enw | Per-drill segments (pin on re-watch) | NO — Standard licence. Hand-keyframe. |
+
+Rokoko route (from `out/video-mocap-test.md` §3, unchanged): trim the clip to
+the single move (slide ≈ 1–2 s, mantle ≈ 2–3 s; full body in frame the whole
+time; 720p+), keep the licence evidence with the clip, sign in to Rokoko
+Create (free Starter — account needed, do not create one on the owner's
+behalf without his go-ahead), Vision AI → upload trimmed clip → process
+(30 s/month free allowance), export FBX with the **Mixamo skeleton preset**,
+download the FBX the same day (1-month cloud storage on free), Blender
+cleanup (expect foot/ground penetration and hand jitter on ground-contact
+moves; clean the hand contact and the weapon arm), retarget to the 72-joint
+Cinevva rig (`mixamorig_*` bones; rig MD5 above), import into Godot.
+**The Rokoko upload is a BROWSER step — no subagent can do it. It is NOT
+done; it waits on the main agent.** Plask free is NON-COMMERCIAL — never use
+it for this game. DeepMotion free is also non-commercial — never use it.
