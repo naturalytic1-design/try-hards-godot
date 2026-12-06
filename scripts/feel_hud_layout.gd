@@ -72,6 +72,26 @@ func button_rect(name: String) -> Dictionary:
 func reset_button(name: String) -> void:
 	overrides.erase(name)
 
+## Move one button, keeping its current scale/opacity (1.0 when it
+## has no override yet). Returns false for unknown names.
+func move_button(name: String, pos: Vector2) -> bool:
+	if not is_known(name):
+		return false
+	var rect: Dictionary = button_rect(name)
+	var base := default_size(name)
+	var cur_scale := 1.0
+	if base.x > 0.0:
+		cur_scale = float(rect["size"].x) / base.x
+	return set_button(name, pos, cur_scale, float(rect["opacity"]))
+
+## Resize one button (scale 0.5–2.0), keeping its current
+## position/opacity. Returns false for unknown names.
+func resize_button(name: String, p_scale: float) -> bool:
+	if not is_known(name):
+		return false
+	var rect: Dictionary = button_rect(name)
+	return set_button(name, rect["pos"], p_scale, float(rect["opacity"]))
+
 func reset_all() -> void:
 	overrides.clear()
 

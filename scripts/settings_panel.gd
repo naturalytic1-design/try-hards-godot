@@ -66,6 +66,8 @@ var _shadow_slider: HSlider
 var _shadow_label: Label
 var _anim_slider: HSlider
 var _anim_label: Label
+var _assist_labels: Dictionary = {} # key -> Label (magnet/slowdown/snap)
+var _assist_sliders: Dictionary = {} # key -> HSlider
 
 func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
 	settings = p_settings
@@ -96,6 +98,8 @@ func _build() -> void:
 		_gyro_mode_buttons.clear()
 		_gyro_scope_labels.clear()
 		_gyro_scope_sliders.clear()
+		_assist_labels.clear()
+		_assist_sliders.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_root = Control.new()
@@ -175,7 +179,14 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(240, 264))
 	_refresh_toggles()
 
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
+	# Feel stream: HUD layout editing lives in TouchUI (drag to move,
+	# wheel to resize, DONE saves). This button closes the panel and
+	# hands the player to it; it does nothing in the menu, where the
+	# HUD is hidden. CLOSE moves down to make room.
+	var hud_btn := TryHardsUiKit.centred_button(_root, vp, scale, "EDIT HUD LAYOUT", Vector2(0, 320), Vector2(400, 56), 26, false)
+	hud_btn.pressed.connect(_on_edit_hud_pressed)
+
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 396), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
 func _add_toggle(vp: Viewport, scale: float, key: String, text: String, ref_pos: Vector2) -> void:
@@ -193,6 +204,18 @@ func _on_toggle_pressed(key: String) -> void:
 			settings.adaptive_quality = not settings.adaptive_quality
 	_refresh_toggles()
 	_emit_changed()
+
+## HUD layout edit: the HUD lives in main's TouchUI (named
+## "TouchUI" there). Close the panel and hand the player to TouchUI's
+## edit mode (drag buttons to move, wheel to resize, DONE saves).
+## In the menu the HUD is hidden, so there is nothing to edit.
+func _on_edit_hud_pressed() -> void:
+	var touch := get_tree().root.find_child("TouchUI", true, false) as TouchUI
+	if touch == null or not touch.visible:
+		return
+	settings.save()
+	visible = false
+	touch.set_hud_edit_mode(true)
 
 func _refresh_toggles() -> void:
 	for key in _toggle_buttons:
@@ -321,6 +344,22 @@ func _build_gfx(vp: Viewport, scale: float) -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "ADAPTIVE: STEPS GRAPHICS DOWN WHEN FPS SAGS,", Vector2(0, -40), Vector2(900, 40), 26)
 	TryHardsUiKit.centred_label(_root, vp, scale, "BACK UP ONLY AFTER SUSTAINED GOOD FPS. SESSION-ONLY —", Vector2(0, 0), Vector2(900, 40), 26)
 	TryHardsUiKit.centred_label(_root, vp, scale, "YOUR SAVED LEVEL IS NEVER CHANGED.", Vector2(0, 40), Vector2(900, 40), 26)
+	# Feel stream: aim-assist tunables (our own values — CODM
+	# publishes none). Magnet window + slowdown + snap window, all
+	# ADS-only; the on/off toggle lives on MAIN.
+	var mag := _compact_row(vp, scale, "", 96.0, 2.0, 20.0, 0.5, settings.aim_assist_magnet_deg)
+	_assist_labels["magnet"] = mag["label"]
+	_assist_sliders["magnet"] = mag["slider"]
+	(mag["slider"] as HSlider).value_changed.connect(_on_assist_magnet_changed)
+	var slow := _compact_row(vp, scale, "", 144.0, 0.1, 1.0, 0.05, settings.aim_assist_slowdown)
+	_assist_labels["slowdown"] = slow["label"]
+	_assist_sliders["slowdown"] = slow["slider"]
+	(slow["slider"] as HSlider).value_changed.connect(_on_assist_slowdown_changed)
+	var snap := _compact_row(vp, scale, "", 192.0, 0.0, 10.0, 0.5, settings.aim_assist_snap_deg)
+	_assist_labels["snap"] = snap["label"]
+	_assist_sliders["snap"] = snap["slider"]
+	(snap["slider"] as HSlider).value_changed.connect(_on_assist_snap_changed)
+	_refresh_assist_labels()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
@@ -339,6 +378,29 @@ func _on_shadow_changed(value: float) -> void:
 func _on_anim_changed(value: float) -> void:
 	settings.animation_rate = int(round(value))
 	_refresh_gfx_labels()
+	_emit_changed()
+
+func _refresh_assist_labels() -> void:
+	if _assist_labels.has("magnet"):
+		(_assist_labels["magnet"] as Label).text = "ASSIST MAGNET  %.1f°" % settings.aim_assist_magnet_deg
+	if _assist_labels.has("slowdown"):
+		(_assist_labels["slowdown"] as Label).text = "ASSIST SLOWDOWN  %.2fx" % settings.aim_assist_slowdown
+	if _assist_labels.has("snap"):
+		(_assist_labels["snap"] as Label).text = "ASSIST SNAP  %.1f°" % settings.aim_assist_snap_deg
+
+func _on_assist_magnet_changed(value: float) -> void:
+	settings.aim_assist_magnet_deg = value
+	_refresh_assist_labels()
+	_emit_changed()
+
+func _on_assist_slowdown_changed(value: float) -> void:
+	settings.aim_assist_slowdown = value
+	_refresh_assist_labels()
+	_emit_changed()
+
+func _on_assist_snap_changed(value: float) -> void:
+	settings.aim_assist_snap_deg = value
+	_refresh_assist_labels()
 	_emit_changed()
 
 func _refresh_labels() -> void:

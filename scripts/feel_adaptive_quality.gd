@@ -55,6 +55,25 @@ func evaluate(avg_fps: float, level: int, target_fps: int) -> int:
 static func shadow_distance_for(level: int) -> float:
 	return SHADOW_DISTANCES[clampi(level, 0, 2)]
 
+## Apply one graphics level to the live scene: the sun's shadow
+## distance follows the level (CODM §8: 80 -> 50). Returns the
+## animation LOD for the level (0 full / 1 half / 2 quarter) so the
+## caller can hand it to the character-anim system when that stream
+## wires it — no anim consumer exists yet, so the rate is returned,
+## not applied here.
+## INTEGRATE (main.gd _apply_settings, after the graphics match
+## block): FeelAdaptiveQuality.apply_level(_settings.graphics,
+## find_child("Sun", true, false) as DirectionalLight3D)
+## _apply_settings runs at startup (main _ready), so this IS the
+## startup application from settings. The manual shadow-distance /
+## animation-rate sliders in settings are the player's overrides for
+## when adaptive_quality is off; the level-derived values rule while
+## adaptive is on (session-only, like the graphics step-down).
+static func apply_level(level: int, sun: DirectionalLight3D) -> int:
+	if sun != null:
+		sun.directional_shadow_max_distance = shadow_distance_for(level)
+	return animation_rate_for(level)
+
 ## Animation LOD for a level: Low 2 (quarter rate), Medium 1 (half), High 0 (full).
 static func animation_rate_for(level: int) -> int:
 	return ANIMATION_RATES[clampi(level, 0, 2)]

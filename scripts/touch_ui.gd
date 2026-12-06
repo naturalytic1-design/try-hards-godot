@@ -56,6 +56,22 @@ var combat: PlayerCombat
 var viewmodel: Node # TryHardsViewmodel (optional; ADS sensitivity)
 var look_sensitivity := 1.0 # Depth 2 settings: multiplies the aim gain
 
+# Feel stream (gap #8 wiring): the settings object main hands over
+# via apply_feel_settings, plus the live feel nodes. All four systems
+# read from `settings` and degrade to defaults when it is null, so
+# the HUD works before main applies settings (and in tests).
+var settings: TryHardsSettings = null
+var damage_numbers: FeelDamageNumbers = null # pooled floating numbers + crosshair pulse
+var gyro_aim: FeelGyroAim = null # gyroscope aim node (mode/gain from settings)
+var aim_assist := FeelAimAssist.new() # ADS-only magnet + snap (our own tunables)
+var hud_layout := FeelHudLayout.new() # custom HUD layout overrides (persisted in settings)
+var hud_edit_mode := false # drag-to-move HUD editing; input is swallowed while on
+var _hud_buttons: Dictionary = {} # layout key -> Button (FIRE/JUMP/.../NADES)
+var _edit_done_button: Button = null # "DONE — SAVE LAYOUT", only in edit mode
+var _edit_drag_name := "" # layout key being dragged, "" = none
+var _edit_drag_touch := -1 # touch index doing the drag (-2 = mouse)
+var _edit_drag_offset := Vector2.ZERO # touch point minus button top-left, screen px
+
 # Demo mode (headless verification): main.gd drives the stick directly.
 var demo_mode := false
 var demo_stick := Vector2.ZERO
@@ -104,6 +120,15 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10
 	_build_hud()
+	# Feel stream: the damage-numbers layer (above the HUD, below the
+	# settings panel) and the gyro node live on the TouchUI itself, not
+	# in _hud_root, so a HUD rebuild never destroys them.
+	damage_numbers = FeelDamageNumbers.new()
+	damage_numbers.name = "DamageNumbers"
+	add_child(damage_numbers)
+	gyro_aim = FeelGyroAim.new()
+	gyro_aim.name = "GyroAim"
+	add_child(gyro_aim)
 	# Phone fix (2026-12-04): the HUD is laid out from the viewport
 	# size at _ready time, and a phone's window size can still be
 	# settling then. If the size changes after startup, re-lay the
@@ -162,6 +187,8 @@ func _to_screen(ref_pos: Vector2) -> Vector2:
 
 func _build_hud() -> void:
 	_scale = _scale_factor()
+	_hud_buttons.clear()
+	_edit_done_button = null
 	_hud_root = Control.new()
 	_hud_root.name = "HudRoot"
 	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -292,10 +319,17 @@ func _build_hud() -> void:
 	# Joystick, bottom-left. Base recentres on first touch (follow-thumb).
 	# Soft round sprites (Unity's MakeCircleSprite): a square Image looks
 	# unfinished, and the joystick must read as a thumb control.
+	# Feel stream: the saved layout override (if any) sets the joystick's
+	# home position/size/opacity; follow-thumb recentring still applies
+	# at runtime, from this home.
+	var joy_rect: Dictionary = hud_layout.button_rect("JOYSTICK")
+	_stick_base_pos = joy_rect["pos"]
+	var joy_size: Vector2 = joy_rect["size"]
 	_stick_base = Control.new()
 	_stick_base.name = "JoystickBase"
-	_stick_base.size = Vector2(280.0, 280.0) * _scale
+	_stick_base.size = joy_size * _scale
 	_stick_base.position = _to_screen(_stick_base_pos) - _stick_base.size / 2.0
+	_stick_base.modulate = Color(1, 1, 1, float(joy_rect["opacity"]))
 	_stick_base.gui_input.connect(_on_stick_gui_input)
 	var base_bg := TextureRect.new()
 	base_bg.texture = _make_circle_texture(Color(1, 1, 1, 0.35))
@@ -306,7 +340,7 @@ func _build_hud() -> void:
 	_stick_base.add_child(base_bg)
 	_stick_knob = Control.new()
 	_stick_knob.name = "JoystickKnob"
-	_stick_knob.size = Vector2(120.0, 120.0) * _scale
+	_stick_knob.size = Vector2(120.0, 120.0) * _scale * (joy_size.x / 280.0)
 	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
 	_stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var knob_bg := TextureRect.new()
@@ -320,6 +354,8 @@ func _build_hud() -> void:
 	_hud_root.add_child(_stick_base)
 
 	# Buttons (HudBuilder.cs positions; FIRE stays blood red).
+	# Feel stream: a saved layout override replaces the default
+	# position/size/opacity for that button (see FeelHudLayout).
 	for label in BTN_LAYOUT:
 		var spec: Array = BTN_LAYOUT[label]
 		var hold: bool = spec[2]
@@ -329,7 +365,10 @@ func _build_hud() -> void:
 		# The reload button reads RELOAD on screen; its layout key
 		# stays "RLD" (feel_hud_layout + saved layouts reference it).
 		var display: String = "RELOAD" if label == "RLD" else label
-		var btn := _make_button(label, spec[0], spec[1], bg, hold, display)
+		var rect: Dictionary = hud_layout.button_rect(label)
+		var btn := _make_button(label, rect["pos"], rect["size"], bg, hold, display)
+		btn.modulate = Color(1, 1, 1, float(rect["opacity"]))
+		_hud_buttons[label] = btn
 		if label == "NADES":
 			_nades_button = btn
 			_update_nades_button()
@@ -343,6 +382,18 @@ func _build_hud() -> void:
 	_pause_button.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		pause_pressed.emit())
+
+	# HUD edit mode: the DONE button (top-centre) exits edit mode and
+	# saves the layout. It is rebuilt with the HUD so a viewport
+	# change mid-edit does not strand it.
+	if hud_edit_mode:
+		_show_edit_done_button()
+
+func _show_edit_done_button() -> void:
+	if _hud_root == null:
+		return
+	_edit_done_button = _make_button("DONE", Vector2(0.0, -460.0), Vector2(380.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "DONE — SAVE")
+	_edit_done_button.pressed.connect(func() -> void: set_hud_edit_mode(false))
 
 func _make_circle_texture(color: Color) -> ImageTexture:
 	# Soft round sprite: 128 px, alpha falls off at the rim (same shape
@@ -452,6 +503,72 @@ func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel
 		# respawn) — the single source of truth for the count.
 		combat.grenades_changed.connect(_update_nades_button)
 
+## Feel stream apply (gap #8 wiring): main.gd calls this from
+## _apply_settings (startup + every settings-panel change) with the
+## one settings object, so the feel systems follow the saved values
+## live. Called with null it clears to defaults. The HUD rebuilds so
+## a changed layout is visible without restarting; the rebuild is
+## safe mid-match because the panel is open while the tree is paused.
+## INTEGRATE (main.gd _apply_settings, after the look_sensitivity line):
+##   _touch_ui.apply_feel_settings(_settings)
+func apply_feel_settings(s: TryHardsSettings) -> void:
+	settings = s
+	if s == null:
+		return
+	if gyro_aim != null:
+		gyro_aim.mode = s.gyro_mode
+		gyro_aim.sensitivity = s.gyro_sensitivity
+		gyro_aim.scope_sens = s.gyro_scope_sens.duplicate()
+		gyro_aim.reset()
+	if aim_assist != null:
+		aim_assist.enabled = s.aim_assist
+		aim_assist.magnet_radius_deg = s.aim_assist_magnet_deg
+		aim_assist.slowdown = s.aim_assist_slowdown
+		aim_assist.snap_window_deg = s.aim_assist_snap_deg
+	hud_layout = FeelHudLayout.from_dict(s.hud_layout)
+	if _hud_root != null:
+		rebuild_hud()
+
+## Current scope key for the per-scope sensitivity / gyro resolvers.
+## ADS wins (the "ads" slider); hipfire is "standard". The other
+## scope keys (red_dot, tactical, sniper, 3x/4x/6x/8x) are persisted
+## and resolvable today, and this is the ONE function to extend when
+## the gunsmith stream adds scope attachments (map the equipped
+## scope to a SCOPE_KEYS entry here).
+func current_scope_key() -> String:
+	if combat != null and combat.is_ads:
+		return "ads"
+	return "standard"
+
+## One-frame hit feedback (CODM §11): hitmarker + damage number +
+## crosshair pulse on the SAME frame as a confirmed hit. Local hits
+## (bot/dummy/grenade) arrive via combat.hit_confirmed; remote hits
+## (client shooting a remote player) via show_remote_hit_confirmed.
+## The combat signal carries no hit position, so the number pops at
+## the crosshair with a small sideways jitter — it is feedback on the
+## shot just fired, not a world-space label.
+func show_hit_feedback(damage: float, headshot: bool, killed: bool) -> void:
+	show_hitmarker(damage, headshot, killed)
+	if damage_numbers == null or _crosshair == null:
+		return
+	if settings != null and not settings.damage_numbers:
+		return
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var centre := vp / 2.0
+	var pos := centre + Vector2(randf_range(-48.0, 48.0), randf_range(-36.0, 12.0))
+	damage_numbers.show_damage_number(pos, damage, killed, headshot)
+	damage_numbers.pulse_crosshair(_crosshair)
+
+## Remote hit feedback: the server confirmation for a shot at a
+## remote player comes back async, so main.gd calls this from the Net
+## remote_hit_confirmed handler. Same one-frame feedback as a local
+## hit (hitmarker + number + pulse, kill confirm included).
+## INTEGRATE (main.gd _on_remote_hit_confirmed, after the
+## show_hitmarker line): _touch_ui.show_remote_hit_confirmed(damage, headshot, killed)
+## That line may replace the show_hitmarker call — this includes it.
+func show_remote_hit_confirmed(damage: float, headshot: bool, killed: bool) -> void:
+	show_hit_feedback(damage, headshot, killed)
+
 func _on_ammo_changed(ammo_in_mag: int, mag_size: int) -> void:
 	# Round-3 F11: just the mag count — there is no reserve, so the
 	# "/ mag" half could never change. Round-3 F6: the weapon name
@@ -505,9 +622,10 @@ func _on_health_changed(health: float) -> void:
 func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
 	# The kill feed is fed by the MatchController now (kill_feed signal
 	# -> kill_feed_add, real killer/victim names) — this handler only
-	# owns the hitmarker. Dummy hits never emit killed=true, so the
+	# owns the one-frame hit feedback (hitmarker + damage number +
+	# crosshair pulse). Dummy hits never emit killed=true, so the
 	# kill confirm never fires for a practice target.
-	show_hitmarker(_damage, _headshot, killed)
+	show_hit_feedback(_damage, _headshot, killed)
 
 ## Flash the hitmarker (and the kill confirm on a kill). Public so the
 ## lead can show a server-confirmed remote hit: a client shooting a
@@ -576,6 +694,11 @@ func _on_grenade_up() -> void:
 	# (emitted by throw_grenade) — no manual refresh here.
 
 func _ads_sensitivity_mult() -> float:
+	# Legacy: the viewmodel's ADS multiplier (0.75 fallback). The look
+	# path no longer uses this — per-scope sensitivity
+	# (FeelSensitivity, settings scope_sens["ads"]) is the single
+	# authority now, and with defaults it agrees with 0.75. Kept so
+	# anything still reading the viewmodel multiplier keeps working.
 	if viewmodel != null and viewmodel.has_method("get_ads_sensitivity_multiplier"):
 		return viewmodel.get_ads_sensitivity_multiplier()
 	return ADS_SENS_FALLBACK if (combat != null and combat.is_ads) else 1.0
@@ -673,21 +796,253 @@ func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 		return
 	# Round-3 F2: no look input while the tree is paused (the pause
 	# menu is up) — the player can tap RESUME, not spin the camera
-	# behind the pause panel.
-	if get_tree().paused:
+	# behind the pause panel. Same for HUD edit mode: dragging a
+	# button must not spin the camera.
+	if get_tree().paused or hud_edit_mode:
 		return
-	# Settings look sensitivity (Depth 2) multiplies the final gain.
-	var gain: float = base_gain * _ads_sensitivity_mult() * look_sensitivity
+	var is_ads := combat != null and combat.is_ads
+	# Per-scope sensitivity (CODM §3): scope value x camera/firing,
+	# NOT one global number. look_sensitivity stays the master
+	# multiplier on top. With defaults this matches the old behaviour
+	# exactly (ADS 0.75x, hipfire 1.0x, camera/firing 1.0x).
+	var gain: float = base_gain * FeelSensitivity.multiplier(settings, current_scope_key(), is_ads, _fire_held) * look_sensitivity
+	var look_rad: Vector2 = delta * gain
+	# Aim assist (ADS-only): slow the look near a target + snap inside
+	# the window. Target dirs come from combat when it exposes them;
+	# with none, the delta passes through unchanged (see
+	# _collect_target_dirs).
+	look_rad = _apply_aim_assist(look_rad, is_ads)
 	var rig := movement.view_rig
 	var euler: Vector3 = rig.rotation
-	euler.y -= delta.x * gain
-	euler.x = clampf(euler.x - delta.y * gain, deg_to_rad(-89.0), deg_to_rad(89.0))
+	euler.y -= look_rad.x
+	euler.x = clampf(euler.x - look_rad.y, deg_to_rad(-89.0), deg_to_rad(89.0))
 	# Keep the camera roll the movement code owns (slide roll on z).
 	rig.rotation = Vector3(euler.x, euler.y, euler.z)
+
+## Aim assist for one look delta: magnet slowdown + snap, ADS-only,
+## from the FeelAimAssist tunables in settings. Public so tests can
+## drive it with injected target directions.
+func assist_look_delta(aim_dir: Vector3, raw_delta: Vector2, target_dirs: Array, is_ads: bool) -> Vector2:
+	if aim_assist == null:
+		return raw_delta
+	return aim_assist.apply_delta(aim_dir, raw_delta, target_dirs, is_ads)
+
+func _apply_aim_assist(raw: Vector2, is_ads: bool) -> Vector2:
+	if aim_assist == null or not aim_assist.enabled:
+		return raw
+	if movement == null or movement.view_rig == null:
+		return raw
+	var dirs: Array = _collect_target_dirs()
+	if dirs.is_empty():
+		return raw
+	var aim_dir: Vector3 = -movement.view_rig.global_transform.basis.z
+	return aim_assist.apply_delta(aim_dir, raw, dirs, is_ads)
+
+## Target directions for aim assist (camera -> each live target).
+## INTEGRATE (player_combat.gd, new method): combat must expose
+##   func visible_target_dirs() -> Array:
+##     # Array of Vector3, each the normalised direction from
+##     # fps_camera to a live BotController / PlayerSync within
+##     # GameConfig.SHOT_RANGE (chest height, y + 1.2 m).
+## Until that method exists this returns [] and the assist is inert
+## (input passes through unchanged) — the math is wired and tested,
+## the target source is not.
+func _collect_target_dirs() -> Array:
+	if combat != null and combat.has_method("visible_target_dirs"):
+		var dirs: Variant = combat.call("visible_target_dirs")
+		if dirs is Array:
+			return dirs
+	return []
+
+## Gyroscope aim, one physics frame: the gyro delta (already scaled
+## by mode / global gain / per-scope multiplier) is added to the rig
+## rotation exactly like a touch delta. Thumb does the flicks, gyro
+## does micro-correction and recoil control (CODM §3).
+func _apply_gyro_delta(delta: float) -> void:
+	if gyro_aim == null or movement == null or movement.view_rig == null:
+		return
+	if get_tree().paused or hud_edit_mode:
+		return
+	var is_ads := combat != null and combat.is_ads
+	var g: Vector2 = gyro_aim.gyro_delta(delta, is_ads, current_scope_key())
+	if g == Vector2.ZERO:
+		return
+	var rig := movement.view_rig
+	var euler: Vector3 = rig.rotation
+	euler.y -= g.x
+	euler.x = clampf(euler.x - g.y, deg_to_rad(-89.0), deg_to_rad(89.0))
+	rig.rotation = Vector3(euler.x, euler.y, euler.z)
+
+# --- Custom HUD layout: drag-to-move / wheel-to-resize (edit mode) ---
+## Enter or leave HUD edit mode. Leaving saves the layout to
+## settings (persisted in user://settings.cfg). While editing, all
+## gameplay input is swallowed (see _input / _physics_process) and a
+## DONE button offers the way out.
+func set_hud_edit_mode(on: bool) -> void:
+	if on == hud_edit_mode:
+		return
+	hud_edit_mode = on
+	_edit_drag_name = ""
+	_edit_drag_touch = -1
+	if on:
+		_show_edit_done_button()
+	else:
+		if _edit_done_button != null and is_instance_valid(_edit_done_button):
+			_edit_done_button.queue_free()
+		_edit_done_button = null
+		save_hud_layout()
+
+## Persist the current layout overrides into settings.
+func save_hud_layout() -> void:
+	if settings != null:
+		settings.hud_layout = hud_layout.to_dict()
+		settings.save()
+
+## Drop all overrides (back to the TouchUI defaults) and save.
+func reset_hud_layout() -> void:
+	hud_layout.reset_all()
+	save_hud_layout()
+	if _hud_root != null:
+		rebuild_hud()
+
+## Move one button (reference space, centre-relative). Keeps its
+## scale/opacity. Returns false for unknown names. The control moves
+## live; the caller saves (edit mode saves on DONE).
+func move_hud_button(button_name: String, ref_pos: Vector2) -> bool:
+	if not hud_layout.move_button(button_name, ref_pos):
+		return false
+	_apply_hud_button_rect(button_name)
+	return true
+
+## Resize one button (scale 0.5–2.0 of its reference size). Keeps its
+## position/opacity. Returns false for unknown names.
+func resize_hud_button(button_name: String, p_scale: float) -> bool:
+	if not hud_layout.resize_button(button_name, p_scale):
+		return false
+	_apply_hud_button_rect(button_name)
+	return true
+
+func _apply_hud_button_rect(button_name: String) -> void:
+	var rect: Dictionary = hud_layout.button_rect(button_name)
+	var pos: Vector2 = rect["pos"]
+	var size: Vector2 = rect["size"]
+	var opacity: float = float(rect["opacity"])
+	if button_name == "JOYSTICK":
+		_stick_base_pos = pos
+		if _stick_base != null:
+			_stick_base.size = size * _scale
+			_stick_base.position = _to_screen(pos) - _stick_base.size / 2.0
+			_stick_base.modulate = Color(1, 1, 1, opacity)
+			if _stick_knob != null:
+				_stick_knob.size = Vector2(120.0, 120.0) * _scale * (size.x / 280.0)
+				_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+		return
+	var btn: Button = _hud_buttons.get(button_name)
+	if btn == null:
+		return
+	btn.position = _to_screen(pos) - size * _scale / 2.0
+	btn.size = size * _scale
+	btn.modulate = Color(1, 1, 1, opacity)
+
+## Button (or joystick) under a screen point, "" when none. The DONE
+## button is not editable, so it never matches here.
+func _hud_button_at(screen_pos: Vector2) -> String:
+	if _stick_base != null and _stick_base.get_global_rect().has_point(screen_pos):
+		return "JOYSTICK"
+	for key in _hud_buttons:
+		var btn: Button = _hud_buttons[key]
+		if btn != null and btn.get_global_rect().has_point(screen_pos):
+			return String(key)
+	return ""
+
+func _hud_control_rect(button_name: String) -> Rect2:
+	if button_name == "JOYSTICK":
+		return _stick_base.get_global_rect() if _stick_base != null else Rect2()
+	var btn: Button = _hud_buttons.get(button_name)
+	return btn.get_global_rect() if btn != null else Rect2()
+
+## Drag target: top-left screen px -> centre-relative reference pos.
+func _drag_hud_button_to(top_left: Vector2) -> void:
+	if _edit_drag_name == "":
+		return
+	var rect: Dictionary = hud_layout.button_rect(_edit_drag_name)
+	var size: Vector2 = (rect["size"] as Vector2) * _scale
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var centre := top_left + size / 2.0
+	var ref := Vector2((centre.x - vp.x / 2.0) / _scale, (centre.y - vp.y / 2.0) / _scale)
+	move_hud_button(_edit_drag_name, ref)
+
+func _input(event: InputEvent) -> void:
+	if not hud_edit_mode:
+		return
+	# Edit mode swallows gameplay input: a touch on a button drags
+	# the button, a touch anywhere else does nothing (it must not aim
+	# or move the stick), except the DONE button, which keeps working.
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			if _edit_done_button != null and _edit_done_button.get_global_rect().has_point(touch.position):
+				return # let the DONE button have it
+			var hit := _hud_button_at(touch.position)
+			if hit != "":
+				_edit_drag_name = hit
+				_edit_drag_touch = touch.index
+				_edit_drag_offset = touch.position - _hud_control_rect(hit).position
+			get_viewport().set_input_as_handled()
+		elif touch.index == _edit_drag_touch:
+			_edit_drag_name = ""
+			_edit_drag_touch = -1
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _edit_drag_touch and _edit_drag_name != "":
+			_drag_hud_button_to(drag.position - _edit_drag_offset)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if _edit_done_button != null and _edit_done_button.get_global_rect().has_point(mb.position):
+					return
+				var hit := _hud_button_at(mb.position)
+				if hit != "":
+					_edit_drag_name = hit
+					_edit_drag_touch = -2 # mouse drag
+					_edit_drag_offset = mb.position - _hud_control_rect(hit).position
+				get_viewport().set_input_as_handled()
+			elif _edit_drag_touch == -2:
+				_edit_drag_name = ""
+				_edit_drag_touch = -1
+				get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var hit := _hud_button_at(mb.position)
+			if hit != "":
+				var cur: Dictionary = hud_layout.button_rect(hit)
+				var base: Vector2 = FeelHudLayout.default_size(hit)
+				var cur_scale := 1.0
+				if base.x > 0.0:
+					cur_scale = float(cur["size"].x) / base.x
+				var step := 0.1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -0.1
+				resize_hud_button(hit, cur_scale + step)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if _edit_drag_touch == -2 and _edit_drag_name != "":
+			_drag_hud_button_to(mm.position - _edit_drag_offset)
+			get_viewport().set_input_as_handled()
 
 # --- Feed the single MoveInput every physics frame ---
 func _physics_process(_delta: float) -> void:
 	if movement == null or combat == null:
+		return
+	# HUD edit mode: freeze all gameplay input (stick, fire, keys) so
+	# dragging buttons cannot move, shoot, or swap mid-edit.
+	if hud_edit_mode:
+		movement.move_input = Vector2.ZERO
+		movement.jump_held = false
+		movement.crouch_held = false
+		movement.sprint_held = false
+		_fire_edge = false
 		return
 	var stick := _stick
 	if demo_mode:
@@ -727,6 +1082,9 @@ func _physics_process(_delta: float) -> void:
 		combat.swap_weapon()
 	_prev_r = r_down
 	_prev_q = q_down
+	# Gyroscope aim: one frame of gyro delta, applied like a touch
+	# delta (mode / gain / per-scope values from settings).
+	_apply_gyro_delta(_delta)
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Desktop mouse look: click to capture, ESC releases. Phone uses touch.
