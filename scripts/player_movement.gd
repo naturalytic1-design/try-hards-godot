@@ -73,6 +73,16 @@ var is_sliding: bool:
 	get:
 		return current_pose == Pose.SLIDE
 
+## Slide progress 0..1 for the viewmodel (Stream D weapon cant hooks
+## onto this — it only READS it). 0 = not sliding / slide just
+## started, 1 = slide about to end. Driven by _slide_timer counting
+## SLIDE_SECS down to 0; G-slide restarts the same timer.
+var slide_progress: float:
+	get:
+		if current_pose != Pose.SLIDE or GameConfig.SLIDE_SECS <= 0.0:
+			return 0.0
+		return clampf(1.0 - _slide_timer / GameConfig.SLIDE_SECS, 0.0, 1.0)
+
 var _vertical_speed := 0.0
 var _slide_timer := 0.0
 var _slide_cooldown := 0.0
