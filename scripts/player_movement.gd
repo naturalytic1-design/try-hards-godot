@@ -15,7 +15,7 @@
 ##   stands the player up, explicitly); sprint again cancels back to
 ##   full sprint (STAND, speed kept); ADS engages mid-slide and survives
 ##   the cancel (BO6 core).
-## - Tac sprint + slide share ONE stamina pool (~4 s tac, slide costs 0.25,
+## - Tac sprint + slide share ONE stamina pool (3 s tac, slide costs 0.25,
 ##   lockout until pool refills past half, knife out = unlimited).
 ## - Bunny hop: hold Jump = auto re-jump on landing. Landing from a real
 ##   jump clamps speed to sprint and holds off re-jump for 0.35 s.
@@ -60,6 +60,10 @@ var current_pose: int = Pose.STAND
 var speed := 0.0
 var stamina := 1.0 # 0..1 shared tac+slide pool
 var is_tac_sprinting := false
+# ADS state, fed every physics frame by TouchUI from combat.is_ads.
+# The sprint/tac camera tilt is zeroed while ADS is active so the tilt
+# never fights the ADS camera.
+var ads_active := false
 # Prone ADS recoil multiplier (GameConfig.PRONE_ADS_RECOIL_MULT): the
 # steadiest ADS pose. Movement only EXPOSES it — combat/viewmodel apply
 # it (player_combat.gd / viewmodel.gd touch, left for the lead).
@@ -217,11 +221,22 @@ func _physics_process(delta: float) -> void:
 		else:
 			_crouch_hold_timer = 0.0
 	else:
-		# Ground movement: accelerate toward target, preserve speed on bhop landings
-		var target_vel: Vector3 = wish_dir * target_speed
-		var accel: float = 14.0 if is_on_floor() else 2.0
+		# Quake-style movement (BUILD 11, Stream A — port of the COD
+		# Movement in Godot 4 doMove(), Movement.cs): ground friction
+		# first (a speed-dependent drop), then accelerate along the
+		# wish direction with an addspeed clamp. The clamp is what
+		# keeps every state's speed cap exact — accel can never push
+		# past target_speed, and excess speed (bhop momentum) is only
+		# bled off by friction, never yanked down. In the air there is
+		# no friction and accel is 30% of ground, so air control
+		# exists but cannot steer like ground movement.
 		var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-		horizontal = horizontal.move_toward(target_vel, accel * delta * target_speed)
+		if is_on_floor():
+			horizontal = _apply_ground_friction(horizontal, delta)
+		var accel_mult: float = GameConfig.MOVE_AIR_ACCEL_MULT if not is_on_floor() \
+			else GameConfig.MOVE_TAC_ACCEL_MULT if is_tac_sprinting \
+			else GameConfig.MOVE_SPRINT_ACCEL_MULT if wish_mag > 0.9 else 1.0
+		horizontal = _accelerate(horizontal, wish_dir, target_speed, accel_mult, delta)
 		# Air strafing: in air, clamp to bhop max speed (Source-style, little air accel)
 		if not is_on_floor():
 			horizontal = horizontal.limit_length(GameConfig.BHOP_MAX_SPEED)
@@ -430,6 +445,39 @@ func _downhill_grade() -> float:
 func _jump_speed(height: float) -> float:
 	return sqrt(2.0 * GameConfig.GRAVITY * height)
 
+func _apply_ground_friction(horizontal: Vector3, delta: float) -> Vector3:
+	# Quake friction (COD Movement.cs doMove): the drop scales with
+	# speed, floored at MOVE_DEACCEL so a slow walk still stops
+	# instead of gliding forever. The old move_toward step scaled
+	# with target_speed, so with zero stick input (target 0) it
+	# never decelerated at all — a sprinting player glided at
+	# 5.5 m/s forever. Friction runs every grounded frame, input or
+	# not, which is what makes the stop feel weighty.
+	var hor_speed: float = horizontal.length()
+	if hor_speed <= 0.0:
+		return horizontal
+	var control: float = maxf(hor_speed, GameConfig.MOVE_DEACCEL)
+	var drop: float = control * GameConfig.MOVE_FRICTION * delta
+	var new_speed: float = maxf(0.0, hor_speed - drop)
+	return horizontal * (new_speed / hor_speed)
+
+func _accelerate(horizontal: Vector3, wish_dir: Vector3, target_speed: float, accel_mult: float, delta: float) -> Vector3:
+	# Quake accelerate (COD Movement.cs doMove): only the speed ALONG
+	# the wish direction counts, and the push is clamped to what is
+	# still missing (addspeed) — so this can never exceed the target
+	# speed, in any state. The rate scales with target_speed, which
+	# is why tac sprint (7.0) ramps harder than a walk (4.8), and the
+	# sprint/tac multipliers (0.7 / 0.5) make the faster states ramp
+	# slower, like the COD reference.
+	if wish_dir.length_squared() < 0.0001 or target_speed <= 0.0:
+		return horizontal
+	var current_speed: float = horizontal.dot(wish_dir)
+	var add_speed: float = target_speed - current_speed
+	if add_speed <= 0.0:
+		return horizontal
+	var accel_speed: float = minf(GameConfig.MOVE_ACCEL * accel_mult * delta * target_speed, add_speed)
+	return horizontal + wish_dir * accel_speed
+
 func _update_pose_height(delta: float) -> void:
 	var target: float = GameConfig.STAND_VIEW_HEIGHT
 	match current_pose:
@@ -474,8 +522,23 @@ func _update_fov_and_roll(delta: float) -> void:
 	if _camera != null:
 		_camera.fov = GameConfig.DEFAULT_FOV + _fov_kick
 
-	var target_roll: float = 8.0 if current_pose == Pose.SLIDE else 0.0 # camera rolls into slides
-	_camera_roll = move_toward(_camera_roll, target_roll, 30.0 * delta)
+	# Camera roll (BUILD 11, Stream A — COD reference camera tilt):
+	# the slide roll is pre-existing; sprint leans 2 deg and tac
+	# sprint 3.5 deg into the run, and the roll eases back to exactly
+	# 0 when the sprint ends. ADS zeroes the sprint/tac tilt — the
+	# tilt must never fight the ADS camera (ADS cannot be active
+	# during a tac sprint anyway; this covers sprint + ADS). The
+	# mantle guard keeps a stale sprint state from holding a tilt
+	# through the scripted climb.
+	var target_roll: float = 0.0
+	if current_pose == Pose.SLIDE:
+		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG
+	elif not ads_active and current_pose != Pose.MANTLE:
+		if is_tac_sprinting:
+			target_roll = GameConfig.CAMERA_TILT_TAC_DEG
+		elif speed > GameConfig.RUN_SPEED * 0.9:
+			target_roll = GameConfig.CAMERA_TILT_SPRINT_DEG
+	_camera_roll = move_toward(_camera_roll, target_roll, GameConfig.CAMERA_ROLL_RATE * delta)
 	if view_rig != null:
 		# Keep yaw/pitch, add roll.
 		var euler: Vector3 = view_rig.rotation
