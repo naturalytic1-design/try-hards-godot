@@ -439,7 +439,15 @@ func _update_pose_height(delta: float) -> void:
 			target = GameConfig.SLIDE_VIEW_HEIGHT
 		Pose.PRONE, Pose.DIVE:
 			target = GameConfig.PRONE_VIEW_HEIGHT
-	var rate: float = absf(target - GameConfig.STAND_VIEW_HEIGHT) / GameConfig.POSE_HEIGHT_LERP_SECS + 0.001
+	# Ease over POSE_HEIGHT_LERP_SECS (0.15 s) at most: a CONSTANT rate
+	# covering the full stand<->prone span (1.2 m) in 0.15 s. The old
+	# formula divided the target's distance from STAND, which made the
+	# STAND target ease at ~0 m/s — the eye could go down to prone but
+	# never came back up (caught by the Phase 2 prone-exit test). A
+	# rate from the CURRENT height would decay exponentially and never
+	# arrive in 0.15 s; the constant rate arrives linearly and
+	# move_toward clamps at the target, so no overshoot.
+	var rate: float = (GameConfig.STAND_VIEW_HEIGHT - GameConfig.PRONE_VIEW_HEIGHT) / GameConfig.POSE_HEIGHT_LERP_SECS
 	_eye_height = move_toward(_eye_height, target, delta * rate)
 	var collider_height: float = 1.8
 	if current_pose == Pose.PRONE:
