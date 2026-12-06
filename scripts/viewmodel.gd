@@ -86,10 +86,58 @@
 ## Other rules: NO sound (no AudioStreamPlayers anywhere in this file).
 ## Muzzle flash is a pooled mesh quad, NOT GPUParticles — particles
 ## silently fail on the Compatibility renderer. No Unity / CODM code or art.
+##
+## STREAM D — PROCEDURAL-FIRST (BUILD 11, Patrick 2026-12-06): the
+## Warzone signature feel is procedural gun-node motion layered over the
+## basic reload/fire clips, not mocap. The three named moves live here:
+## (1) TAC-RAISE — tac sprint springs the gun to a raised carry (muzzle
+## up ~31 deg, angled across the body); movement ALSO lowers the whole
+## viewmodel node on tac sprint (player_movement.gd) — the two compose.
+## (2) SLIDE-CANT — sliding rolls the gun ~29 deg sideways; springs
+## back on slide end/cancel. Reads slide state ONLY from
+## PlayerMovement.is_sliding / slide_progress (Stream C owns the slide).
+## (3) SNAPPY ADS — the ADS blend is a spring (stiffness 500, damping
+## 31, ~4.6% overshoot, settles ~0.26 s), not the old linear lerp.
+## Weapon states (own assets only — Cinevva rig arms + procedural gun):
+## idle / fire / reload / reload_full / melee / hide / take. The held
+## FPS-hands repo only ever had those 7 states for 6 guns — no
+## full-body locomotion — so it never covered "all" animations; the 14
+## body states are owned by other streams regardless.
 class_name TryHardsViewmodel
 extends Node3D
 
 enum RenderMode { CAMERA_CHILD, SUBVIEWPORT }
+
+## Weapon states (Stream D clean-room set). FIRE is transient: fire()
+## sets it and it returns to IDLE ~0.12 s later.
+enum WeaponState { IDLE, FIRE, RELOAD, RELOAD_FULL, MELEE, HIDE, TAKE }
+
+## --- Procedural-first move constants (BUILD 11 Stream D) ---
+## TAC-RAISE: muzzle up 0.55 rad (~31 deg), yawed 0.18 rad across the
+## body, rolled 0.10 rad, dipped 0.05 m. Spring: stiffness 120,
+## damping 14 (settle ~0.55 s, ~7% overshoot).
+const TAC_RAISE_PITCH := 0.55
+const TAC_RAISE_YAW := -0.18
+const TAC_RAISE_ROLL := 0.10
+const TAC_RAISE_DIP := 0.05
+const TAC_SPRING_STIFFNESS := 120.0
+const TAC_SPRING_DAMPING := 14.0
+## SLIDE-CANT: rolled -0.50 rad (~-29 deg), pitched up 0.15 rad, yawed
+## 0.12 rad, dipped 0.03 m. Spring: stiffness 90, damping 12.
+const SLIDE_CANT_ROLL := -0.50
+const SLIDE_CANT_PITCH := 0.15
+const SLIDE_CANT_YAW := 0.12
+const SLIDE_CANT_DIP := 0.03
+const CANT_SPRING_STIFFNESS := 90.0
+const CANT_SPRING_DAMPING := 12.0
+## SNAPPY ADS: spring stiffness 500, damping 31 (zeta ~0.69, ~4.6%
+## overshoot, settles ~0.26 s; 90% in ~0.10 s).
+const ADS_SPRING_STIFFNESS := 500.0
+const ADS_SPRING_DAMPING := 31.0
+## HOLD-BREATH: 4 s of held breath while ADS; sway drops to 15%.
+const BREATH_MAX_SECS := 4.0
+const SMOKE_LIFE_SECS := 0.7
+const SMOKE_POOL_SIZE := 6
 
 ## Which rendering path to use. CAMERA_CHILD is the default (see header).
 @export var render_mode: RenderMode = RenderMode.CAMERA_CHILD
@@ -182,12 +230,68 @@ var _reload_duration := 2.3
 var _drawing := false
 var _draw_t := 0.0
 var _draw_duration := 0.5
+## Current weapon state (Stream D 7-state set).
+var current_state: int = WeaponState.IDLE
+var _fire_t := 0.0
+## Melee swing state: driven by play_melee().
+var _melee := false
+var _melee_t := 0.0
+var _melee_duration := 0.6
+## Full reload (empty mag) state: driven by play_reload_full().
+## Longer than a tactical reload and ends with a rack (charging
+## handle) phase in the last 22% of the motion.
+var _reload_full := false
+var _reload_full_t := 0.0
+var _reload_full_duration := 2.9
+## Hide state: the gun + arms sink below the frame and stay there
+## until play_take() (or a weapon swap) brings them back.
+var _hidden := false
+var _hide_blend := 0.0
+var _hide_vel := 0.0
+## Procedural-first springs (Stream D): tac-raise blend, slide-cant
+## blend, ADS blend velocity. Each is a semi-implicit-Euler spring:
+## vel += (stiffness * (target - x) - damping * vel) * dt; x += vel * dt.
+var _ads_vel := 0.0
+var _tac_blend := 0.0
+var _tac_vel := 0.0
+var _cant_blend := 0.0
+var _cant_vel := 0.0
+## Hold-breath while ADS: sway drops to 15% while held; the breath
+## meter (1.0 = full) drains over BREATH_MAX_SECS, then releases.
+var _hold_breath := false
+var _breath := 1.0
+## Idle breathing clock (seconds since the viewmodel was built).
+var _idle_t := 0.0
+## Muzzle smoke pool (mesh quads, NOT particles): each entry is
+## {quad, mat, age, life, active}.
+var _smoke_pool: Array = []
+var _smoke_next := 0
+## Cinevva rig arms (TryHardsViewmodelArms), child of _gun_root.
+var _arms: TryHardsViewmodelArms
 
 
 func _ready() -> void:
 	_build_gun()
 	_build_flash_pool()
+	_build_smoke_pool()
+	_build_arms()
 	_apply_render_mode()
+
+
+func _build_arms() -> void:
+	if _gun_root == null:
+		return
+	_arms = TryHardsViewmodelArms.new()
+	_arms.name = "Arms"
+	_gun_root.add_child(_arms)
+
+
+## Advance the arms' one-shot clips (reload / melee / swap) by `delta`.
+## The frame-stepped probe calls this per frame; the live game does
+## not need it (the arms player's own _process watches for clip end).
+func advance_arms(delta: float) -> void:
+	if _arms != null:
+		_arms.advance(delta)
 
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, feel: FeelPreset, camera: Camera3D) -> void:
@@ -213,12 +317,18 @@ func setup(combat: PlayerCombat, movement: PlayerMovement, feel: FeelPreset, cam
 	_apply_render_mode()
 
 
+func _set_arms_kind(kind: int) -> void:
+	if _arms != null:
+		_arms.set_weapon_kind(kind)
+
+
 func set_weapon(res: WeaponResource) -> void:
 	var changed: bool = _weapon != res
 	_weapon = res
 	if _gun_root == null or res == null:
 		return
 	_apply_weapon_shape(res)
+	_set_arms_kind(res.weapon_id)
 	if changed:
 		# Equip animation: the new gun rises into frame over its
 		# draw time. Also plays on the very first weapon (spawn).
@@ -231,10 +341,148 @@ func play_draw(duration_secs: float) -> void:
 	_drawing = true
 	_draw_t = 0.0
 	_draw_duration = maxf(duration_secs, 0.05)
+	current_state = WeaponState.TAKE
 	# Apply the starting pose NOW, not on the next _process: the draw
 	# must START dipped low the moment the weapon is equipped, with no
 	# one-frame flash of the hip pose.
 	_update_gun_transform()
+
+
+## Take (draw) — the named 7-state entry for equipping a weapon:
+## the gun + arms rise into frame and the arms play the swap clip.
+## `duration_secs` <= 0 uses the current weapon's draw time.
+func play_take(duration_secs: float = -1.0) -> void:
+	_hidden = false
+	var dur: float = duration_secs
+	if dur <= 0.0:
+		dur = _weapon.draw_secs if _weapon != null else 0.5
+	if _arms != null:
+		_arms.play_swap()
+	play_draw(dur)
+
+
+## Hide — the named 7-state entry for putting the weapon away: the
+## gun + arms sink below the frame (spring, stiffness 140 / damping
+## 18) and stay hidden until play_take() or a weapon swap.
+func play_hide() -> void:
+	_hidden = true
+	current_state = WeaponState.HIDE
+	if _reloading:
+		_reloading = false
+		_reload_t = 0.0
+	if _reload_full:
+		_reload_full = false
+		_reload_full_t = 0.0
+	if _melee:
+		_melee = false
+		_melee_t = 0.0
+
+
+func is_hidden() -> bool:
+	return _hidden
+
+
+## Melee — the named 7-state entry for a weapon strike: the gun
+## sweeps across (yaw) and dips (pitch) and springs back over
+## `duration_secs`, while the arms play the knife-swing clip.
+func play_melee(duration_secs: float = 0.6) -> void:
+	_melee = true
+	_melee_t = 0.0
+	_melee_duration = maxf(duration_secs, 0.1)
+	_reloading = false
+	_reload_t = 0.0
+	_reload_full = false
+	_reload_full_t = 0.0
+	current_state = WeaponState.MELEE
+	if _arms != null:
+		_arms.play_melee()
+
+
+func is_melee_anim() -> bool:
+	return _melee
+
+
+## Full reload (empty mag) — the named 7-state entry: same dip/roll/
+## mag-drop as the tactical reload, plus a rack (charging-handle)
+## phase in the last 22% of the motion. `duration_secs` <= 0 uses
+## reload_secs + 0.6 s.
+func play_reload_full(duration_secs: float = -1.0) -> void:
+	var dur: float = duration_secs
+	if dur <= 0.0:
+		var base: float = _weapon.reload_secs if _weapon != null else 2.3
+		dur = base + 0.6
+	_reload_full = true
+	_reload_full_t = 0.0
+	_reload_full_duration = maxf(dur, 0.1)
+	_reloading = false
+	_reload_t = 0.0
+	_melee = false
+	_melee_t = 0.0
+	_drawing = false
+	current_state = WeaponState.RELOAD_FULL
+	if _arms != null:
+		_arms.play_reload()
+
+
+func is_reload_full_anim() -> bool:
+	return _reload_full
+
+
+## Fire — the named 7-state entry for a shot: procedural recoil +
+## gun kick + muzzle flash + muzzle smoke. The state is transient
+## and returns to IDLE ~0.12 s later. Called automatically from the
+## combat `fired` signal; a probe or test may call it directly.
+func fire() -> void:
+	current_state = WeaponState.FIRE
+	_fire_t = 0.0
+	if _weapon != null:
+		add_recoil(_weapon.recoil)
+	flash()
+	_spawn_smoke()
+
+
+## Dispatch any of the 7 weapon states by enum. Returns false for an
+## unknown state id.
+func play_state(state: int) -> bool:
+	match state:
+		WeaponState.IDLE:
+			current_state = WeaponState.IDLE
+			return true
+		WeaponState.FIRE:
+			fire()
+			return true
+		WeaponState.RELOAD:
+			var dur: float = _weapon.reload_secs if _weapon != null else 2.3
+			play_reload(dur)
+			return true
+		WeaponState.RELOAD_FULL:
+			play_reload_full()
+			return true
+		WeaponState.MELEE:
+			play_melee()
+			return true
+		WeaponState.HIDE:
+			play_hide()
+			return true
+		WeaponState.TAKE:
+			play_take()
+			return true
+	return false
+
+
+## Hold-breath while ADS: sway drops to 15% while held. Only takes
+## effect while ADS is wanted; the breath meter drains over
+## BREATH_MAX_SECS and releases automatically at empty.
+func set_hold_breath(on: bool) -> void:
+	_hold_breath = on and _ads_want
+
+
+func is_holding_breath() -> bool:
+	return _hold_breath
+
+
+func breath_level() -> float:
+	return _breath
 
 
 ## Reload animation: the gun dips down and rolls to expose the mag
@@ -248,6 +496,13 @@ func play_reload(duration_secs: float) -> void:
 	_reload_t = 0.0
 	_reload_duration = maxf(duration_secs, 0.1)
 	_drawing = false
+	_reload_full = false
+	_reload_full_t = 0.0
+	_melee = false
+	_melee_t = 0.0
+	current_state = WeaponState.RELOAD
+	if _arms != null:
+		_arms.play_reload()
 
 
 func is_reloading_anim() -> bool:
@@ -325,22 +580,59 @@ func get_viewport_texture() -> Texture2D:
 func _process(delta: float) -> void:
 	if delta <= 0.0:
 		return
+	_idle_t += delta
 	_update_ads_blend(delta)
 	_update_fov(delta)
 	_update_recoil(delta)
 	_update_bob(delta)
 	_update_sway(delta)
 	_update_flash(delta)
+	_update_smoke(delta)
+	_update_hold_breath(delta)
 	_update_reload_state(delta)
+	_update_reload_full_state(delta)
+	_update_melee_state(delta)
 	_update_draw_state(delta)
+	_update_hide_blend(delta)
+	_update_tac_raise(delta)
+	_update_slide_cant(delta)
+	_update_fire_state(delta)
 	_update_gun_transform()
 	_sync_subviewport_camera()
 
 
+func _update_fire_state(delta: float) -> void:
+	if current_state == WeaponState.FIRE:
+		_fire_t += delta
+		if _fire_t >= 0.12:
+			current_state = WeaponState.IDLE
+
+
+## Semi-implicit-Euler spring step: returns Vector2(new_value, new_vel).
+static func _spring_step(current: float, vel: float, target: float, stiffness: float, damping: float, delta: float) -> Vector2:
+	vel += (stiffness * (target - current) - damping * vel) * delta
+	current += vel * delta
+	return Vector2(current, vel)
+
+
+## Hold-breath meter: drains over BREATH_MAX_SECS while held in ADS,
+## releases automatically at empty, refills at 2x when not held.
+func _update_hold_breath(delta: float) -> void:
+	if _hold_breath and _ads_want:
+		_breath = maxf(_breath - delta / BREATH_MAX_SECS, 0.0)
+		# Epsilon, not exact zero: 240 frames of (1/60)/4 subtractions
+		# leave floating-point residue above 0.0, which would never
+		# release the hold.
+		if _breath <= 0.001:
+			_breath = 0.0
+			_hold_breath = false
+	else:
+		_hold_breath = false
+		_breath = minf(_breath + delta / (BREATH_MAX_SECS * 0.5), 1.0)
+
+
 func _on_combat_fired() -> void:
-	if _weapon != null:
-		add_recoil(_weapon.recoil)
-	flash()
+	fire()
 
 
 func _on_combat_weapon_changed(kind: int) -> void:
@@ -360,9 +652,19 @@ func _load_weapon_resource(kind: int) -> WeaponResource:
 
 # --- FOV: viewmodel is the final writer (see header split) ---
 
+## SNAPPY ADS (Stream D): the blend is a spring (stiffness 500,
+## damping 31), not a linear lerp — it snaps in with a ~4.6%
+## overshoot and settles in ~0.26 s. The blend is allowed to overshoot
+## its [0, 1] range slightly; _update_fov / _update_gun_transform
+## clamp it where a hard range matters.
 func _update_ads_blend(delta: float) -> void:
-	var rate: float = _feel.ads_fov_lerp_speed if _feel != null else 16.0
-	_ads_blend = move_toward(_ads_blend, 1.0 if _ads_want else 0.0, rate * delta)
+	var target := 1.0 if _ads_want else 0.0
+	var stepped := _spring_step(_ads_blend, _ads_vel, target, ADS_SPRING_STIFFNESS, ADS_SPRING_DAMPING, delta)
+	_ads_blend = clampf(stepped.x, -0.06, 1.06)
+	_ads_vel = stepped.y
+	if (_ads_blend <= 0.0 and target == 0.0 and absf(_ads_vel) < 0.01) or (_ads_blend >= 1.0 and target == 1.0 and absf(_ads_vel) < 0.01):
+		_ads_blend = target
+		_ads_vel = 0.0
 
 
 func _update_fov(delta: float) -> void:
@@ -440,10 +742,13 @@ func _update_sway(delta: float) -> void:
 	else:
 		_look_vel = _look_vel.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
 	# Amplitude from the feel preset (COBRA shake_scale; COBRA has no
-	# separate sway field). ADS damps sway to a quarter.
+	# separate sway field). ADS damps sway to a quarter; holding breath
+	# while ADS damps it to 15% of the ADS value.
 	var sway_scale: float = _feel.shake_scale if _feel != null else 0.5
 	if _ads_want:
 		sway_scale *= 0.25
+		if _hold_breath:
+			sway_scale *= 0.15
 	var target := Vector3(
 		clampf(_look_vel.y * 0.02, -0.05, 0.05) * sway_scale,
 		clampf(-_look_vel.x * 0.02, -0.05, 0.05) * sway_scale,
@@ -465,11 +770,35 @@ func _update_reload_state(delta: float) -> void:
 			# exists. The mag pose resets in _update_gun_transform().
 			_reloading = false
 			_reload_t = 0.0
+			if current_state == WeaponState.RELOAD:
+				current_state = WeaponState.IDLE
 	if _reloading:
 		_reload_t += delta
 		if _reload_t >= _reload_duration:
 			_reloading = false
 			_reload_t = 0.0
+			if current_state == WeaponState.RELOAD:
+				current_state = WeaponState.IDLE
+
+
+func _update_reload_full_state(delta: float) -> void:
+	if _reload_full:
+		_reload_full_t += delta
+		if _reload_full_t >= _reload_full_duration:
+			_reload_full = false
+			_reload_full_t = 0.0
+			if current_state == WeaponState.RELOAD_FULL:
+				current_state = WeaponState.IDLE
+
+
+func _update_melee_state(delta: float) -> void:
+	if _melee:
+		_melee_t += delta
+		if _melee_t >= _melee_duration:
+			_melee = false
+			_melee_t = 0.0
+			if current_state == WeaponState.MELEE:
+				current_state = WeaponState.IDLE
 
 
 func _update_draw_state(delta: float) -> void:
@@ -478,6 +807,45 @@ func _update_draw_state(delta: float) -> void:
 		if _draw_t >= _draw_duration:
 			_drawing = false
 			_draw_t = 0.0
+			if current_state == WeaponState.TAKE:
+				current_state = WeaponState.IDLE
+
+
+## Hide blend: springs toward 1 while hidden, 0 while shown
+## (stiffness 140, damping 18 — the gun sinks in ~0.3 s).
+func _update_hide_blend(delta: float) -> void:
+	var target := 1.0 if _hidden else 0.0
+	var stepped := _spring_step(_hide_blend, _hide_vel, target, 140.0, 18.0, delta)
+	_hide_blend = clampf(stepped.x, 0.0, 1.0)
+	_hide_vel = stepped.y
+
+
+## TAC-RAISE (Stream D, procedural-first): while tac sprinting (and
+## not ADS) the gun springs to the raised carry. Reads ONLY
+## _movement.is_tac_sprinting — the movement stream owns the flag.
+func _update_tac_raise(delta: float) -> void:
+	var want := false
+	if _movement != null and not _ads_want:
+		want = _movement.is_tac_sprinting
+	var target := 1.0 if want else 0.0
+	var stepped := _spring_step(_tac_blend, _tac_vel, target, TAC_SPRING_STIFFNESS, TAC_SPRING_DAMPING, delta)
+	_tac_blend = clampf(stepped.x, -0.07, 1.07)
+	_tac_vel = stepped.y
+
+
+## SLIDE-CANT (Stream D, procedural-first): while sliding (and not
+## ADS) the gun springs to its canted roll. Reads ONLY
+## _movement.is_sliding — the slide stream owns the flag (and exposes
+## slide_progress for the probe; the cant itself keys off the flag so
+## it is full early in the slide and springs back on end/cancel).
+func _update_slide_cant(delta: float) -> void:
+	var want := false
+	if _movement != null and not _ads_want:
+		want = _movement.is_sliding
+	var target := 1.0 if want else 0.0
+	var stepped := _spring_step(_cant_blend, _cant_vel, target, CANT_SPRING_STIFFNESS, CANT_SPRING_DAMPING, delta)
+	_cant_blend = clampf(stepped.x, -0.07, 1.07)
+	_cant_vel = stepped.y
 
 
 ## Trapezoid pulse: 0 before `a`, ramps to 1 at `b`, holds to `c`,
@@ -498,19 +866,40 @@ func _update_gun_transform() -> void:
 	var dip := 0.0
 	var pitch := 0.0
 	var roll := 0.0
-	if _reloading:
-		var t: float = clampf(_reload_t / _reload_duration, 0.0, 1.0)
+	var yaw := 0.0
+	if _reloading or _reload_full:
+		# Tactical reload and full reload share the dip + roll + mag
+		# drop; the full reload adds a rack phase at the end.
+		var t: float
+		if _reloading:
+			t = clampf(_reload_t / _reload_duration, 0.0, 1.0)
+		else:
+			t = clampf(_reload_full_t / _reload_full_duration, 0.0, 1.0)
 		# Dip + roll: the gun drops and tilts to show the mag well.
 		var dip_curve := sin(PI * t)
 		dip = 0.13 * dip_curve
 		roll = -0.45 * dip_curve
 		pitch = 0.12 * dip_curve
+		if _reload_full:
+			# Rack (charging handle) in the last 22%: the gun pitches
+			# up again as the bolt is worked, after the mag seats.
+			var rack := sin(PI * clampf((t - 0.78) / 0.22, 0.0, 1.0))
+			pitch += 0.20 * rack
+			dip += 0.03 * rack
 		# Magazine: out 0.25–0.40, held out, back in 0.60–0.80.
 		var mag_curve := _trapezoid(t, 0.25, 0.40, 0.60, 0.80)
 		if _magazine_root != null:
 			_magazine_root.position = _mag_base_pos + Vector3(0.0, -0.17 * mag_curve, 0.03 * mag_curve)
 	elif _magazine_root != null:
 		_magazine_root.position = _mag_base_pos
+	if _melee:
+		# Melee sweep: the gun swings across and dips, then returns.
+		var mt: float = clampf(_melee_t / _melee_duration, 0.0, 1.0)
+		var swing := sin(PI * mt)
+		yaw += -0.60 * swing
+		pitch += -0.35 * swing
+		roll += 0.30 * swing
+		dip += 0.06 * swing
 	if _drawing:
 		var p: float = clampf(_draw_t / _draw_duration, 0.0, 1.0)
 		var e := 1.0 - pow(1.0 - p, 3.0) # ease-out cubic
@@ -521,9 +910,30 @@ func _update_gun_transform() -> void:
 		# hip pose; now it starts 0.22 m below and rises into place.
 		dip += 0.22 * (1.0 - e)
 		pitch += 0.35 * (1.0 - e)
-	_gun_root.position = HIP_POS.lerp(ADS_POS, _ads_blend) + _bob_offset \
-		+ Vector3(0.0, -dip, _gun_kick * KICK_BACK_M)
-	_gun_root.rotation = _sway_rot + Vector3(pitch + _gun_kick * KICK_PITCH_RAD, 0.0, roll)
+	# TAC-RAISE (procedural-first): the gun springs to its raised
+	# carry while tac sprinting.
+	pitch += TAC_RAISE_PITCH * _tac_blend
+	yaw += TAC_RAISE_YAW * _tac_blend
+	roll += TAC_RAISE_ROLL * _tac_blend
+	dip += TAC_RAISE_DIP * _tac_blend
+	# SLIDE-CANT (procedural-first): the gun springs to its canted
+	# roll while sliding.
+	roll += SLIDE_CANT_ROLL * _cant_blend
+	pitch += SLIDE_CANT_PITCH * _cant_blend
+	yaw += SLIDE_CANT_YAW * _cant_blend
+	dip += SLIDE_CANT_DIP * _cant_blend
+	# HIDE: the gun + arms sink below the frame.
+	dip += 0.45 * _hide_blend
+	pitch += 0.30 * _hide_blend
+	# Idle breathing: a slow 1-2% rise/fall when idle, hip, and
+	# (nearly) still — the gun is never a dead statue.
+	var breath_y := 0.0
+	var still := _movement == null or (_movement.speed < 0.5 and not _ads_want)
+	if current_state == WeaponState.IDLE and still:
+		breath_y = sin(_idle_t * 1.7) * 0.004
+	_gun_root.position = HIP_POS.lerp(ADS_POS, clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
+		+ Vector3(0.0, -dip + breath_y, _gun_kick * KICK_BACK_M)
+	_gun_root.rotation = _sway_rot + Vector3(pitch + _gun_kick * KICK_PITCH_RAD, yaw, roll)
 
 
 func _update_flash(delta: float) -> void:
@@ -961,6 +1371,63 @@ func _build_flash_pool() -> void:
 		muzzle.add_child(core)
 		_flash_core_pool.append(core)
 		_flash_timers.append(0.0)
+
+
+## Muzzle smoke: a pool of grey transparent quads at the muzzle
+## (mesh quads, NOT GPUParticles — particles silently fail on the
+## Compatibility renderer, same rule as the flash pool). Each puff
+## expands, rises, drifts forward and fades over SMOKE_LIFE_SECS.
+## Two puffs spawn per shot; the pool recycles the oldest.
+func _build_smoke_pool() -> void:
+	if muzzle == null:
+		return
+	for i in SMOKE_POOL_SIZE:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.75, 0.75, 0.75, 0.0)
+		var quad := MeshInstance3D.new()
+		quad.name = "Smoke%d" % i
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.12, 0.12)
+		quad.mesh = qm
+		quad.material_override = mat
+		quad.visible = false
+		muzzle.add_child(quad)
+		_smoke_pool.append({"quad": quad, "mat": mat, "age": 0.0, "life": SMOKE_LIFE_SECS, "active": false})
+
+
+func _spawn_smoke() -> void:
+	if _smoke_pool.is_empty():
+		return
+	for n in 2:
+		var item: Dictionary = _smoke_pool[_smoke_next]
+		_smoke_next = (_smoke_next + 1) % SMOKE_POOL_SIZE
+		var quad: MeshInstance3D = item["quad"]
+		quad.visible = true
+		quad.rotation.z = randf() * TAU
+		quad.position = Vector3(randf_range(-0.01, 0.01), randf_range(-0.01, 0.01), -0.03 - float(n) * 0.03)
+		quad.scale = Vector3.ONE * 0.6
+		item["age"] = 0.0
+		item["active"] = true
+		(item["mat"] as StandardMaterial3D).albedo_color = Color(0.75, 0.75, 0.75, 0.55)
+
+
+func _update_smoke(delta: float) -> void:
+	for item in _smoke_pool:
+		if not bool(item["active"]):
+			continue
+		item["age"] = float(item["age"]) + delta
+		var k: float = clampf(float(item["age"]) / float(item["life"]), 0.0, 1.0)
+		var quad: MeshInstance3D = item["quad"]
+		if k >= 1.0:
+			quad.visible = false
+			item["active"] = false
+			continue
+		quad.scale = Vector3.ONE * lerpf(0.6, 2.2, k)
+		quad.position += Vector3(0.0, 0.05 * delta, -0.12 * delta)
+		var mat := item["mat"] as StandardMaterial3D
+		mat.albedo_color = Color(0.75, 0.75, 0.75, 0.55 * (1.0 - k))
 
 
 func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:

@@ -5,6 +5,18 @@
 - **First-person gun (viewmodel): procedural, no external art.**
   `scripts/viewmodel.gd` builds the AK / MP5 / Glock from tapered prisms
   and cylinders in code. No model file, texture, or copied mesh is used.
+- **First-person arms (viewmodel, BUILD 11 Stream D): OUR OWN 72-joint
+  Cinevva rig.** `scripts/viewmodel_arms.gd` instances
+  `assets/characters/character-cinevva-wz-adjusted.glb` (the game rig,
+  CC0 — Cinevva / Quaternius, see the rig row below) and poses its arms
+  with the weapon clips the game already ships (`weapon_library.tres`:
+  ads_idle / reload / knife_swing / weapon_swap; the rig's own Pistol
+  Aim Neutral / Pistol Reload for the Glock). No code, model or animation
+  from any other FPS-hands repo is used; only generic FPS technique
+  (frozen aim pose, one-shot clips, measured hand offset). NOTE (rig
+  switch, 2026-12-06): the main rig is moving to the UAL 65-joint
+  skeleton — the arms are still Cinevva until the Lead decides; see the
+  Stream D report for the rework scope.
 - **No Kenney / Quaternius gun model is used.** Evaluated for BUILD 9
   (Gun stream): a free licensed pack would still need per-weapon
   proportion work (AK vs MP5 vs Glock) and an import that must survive
