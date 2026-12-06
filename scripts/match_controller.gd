@@ -558,7 +558,15 @@ func get_snapshot() -> Dictionary:
 	return {"state": state, "time_left": time_left, "winner_id": winner_id,
 		"winner_name": winner_name, "end_reason": end_reason, "players": players}
 
+## Apply a host snapshot (Net replication). The snapshot is the whole
+## match state — players, scores, timer, winner. State transitions
+## emit the same signals as the local flow, so a client applying a
+## PLAYING snapshot starts its match (a mid-match joiner who missed
+## the start broadcast) and a client applying an ENDED snapshot ends
+## its match and shows the host's standings. Re-applying the same
+## state emits nothing.
 func apply_snapshot(d: Dictionary) -> void:
+	var prev_state := state
 	state = int(d.get("state", MatchState.LOBBY))
 	time_left = float(d.get("time_left", MATCH_LENGTH_SECS))
 	winner_id = String(d.get("winner_id", ""))
@@ -576,3 +584,7 @@ func apply_snapshot(d: Dictionary) -> void:
 		rec["health"] = float(pd.get("health", GameConfig.MAX_HEALTH))
 		_players[rec["id"]] = rec
 		_order.append(String(rec["id"]))
+	if prev_state != MatchState.PLAYING and state == MatchState.PLAYING:
+		match_started.emit()
+	elif prev_state != MatchState.ENDED and state == MatchState.ENDED:
+		match_ended.emit(winner_id, winner_name, end_reason)

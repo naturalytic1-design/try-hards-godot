@@ -70,7 +70,11 @@ signal connection_failed(reason: String)
 ## The match is live: hosting started, or we connected to a host.
 signal match_started
 ## The server confirmed one of OUR shots (hitmarker + score feed).
-signal remote_hit_confirmed(damage: float, headshot: bool, killed: bool)
+## victim_peer_id names the player the shot killed (0 when the shot
+## did not kill): the client records the kill from this id, never from
+## a remembered last target — fast successive shots at two targets
+## would otherwise misattribute the kill.
+signal remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer_id: int)
 ## Server-authoritative kill: <shooter> killed <victim> (both peer ids).
 ## Fires on the HOST only (only the server runs the damage authority).
 ## The lead's wiring records remote-vs-remote kills from this; local
@@ -88,9 +92,18 @@ signal match_start_broadcast
 signal score_updated(peer_id: int, kills: int)
 ## Any player's health changed (server broadcast).
 signal player_health_updated(peer_id: int, health: float)
+## The host broadcast the full match snapshot (scores, standings,
+## timer, winner, state). Fires on clients when the broadcast RPC
+## arrives. The client's controller applies it — this is how clients
+## learn remote-vs-remote kills, the standings, and the match end.
+signal match_snapshot_received(snapshot: Dictionary)
 
 var state: int = NetState.OFFLINE
 var player_name := "Player"
+## The host's MatchController, wired by the lead (main.gd). Used for
+## the server-side spawn-protection check: the host's controller is
+## the authority and tracks every rostered player's protection.
+var match_controller: MatchController = null
 
 ## peer_id -> {peer_id, name, position: Vector3, yaw, pitch, health, kills}
 var _players: Dictionary = {}
@@ -198,6 +211,18 @@ func start_match_for_all() -> void:
 		return
 	rpc("_rpc_match_started")
 	match_start_broadcast.emit()
+
+## Host only: broadcast the full match snapshot (MatchController
+## .get_snapshot()) to every client. Call it on every score change,
+## on match end, and when a peer joins (full state for the newcomer).
+## The snapshot carries state + winner + standings, so this is also
+## the match-end broadcast: a client applying a snapshot whose state
+## is ENDED ends its local match and shows the host's standings.
+## Clients ignore this call — only the host may broadcast.
+func broadcast_match_snapshot(snapshot: Dictionary) -> void:
+	if not is_server():
+		return
+	rpc("_rpc_match_snapshot", snapshot)
 
 func is_in_match() -> bool:
 	return state != NetState.OFFLINE
@@ -429,9 +454,14 @@ func _update_registry_kills(peer_id: int, new_kills: int) -> void:
 		(_players[peer_id] as Dictionary)["kills"] = new_kills
 
 ## Server-only: apply damage to a registry entry, broadcast the result.
-## Returns true if the hit killed the target.
+## Returns true if the hit killed the target. Spawn-protected targets
+## take no damage at all (the server enforces what the victim's local
+## combat also enforces — without this the server could kill a player
+## during their 3 s protection and the feed would credit WORLD).
 func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: bool, shooter_peer_id: int) -> bool:
 	if not _players.has(target_peer_id):
+		return false
+	if match_controller != null and match_controller.is_spawn_protected(str(target_peer_id)):
 		return false
 	var entry: Dictionary = _players[target_peer_id]
 	var hp: float = float(entry["health"]) - damage
@@ -456,12 +486,15 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 	else:
 		player_health_updated.emit(target_peer_id, hp)
 	# Hit confirmation goes to the shooter only (hitmarker + score feed).
+	# The confirmation names the victim (0 when the shot did not kill)
+	# so the client records the kill from the server's id, not from a
+	# remembered last target.
 	if shooter_peer_id != local_peer_id():
 		var shooter_node: Node = _players_root.get_node_or_null(str(shooter_peer_id))
 		if shooter_node != null:
-			(shooter_node as PlayerSync).rpc_id(shooter_peer_id, "_rpc_hit_confirmed", damage, headshot, killed)
+			(shooter_node as PlayerSync).rpc_id(shooter_peer_id, "_rpc_hit_confirmed", damage, headshot, killed, target_peer_id if killed else 0)
 	else:
-		remote_hit_confirmed.emit(damage, headshot, killed)
+		remote_hit_confirmed.emit(damage, headshot, killed, target_peer_id if killed else 0)
 	return killed
 
 func _broadcast_score(peer_id: int, kills: int) -> void:
@@ -608,6 +641,15 @@ func _rpc_match_started() -> void:
 	if sender != 0 and sender != 1:
 		return
 	match_start_broadcast.emit()
+
+## Server -> all: the host's full match snapshot (scores, standings,
+## timer, winner, state). Only the server (sender 1) may send this.
+@rpc("any_peer", "reliable")
+func _rpc_match_snapshot(snapshot: Dictionary) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	match_snapshot_received.emit(snapshot)
 
 # --- discovery internals ---
 

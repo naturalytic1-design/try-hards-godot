@@ -1,0 +1,395 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+WARNING: The local variable "scale" is shadowing an already-declared property in the base class "Node3D".
+     at: GDScript::reload (res://scripts/viewmodel.gd:285)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "color" is never used in the function "_textured_material()". If this is intended, prefix it with an underscore: "_color".
+     at: GDScript::reload (res://scripts/arena_builder.gd:249)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The class variable "_last_blend" is declared but never used in the class.
+     at: GDScript::reload (res://scripts/character_animation.gd:89)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer used when an enum value is expected. If this is intended, cast the integer to the enum type using the "as" keyword.
+     at: GDScript::reload (res://scripts/character_animation.gd:760)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "tall" is never used in the function "play_mantle()". If this is intended, prefix it with an underscore: "_tall".
+     at: GDScript::reload (res://scripts/character_animation.gd:817)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "vp" is never used in the function "centred_label()". If this is intended, prefix it with an underscore: "_vp".
+     at: GDScript::reload (res://scripts/ui_kit.gd:48)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "vp" is never used in the function "centred_button()". If this is intended, prefix it with an underscore: "_vp".
+     at: GDScript::reload (res://scripts/ui_kit.gd:66)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "vp" is never used in the function "panel()". If this is intended, prefix it with an underscore: "_vp".
+     at: GDScript::reload (res://scripts/ui_kit.gd:86)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "vp" is never used in the function "slider()". If this is intended, prefix it with an underscore: "_vp".
+     at: GDScript::reload (res://scripts/ui_kit.gd:123)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local function parameter "scale" is shadowing an already-declared property in the base class "Control".
+     at: GDScript::reload (res://scripts/kill_feed.gd:24)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "hold" is never used in the function "_make_button()". If this is intended, prefix it with an underscore: "_hold".
+     at: GDScript::reload (res://scripts/touch_ui.gd:373)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Standalone ternary operator (the return value is being discarded).
+     at: GDScript::reload (res://scripts/touch_ui.gd:409)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Standalone ternary operator (the return value is being discarded).
+     at: GDScript::reload (res://scripts/touch_ui.gd:411)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Standalone ternary operator (the return value is being discarded).
+     at: GDScript::reload (res://scripts/touch_ui.gd:413)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "mag_size" is never used in the function "_on_ammo_changed()". If this is intended, prefix it with an underscore: "_mag_size".
+     at: GDScript::reload (res://scripts/touch_ui.gd:439)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "kills" is never used in the function "_on_score_changed()". If this is intended, prefix it with an underscore: "_kills".
+     at: GDScript::reload (res://scripts/touch_ui.gd:509)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/touch_ui.gd:534)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local function parameter "winner_name" is shadowing an already-declared function at line 53 in the current class.
+     at: GDScript::reload (res://scripts/match_end_ui.gd:42)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local variable "scale" is shadowing an already-declared property in the base class "CanvasLayer".
+     at: GDScript::reload (res://scripts/match_end_ui.gd:73)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local variable "scale" is shadowing an already-declared property in the base class "CanvasLayer".
+     at: GDScript::reload (res://scripts/settings_panel.gd:60)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local variable "scale" is shadowing an already-declared property in the base class "CanvasLayer".
+     at: GDScript::reload (res://scripts/lobby_ui.gd:62)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local variable "scale" is shadowing an already-declared property in the base class "CanvasLayer".
+     at: GDScript::reload (res://scripts/join_ui.gd:62)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+[4m
+
+res://.anim-gut/test_anim.gd
+[0m* test_blendspace_has_fast_points_to_tac_sprint
+* test_blend_position_follows_real_speed
+* test_step_rate_near_one_at_game_speeds
+* test_crouch_branch_is_distinct_and_low
+* test_death_falls_and_holds
+* test_drive_remote_jump_slide_dive_fire
+* test_drive_bot_uses_remote_path
+[1m7/7 passed.
+[0m[4m
+
+res://.anim-gut/test_logic.gd
+[0m* test_fire_lowers_ammo_by_exactly_one
+* test_fire_with_no_ammo_does_not_go_negative
+* test_reload_refills_mag
+* test_bot_hit_lowers_health_by_weapon_damage
+* test_bot_health_never_negative
+* test_dead_bot_stops_moving
+* test_player_health_never_negative
+* test_player_stays_in_arena_bounds
+* test_match_timer_never_below_zero
+* test_movement_walk_speed
+* test_movement_sprint_speed
+* test_movement_tac_sprint_speed
+* test_menu_play_reaches_arena_in_one_tap
+* test_grenade_fuse_explodes_once
+* test_kill_increments_score
+* test_bot_without_target_never_shoots_player
+* test_bot_with_target_damages_player
+* test_settings_save_load_round_trip
+* test_progress_save_load_and_best
+* test_match_end_shows_results_and_records_best
+* test_damage_flash_and_kill_pop
+* test_combat_stats_and_results_row
+* test_match_initial_state_in_range
+* test_home_screen_has_four_buttons
+* test_can_fire_refuses_empty_mag
+* test_left_half_touch_routes_to_stick
+* test_swap_keeps_each_weapons_mag
+* test_glock_fires_only_on_press_edge
+* test_grenade_kill_counts
+* test_pause_resume_quit
+* test_nades_button_shows_count_and_dims_when_spent
+* test_weapon_label_names_the_weapon
+* test_ammo_label_shows_mag_count_only
+* test_mantle_clip_resolves_from_extra_library
+WARNING: [TryHards] CharacterAnimation: no fire clip on the rig — Fire OneShot skipped (viewmodel carries fire feedback)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:368)
+         [1] setup (res://scripts/character_animation.gd:214)
+         [2] test_mantle_clip_resolves_from_extra_library (res://.anim-gut/test_logic.gd:609)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_dummy_hit_shows_hitmarker_no_damage_no_score
+* test_bots_hold_until_player_advances
+* test_player_walks_past_ramp_foot_to_keep
+[1m37/37 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               2
+Tests                44
+Passing Tests        44
+Asserts             207
+Time              87.108s
+
+
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to res://out/junit-anim.xml

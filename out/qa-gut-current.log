@@ -1,0 +1,883 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+SCRIPT ERROR: Parse Error: Could not resolve external class member "get_name".
+          at: GDScript::reload (res://test/test_match_controller.gd:188)
+          GDScript backtrace (most recent call first):
+              [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+              [1] _parse_script (res://addons/gut/test_collector.gd:76)
+              [2] add_script (res://addons/gut/test_collector.gd:128)
+              [3] add_script (res://addons/gut/gut.gd:1070)
+              [4] add_directory (res://addons/gut/gut.gd:1093)
+              [5] _apply_options (res://addons/gut/gut_config.gd:136)
+              [6] apply_options (res://addons/gut/gut_config.gd:207)
+              [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+              [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+              [9] main (res://addons/gut/cli/gut_cli.gd:297)
+              [10] _init (res://addons/gut/gut_cmdln.gd:39)
+ERROR: Failed to load script "res://test/test_match_controller.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+   GDScript backtrace (most recent call first):
+       [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+       [1] _parse_script (res://addons/gut/test_collector.gd:76)
+       [2] add_script (res://addons/gut/test_collector.gd:128)
+       [3] add_script (res://addons/gut/gut.gd:1070)
+       [4] add_directory (res://addons/gut/gut.gd:1093)
+       [5] _apply_options (res://addons/gut/gut_config.gd:136)
+       [6] apply_options (res://addons/gut/gut_config.gd:207)
+       [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+       [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+       [9] main (res://addons/gut/cli/gut_cli.gd:297)
+       [10] _init (res://addons/gut/gut_cmdln.gd:39)
+[33m[WARNING]:  [0mIgnoring script res://test/test_match_controller.gd because it does not extend GutTest
+[4m
+
+res://test/test_anim.gd
+[0m* test_blendspace_has_fast_points_to_tac_sprint
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _make_anim (res://test/test_anim.gd:24)
+              [3] test_blendspace_has_fast_points_to_tac_sprint (res://test/test_anim.gd:40)
+              [4] _run_test (res://addons/gut/gut.gd:622)
+              [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [6] test_scripts (res://addons/gut/gut.gd:1047)
+              [7] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+              [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+              [9] main (res://addons/gut/cli/gut_cli.gd:297)
+              [10] _init (res://addons/gut/gut_cmdln.gd:39)
+SCRIPT ERROR: Cannot call method 'get_node' on a null value.
+          at: _locomotion (res://test/test_anim.gd:29)
+          GDScript backtrace (most recent call first):
+              [0] _locomotion (res://test/test_anim.gd:29)
+              [1] test_blendspace_has_fast_points_to_tac_sprint (res://test/test_anim.gd:41)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [4] test_scripts (res://addons/gut/gut.gd:1047)
+              [5] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+              [6] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+              [7] main (res://addons/gut/cli/gut_cli.gd:297)
+              [8] _init (res://addons/gut/gut_cmdln.gd:39)
+SCRIPT ERROR: Cannot call method 'get_blend_point_count' on a null value.
+          at: test_blendspace_has_fast_points_to_tac_sprint (res://test/test_anim.gd:42)
+          GDScript backtrace (most recent call first):
+              [0] test_blendspace_has_fast_points_to_tac_sprint (res://test/test_anim.gd:42)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [3] test_scripts (res://addons/gut/gut.gd:1047)
+              [4] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+              [5] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+              [6] main (res://addons/gut/cli/gut_cli.gd:297)
+              [7] _init (res://addons/gut/gut_cmdln.gd:39)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+    [3] <engine-2>Cannot call method 'get_blend_point_count' on a null value.
+      at line -1
+* test_blend_position_follows_real_speed
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _make_anim (res://test/test_anim.gd:24)
+              [3] test_blend_position_follows_real_speed (res://test/test_anim.gd:48)
+              [4] _run_test (res://addons/gut/gut.gd:622)
+              [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] test_blend_position_follows_real_speed (res://test/test_anim.gd:50)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] test_blend_position_follows_real_speed (res://test/test_anim.gd:52)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [4.8] +/- [0.01]:  walk 4.8 blends to the 4.8 point, not a saturated Sprint
+      at line 52
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] test_blend_position_follows_real_speed (res://test/test_anim.gd:54)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [5.5] +/- [0.01]:  sprint 5.5 blends to the 5.5 point
+      at line 54
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] test_blend_position_follows_real_speed (res://test/test_anim.gd:56)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [7.0] +/- [0.01]:  tac sprint 7.0 blends to the 7.0 point
+      at line 56
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [3] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [4] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [5] <engine-2>Invalid call. Nonexistent 'float' constructor.
+      at line -1
+* test_step_rate_near_one_at_game_speeds
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _make_anim (res://test/test_anim.gd:24)
+              [3] test_step_rate_near_one_at_game_speeds (res://test/test_anim.gd:60)
+              [4] _run_test (res://addons/gut/gut.gd:622)
+              [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_step_rate (res://scripts/character_animation.gd:888)
+          GDScript backtrace (most recent call first):
+              [0] current_step_rate (res://scripts/character_animation.gd:888)
+              [1] test_step_rate_near_one_at_game_speeds (res://test/test_anim.gd:62)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [0.99] +/- [0.06]:  walk 4.8 plays at ~native rate, not 1.76x blur
+      at line 62
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_step_rate (res://scripts/character_animation.gd:888)
+          GDScript backtrace (most recent call first):
+              [0] current_step_rate (res://scripts/character_animation.gd:888)
+              [1] test_step_rate_near_one_at_game_speeds (res://test/test_anim.gd:64)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [1.45] +/- [0.06]:  tac 7.0 plays at ~1.45x, not 2.57x blur
+      at line 64
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_step_rate (res://scripts/character_animation.gd:888)
+          GDScript backtrace (most recent call first):
+              [0] current_step_rate (res://scripts/character_animation.gd:888)
+              [1] test_step_rate_near_one_at_game_speeds (res://test/test_anim.gd:65)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [3] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [4] <engine-2>Invalid call. Nonexistent 'float' constructor.
+      at line -1
+* test_crouch_branch_is_distinct_and_low
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _make_anim (res://test/test_anim.gd:24)
+              [3] test_crouch_branch_is_distinct_and_low (res://test/test_anim.gd:69)
+              [4] _run_test (res://addons/gut/gut.gd:622)
+              [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+SCRIPT ERROR: Cannot call method 'get_node' on a null value.
+          at: test_crouch_branch_is_distinct_and_low (res://test/test_anim.gd:71)
+          GDScript backtrace (most recent call first):
+              [0] test_crouch_branch_is_distinct_and_low (res://test/test_anim.gd:71)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+      at line -1
+* test_death_falls_and_holds
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _make_anim (res://test/test_anim.gd:24)
+              [3] test_death_falls_and_holds (res://test/test_anim.gd:87)
+              [4] _run_test (res://addons/gut/gut.gd:622)
+              [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m["no-playback"] expected to equal ["Dead"]:  the tree travels to Dead
+      at line 92
+[31m    [Failed]:  [0mis_dead() agrees with the tree state
+      at line 93
+[31m    [Failed]:  [0mthe trimmed death clip is registered
+      at line 97
+ERROR: Animation not found: "DeadTrimmed".
+   at: get_animation (scene/animation/animation_mixer.cpp:411)
+   GDScript backtrace (most recent call first):
+       [0] test_death_falls_and_holds (res://test/test_anim.gd:98)
+SCRIPT ERROR: Invalid access to property or key 'length' on a base object of type 'null instance'.
+          at: test_death_falls_and_holds (res://test/test_anim.gd:99)
+          GDScript backtrace (most recent call first):
+              [0] test_death_falls_and_holds (res://test/test_anim.gd:99)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-0>Condition "animation.is_null()" is true. Returning: animation
+    [3] <engine-2>Invalid access to property or key 'length' on a base object of type 'null instance'.
+      at line 99
+* test_drive_remote_jump_slide_dive_fire
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _make_anim (res://test/test_anim.gd:24)
+              [3] test_drive_remote_jump_slide_dive_fire (res://test/test_anim.gd:123)
+              [4] _run_test (res://addons/gut/gut.gd:622)
+              [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+SCRIPT ERROR: Cannot call method 'get_node' on a null value.
+          at: test_drive_remote_jump_slide_dive_fire (res://test/test_anim.gd:125)
+          GDScript backtrace (most recent call first):
+              [0] test_drive_remote_jump_slide_dive_fire (res://test/test_anim.gd:125)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+      at line -1
+* test_drive_bot_uses_remote_path
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _make_anim (res://test/test_anim.gd:24)
+              [3] test_drive_bot_uses_remote_path (res://test/test_anim.gd:141)
+              [4] _run_test (res://addons/gut/gut.gd:622)
+              [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] test_drive_bot_uses_remote_path (res://test/test_anim.gd:155)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [5.5] +/- [0.01]:  the run bot blends to 5.5
+      at line 155
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_step_rate (res://scripts/character_animation.gd:888)
+          GDScript backtrace (most recent call first):
+              [0] current_step_rate (res://scripts/character_animation.gd:888)
+              [1] test_drive_bot_uses_remote_path (res://test/test_anim.gd:156)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [1.14] +/- [0.06]:  the run bot steps at ~1.14x
+      at line 156
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_crouch_blend (res://scripts/character_animation.gd:883)
+          GDScript backtrace (most recent call first):
+              [0] current_crouch_blend (res://scripts/character_animation.gd:883)
+              [1] test_drive_bot_uses_remote_path (res://test/test_anim.gd:160)
+              [2] _run_test (res://addons/gut/gut.gd:622)
+              [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mthe crouch bot engages the crouch branch
+      at line 160
+[31m    [Failed]:  [0m["no-playback"] expected to equal ["Dead"]:  a dead bot travels to Dead
+      at line 166
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [3] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [4] <engine-2>Invalid call. Nonexistent 'float' constructor.
+      at line 166
+[1m0/7 passed.
+[0m[4m
+
+res://test/test_arena_pvp.gd
+[0m* test_eight_spawns_exist
+* test_spawns_are_spread_out
+* test_spawns_inside_bounds_and_on_ground
+* test_no_spawn_inside_cover
+* test_spawn_facings_point_into_arena
+* test_no_long_open_sightline_between_spawns
+* test_perimeter_lanes_are_broken
+* test_ground_grid_has_no_holes
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (-8,8) floor height is 2.40, expected 0.00
+      at line 161
+[31m    [Failed]:  [0mgrid (-4,0) over platform reads y=3.60
+      at line 159
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (-4,8) floor height is 2.90, expected 0.00
+      at line 161
+[31m    [Failed]:  [0mgrid (4,0) over platform reads y=3.60
+      at line 159
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (4,8) floor height is 2.90, expected 0.00
+      at line 161
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,-8) floor height is 2.40, expected 0.00
+      at line 161
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,-4) floor height is 2.90, expected 0.00
+      at line 161
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,0) floor height is 2.40, expected 0.00
+      at line 161
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,4) floor height is 2.90, expected 0.00
+      at line 161
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,8) floor height is 2.40, expected 0.00
+      at line 161
+* test_player_walks_end_to_end
+[31m    [Failed]:  [0m[-13.2988176345825] expected to be < than [-20.0]:  player walked the full map north, z=-13.3
+      at line 171
+* test_player_climbs_ramp_onto_platform
+* test_arena_has_sun_and_navmesh
+* test_arena_node_count_stays_mobile_sane
+[1m10/12 passed.
+[0m[4m
+
+res://test/test_break_it.gd
+[0m* test_reload_then_swap_does_not_refill_swapped_weapon
+* test_reload_then_swap_back_gets_no_free_refill
+* test_rapid_swap_spam_keeps_mags_exact
+* test_die_mid_reload_respawns_with_no_reload_in_flight
+* test_double_reload_press_does_not_restart_timer
+* test_reload_on_full_mag_is_noop
+* test_grenade_throw_with_zero_grenades_is_noop
+* test_play_spam_starts_one_match
+* test_play_again_spam_restarts_one_match
+* test_pause_resume_quit_spam_ends_clean
+* test_knife_mash_is_rate_limited
+* test_knife_stab_shares_the_melee_cooldown
+* test_last_grenade_throw_mid_reload_keeps_reload
+* test_last_grenade_throw_swaps_when_not_reloading
+* test_ads_clears_on_respawn
+* test_die_clears_reload_no_corpse_refill
+* test_keyboard_w_drives_movement
+[1m17/17 passed.
+[0m[4m
+
+res://test/test_gun.gd
+[0m* test_recoil_kicks_gun_and_recovers
+* test_ads_blends_and_narrows_fov
+* test_reload_anim_dips_gun_and_drops_mag
+* test_weapon_switch_changes_shape
+* test_combat_weapon_changed_swaps_viewmodel_shape
+* test_flash_shows_and_hides
+* test_draw_anim_rises_into_frame
+[31m    [Failed]:  [0mthe draw starts with the gun dipped low
+      at line 161
+* test_combat_reload_refills_ammo_after_duration
+[1m7/8 passed.
+[0m[4m
+
+res://test/test_logic.gd
+[0m* test_fire_lowers_ammo_by_exactly_one
+* test_fire_with_no_ammo_does_not_go_negative
+* test_reload_refills_mag
+* test_bot_hit_lowers_health_by_weapon_damage
+* test_bot_health_never_negative
+* test_dead_bot_stops_moving
+* test_player_health_never_negative
+* test_player_stays_in_arena_bounds
+* test_match_timer_never_below_zero
+* test_movement_walk_speed
+* test_movement_sprint_speed
+* test_movement_tac_sprint_speed
+* test_menu_play_reaches_arena_in_one_tap
+* test_grenade_fuse_explodes_once
+* test_kill_increments_score
+* test_bot_without_target_never_shoots_player
+* test_bot_with_target_damages_player
+* test_settings_save_load_round_trip
+* test_progress_save_load_and_best
+* test_match_end_shows_results_and_records_best
+* test_damage_flash_and_kill_pop
+* test_combat_stats_and_results_row
+SCRIPT ERROR: Invalid access to property or key '_results_stats' on a base object of type 'Node (MenuController)'.
+          at: test_combat_stats_and_results_row (res://test/test_logic.gd:350)
+          GDScript backtrace (most recent call first):
+              [0] test_combat_stats_and_results_row (res://test/test_logic.gd:350)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key '_results_stats' on a base object of type 'Node (MenuController)'.
+      at line -1
+* test_match_initial_state_in_range
+* test_home_screen_has_four_buttons
+* test_can_fire_refuses_empty_mag
+* test_left_half_touch_routes_to_stick
+* test_swap_keeps_each_weapons_mag
+* test_glock_fires_only_on_press_edge
+* test_grenade_kill_counts
+* test_pause_resume_quit
+* test_nades_button_shows_count_and_dims_when_spent
+* test_weapon_label_names_the_weapon
+* test_ammo_label_shows_mag_count_only
+* test_mantle_clip_resolves_from_extra_library
+WARNING: [TryHards] CharacterAnimation: no fire clip on the rig — Fire OneShot skipped (viewmodel carries fire feedback)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:368)
+         [1] setup (res://scripts/character_animation.gd:214)
+         [2] test_mantle_clip_resolves_from_extra_library (res://test/test_logic.gd:609)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] test_mantle_clip_resolves_from_extra_library (res://test/test_logic.gd:609)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  the tree root is the Life state machine
+      at line 615
+SCRIPT ERROR: Cannot call method 'get_node' on a null value.
+          at: test_mantle_clip_resolves_from_extra_library (res://test/test_logic.gd:616)
+          GDScript backtrace (most recent call first):
+              [0] test_mantle_clip_resolves_from_extra_library (res://test/test_logic.gd:616)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+      at line -1
+* test_dummy_hit_shows_hitmarker_no_damage_no_score
+* test_bots_hold_until_player_advances
+* test_player_walks_past_ramp_foot_to_keep
+[1m35/37 passed.
+[0m[4m
+
+res://test/test_net.gd
+[0m* test_discovery_request_round_trips
+* test_discovery_reply_round_trips
+* test_discovery_rejects_bad_magic
+* test_discovery_rejects_wrong_version
+* test_discovery_rejects_truncated_reply
+* test_discovery_rejects_unknown_type
+* test_discovery_rejects_empty_packet
+* test_host_match_starts_server
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager._start_discovery_responder (res://scripts/net_manager.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] _start_discovery_responder (res://scripts/net_manager.gd:573)
+              [1] host_match (res://scripts/net_manager.gd:138)
+              [2] test_host_match_starts_server (res://test/test_net.gd:74)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[Net] Hosting on port 7777 as 'HostPlayer' (peer 1)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line -1
+[Net] Match stopped
+* test_host_match_twice_fails_cleanly
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager._start_discovery_responder (res://scripts/net_manager.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] _start_discovery_responder (res://scripts/net_manager.gd:573)
+              [1] host_match (res://scripts/net_manager.gd:138)
+              [2] test_host_match_twice_fails_cleanly (res://test/test_net.gd:82)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+WARNING: [Net] host_match: already in a match (state 1)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] host_match (res://scripts/net_manager.gd:125)
+         [1] test_host_match_twice_fails_cleanly (res://test/test_net.gd:83)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line -1
+[Net] Match stopped
+* test_stop_match_returns_to_offline
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager._start_discovery_responder (res://scripts/net_manager.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] _start_discovery_responder (res://scripts/net_manager.gd:573)
+              [1] host_match (res://scripts/net_manager.gd:138)
+              [2] test_stop_match_returns_to_offline (res://test/test_net.gd:88)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[Net] Match stopped
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line -1
+* test_stop_match_when_offline_is_safe
+* test_join_match_creates_client
+[Net] Joining 127.0.0.1:7777 as 'Joiner'
+WARNING: Sending failed!
+     at: enet_socket_send (thirdparty/enet/enet_godot.cpp:617)
+     GDScript backtrace (most recent call first):
+         [0] stop_match (res://scripts/net_manager.gd:171)
+         [1] after_each (res://test/test_net.gd:20)
+         [2] _run_test (res://addons/gut/gut.gd:636)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[Net] Match stopped
+* test_join_match_twice_fails_cleanly
+[Net] Joining 127.0.0.1:7777 as 'Joiner'
+WARNING: [Net] join_match: already in a match (state 2)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] join_match (res://scripts/net_manager.gd:148)
+         [1] test_join_match_twice_fails_cleanly (res://test/test_net.gd:107)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: Sending failed!
+     at: enet_socket_send (thirdparty/enet/enet_godot.cpp:617)
+     GDScript backtrace (most recent call first):
+         [0] stop_match (res://scripts/net_manager.gd:171)
+         [1] after_each (res://test/test_net.gd:20)
+         [2] _run_test (res://addons/gut/gut.gd:636)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[Net] Match stopped
+* test_discover_hosts_returns_empty_with_no_hosts
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager.start_discovery (res://scripts/net_manager.gd:206)
+          GDScript backtrace (most recent call first):
+              [0] start_discovery (res://scripts/net_manager.gd:206)
+              [1] discover_hosts (res://scripts/net_manager.gd:228)
+              [2] test_discover_hosts_returns_empty_with_no_hosts (res://test/test_net.gd:112)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line 113
+* test_remote_player_registry_add_remove
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager._start_discovery_responder (res://scripts/net_manager.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] _start_discovery_responder (res://scripts/net_manager.gd:573)
+              [1] host_match (res://scripts/net_manager.gd:138)
+              [2] test_remote_player_registry_add_remove (res://test/test_net.gd:118)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [5] _run_test (res://addons/gut/gut.gd:650)
+              [6] test_discover_hosts_returns_empty_with_no_hosts (res://test/test_net.gd:113)
+              [7] discover_hosts (res://scripts/net_manager.gd:231)
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[Net] Peer 7 left, match continues (1 players left)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line 128
+[Net] Match stopped
+* test_disconnect_unknown_peer_is_noop
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager._start_discovery_responder (res://scripts/net_manager.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] _start_discovery_responder (res://scripts/net_manager.gd:573)
+              [1] host_match (res://scripts/net_manager.gd:138)
+              [2] test_disconnect_unknown_peer_is_noop (res://test/test_net.gd:131)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [5] _run_test (res://addons/gut/gut.gd:650)
+              [6] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line -1
+[Net] Match stopped
+* test_disconnect_while_offline_is_noop
+ERROR: No multiplayer peer is assigned. Unable to get unique ID.
+   at: get_unique_id (modules/multiplayer/scene_multiplayer.cpp:531)
+   GDScript backtrace (most recent call first):
+       [0] local_peer_id (res://scripts/net_manager.gd:186)
+       [1] _on_peer_disconnected (res://scripts/net_manager.gd:498)
+       [2] test_disconnect_while_offline_is_noop (res://test/test_net.gd:137)
+       [3] _run_test (res://addons/gut/gut.gd:622)
+       [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+       [5] _run_test (res://addons/gut/gut.gd:650)
+       [6] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+      at line -1
+* test_server_damage_applies_and_kills
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager._start_discovery_responder (res://scripts/net_manager.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] _start_discovery_responder (res://scripts/net_manager.gd:573)
+              [1] host_match (res://scripts/net_manager.gd:138)
+              [2] test_server_damage_applies_and_kills (res://test/test_net.gd:141)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [5] _run_test (res://addons/gut/gut.gd:650)
+              [6] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line -1
+[Net] Match stopped
+* test_server_damage_to_unknown_peer_is_noop
+SCRIPT ERROR: Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at: TryHardsNetManager._start_discovery_responder (res://scripts/net_manager.gd:573)
+          GDScript backtrace (most recent call first):
+              [0] _start_discovery_responder (res://scripts/net_manager.gd:573)
+              [1] host_match (res://scripts/net_manager.gd:138)
+              [2] test_server_damage_to_unknown_peer_is_noop (res://test/test_net.gd:155)
+              [3] _run_test (res://addons/gut/gut.gd:622)
+              [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [5] _run_test (res://addons/gut/gut.gd:650)
+              [6] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+      at line -1
+[Net] Match stopped
+* test_player_sync_standalone_damage
+* test_player_sync_set_state_direct
+* test_player_sync_rpc_state_sets_target
+ERROR: No multiplayer peer is assigned. Unable to get unique ID.
+   at: get_unique_id (modules/multiplayer/scene_multiplayer.cpp:531)
+   GDScript backtrace (most recent call first):
+       [0] local_peer_id (res://scripts/net_manager.gd:186)
+       [1] _rpc_state (res://scripts/player_sync.gd:185)
+       [2] test_player_sync_rpc_state_sets_target (res://test/test_net.gd:178)
+       [3] _run_test (res://addons/gut/gut.gd:622)
+       [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+       [5] _run_test (res://addons/gut/gut.gd:650)
+       [6] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+      at line -1
+* test_player_sync_rpc_state_ignores_own_echo
+ERROR: No multiplayer peer is assigned. Unable to get unique ID.
+   at: get_unique_id (modules/multiplayer/scene_multiplayer.cpp:531)
+   GDScript backtrace (most recent call first):
+       [0] local_peer_id (res://scripts/net_manager.gd:186)
+       [1] test_player_sync_rpc_state_ignores_own_echo (res://test/test_net.gd:185)
+       [2] _run_test (res://addons/gut/gut.gd:622)
+       [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+       [4] _run_test (res://addons/gut/gut.gd:650)
+       [5] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+ERROR: No multiplayer peer is assigned. Unable to get unique ID.
+   at: get_unique_id (modules/multiplayer/scene_multiplayer.cpp:531)
+   GDScript backtrace (most recent call first):
+       [0] local_peer_id (res://scripts/net_manager.gd:186)
+       [1] _rpc_state (res://scripts/player_sync.gd:185)
+       [2] test_player_sync_rpc_state_ignores_own_echo (res://test/test_net.gd:185)
+       [3] _run_test (res://addons/gut/gut.gd:622)
+       [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+       [5] _run_test (res://addons/gut/gut.gd:650)
+       [6] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+    [2] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+      at line -1
+* test_player_sync_remote_health_hides_puppet
+* test_local_sync_is_not_hittable
+* test_remote_sync_is_hittable
+* test_client_damage_request_does_not_apply_locally
+[Net] Joining 127.0.0.1:7777 as 'Joiner'
+WARNING: Sending failed!
+     at: enet_socket_send (thirdparty/enet/enet_godot.cpp:617)
+     GDScript backtrace (most recent call first):
+         [0] stop_match (res://scripts/net_manager.gd:171)
+         [1] after_each (res://test/test_net.gd:20)
+         [2] _run_test (res://addons/gut/gut.gd:636)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [4] _run_test (res://addons/gut/gut.gd:650)
+         [5] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[Net] Match stopped
+[1m16/27 passed.
+[0m[4m
+
+res://test/test_round3.gd
+[0m* test_play_pause_quit_play_cycles_cleanly
+[1m1/1 passed.
+[0m[4m
+
+res://test/test_ui.gd
+[0m* test_host_opens_lobby_and_start_runs_solo_match
+* test_lobby_leave_returns_to_home
+* test_lobby_hides_start_for_guests
+* test_join_shows_searching_then_hosts
+* test_join_empty_list_shows_no_matches_found
+* test_join_back_returns_to_home
+* test_settings_volume_round_trip
+* test_settings_panel_has_volume_slider
+* test_kill_feed_adds_and_fades_entries
+* test_kill_feed_caps_at_five_entries
+* test_hud_score_shows_kills_and_deaths
+* test_hud_kill_goes_on_feed_but_dummy_hit_does_not
+* test_match_end_shows_winner_and_table
+* test_match_end_play_again_and_home_signals
+* test_match_end_no_kills_names_nobody
+[1m15/15 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m[4m
+res://test/test_anim.gd
+[0m- test_blendspace_has_fast_points_to_tac_sprint
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+    [3] <engine-2>Cannot call method 'get_blend_point_count' on a null value.
+          at line -1
+- test_blend_position_follows_real_speed
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [4.8] +/- [0.01]:  walk 4.8 blends to the 4.8 point, not a saturated Sprint
+          at line 52
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [5.5] +/- [0.01]:  sprint 5.5 blends to the 5.5 point
+          at line 54
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [7.0] +/- [0.01]:  tac sprint 7.0 blends to the 7.0 point
+          at line 56
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [3] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [4] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [5] <engine-2>Invalid call. Nonexistent 'float' constructor.
+          at line -1
+- test_step_rate_near_one_at_game_speeds
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [0.99] +/- [0.06]:  walk 4.8 plays at ~native rate, not 1.76x blur
+          at line 62
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [1.45] +/- [0.06]:  tac 7.0 plays at ~1.45x, not 2.57x blur
+          at line 64
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [3] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [4] <engine-2>Invalid call. Nonexistent 'float' constructor.
+          at line -1
+- test_crouch_branch_is_distinct_and_low
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+          at line -1
+- test_death_falls_and_holds
+[31m    [Failed]:  [0m["no-playback"] expected to equal ["Dead"]:  the tree travels to Dead
+          at line 92
+[31m    [Failed]:  [0mis_dead() agrees with the tree state
+          at line 93
+[31m    [Failed]:  [0mthe trimmed death clip is registered
+          at line 97
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-0>Condition "animation.is_null()" is true. Returning: animation
+    [3] <engine-2>Invalid access to property or key 'length' on a base object of type 'null instance'.
+          at line 99
+- test_drive_remote_jump_slide_dive_fire
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+          at line -1
+- test_drive_bot_uses_remote_path
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [5.5] +/- [0.01]:  the run bot blends to 5.5
+          at line 155
+[31m    [Failed]:  [0m[0.00000000000000000000] expected to equal [1.14] +/- [0.06]:  the run bot steps at ~1.14x
+          at line 156
+[31m    [Failed]:  [0mthe crouch bot engages the crouch branch
+          at line 160
+[31m    [Failed]:  [0m["no-playback"] expected to equal ["Dead"]:  a dead bot travels to Dead
+          at line 166
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [3] <engine-2>Invalid call. Nonexistent 'float' constructor.
+    [4] <engine-2>Invalid call. Nonexistent 'float' constructor.
+          at line 166
+[4m
+res://test/test_arena_pvp.gd
+[0m- test_ground_grid_has_no_holes
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (-8,8) floor height is 2.40, expected 0.00
+          at line 161
+[31m    [Failed]:  [0mgrid (-4,0) over platform reads y=3.60
+          at line 159
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (-4,8) floor height is 2.90, expected 0.00
+          at line 161
+[31m    [Failed]:  [0mgrid (4,0) over platform reads y=3.60
+          at line 159
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (4,8) floor height is 2.90, expected 0.00
+          at line 161
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,-8) floor height is 2.40, expected 0.00
+          at line 161
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,-4) floor height is 2.90, expected 0.00
+          at line 161
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,0) floor height is 2.40, expected 0.00
+          at line 161
+[31m    [Failed]:  [0m[2.90000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,4) floor height is 2.90, expected 0.00
+          at line 161
+[31m    [Failed]:  [0m[2.40000009536743164062] expected to equal [0.0] +/- [0.05]:  grid (8,8) floor height is 2.40, expected 0.00
+          at line 161
+- test_player_walks_end_to_end
+[31m    [Failed]:  [0m[-13.2988176345825] expected to be < than [-20.0]:  player walked the full map north, z=-13.3
+          at line 171
+[4m
+res://test/test_gun.gd
+[0m- test_draw_anim_rises_into_frame
+[31m    [Failed]:  [0mthe draw starts with the gun dipped low
+          at line 161
+[4m
+res://test/test_logic.gd
+[0m- test_combat_stats_and_results_row
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key '_results_stats' on a base object of type 'Node (MenuController)'.
+          at line -1
+- test_mantle_clip_resolves_from_extra_library
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  the tree root is the Life state machine
+          at line 615
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+    [2] <engine-2>Cannot call method 'get_node' on a null value.
+          at line -1
+[4m
+res://test/test_net.gd
+[0m- test_host_match_starts_server
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line -1
+- test_host_match_twice_fails_cleanly
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line -1
+- test_stop_match_returns_to_offline
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line -1
+- test_discover_hosts_returns_empty_with_no_hosts
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line 113
+- test_remote_player_registry_add_remove
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line 128
+- test_disconnect_unknown_peer_is_noop
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line -1
+- test_disconnect_while_offline_is_noop
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+          at line -1
+- test_server_damage_applies_and_kills
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line -1
+- test_server_damage_to_unknown_peer_is_noop
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent function 'listen' in base 'PacketPeerUDP'.
+          at line -1
+- test_player_sync_rpc_state_sets_target
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+          at line -1
+- test_player_sync_rpc_state_ignores_own_echo
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+    [2] <engine-0>Condition "multiplayer_peer.is_null()" is true. Returning: 0
+          at line -1
+
+Totals
+------
+Warnings              1
+
+Scripts               8
+Tests               124
+Passing Tests       101
+Failing Tests        23
+Asserts           1298/1343
+Time              83.902s
+
+
+[31m---- 23 failing tests ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to res://test/junit.xml

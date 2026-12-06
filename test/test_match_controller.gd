@@ -289,3 +289,43 @@ func test_snapshot_roundtrip() -> void:
 	assert_eq(mc2.get_deaths("bot-1"), 1, "snapshot carries deaths")
 	assert_eq(mc2.bot_count(), 4, "snapshot carries the bot roster")
 	assert_eq(mc2.state, MatchController.MatchState.PLAYING, "snapshot carries state")
+
+# --- Snapshot state transitions (Net replication: judge round 1 B1/B2) ---
+
+func test_snapshot_playing_emits_match_started() -> void:
+	var mc := _make_controller()
+	watch_signals(mc)
+	var host := MatchController.new()
+	_solo_match(host)
+	mc.apply_snapshot(host.get_snapshot())
+	assert_signal_emitted(mc, "match_started", "a LOBBY controller applying a PLAYING snapshot starts")
+	assert_eq(mc.state, MatchController.MatchState.PLAYING, "state is PLAYING after the snapshot")
+	host.free()
+
+func test_snapshot_ended_emits_match_ended() -> void:
+	var mc := _make_controller()
+	_solo_match(mc)
+	watch_signals(mc)
+	var host := MatchController.new()
+	_solo_match(host)
+	host.record_kill("local", "bot-1", AK)
+	host.time_left = 0.5
+	_step(host, 1.0) # timer expires -> host ends, local wins on kills
+	assert_eq(host.state, MatchController.MatchState.ENDED, "host ended on the timer")
+	mc.apply_snapshot(host.get_snapshot())
+	assert_signal_emitted(mc, "match_ended", "a PLAYING controller applying an ENDED snapshot ends")
+	assert_eq(mc.winner_id, "local", "snapshot carries the winner id")
+	assert_eq(mc.get_kills("local"), 1, "snapshot carries the host standings")
+	host.free()
+
+func test_snapshot_reapply_same_state_emits_nothing() -> void:
+	var mc := _make_controller()
+	var host := MatchController.new()
+	_solo_match(host)
+	var snap := host.get_snapshot()
+	mc.apply_snapshot(snap)
+	watch_signals(mc)
+	mc.apply_snapshot(snap)
+	assert_signal_not_emitted(mc, "match_started", "re-applying the same PLAYING snapshot emits nothing")
+	assert_signal_not_emitted(mc, "match_ended", "re-applying the same PLAYING snapshot emits nothing")
+	host.free()

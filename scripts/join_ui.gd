@@ -98,7 +98,7 @@ func _build() -> void:
 	# directly following the same centred/viewport-scaled pattern.
 	var ip := LineEdit.new()
 	ip.name = "IpField"
-	ip.placeholder_text = "HOST IP — e.g. 192.168.1.5"
+	ip.placeholder_text = "HOST IP"
 	ip.text = _ip_text
 	ip.add_theme_font_size_override("font_size", int(32 * scale))
 	ip.add_theme_font_override("font", TryHardsUiKit.DISPLAY_FONT)

@@ -1,0 +1,120 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _build_player (res://scripts/main.gd:354)
+              [3] _ready (res://scripts/main.gd:56)
+SCRIPT ERROR: Invalid call. Nonexistent function 'add_animation' in base 'AnimationPlayer'.
+          at: CharacterAnimation._build_tree (res://scripts/character_animation.gd:520)
+          GDScript backtrace (most recent call first):
+              [0] _build_tree (res://scripts/character_animation.gd:520)
+              [1] setup (res://scripts/character_animation.gd:214)
+              [2] _build_bot_template (res://scripts/main.gd:499)
+              [3] _ready (res://scripts/main.gd:69)
+[TryHards] Main ready: arena built, player at (0.0, 1.2, 27.0), demo=true
+WARNING: [TryHards] HITCH 71.4 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] _process (res://scripts/main.gd:160)
+TICK t=2.0 player=(0.0, 0.000131, 27.0) speed=0.00 tree=no-playback blend=0.00 fps=39 health=100 kills=0 ammo=28
+  BOTS: Bot1(0.0,0.2,4.5) Bot2(-15.0,0.2,-12.0) Bot3(15.0,0.2,-12.0) Bot4(-1.0,0.2,-4.5)
+ERROR: Parameter "t" is null.
+   at: texture_2d_get (./servers/rendering/dummy/storage/texture_storage.h:110)
+   GDScript backtrace (most recent call first):
+       [0] _save_screenshot (res://scripts/main.gd:279)
+       [1] _process (res://scripts/main.gd:248)
+SCRIPT ERROR: Cannot call method 'save_png' on a null value.
+          at: _save_screenshot (res://scripts/main.gd:281)
+          GDScript backtrace (most recent call first):
+              [0] _save_screenshot (res://scripts/main.gd:281)
+              [1] _process (res://scripts/main.gd:248)
+WARNING: [TryHards] HITCH 55.6 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+WARNING: [TryHards] HITCH 64.2 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] _process (res://scripts/main.gd:160)
+TICK t=4.0 player=(0.0, 0.000131, 27.0) speed=0.00 tree=no-playback blend=0.00 fps=40 health=100 kills=0 ammo=24
+  BOTS: Bot1(0.0,0.0,4.5) Bot2(-15.0,0.0,-12.0) Bot3(15.0,0.0,-12.0) Bot4(-1.0,0.0,-4.5)
+WARNING: [TryHards] HITCH 53.1 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+WARNING: [TryHards] HITCH 55.4 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+[TryHards] Adaptive quality: avg 37 fps < 45, graphics stepped down to 0 (session only, not saved)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] _process (res://scripts/main.gd:160)
+TICK t=6.0 player=(0.0, 0.000131, 27.0) speed=0.00 tree=no-playback blend=0.00 fps=40 health=100 kills=0 ammo=20
+  BOTS: Bot1(0.0,0.0,4.5) Bot2(-15.0,0.0,-12.0) Bot3(15.0,0.0,-12.0) Bot4(-1.0,0.0,-4.5)
+WARNING: [TryHards] HITCH 55.7 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+WARNING: [TryHards] HITCH 56.0 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] _process (res://scripts/main.gd:160)
+TICK t=8.0 player=(0.0, 0.000131, 27.0) speed=0.00 tree=no-playback blend=0.00 fps=43 health=100 kills=0 ammo=16
+  BOTS: Bot1(0.0,0.0,4.5) Bot2(-15.0,0.0,-12.0) Bot3(15.0,0.0,-12.0) Bot4(-1.0,0.0,-4.5)
+WARNING: [TryHards] HITCH 41.6 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+WARNING: [TryHards] HITCH 44.3 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: CharacterAnimation.current_blend (res://scripts/character_animation.gd:875)
+          GDScript backtrace (most recent call first):
+              [0] current_blend (res://scripts/character_animation.gd:875)
+              [1] _process (res://scripts/main.gd:160)
+TICK t=10.0 player=(0.0, 0.000131, 27.0) speed=0.00 tree=no-playback blend=0.00 fps=40 health=100 kills=0 ammo=12
+  BOTS: Bot1(0.0,0.0,4.5) Bot2(-15.0,0.0,-12.0) Bot3(15.0,0.0,-12.0) Bot4(-1.0,0.0,-4.5)
+WARNING: [TryHards] HITCH 61.5 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+WARNING: [TryHards] HITCH 63.7 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:593)
+ERROR: Pages in use exist at exit in PagedAllocator: N20RasterizerSceneDummy21GeometryInstanceDummyE
+   at: ~PagedAllocator (./core/templates/paged_allocator.h:170)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: 70 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 51 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)
+ERROR: 1 RID allocations of type 'N13RendererDummy15MaterialStorage13DummyMaterialE' were leaked at exit.
+ERROR: 1 RID allocations of type 'N13RendererDummy15MaterialStorage11DummyShaderE' were leaked at exit.
+ERROR: 1 RID allocations of type 'N13RendererDummy9DummyMeshE' were leaked at exit.
+ERROR: 3 RID allocations of type 'PN13RendererDummy14TextureStorage12DummyTextureE' were leaked at exit.
+ERROR: 4 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.

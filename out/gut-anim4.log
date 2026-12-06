@@ -1,0 +1,108 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+WARNING: The local variable "scale" is shadowing an already-declared property in the base class "Node3D".
+     at: GDScript::reload (res://scripts/viewmodel.gd:285)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "color" is never used in the function "_textured_material()". If this is intended, prefix it with an underscore: "_color".
+     at: GDScript::reload (res://scripts/arena_builder.gd:249)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The class variable "_last_blend" is declared but never used in the class.
+     at: GDScript::reload (res://scripts/character_animation.gd:89)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer used when an enum value is expected. If this is intended, cast the integer to the enum type using the "as" keyword.
+     at: GDScript::reload (res://scripts/character_animation.gd:760)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "tall" is never used in the function "play_mantle()". If this is intended, prefix it with an underscore: "_tall".
+     at: GDScript::reload (res://scripts/character_animation.gd:817)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+[4m
+
+res://.anim-gut/test_anim.gd
+[0m* test_blendspace_has_fast_points_to_tac_sprint
+* test_blend_position_follows_real_speed
+* test_step_rate_near_one_at_game_speeds
+* test_crouch_branch_is_distinct_and_low
+* test_death_falls_and_holds
+* test_drive_remote_jump_slide_dive_fire
+* test_drive_bot_uses_remote_path
+[1m7/7 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                 7
+Passing Tests         7
+Asserts              53
+Time              80.382s
+
+
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to res://out/junit-anim.xml

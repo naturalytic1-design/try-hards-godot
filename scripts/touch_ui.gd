@@ -326,7 +326,10 @@ func _build_hud() -> void:
 		var bg := Color(0.0, 0.0, 0.0, 0.45)
 		if label == "FIRE":
 			bg = Color(0.55, 0.08, 0.08, 0.6)
-		var btn := _make_button(label, spec[0], spec[1], bg, hold)
+		# The reload button reads RELOAD on screen; its layout key
+		# stays "RLD" (feel_hud_layout + saved layouts reference it).
+		var display: String = "RELOAD" if label == "RLD" else label
+		var btn := _make_button(label, spec[0], spec[1], bg, hold, display)
 		if label == "NADES":
 			_nades_button = btn
 			_update_nades_button()
@@ -373,14 +376,18 @@ func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: i
 	_hud_root.add_child(label)
 	return label
 
-func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color, hold: bool) -> Button:
+func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color, hold: bool, display_text: String = "") -> Button:
 	var btn := Button.new()
 	btn.name = "Btn_" + label
-	btn.text = label
+	# display_text is the on-screen label; it defaults to the layout
+	# key. The font size is chosen from the DISPLAYED text length, so
+	# a long display label (RELOAD) still fits its button.
+	var shown := display_text if display_text != "" else label
+	btn.text = shown
 	btn.add_theme_font_override("font", DISPLAY_FONT) # Round-3 F8: mono display font on the HUD buttons too.
 	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
 	btn.size = ref_size * _scale
-	btn.add_theme_font_size_override("font_size", int(40 * _scale) if label.length() <= 4 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Round-2 F5: NADES (5 letters) filled its 130 px button edge-to-edge at 40 (4 px margin) — 5-letter labels get 30 too. Every label <= 4 letters keeps 40.
+	btn.add_theme_font_size_override("font_size", int(40 * _scale) if shown.length() <= 4 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Round-2 F5: NADES (5 letters) filled its 130 px button edge-to-edge at 40 (4 px margin) — 5-letter labels get 30 too. Every label <= 4 letters keeps 40.
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = bg
 	normal.set_corner_radius_all(int(18 * _scale))

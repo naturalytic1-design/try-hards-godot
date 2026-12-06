@@ -212,6 +212,12 @@ func _on_match_started() -> void:
 
 func _on_match_ended(_winner_id: String, winner_name: String, _reason: String) -> void:
 	AudioManager.play_match_end()
+	# Host only: the clients' matches end from this broadcast, not
+	# from their own timers/kills — send the full snapshot (state
+	# ENDED + winner + standings) so every peer ends together and
+	# shows the same match-end screen.
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
 	if _menu == null:
 		return
 	var rows: Array = []
@@ -260,6 +266,11 @@ func _wire_net() -> void:
 	add_child(_net_adapter)
 	_menu.set_net(_net_adapter)
 	_net_manager.register_local_player(_movement, _combat)
+	# The host's controller is the score/protection authority — the
+	# NetManager needs it for the server-side spawn-protection check.
+	_net_manager.match_controller = _match_controller
+	_net_manager.match_snapshot_received.connect(_on_net_match_snapshot)
+	_match_controller.score_changed.connect(_on_controller_score_changed)
 	# Direct-IP join (the JoinUI IP field + JOIN button) — the menu
 	# connects the discovered-host rows itself; this field needs the
 	# adapter, which only the lead has.
@@ -277,11 +288,17 @@ func _on_net_peer_joined(peer_id: int, player_name: String) -> void:
 	# and shrink the bot filler. The controller id is str(peer_id);
 	# the local player stays "local".
 	_match_controller.on_human_joined(str(peer_id), player_name)
+	# Host only: the newcomer needs the full match state (scores,
+	# standings, timer) — the roster RPC names the players, this
+	# snapshot gives them the scores. Harmless for existing clients
+	# (applying the same state emits nothing).
+	if _net_manager != null and _net_manager.is_server():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
 
 func _on_net_peer_left(peer_id: int) -> void:
 	_match_controller.on_human_left(str(peer_id))
 
-func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool) -> void:
+func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer_id: int) -> void:
 	# CLIENT ONLY. The host's kills come via kill_attributed, and the
 	# host's remote_hit_confirmed fires for its own shots too — handling
 	# it here as well would double-record every host kill. A client
@@ -293,15 +310,28 @@ func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool) -> vo
 	if _touch_ui != null:
 		_touch_ui.show_hitmarker(damage, headshot, killed)
 	if killed and _combat != null:
-		# The server confirms the kill but does not name the victim in
-		# the confirmation — the combat remembers the last target its
-		# hitscan hit (last_hit_victim_id). Fast successive shots at
-		# two targets can misattribute (noted, not fixed: the proper
-		# fix is for the server to send the victim id in the confirm).
-		var victim_id := _combat.last_hit_victim_id
+		# The server names the victim in the confirmation — record
+		# from that id. (The old code used the combat's remembered
+		# last target, which misattributes fast successive shots at
+		# two targets; it survives only as a 0-id fallback.)
+		var victim_id := str(victim_peer_id) if victim_peer_id != 0 else _combat.last_hit_victim_id
 		if victim_id != "":
 			_match_controller.record_kill("local", victim_id, _combat.current_weapon)
 			_combat.kills += 1 # the HUD score reads combat.kills
+
+## Host only: any score change re-broadcasts the full snapshot, so
+## clients learn remote-vs-remote kills and the standings stay true.
+func _on_controller_score_changed(_player_id: String, _kills: int, _deaths: int) -> void:
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+
+## Client only: the host's snapshot arrived — apply it. The
+## controller emits match_started / match_ended on the transitions,
+## so a mid-match joiner starts and every peer ends together.
+func _on_net_match_snapshot(snapshot: Dictionary) -> void:
+	if _net_manager == null or _net_manager.is_server() or _match_controller == null:
+		return
+	_match_controller.apply_snapshot(snapshot)
 
 func _on_pvp_kill(shooter_peer_id: int, victim_peer_id: int) -> void:
 	# HOST ONLY (only the server runs the damage authority). Records a

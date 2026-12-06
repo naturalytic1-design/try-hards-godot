@@ -39,7 +39,7 @@ func test_ip_field_shows_while_searching() -> void:
 	assert_true(join.is_searching(), "searching state")
 	var field := _ip_field(join)
 	assert_not_null(field, "the IP field shows while searching")
-	assert_eq(field.placeholder_text, "HOST IP — e.g. 192.168.1.5", "the placeholder says what to type")
+	assert_eq(field.placeholder_text, "HOST IP", "the placeholder says what to type (shortened so it is not clipped)")
 	assert_true(_button_texts(join).has("JOIN"), "the JOIN button shows while searching")
 	assert_true(_button_texts(join).has("BACK"), "BACK still shows while searching")
 

@@ -1,0 +1,114 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+SCRIPT ERROR: Parse Error: Could not find type "MatchEndUI" in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:73)
+SCRIPT ERROR: Parse Error: Could not find type "LobbyUI" in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:74)
+SCRIPT ERROR: Parse Error: Could not find type "JoinUI" in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:75)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:151)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "scale" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/menu_controller.gd:151)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:189)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "play" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/menu_controller.gd:189)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:192)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "host_btn" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/menu_controller.gd:192)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:195)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "join_btn" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/menu_controller.gd:195)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:198)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "settings_btn" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/menu_controller.gd:198)
+SCRIPT ERROR: Parse Error: Identifier "LobbyUI" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:217)
+SCRIPT ERROR: Parse Error: Identifier "JoinUI" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:224)
+SCRIPT ERROR: Parse Error: Identifier "MatchEndUI" not declared in the current scope.
+          at: GDScript::reload (res://scripts/menu_controller.gd:333)
+SCRIPT ERROR: Parse Error: Could not find type "KillFeed" in the current scope.
+          at: GDScript::reload (res://scripts/touch_ui.gd:94)
+SCRIPT ERROR: Parse Error: Identifier "KillFeed" not declared in the current scope.
+          at: GDScript::reload (res://scripts/touch_ui.gd:236)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:60)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "scale" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/settings_panel.gd:60)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:69)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:70)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:71)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:73)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:74)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:76)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:77)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:81)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:84)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "b" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/settings_panel.gd:84)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:88)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:91)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "b" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/settings_panel.gd:91)
+SCRIPT ERROR: Parse Error: Identifier "TryHardsUiKit" not declared in the current scope.
+          at: GDScript::reload (res://scripts/settings_panel.gd:96)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "close" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://scripts/settings_panel.gd:96)
+SCRIPT ERROR: Compile Error: Failed to compile depended scripts.
+          at: GDScript::reload (res://scripts/main.gd:0)
+ERROR: Failed to load script "res://scripts/main.gd" with error "Compilation failed".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+          at: _ready (res://scripts/main.gd:75)
+          GDScript backtrace (most recent call first):
+              [0] _ready (res://scripts/main.gd:75)
+TICK t=2.0 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=77 health=100 kills=0 ammo=30
+ERROR: Parameter "t" is null.
+   at: texture_2d_get (./servers/rendering/dummy/storage/texture_storage.h:110)
+   GDScript backtrace (most recent call first):
+       [0] _save_screenshot (res://scripts/main.gd:279)
+       [1] _process (res://scripts/main.gd:248)
+SCRIPT ERROR: Cannot call method 'save_png' on a null value.
+          at: _save_screenshot (res://scripts/main.gd:281)
+          GDScript backtrace (most recent call first):
+              [0] _save_screenshot (res://scripts/main.gd:281)
+              [1] _process (res://scripts/main.gd:248)
+TICK t=4.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=84 health=100 kills=0 ammo=30
+TICK t=6.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=72 health=100 kills=0 ammo=30
+TICK t=8.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=75 health=100 kills=0 ammo=30
+TICK t=10.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=66 health=100 kills=0 ammo=30
+TICK t=12.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=66 health=100 kills=0 ammo=30
+TICK t=14.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=67 health=100 kills=0 ammo=30
+TICK t=16.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=71 health=100 kills=0 ammo=30
+TICK t=18.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=73 health=100 kills=0 ammo=30
+TICK t=20.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=70 health=100 kills=0 ammo=30
+TICK t=22.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=68 health=100 kills=0 ammo=30
+TICK t=24.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=67 health=100 kills=0 ammo=30
+TICK t=26.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=72 health=100 kills=0 ammo=30
+TICK t=28.1 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=65 health=100 kills=0 ammo=30
+TICK t=30.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=67 health=100 kills=0 ammo=30
+TICK t=32.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=72 health=100 kills=0 ammo=30
+TICK t=34.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=63 health=100 kills=0 ammo=30
+TICK t=36.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=72 health=100 kills=0 ammo=30
+TICK t=38.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=87 health=100 kills=0 ammo=30
+TICK t=40.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=76 health=100 kills=0 ammo=30
+TICK t=42.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=77 health=100 kills=0 ammo=30
+TICK t=44.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=79 health=100 kills=0 ammo=30
+TICK t=46.2 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=67 health=100 kills=0 ammo=30
+TICK t=48.3 player=(0.0, 0.000131, 27.0) speed=0.00 tree=Alive blend=0.00 fps=65 health=100 kills=0 ammo=30

@@ -229,11 +229,13 @@ func _rpc_damage_request(target_peer_id: int, damage: float, headshot: bool, sho
 	net_manager._apply_damage_authoritative(target_peer_id, damage, headshot, shooter)
 
 ## Server -> shooter only: your shot landed (hitmarker + score feed).
+## victim_peer_id names the player the shot killed (0 when it did not
+## kill) — the client records the kill from this id.
 @rpc("any_peer", "reliable")
-func _rpc_hit_confirmed(damage: float, headshot: bool, killed: bool) -> void:
+func _rpc_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer_id: int) -> void:
 	if net_manager == null or peer_id != net_manager.local_peer_id():
 		return
-	net_manager.remote_hit_confirmed.emit(damage, headshot, killed)
+	net_manager.remote_hit_confirmed.emit(damage, headshot, killed, victim_peer_id)
 
 ## Client -> server: my health changed locally (grenade self-damage).
 @rpc("any_peer", "reliable")

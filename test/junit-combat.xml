@@ -1,0 +1,716 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="21" tests="324" >
+  <testsuite name="test/test_anim.gd" tests="7" failures="0" skipped="0" time="21.722771" >
+      <testcase name="test_blendspace_has_fast_points_to_tac_sprint" assertions="6" status="pass" classname="test/test_anim.gd" time="2.269816" >
+      </testcase>
+      <testcase name="test_blend_position_follows_real_speed" assertions="7" status="pass" classname="test/test_anim.gd" time="2.309738" >
+      </testcase>
+      <testcase name="test_step_rate_near_one_at_game_speeds" assertions="6" status="pass" classname="test/test_anim.gd" time="3.2005" >
+      </testcase>
+      <testcase name="test_crouch_branch_is_distinct_and_low" assertions="8" status="pass" classname="test/test_anim.gd" time="3.852397" >
+      </testcase>
+      <testcase name="test_death_falls_and_holds" assertions="11" status="pass" classname="test/test_anim.gd" time="3.605007" >
+      </testcase>
+      <testcase name="test_drive_remote_jump_slide_dive_fire" assertions="8" status="pass" classname="test/test_anim.gd" time="3.236471" >
+      </testcase>
+      <testcase name="test_drive_bot_uses_remote_path" assertions="7" status="pass" classname="test/test_anim.gd" time="3.248842" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_arena_pvp.gd" tests="12" failures="0" skipped="0" time="3.282525" >
+      <testcase name="test_eight_spawns_exist" assertions="1" status="pass" classname="test/test_arena_pvp.gd" time="0.168041" >
+      </testcase>
+      <testcase name="test_spawns_are_spread_out" assertions="28" status="pass" classname="test/test_arena_pvp.gd" time="0.173997" >
+      </testcase>
+      <testcase name="test_spawns_inside_bounds_and_on_ground" assertions="32" status="pass" classname="test/test_arena_pvp.gd" time="0.196987" >
+      </testcase>
+      <testcase name="test_no_spawn_inside_cover" assertions="472" status="pass" classname="test/test_arena_pvp.gd" time="0.236394" >
+      </testcase>
+      <testcase name="test_spawn_facings_point_into_arena" assertions="17" status="pass" classname="test/test_arena_pvp.gd" time="0.258902" >
+      </testcase>
+      <testcase name="test_no_long_open_sightline_between_spawns" assertions="24" status="pass" classname="test/test_arena_pvp.gd" time="0.258235" >
+      </testcase>
+      <testcase name="test_perimeter_lanes_are_broken" assertions="4" status="pass" classname="test/test_arena_pvp.gd" time="0.32651" >
+      </testcase>
+      <testcase name="test_ground_grid_has_no_holes" assertions="409" status="pass" classname="test/test_arena_pvp.gd" time="0.296333" >
+      </testcase>
+      <testcase name="test_player_walks_end_to_end" assertions="4" status="pass" classname="test/test_arena_pvp.gd" time="0.472825" >
+      </testcase>
+      <testcase name="test_player_climbs_ramp_onto_platform" assertions="2" status="pass" classname="test/test_arena_pvp.gd" time="0.397963" >
+      </testcase>
+      <testcase name="test_arena_has_sun_and_navmesh" assertions="2" status="pass" classname="test/test_arena_pvp.gd" time="0.232938" >
+      </testcase>
+      <testcase name="test_arena_node_count_stays_mobile_sane" assertions="1" status="pass" classname="test/test_arena_pvp.gd" time="0.2634" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_art_assets.gd" tests="3" failures="0" skipped="0" time="0.135674" >
+      <testcase name="test_every_model_exists_and_loads" assertions="36" status="pass" classname="test/test_art_assets.gd" time="0.134848" >
+      </testcase>
+      <testcase name="test_kenney_prop_atlases_exist" assertions="4" status="pass" classname="test/test_art_assets.gd" time="0.000656" >
+      </testcase>
+      <testcase name="test_rifle_embedded_texture_exists" assertions="1" status="pass" classname="test/test_art_assets.gd" time="0.00017" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_audio.gd" tests="8" failures="0" skipped="0" time="0.06935" >
+      <testcase name="test_every_sound_file_exists_and_loads" assertions="28" status="pass" classname="test/test_audio.gd" time="0.000795" >
+      </testcase>
+      <testcase name="test_every_sound_file_is_small" assertions="27" status="pass" classname="test/test_audio.gd" time="0.066123" >
+      </testcase>
+      <testcase name="test_no_audio_in_headless_or_editor" assertions="1" status="pass" classname="test/test_audio.gd" time="0.000616" >
+      </testcase>
+      <testcase name="test_play_functions_are_noops_when_disabled" assertions="15" status="pass" classname="test/test_audio.gd" time="0.000414" >
+      </testcase>
+      <testcase name="test_volume_setter_writes_master_bus" assertions="4" status="pass" classname="test/test_audio.gd" time="0.00038" >
+      </testcase>
+      <testcase name="test_mute_setter_writes_master_bus" assertions="4" status="pass" classname="test/test_audio.gd" time="0.0003" >
+      </testcase>
+      <testcase name="test_ambient_stream_loops" assertions="2" status="pass" classname="test/test_audio.gd" time="0.000275" >
+      </testcase>
+      <testcase name="test_shot_and_footstep_pools_exist" assertions="6" status="pass" classname="test/test_audio.gd" time="0.000447" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_break_it.gd" tests="17" failures="0" skipped="0" time="0.279302" >
+      <testcase name="test_reload_then_swap_does_not_refill_swapped_weapon" assertions="6" status="pass" classname="test/test_break_it.gd" time="0.000549" >
+      </testcase>
+      <testcase name="test_reload_then_swap_back_gets_no_free_refill" assertions="2" status="pass" classname="test/test_break_it.gd" time="0.000316" >
+      </testcase>
+      <testcase name="test_rapid_swap_spam_keeps_mags_exact" assertions="6" status="pass" classname="test/test_break_it.gd" time="0.000409" >
+      </testcase>
+      <testcase name="test_die_mid_reload_respawns_with_no_reload_in_flight" assertions="7" status="pass" classname="test/test_break_it.gd" time="0.00032" >
+      </testcase>
+      <testcase name="test_double_reload_press_does_not_restart_timer" assertions="4" status="pass" classname="test/test_break_it.gd" time="0.000296" >
+      </testcase>
+      <testcase name="test_reload_on_full_mag_is_noop" assertions="2" status="pass" classname="test/test_break_it.gd" time="0.000234" >
+      </testcase>
+      <testcase name="test_grenade_throw_with_zero_grenades_is_noop" assertions="2" status="pass" classname="test/test_break_it.gd" time="0.000295" >
+      </testcase>
+      <testcase name="test_play_spam_starts_one_match" assertions="4" status="pass" classname="test/test_break_it.gd" time="0.0409" >
+      </testcase>
+      <testcase name="test_play_again_spam_restarts_one_match" assertions="4" status="pass" classname="test/test_break_it.gd" time="0.066052" >
+      </testcase>
+      <testcase name="test_pause_resume_quit_spam_ends_clean" assertions="5" status="pass" classname="test/test_break_it.gd" time="0.031048" >
+      </testcase>
+      <testcase name="test_knife_mash_is_rate_limited" assertions="5" status="pass" classname="test/test_break_it.gd" time="0.042103" >
+      </testcase>
+      <testcase name="test_knife_stab_shares_the_melee_cooldown" assertions="4" status="pass" classname="test/test_break_it.gd" time="0.04147" >
+      </testcase>
+      <testcase name="test_last_grenade_throw_mid_reload_keeps_reload" assertions="6" status="pass" classname="test/test_break_it.gd" time="0.00213" >
+      </testcase>
+      <testcase name="test_last_grenade_throw_swaps_when_not_reloading" assertions="3" status="pass" classname="test/test_break_it.gd" time="0.001538" >
+      </testcase>
+      <testcase name="test_ads_clears_on_respawn" assertions="4" status="pass" classname="test/test_break_it.gd" time="0.000391" >
+      </testcase>
+      <testcase name="test_die_clears_reload_no_corpse_refill" assertions="7" status="pass" classname="test/test_break_it.gd" time="0.000335" >
+      </testcase>
+      <testcase name="test_keyboard_w_drives_movement" assertions="2" status="pass" classname="test/test_break_it.gd" time="0.050916" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_combat_integration.gd" tests="18" failures="0" skipped="0" time="0.012595" >
+      <testcase name="test_victim_id_for_bot_returns_roster_id" assertions="3" status="pass" classname="test/test_combat_integration.gd" time="0.000619" >
+      </testcase>
+      <testcase name="test_victim_id_for_player_sync_returns_peer_id" assertions="2" status="pass" classname="test/test_combat_integration.gd" time="0.002055" >
+      </testcase>
+      <testcase name="test_victim_id_for_other_returns_empty" assertions="2" status="pass" classname="test/test_combat_integration.gd" time="0.000403" >
+      </testcase>
+      <testcase name="test_respawn_delay_defaults_to_game_config" assertions="1" status="pass" classname="test/test_combat_integration.gd" time="0.000485" >
+      </testcase>
+      <testcase name="test_die_uses_respawn_delay_secs" assertions="6" status="pass" classname="test/test_combat_integration.gd" time="0.000511" >
+      </testcase>
+      <testcase name="test_spawn_protected_player_takes_no_damage" assertions="4" status="pass" classname="test/test_combat_integration.gd" time="0.000473" >
+      </testcase>
+      <testcase name="test_unprotected_player_takes_damage" assertions="3" status="pass" classname="test/test_combat_integration.gd" time="0.000305" >
+      </testcase>
+      <testcase name="test_spawn_protected_bot_takes_no_damage" assertions="4" status="pass" classname="test/test_combat_integration.gd" time="0.000494" >
+      </testcase>
+      <testcase name="test_spawner_positions_clear_of_fort_platform" assertions="4" status="pass" classname="test/test_combat_integration.gd" time="0.000305" >
+      </testcase>
+      <testcase name="test_spawner_yaws_face_into_arena" assertions="4" status="pass" classname="test/test_combat_integration.gd" time="0.000241" >
+      </testcase>
+      <testcase name="test_spawner_set_target_count_tops_up_one_per_frame" assertions="6" status="pass" classname="test/test_combat_integration.gd" time="0.001027" >
+      </testcase>
+      <testcase name="test_spawner_set_target_count_clamps" assertions="3" status="pass" classname="test/test_combat_integration.gd" time="0.000522" >
+      </testcase>
+      <testcase name="test_spawner_bots_get_roster_ids_and_new_map_positions" assertions="11" status="pass" classname="test/test_combat_integration.gd" time="0.001011" >
+      </testcase>
+      <testcase name="test_spawner_despawn_frees_slot_for_respawn" assertions="6" status="pass" classname="test/test_combat_integration.gd" time="0.000915" >
+      </testcase>
+      <testcase name="test_spawner_reset_clears_target_and_counts" assertions="6" status="pass" classname="test/test_combat_integration.gd" time="0.000567" >
+      </testcase>
+      <testcase name="test_grenade_hit_two_arg_call_still_works" assertions="2" status="pass" classname="test/test_combat_integration.gd" time="0.000263" >
+      </testcase>
+      <testcase name="test_grenade_hit_three_arg_call_attributes_kill" assertions="4" status="pass" classname="test/test_combat_integration.gd" time="0.000313" >
+      </testcase>
+      <testcase name="test_grenade_victim_id_for_bot_and_peer" assertions="3" status="pass" classname="test/test_combat_integration.gd" time="0.002086" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_effects.gd" tests="17" failures="0" skipped="0" time="0.092519" >
+      <testcase name="test_no_gpu_particles_in_tree" assertions="15" status="pass" classname="test/test_effects.gd" time="0.005119" >
+      </testcase>
+      <testcase name="test_particle_quads_render_from_both_sides" assertions="42" status="pass" classname="test/test_effects.gd" time="0.005377" >
+      </testcase>
+      <testcase name="test_no_gpu_particles_in_source" assertions="2" status="pass" classname="test/test_effects.gd" time="0.020431" >
+      </testcase>
+      <testcase name="test_particle_counts_under_cap" assertions="29" status="pass" classname="test/test_effects.gd" time="0.005056" >
+      </testcase>
+      <testcase name="test_muzzle_flash_shows_and_hides" assertions="2" status="pass" classname="test/test_effects.gd" time="0.004374" >
+      </testcase>
+      <testcase name="test_muzzle_flash_survives_vertical_direction" assertions="1" status="pass" classname="test/test_effects.gd" time="0.004333" >
+      </testcase>
+      <testcase name="test_muzzle_flash_pool_round_robins" assertions="1" status="pass" classname="test/test_effects.gd" time="0.003998" >
+      </testcase>
+      <testcase name="test_hit_spark_bursts_and_stops" assertions="3" status="pass" classname="test/test_effects.gd" time="0.004173" >
+      </testcase>
+      <testcase name="test_hit_spark_survives_floor_normal" assertions="1" status="pass" classname="test/test_effects.gd" time="0.004073" >
+      </testcase>
+      <testcase name="test_tracer_uses_internal_pool_without_shared_pool" assertions="2" status="pass" classname="test/test_effects.gd" time="0.003952" >
+      </testcase>
+      <testcase name="test_tracer_forwards_to_shared_pool" assertions="2" status="pass" classname="test/test_effects.gd" time="0.004932" >
+      </testcase>
+      <testcase name="test_tracer_ignores_point_blank_shot" assertions="1" status="pass" classname="test/test_effects.gd" time="0.004197" >
+      </testcase>
+      <testcase name="test_death_burst_shows_burst_ring_and_smoke" assertions="2" status="pass" classname="test/test_effects.gd" time="0.004215" >
+      </testcase>
+      <testcase name="test_kill_confirm_shows_gold_banner_and_hides" assertions="4" status="pass" classname="test/test_effects.gd" time="0.004585" >
+      </testcase>
+      <testcase name="test_kill_confirm_restarts_on_second_kill" assertions="2" status="pass" classname="test/test_effects.gd" time="0.004182" >
+      </testcase>
+      <testcase name="test_smoke_puff_shows_and_stops" assertions="3" status="pass" classname="test/test_effects.gd" time="0.004371" >
+      </testcase>
+      <testcase name="test_rapid_fire_all_effects_clean_up" assertions="2" status="pass" classname="test/test_effects.gd" time="0.005151" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_feel_adaptive.gd" tests="8" failures="0" skipped="0" time="0.001574" >
+      <testcase name="test_step_down_below_45" assertions="3" status="pass" classname="test/test_feel_adaptive.gd" time="0.000284" >
+      </testcase>
+      <testcase name="test_no_change_in_the_good_band" assertions="3" status="pass" classname="test/test_feel_adaptive.gd" time="0.000199" >
+      </testcase>
+      <testcase name="test_step_up_needs_three_good_windows" assertions="5" status="pass" classname="test/test_feel_adaptive.gd" time="0.000234" >
+      </testcase>
+      <testcase name="test_a_bad_window_resets_the_good_counter" assertions="3" status="pass" classname="test/test_feel_adaptive.gd" time="0.000168" >
+      </testcase>
+      <testcase name="test_step_up_threshold_is_95_percent_of_target" assertions="4" status="pass" classname="test/test_feel_adaptive.gd" time="0.000189" >
+      </testcase>
+      <testcase name="test_shadow_distance_map" assertions="5" status="pass" classname="test/test_feel_adaptive.gd" time="0.000238" >
+      </testcase>
+      <testcase name="test_animation_rate_map" assertions="3" status="pass" classname="test/test_feel_adaptive.gd" time="0.000161" >
+      </testcase>
+      <testcase name="test_holds_target" assertions="2" status="pass" classname="test/test_feel_adaptive.gd" time="0.000101" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_feel_assist.gd" tests="12" failures="0" skipped="0" time="0.00174" >
+      <testcase name="test_slowdown_is_one_outside_magnet_radius" assertions="3" status="pass" classname="test/test_feel_assist.gd" time="0.00022" >
+      </testcase>
+      <testcase name="test_slowdown_eases_to_the_floor_at_centre" assertions="3" status="pass" classname="test/test_feel_assist.gd" time="0.000162" >
+      </testcase>
+      <testcase name="test_slowdown_disabled_is_one" assertions="1" status="pass" classname="test/test_feel_assist.gd" time="0.000122" >
+      </testcase>
+      <testcase name="test_snap_zero_outside_window" assertions="1" status="pass" classname="test/test_feel_assist.gd" time="0.000169" >
+      </testcase>
+      <testcase name="test_snap_pulls_right_toward_target_on_the_right" assertions="3" status="pass" classname="test/test_feel_assist.gd" time="0.000149" >
+      </testcase>
+      <testcase name="test_snap_pulls_up_toward_target_above" assertions="2" status="pass" classname="test/test_feel_assist.gd" time="0.000114" >
+      </testcase>
+      <testcase name="test_snap_caps_at_the_window" assertions="1" status="pass" classname="test/test_feel_assist.gd" time="0.000092" >
+      </testcase>
+      <testcase name="test_snap_is_ads_only_by_default" assertions="2" status="pass" classname="test/test_feel_assist.gd" time="0.000153" >
+      </testcase>
+      <testcase name="test_apply_delta_slows_and_snaps" assertions="2" status="pass" classname="test/test_feel_assist.gd" time="0.000124" >
+      </testcase>
+      <testcase name="test_apply_delta_no_targets_is_identity" assertions="1" status="pass" classname="test/test_feel_assist.gd" time="0.000136" >
+      </testcase>
+      <testcase name="test_apply_delta_picks_nearest_target" assertions="1" status="pass" classname="test/test_feel_assist.gd" time="0.000132" >
+      </testcase>
+      <testcase name="test_angle_between" assertions="4" status="pass" classname="test/test_feel_assist.gd" time="0.000167" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_feel_damage.gd" tests="9" failures="0" skipped="0" time="0.010704" >
+      <testcase name="test_spawn_shows_damage_value" assertions="4" status="pass" classname="test/test_feel_damage.gd" time="0.00136" >
+      </testcase>
+      <testcase name="test_zero_damage_dummy_hit_still_shows" assertions="2" status="pass" classname="test/test_feel_damage.gd" time="0.00098" >
+      </testcase>
+      <testcase name="test_kill_is_red_and_bigger" assertions="2" status="pass" classname="test/test_feel_damage.gd" time="0.001358" >
+      </testcase>
+      <testcase name="test_headshot_is_gold" assertions="1" status="pass" classname="test/test_feel_damage.gd" time="0.000967" >
+      </testcase>
+      <testcase name="test_numbers_fade_and_free_after_lifetime" assertions="2" status="pass" classname="test/test_feel_damage.gd" time="0.001428" >
+      </testcase>
+      <testcase name="test_numbers_rise_while_alive" assertions="1" status="pass" classname="test/test_feel_damage.gd" time="0.001099" >
+      </testcase>
+      <testcase name="test_pool_caps_at_eight_and_reuses_oldest" assertions="4" status="pass" classname="test/test_feel_damage.gd" time="0.001602" >
+      </testcase>
+      <testcase name="test_pulse_crosshair_scales_and_returns" assertions="3" status="pass" classname="test/test_feel_damage.gd" time="0.001031" >
+      </testcase>
+      <testcase name="test_pulse_null_target_never_crashes" assertions="1" status="pass" classname="test/test_feel_damage.gd" time="0.000879" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_feel_gyro.gd" tests="8" failures="0" skipped="0" time="0.002477" >
+      <testcase name="test_off_mode_returns_zero" assertions="2" status="pass" classname="test/test_feel_gyro.gd" time="0.000418" >
+      </testcase>
+      <testcase name="test_ads_only_gates_on_ads" assertions="4" status="pass" classname="test/test_feel_gyro.gd" time="0.000243" >
+      </testcase>
+      <testcase name="test_all_mode_works_hipfire_and_ads" assertions="2" status="pass" classname="test/test_feel_gyro.gd" time="0.000229" >
+      </testcase>
+      <testcase name="test_simulated_gyro_scales_with_sensitivity_and_scope" assertions="2" status="pass" classname="test/test_feel_gyro.gd" time="0.000178" >
+      </testcase>
+      <testcase name="test_deadzone_ignores_sensor_noise" assertions="1" status="pass" classname="test/test_feel_gyro.gd" time="0.000176" >
+      </testcase>
+      <testcase name="test_no_hardware_disables_after_zero_reads" assertions="3" status="pass" classname="test/test_feel_gyro.gd" time="0.000347" >
+      </testcase>
+      <testcase name="test_real_gyro_reads_reset_the_zero_counter" assertions="3" status="pass" classname="test/test_feel_gyro.gd" time="0.000575" >
+      </testcase>
+      <testcase name="test_reset_clears_the_disable" assertions="3" status="pass" classname="test/test_feel_gyro.gd" time="0.000311" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_feel_layout.gd" tests="8" failures="0" skipped="0" time="0.002178" >
+      <testcase name="test_defaults_match_touch_ui" assertions="15" status="pass" classname="test/test_feel_layout.gd" time="0.000436" >
+      </testcase>
+      <testcase name="test_set_button_override_wins" assertions="6" status="pass" classname="test/test_feel_layout.gd" time="0.000265" >
+      </testcase>
+      <testcase name="test_set_button_clamps" assertions="3" status="pass" classname="test/test_feel_layout.gd" time="0.000398" >
+      </testcase>
+      <testcase name="test_unknown_button_refused" assertions="3" status="pass" classname="test/test_feel_layout.gd" time="0.000186" >
+      </testcase>
+      <testcase name="test_reset_button_and_reset_all" assertions="4" status="pass" classname="test/test_feel_layout.gd" time="0.000203" >
+      </testcase>
+      <testcase name="test_to_dict_from_dict_round_trip" assertions="5" status="pass" classname="test/test_feel_layout.gd" time="0.00033" >
+      </testcase>
+      <testcase name="test_from_dict_drops_garbage" assertions="5" status="pass" classname="test/test_feel_layout.gd" time="0.000197" >
+      </testcase>
+      <testcase name="test_from_dict_empty_is_defaults" assertions="2" status="pass" classname="test/test_feel_layout.gd" time="0.000163" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_feel_sensitivity.gd" tests="8" failures="0" skipped="0" time="0.001804" >
+      <testcase name="test_standard_scope_is_identity" assertions="1" status="pass" classname="test/test_feel_sensitivity.gd" time="0.000366" >
+      </testcase>
+      <testcase name="test_ads_scope_uses_ads_value" assertions="1" status="pass" classname="test/test_feel_sensitivity.gd" time="0.000209" >
+      </testcase>
+      <testcase name="test_ads_flag_wins_over_standard_key" assertions="1" status="pass" classname="test/test_feel_sensitivity.gd" time="0.000171" >
+      </testcase>
+      <testcase name="test_high_zoom_is_slowest" assertions="1" status="pass" classname="test/test_feel_sensitivity.gd" time="0.000188" >
+      </testcase>
+      <testcase name="test_firing_sensitivity_replaces_camera" assertions="2" status="pass" classname="test/test_feel_sensitivity.gd" time="0.000216" >
+      </testcase>
+      <testcase name="test_unknown_scope_resolves_to_one" assertions="2" status="pass" classname="test/test_feel_sensitivity.gd" time="0.000235" >
+      </testcase>
+      <testcase name="test_null_settings_resolves_to_one" assertions="2" status="pass" classname="test/test_feel_sensitivity.gd" time="0.000189" >
+      </testcase>
+      <testcase name="test_gyro_scope_value" assertions="3" status="pass" classname="test/test_feel_sensitivity.gd" time="0.00023" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_feel_settings.gd" tests="5" failures="0" skipped="0" time="0.010849" >
+      <testcase name="test_defaults_preserve_old_behaviour" assertions="16" status="pass" classname="test/test_feel_settings.gd" time="0.000599" >
+      </testcase>
+      <testcase name="test_scope_defaults" assertions="13" status="pass" classname="test/test_feel_settings.gd" time="0.000821" >
+      </testcase>
+      <testcase name="test_round_trip_saves_and_loads_every_new_field" assertions="17" status="pass" classname="test/test_feel_settings.gd" time="0.008043" >
+      </testcase>
+      <testcase name="test_load_clamps_out_of_range_values" assertions="7" status="pass" classname="test/test_feel_settings.gd" time="0.000795" >
+      </testcase>
+      <testcase name="test_old_file_without_feel_keys_loads_defaults" assertions="5" status="pass" classname="test/test_feel_settings.gd" time="0.000591" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_gun.gd" tests="8" failures="0" skipped="0" time="0.045923" >
+      <testcase name="test_recoil_kicks_gun_and_recovers" assertions="6" status="pass" classname="test/test_gun.gd" time="0.013406" >
+      </testcase>
+      <testcase name="test_ads_blends_and_narrows_fov" assertions="5" status="pass" classname="test/test_gun.gd" time="0.004835" >
+      </testcase>
+      <testcase name="test_reload_anim_dips_gun_and_drops_mag" assertions="7" status="pass" classname="test/test_gun.gd" time="0.00489" >
+      </testcase>
+      <testcase name="test_weapon_switch_changes_shape" assertions="10" status="pass" classname="test/test_gun.gd" time="0.005162" >
+      </testcase>
+      <testcase name="test_combat_weapon_changed_swaps_viewmodel_shape" assertions="3" status="pass" classname="test/test_gun.gd" time="0.005948" >
+      </testcase>
+      <testcase name="test_flash_shows_and_hides" assertions="9" status="pass" classname="test/test_gun.gd" time="0.004079" >
+      </testcase>
+      <testcase name="test_draw_anim_rises_into_frame" assertions="3" status="pass" classname="test/test_gun.gd" time="0.00387" >
+      </testcase>
+      <testcase name="test_combat_reload_refills_ammo_after_duration" assertions="3" status="pass" classname="test/test_gun.gd" time="0.003733" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_gunsmith.gd" tests="24" failures="8" skipped="0" time="0.050412" >
+      <testcase name="test_stock_tuning_matches_weapon_defs" assertions="27" status="pass" classname="test/test_gunsmith.gd" time="0.00102" >
+      </testcase>
+      <testcase name="test_damage_bands_come_from_defs_falloff" assertions="21" status="pass" classname="test/test_gunsmith.gd" time="0.004343" >
+      </testcase>
+      <testcase name="test_tuning_tres_files_match_the_loader" assertions="24" status="pass" classname="test/test_gunsmith.gd" time="0.00178" >
+      </testcase>
+      <testcase name="test_stock_ads_spread_is_hip_times_point_three" assertions="3" status="pass" classname="test/test_gunsmith.gd" time="0.003902" >
+      </testcase>
+      <testcase name="test_long_barrel_changes_stats_by_documented_percent" assertions="6" status="pass" classname="test/test_gunsmith.gd" time="0.001869" >
+      </testcase>
+      <testcase name="test_extended_mag_adds_ten_rounds_and_slows_reload" assertions="2" status="pass" classname="test/test_gunsmith.gd" time="0.000423" >
+      </testcase>
+      <testcase name="test_attachment_stacking_is_multiplicative_not_additive" assertions="2" status="pass" classname="test/test_gunsmith.gd" time="0.000272" >
+      </testcase>
+      <testcase name="test_attachment_caps_stop_degenerate_stacks" assertions="3" status="pass" classname="test/test_gunsmith.gd" time="0.000864" >
+      </testcase>
+      <testcase name="test_with_attachments_does_not_mutate_the_base" assertions="2" status="pass" classname="test/test_gunsmith.gd" time="0.00025" >
+      </testcase>
+      <testcase name="test_attachment_data_is_valid" assertions="112" status="pass" classname="test/test_gunsmith.gd" time="0.000657" >
+      </testcase>
+      <testcase name="test_perks_have_clear_effects" assertions="20" status="pass" classname="test/test_gunsmith.gd" time="0.000219" >
+      </testcase>
+      <testcase name="test_quickdraw_and_toughness_effects" assertions="4" status="pass" classname="test/test_gunsmith.gd" time="0.000277" >
+      </testcase>
+      <testcase name="test_perks_compose_with_attachments" assertions="2" status="pass" classname="test/test_gunsmith.gd" time="0.000337" >
+      </testcase>
+      <testcase name="test_loadout_defaults_and_validation" assertions="8" status="pass" classname="test/test_gunsmith.gd" time="0.000281" >
+      </testcase>
+      <testcase name="test_loadout_perk_cap_replaces_oldest" assertions="7" status="pass" classname="test/test_gunsmith.gd" time="0.000654" >
+      </testcase>
+      <testcase name="test_loadout_dict_round_trip_and_bad_data" assertions="9" status="pass" classname="test/test_gunsmith.gd" time="0.000692" >
+      </testcase>
+      <testcase name="test_loadout_save_load_round_trip" assertions="4" status="pass" classname="test/test_gunsmith.gd" time="0.000817" >
+      </testcase>
+      <testcase name="test_loadout_missing_save_falls_back_to_defaults" assertions="3" status="pass" classname="test/test_gunsmith.gd" time="0.000504" >
+      </testcase>
+      <testcase name="test_loadout_corrupt_save_falls_back_to_defaults" assertions="2" status="pass" classname="test/test_gunsmith.gd" time="0.000483" >
+      </testcase>
+      <testcase name="test_loadout_bad_json_fields_fall_back_to_defaults" assertions="5" status="fail" classname="test/test_gunsmith.gd" time="0.000978" >
+      <failure message="failed"><![CDATA[Unexpected Errors:
+      [1] <engine-0>Condition "error != Error::OK" is true. Returning: Variant()
+            at line -1]]></failure></testcase>
+      <testcase name="test_loadout_ui_show_hide_and_close_signal" assertions="5" status="fail" classname="test/test_gunsmith.gd" time="0.008197" >
+      <failure message="failed"><![CDATA[hiding after showing emits closed
+            at line 268]]></failure></testcase>
+      <testcase name="test_loadout_ui_primary_pick_emits_signal" assertions="2" status="fail" classname="test/test_gunsmith.gd" time="0.007145" >
+      <failure message="failed"><![CDATA[Expected [<null>] to be anything but NULL:  primary MP5 button exists
+            at line 279]]></failure></testcase>
+      <testcase name="test_loadout_ui_slot_cycles_attachments" assertions="2" status="fail" classname="test/test_gunsmith.gd" time="0.008233" >
+      <failure message="failed"><![CDATA[Expected [<null>] to be anything but NULL:  barrel slot button exists
+            at line 288]]></failure></testcase>
+      <testcase name="test_loadout_ui_perk_toggle_and_stats_readout" assertions="2" status="fail" classname="test/test_gunsmith.gd" time="0.006215" >
+      <failure message="failed"><![CDATA[Expected [<null>] to be anything but NULL:  stats readout exists
+            at line 303]]></failure></testcase>
+  </testsuite>
+  <testsuite name="test/test_join_ip.gd" tests="7" failures="10" skipped="0" time="0.02162" >
+      <testcase name="test_ip_field_shows_while_searching" assertions="6" status="fail" classname="test/test_join_ip.gd" time="0.00225" >
+      <failure message="failed"><![CDATA[[2] expected to equal [1]:  exactly one IP field
+            at line 36]]></failure></testcase>
+      <testcase name="test_ip_field_shows_with_host_list" assertions="6" status="fail" classname="test/test_join_ip.gd" time="0.003065" >
+      <failure message="failed"><![CDATA[[3] expected to equal [1]:  exactly one IP field
+            at line 49]]></failure></testcase>
+      <testcase name="test_ip_field_shows_when_empty" assertions="6" status="fail" classname="test/test_join_ip.gd" time="0.003767" >
+      <failure message="failed"><![CDATA[[3] expected to equal [1]:  exactly one IP field
+            at line 63]]></failure></testcase>
+      <testcase name="test_join_with_address_emits_trimmed_ip" assertions="3" status="fail" classname="test/test_join_ip.gd" time="0.003058" >
+      <failure message="failed"><![CDATA[[2] expected to equal [1]:  exactly one IP field
+            at line 78]]></failure></testcase>
+      <testcase name="test_join_with_empty_field_emits_nothing" assertions="4" status="fail" classname="test/test_join_ip.gd" time="0.00287" >
+      <failure message="failed"><![CDATA[[2] expected to equal [1]:  exactly one IP field
+            at line 91]]></failure></testcase>
+      <testcase name="test_typed_ip_survives_rebuild" assertions="3" status="fail" classname="test/test_join_ip.gd" time="0.003281" >
+      <failure message="failed"><![CDATA[[2] expected to equal [1]:  exactly one IP field
+            at line 102]]></failure></testcase>
+      <testcase name="test_host_row_selection_still_works" assertions="2" status="pass" classname="test/test_join_ip.gd" time="0.003329" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_launch_renderer.gd" tests="3" failures="0" skipped="0" time="0.000546" >
+      <testcase name="test_rendering_method_is_a_valid_token" assertions="1" status="pass" classname="test/test_launch_renderer.gd" time="0.00019" >
+      </testcase>
+      <testcase name="test_rendering_method_mobile_is_a_valid_token" assertions="1" status="pass" classname="test/test_launch_renderer.gd" time="0.00013" >
+      </testcase>
+      <testcase name="test_rendering_method_is_gl_compatibility_for_low_end_phones" assertions="2" status="pass" classname="test/test_launch_renderer.gd" time="0.000226" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_logic.gd" tests="37" failures="0" skipped="0" time="3.849823" >
+      <testcase name="test_fire_lowers_ammo_by_exactly_one" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000523" >
+      </testcase>
+      <testcase name="test_fire_with_no_ammo_does_not_go_negative" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000365" >
+      </testcase>
+      <testcase name="test_reload_refills_mag" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000258" >
+      </testcase>
+      <testcase name="test_bot_hit_lowers_health_by_weapon_damage" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000297" >
+      </testcase>
+      <testcase name="test_bot_health_never_negative" assertions="2" status="pass" classname="test/test_logic.gd" time="0.000237" >
+      </testcase>
+      <testcase name="test_dead_bot_stops_moving" assertions="1" status="pass" classname="test/test_logic.gd" time="0.000207" >
+      </testcase>
+      <testcase name="test_player_health_never_negative" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000254" >
+      </testcase>
+      <testcase name="test_player_stays_in_arena_bounds" assertions="4" status="pass" classname="test/test_logic.gd" time="0.000465" >
+      </testcase>
+      <testcase name="test_match_timer_never_below_zero" assertions="4" status="pass" classname="test/test_logic.gd" time="0.019932" >
+      </testcase>
+      <testcase name="test_movement_walk_speed" assertions="1" status="pass" classname="test/test_logic.gd" time="0.009822" >
+      </testcase>
+      <testcase name="test_movement_sprint_speed" assertions="1" status="pass" classname="test/test_logic.gd" time="0.010375" >
+      </testcase>
+      <testcase name="test_movement_tac_sprint_speed" assertions="2" status="pass" classname="test/test_logic.gd" time="0.01009" >
+      </testcase>
+      <testcase name="test_menu_play_reaches_arena_in_one_tap" assertions="3" status="pass" classname="test/test_logic.gd" time="0.08013" >
+      </testcase>
+      <testcase name="test_grenade_fuse_explodes_once" assertions="2" status="pass" classname="test/test_logic.gd" time="0.014099" >
+      </testcase>
+      <testcase name="test_kill_increments_score" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000743" >
+      </testcase>
+      <testcase name="test_bot_without_target_never_shoots_player" assertions="1" status="pass" classname="test/test_logic.gd" time="0.000965" >
+      </testcase>
+      <testcase name="test_bot_with_target_damages_player" assertions="2" status="pass" classname="test/test_logic.gd" time="0.003778" >
+      </testcase>
+      <testcase name="test_settings_save_load_round_trip" assertions="5" status="pass" classname="test/test_logic.gd" time="0.009059" >
+      </testcase>
+      <testcase name="test_progress_save_load_and_best" assertions="8" status="pass" classname="test/test_logic.gd" time="0.003781" >
+      </testcase>
+      <testcase name="test_match_end_shows_results_and_records_best" assertions="9" status="pass" classname="test/test_logic.gd" time="0.075116" >
+      </testcase>
+      <testcase name="test_damage_flash_and_kill_pop" assertions="6" status="pass" classname="test/test_logic.gd" time="0.019132" >
+      </testcase>
+      <testcase name="test_combat_stats_and_results_row" assertions="4" status="pass" classname="test/test_logic.gd" time="0.049876" >
+      </testcase>
+      <testcase name="test_match_initial_state_in_range" assertions="9" status="pass" classname="test/test_logic.gd" time="0.003996" >
+      </testcase>
+      <testcase name="test_home_screen_has_four_buttons" assertions="7" status="pass" classname="test/test_logic.gd" time="0.026669" >
+      </testcase>
+      <testcase name="test_can_fire_refuses_empty_mag" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000625" >
+      </testcase>
+      <testcase name="test_left_half_touch_routes_to_stick" assertions="7" status="pass" classname="test/test_logic.gd" time="0.014391" >
+      </testcase>
+      <testcase name="test_swap_keeps_each_weapons_mag" assertions="7" status="pass" classname="test/test_logic.gd" time="0.000957" >
+      </testcase>
+      <testcase name="test_glock_fires_only_on_press_edge" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000472" >
+      </testcase>
+      <testcase name="test_grenade_kill_counts" assertions="3" status="pass" classname="test/test_logic.gd" time="0.006524" >
+      </testcase>
+      <testcase name="test_pause_resume_quit" assertions="9" status="pass" classname="test/test_logic.gd" time="0.004784" >
+      </testcase>
+      <testcase name="test_nades_button_shows_count_and_dims_when_spent" assertions="7" status="pass" classname="test/test_logic.gd" time="0.044705" >
+      </testcase>
+      <testcase name="test_weapon_label_names_the_weapon" assertions="3" status="pass" classname="test/test_logic.gd" time="0.012906" >
+      </testcase>
+      <testcase name="test_ammo_label_shows_mag_count_only" assertions="3" status="pass" classname="test/test_logic.gd" time="0.013013" >
+      </testcase>
+      <testcase name="test_mantle_clip_resolves_from_extra_library" assertions="8" status="pass" classname="test/test_logic.gd" time="3.263039" >
+      </testcase>
+      <testcase name="test_dummy_hit_shows_hitmarker_no_damage_no_score" assertions="7" status="pass" classname="test/test_logic.gd" time="0.002372" >
+      </testcase>
+      <testcase name="test_bots_hold_until_player_advances" assertions="2" status="pass" classname="test/test_logic.gd" time="0.008933" >
+      </testcase>
+      <testcase name="test_player_walks_past_ramp_foot_to_keep" assertions="3" status="pass" classname="test/test_logic.gd" time="0.136933" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_match_controller.gd" tests="26" failures="0" skipped="0" time="0.059906" >
+      <testcase name="test_starts_in_lobby" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.000305" >
+      </testcase>
+      <testcase name="test_start_match_resets_scores_and_timer" assertions="5" status="pass" classname="test/test_match_controller.gd" time="0.00041" >
+      </testcase>
+      <testcase name="test_kill_before_start_does_not_count" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.000155" >
+      </testcase>
+      <testcase name="test_kill_increments_killer_score_and_victim_death" assertions="5" status="pass" classname="test/test_match_controller.gd" time="0.000268" >
+      </testcase>
+      <testcase name="test_second_kill_on_dead_victim_is_ignored" assertions="3" status="pass" classname="test/test_match_controller.gd" time="0.00022" >
+      </testcase>
+      <testcase name="test_death_triggers_respawn_after_delay" assertions="5" status="pass" classname="test/test_match_controller.gd" time="0.001197" >
+      </testcase>
+      <testcase name="test_spawn_protection_after_respawn" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.000399" >
+      </testcase>
+      <testcase name="test_record_damage_then_death_attributes_killer" assertions="3" status="pass" classname="test/test_match_controller.gd" time="0.000259" >
+      </testcase>
+      <testcase name="test_death_with_no_attacker_is_world_kill" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.000223" >
+      </testcase>
+      <testcase name="test_suicide_counts_death_not_kill" assertions="3" status="pass" classname="test/test_match_controller.gd" time="0.000203" >
+      </testcase>
+      <testcase name="test_first_to_ten_kills_wins" assertions="6" status="pass" classname="test/test_match_controller.gd" time="0.002113" >
+      </testcase>
+      <testcase name="test_timer_end_picks_most_kills" assertions="3" status="pass" classname="test/test_match_controller.gd" time="0.00652" >
+      </testcase>
+      <testcase name="test_timer_end_tie_goes_to_fewest_deaths" assertions="1" status="pass" classname="test/test_match_controller.gd" time="0.035408" >
+      </testcase>
+      <testcase name="test_timer_counts_down_and_emits_each_second" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.001208" >
+      </testcase>
+      <testcase name="test_kill_feed_entry" assertions="7" status="pass" classname="test/test_match_controller.gd" time="0.00099" >
+      </testcase>
+      <testcase name="test_kill_feed_keeps_only_last_five" assertions="1" status="pass" classname="test/test_match_controller.gd" time="0.000944" >
+      </testcase>
+      <testcase name="test_solo_match_fills_four_bots" assertions="4" status="pass" classname="test/test_match_controller.gd" time="0.000275" >
+      </testcase>
+      <testcase name="test_human_join_removes_one_bot" assertions="4" status="pass" classname="test/test_match_controller.gd" time="0.000728" >
+      </testcase>
+      <testcase name="test_human_leave_refills_bots" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.000282" >
+      </testcase>
+      <testcase name="test_five_humans_means_no_bots" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.000256" >
+      </testcase>
+      <testcase name="test_standings_sorted_by_kills_then_deaths" assertions="4" status="pass" classname="test/test_match_controller.gd" time="0.000308" >
+      </testcase>
+      <testcase name="test_play_again_restarts_match" assertions="4" status="pass" classname="test/test_match_controller.gd" time="0.006283" >
+      </testcase>
+      <testcase name="test_quit_to_home_returns_to_lobby" assertions="2" status="pass" classname="test/test_match_controller.gd" time="0.000208" >
+      </testcase>
+      <testcase name="test_spawn_point_is_spread_from_enemies" assertions="1" status="pass" classname="test/test_match_controller.gd" time="0.000151" >
+      </testcase>
+      <testcase name="test_spawn_point_falls_back_without_map" assertions="1" status="pass" classname="test/test_match_controller.gd" time="0.000102" >
+      </testcase>
+      <testcase name="test_snapshot_roundtrip" assertions="4" status="pass" classname="test/test_match_controller.gd" time="0.000491" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_movement_gaps.gd" tests="20" failures="17" skipped="7" time="0.293426" >
+      <testcase name="test_prone_drop_shot_lowers_eye_height_and_profile" assertions="3" status="pass" classname="test/test_movement_gaps.gd" time="0.005429" >
+      </testcase>
+      <testcase name="test_prone_moves_at_prone_speed" assertions="1" status="pass" classname="test/test_movement_gaps.gd" time="0.01131" >
+      </testcase>
+      <testcase name="test_prone_entry_from_crouch_via_drop_shot" assertions="6" status="pass" classname="test/test_movement_gaps.gd" time="0.019041" >
+      </testcase>
+      <testcase name="test_prone_entry_from_dive_landing" assertions="6" status="pass" classname="test/test_movement_gaps.gd" time="0.01229" >
+      </testcase>
+      <testcase name="test_drop_shot_fires_while_shooting" assertions="5" status="pass" classname="test/test_movement_gaps.gd" time="0.002641" >
+      </testcase>
+      <testcase name="test_mantle_onto_ledge_in_range" assertions="4" status="pass" classname="test/test_movement_gaps.gd" time="0.031457" >
+      </testcase>
+      <testcase name="test_mantle_refuses_ledge_above_max" assertions="3" status="pass" classname="test/test_movement_gaps.gd" time="0.004507" >
+      </testcase>
+      <testcase name="test_mantle_refuses_wall_above_jump" assertions="2" status="pass" classname="test/test_movement_gaps.gd" time="0.002613" >
+      </testcase>
+      <testcase name="test_mantle_integration_jump_onto_ledge" assertions="2" status="fail" classname="test/test_movement_gaps.gd" time="0.013373" >
+      <failure message="failed"><![CDATA[[0.0008118932019] expected to be > than [1.0]:  the player ends on top of the 1.3 m ledge, got y = 0.00
+            at line 221]]></failure></testcase>
+      <testcase name="test_mantle_integration_too_high_wall_blocks" assertions="1" status="pass" classname="test/test_movement_gaps.gd" time="0.008007" >
+      </testcase>
+      <testcase name="test_slide_cancel_jump_keeps_momentum" assertions="6" status="fail" classname="test/test_movement_gaps.gd" time="0.011986" >
+      <failure message="failed"><![CDATA[[0] expected to equal [1]:  jump mid-slide ends the slide into CROUCH (the cancel)
+            at line 245]]></failure></testcase>
+      <testcase name="test_slide_cancel_landing_keeps_sprint_speed_then_decays" assertions="7" status="fail" classname="test/test_movement_gaps.gd" time="0.013908" >
+      <failure message="failed"><![CDATA[[0] expected to equal [1]:  but the pose is still CROUCH after landing — nothing stands the player up (gap, see pending tests)
+            at line 271]]></failure></testcase>
+      <testcase name="test_slide_cancel_into_ads" assertions="8" status="pass" classname="test/test_movement_gaps.gd" time="0.012226" >
+      </testcase>
+      <testcase name="test_gap_stand_to_crouch_on_hold" assertions="2" status="pending" classname="test/test_movement_gaps.gd" time="0.058377" >
+      <skipped message="pending"><![CDATA[GAP (a): no STAND→CROUCH transition — holding CROUCH at low speed does nothing (player_movement.gd has no crouch_held path on the ground)]]></skipped></testcase>
+      <testcase name="test_gap_crouch_to_prone_on_hold" assertions="5" status="pending" classname="test/test_movement_gaps.gd" time="0.024013" >
+      <skipped message="pending"><![CDATA[GAP (a): no CROUCH→PRONE transition — the only prone entries are drop-shot and dive landing]]></skipped></testcase>
+      <testcase name="test_gap_slide_cancel_to_sprint" assertions="5" status="pending" classname="test/test_movement_gaps.gd" time="0.018214" >
+      <skipped message="pending"><![CDATA[GAP (c): no slide→sprint cancel — the header promises 'sprint again cancels back to full sprint' but no code path ends a slide on sprint input; every exit lands in CROUCH]]></skipped></testcase>
+      <testcase name="test_gap_prone_stand_up_on_sprint" assertions="3" status="pending" classname="test/test_movement_gaps.gd" time="0.035051" >
+      <skipped message="pending"><![CDATA[GAP (a): no PRONE→STAND except jump — sprinting from prone should stand the player up]]></skipped></testcase>
+      <testcase name="test_gap_mantle_low_ledge" assertions="1" status="pending" classname="test/test_movement_gaps.gd" time="0.004276" >
+      <skipped message="pending"><![CDATA[GAP (b): mantle ray dead zone — the chest ray sits at feet + 1.2 m, so it passes over any ledge below 1.2 m; the documented 0.7–1.4 m window is really 1.2–1.4 m]]></skipped></testcase>
+      <testcase name="test_gap_mantle_on_first_jump_press" assertions="2" status="pending" classname="test/test_movement_gaps.gd" time="0.003895" >
+      <skipped message="pending"><![CDATA[GAP (b): jump pre-empts the mantle trigger — the jump block fires first, so _try_mantle only runs in the 0.35 s post-landing window; holding jump at a ledge should mantle on the first press]]></skipped></testcase>
+      <testcase name="test_gap_prone_ads_recoil_mult" assertions="3" status="pending" classname="test/test_movement_gaps.gd" time="0.000812" >
+      <skipped message="pending"><![CDATA[GAP (a/d): no prone_ads_recoil_mult — prone should be the steadiest ADS pose, but nothing exposes a prone recoil multiplier for combat/viewmodel to read (needs a player_combat.gd touch to apply — leave to the lead)]]></skipped></testcase>
+  </testsuite>
+  <testsuite name="test/test_net.gd" tests="27" failures="0" skipped="0" time="0.130486" >
+      <testcase name="test_discovery_request_round_trips" assertions="2" status="pass" classname="test/test_net.gd" time="0.000304" >
+      </testcase>
+      <testcase name="test_discovery_reply_round_trips" assertions="4" status="pass" classname="test/test_net.gd" time="0.000324" >
+      </testcase>
+      <testcase name="test_discovery_rejects_bad_magic" assertions="1" status="pass" classname="test/test_net.gd" time="0.000143" >
+      </testcase>
+      <testcase name="test_discovery_rejects_wrong_version" assertions="1" status="pass" classname="test/test_net.gd" time="0.000138" >
+      </testcase>
+      <testcase name="test_discovery_rejects_truncated_reply" assertions="1" status="pass" classname="test/test_net.gd" time="0.000127" >
+      </testcase>
+      <testcase name="test_discovery_rejects_unknown_type" assertions="1" status="pass" classname="test/test_net.gd" time="0.000116" >
+      </testcase>
+      <testcase name="test_discovery_rejects_empty_packet" assertions="1" status="pass" classname="test/test_net.gd" time="0.000111" >
+      </testcase>
+      <testcase name="test_host_match_starts_server" assertions="5" status="pass" classname="test/test_net.gd" time="0.004801" >
+      </testcase>
+      <testcase name="test_host_match_twice_fails_cleanly" assertions="3" status="pass" classname="test/test_net.gd" time="0.000656" >
+      </testcase>
+      <testcase name="test_stop_match_returns_to_offline" assertions="4" status="pass" classname="test/test_net.gd" time="0.000561" >
+      </testcase>
+      <testcase name="test_stop_match_when_offline_is_safe" assertions="1" status="pass" classname="test/test_net.gd" time="0.000188" >
+      </testcase>
+      <testcase name="test_join_match_creates_client" assertions="4" status="pass" classname="test/test_net.gd" time="0.000506" >
+      </testcase>
+      <testcase name="test_join_match_twice_fails_cleanly" assertions="3" status="pass" classname="test/test_net.gd" time="0.000484" >
+      </testcase>
+      <testcase name="test_discover_hosts_returns_empty_with_no_hosts" assertions="1" status="pass" classname="test/test_net.gd" time="0.101392" >
+      </testcase>
+      <testcase name="test_remote_player_registry_add_remove" assertions="8" status="pass" classname="test/test_net.gd" time="0.007161" >
+      </testcase>
+      <testcase name="test_disconnect_unknown_peer_is_noop" assertions="3" status="pass" classname="test/test_net.gd" time="0.000575" >
+      </testcase>
+      <testcase name="test_disconnect_while_offline_is_noop" assertions="1" status="pass" classname="test/test_net.gd" time="0.0002" >
+      </testcase>
+      <testcase name="test_server_damage_applies_and_kills" assertions="8" status="pass" classname="test/test_net.gd" time="0.002357" >
+      </testcase>
+      <testcase name="test_server_damage_to_unknown_peer_is_noop" assertions="2" status="pass" classname="test/test_net.gd" time="0.000553" >
+      </testcase>
+      <testcase name="test_player_sync_standalone_damage" assertions="5" status="pass" classname="test/test_net.gd" time="0.001563" >
+      </testcase>
+      <testcase name="test_player_sync_set_state_direct" assertions="2" status="pass" classname="test/test_net.gd" time="0.001208" >
+      </testcase>
+      <testcase name="test_player_sync_rpc_state_sets_target" assertions="2" status="pass" classname="test/test_net.gd" time="0.001094" >
+      </testcase>
+      <testcase name="test_player_sync_rpc_state_ignores_own_echo" assertions="1" status="pass" classname="test/test_net.gd" time="0.001032" >
+      </testcase>
+      <testcase name="test_player_sync_remote_health_hides_puppet" assertions="4" status="pass" classname="test/test_net.gd" time="0.000984" >
+      </testcase>
+      <testcase name="test_local_sync_is_not_hittable" assertions="2" status="pass" classname="test/test_net.gd" time="0.000237" >
+      </testcase>
+      <testcase name="test_remote_sync_is_hittable" assertions="4" status="pass" classname="test/test_net.gd" time="0.001104" >
+      </testcase>
+      <testcase name="test_client_damage_request_does_not_apply_locally" assertions="3" status="pass" classname="test/test_net.gd" time="0.002567" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_net_adapter.gd" tests="16" failures="0" skipped="0" time="0.009359" >
+      <testcase name="test_start_host_emits_host_started_and_players_no_match_started" assertions="5" status="pass" classname="test/test_net_adapter.gd" time="0.00175" >
+      </testcase>
+      <testcase name="test_start_host_when_net_is_null_is_safe" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000729" >
+      </testcase>
+      <testcase name="test_join_host_calls_join_match_with_address_and_port" assertions="4" status="pass" classname="test/test_net_adapter.gd" time="0.000506" >
+      </testcase>
+      <testcase name="test_join_host_defaults_to_port_7777" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000265" >
+      </testcase>
+      <testcase name="test_join_ip_calls_join_match_with_given_address" assertions="4" status="pass" classname="test/test_net_adapter.gd" time="0.000405" >
+      </testcase>
+      <testcase name="test_join_with_null_net_is_safe" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000215" >
+      </testcase>
+      <testcase name="test_start_and_stop_discovery_forward_to_net" assertions="2" status="pass" classname="test/test_net_adapter.gd" time="0.000186" >
+      </testcase>
+      <testcase name="test_host_discovered_emits_translated_hosts" assertions="2" status="pass" classname="test/test_net_adapter.gd" time="0.000824" >
+      </testcase>
+      <testcase name="test_host_discovered_keeps_every_discovered_host" assertions="2" status="pass" classname="test/test_net_adapter.gd" time="0.000321" >
+      </testcase>
+      <testcase name="test_net_match_started_as_client_emits_joined_match" assertions="2" status="pass" classname="test/test_net_adapter.gd" time="0.000836" >
+      </testcase>
+      <testcase name="test_net_match_started_as_server_is_ignored" assertions="2" status="pass" classname="test/test_net_adapter.gd" time="0.000833" >
+      </testcase>
+      <testcase name="test_peer_joined_rebuilds_players_host_first" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000789" >
+      </testcase>
+      <testcase name="test_peer_left_rebuilds_players_without_the_leaver" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000532" >
+      </testcase>
+      <testcase name="test_connection_failed_emits_join_failed" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000276" >
+      </testcase>
+      <testcase name="test_start_match_emits_match_started" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000646" >
+      </testcase>
+      <testcase name="test_leave_match_stops_the_net_match" assertions="1" status="pass" classname="test/test_net_adapter.gd" time="0.000246" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_round3.gd" tests="1" failures="0" skipped="0" time="0.091297" >
+      <testcase name="test_play_pause_quit_play_cycles_cleanly" assertions="34" status="pass" classname="test/test_round3.gd" time="0.091297" >
+      </testcase>
+  </testsuite>
+  <testsuite name="test/test_ui.gd" tests="15" failures="0" skipped="0" time="0.19855" >
+      <testcase name="test_host_opens_lobby_and_start_runs_solo_match" assertions="5" status="pass" classname="test/test_ui.gd" time="0.059773" >
+      </testcase>
+      <testcase name="test_lobby_leave_returns_to_home" assertions="4" status="pass" classname="test/test_ui.gd" time="0.014895" >
+      </testcase>
+      <testcase name="test_lobby_hides_start_for_guests" assertions="2" status="pass" classname="test/test_ui.gd" time="0.001836" >
+      </testcase>
+      <testcase name="test_join_shows_searching_then_hosts" assertions="5" status="pass" classname="test/test_ui.gd" time="0.016058" >
+      </testcase>
+      <testcase name="test_join_empty_list_shows_no_matches_found" assertions="3" status="pass" classname="test/test_ui.gd" time="0.002798" >
+      </testcase>
+      <testcase name="test_join_back_returns_to_home" assertions="2" status="pass" classname="test/test_ui.gd" time="0.043116" >
+      </testcase>
+      <testcase name="test_settings_volume_round_trip" assertions="2" status="pass" classname="test/test_ui.gd" time="0.001252" >
+      </testcase>
+      <testcase name="test_settings_panel_has_volume_slider" assertions="2" status="pass" classname="test/test_ui.gd" time="0.006958" >
+      </testcase>
+      <testcase name="test_kill_feed_adds_and_fades_entries" assertions="5" status="pass" classname="test/test_ui.gd" time="0.00216" >
+      </testcase>
+      <testcase name="test_kill_feed_caps_at_five_entries" assertions="3" status="pass" classname="test/test_ui.gd" time="0.003202" >
+      </testcase>
+      <testcase name="test_hud_score_shows_kills_and_deaths" assertions="4" status="pass" classname="test/test_ui.gd" time="0.012499" >
+      </testcase>
+      <testcase name="test_hud_kill_goes_on_feed_but_dummy_hit_does_not" assertions="3" status="pass" classname="test/test_ui.gd" time="0.012825" >
+      </testcase>
+      <testcase name="test_match_end_shows_winner_and_table" assertions="5" status="pass" classname="test/test_ui.gd" time="0.002371" >
+      </testcase>
+      <testcase name="test_match_end_play_again_and_home_signals" assertions="2" status="pass" classname="test/test_ui.gd" time="0.002071" >
+      </testcase>
+      <testcase name="test_match_end_no_kills_names_nobody" assertions="1" status="pass" classname="test/test_ui.gd" time="0.016736" >
+      </testcase>
+  </testsuite>
+</testsuites>

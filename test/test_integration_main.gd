@@ -168,16 +168,19 @@ func test_net_pvp_wiring() -> void:
 	assert_true(_controller().has_player("2"), "the roster has the host")
 	# Our shot at the host: the confirmation comes back async (no
 	# combat.hit_confirmed on the client), so the mirror must show the
-	# hitmarker and record the kill from last_hit_victim_id.
-	_combat().last_hit_victim_id = "2"
-	net.remote_hit_confirmed.emit(34.0, false, true)
+	# hitmarker and record the kill from the victim id the server
+	# names in the confirmation — NOT from the remembered last
+	# target. Here the remembered target is deliberately wrong ("3"):
+	# the kill must still credit the host ("2").
+	_combat().last_hit_victim_id = "3"
+	net.remote_hit_confirmed.emit(34.0, false, true, 2)
 	assert_true(_touch_ui()._hitmarker.visible, "the confirmed hit shows the hitmarker")
 	assert_eq(_controller().get_kills("local"), 1, "the client mirrors its kill into the controller")
 	assert_eq(_combat().kills, 1, "the client mirrors its kill into the HUD score")
 	assert_eq(_touch_ui().kill_feed.entry_texts()[0], "YOU  >  HOST", "the mirrored kill lands on the feed")
 	# A non-kill confirmed hit: hitmarker, no kill.
 	_combat().last_hit_victim_id = "2"
-	net.remote_hit_confirmed.emit(34.0, false, false)
+	net.remote_hit_confirmed.emit(34.0, false, false, 0)
 	assert_eq(_controller().get_kills("local"), 1, "a non-kill hit adds no kill")
 	# Teardown guards: no bot spawns on GUT's teardown frames, and the
 	# NetManager fully offline (the faked CLIENT state would otherwise
