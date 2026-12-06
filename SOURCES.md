@@ -231,3 +231,92 @@ Evaluated and NOT used (do not re-source without a new reason):
   swap is a different Mixamo character (same `mixamorig_*` bones),
   which needs a Mixamo download behind an Adobe ID login — not
   available to this stream. See `assets/ART_NOTES.md`.
+
+## Video mocap + reference (VideoMocap stream, BUILD 10, 2026-12-06)
+
+**Route decision (step zero, verified 2026-12-06): Plask Motion FREE is
+NON-COMMERCIAL — do NOT ship Plask-free mocap in the game.** Read
+directly from Plask's own Terms of Service
+(https://plask.ai/en-US/docs/100002, last updated 2023-04-05):
+"You may only utilize the Service for personal non-commercial use."
+The commercial licence goes only to "Paid Users who subscribe to the
+Commercial subscription plan" — a plan name the pricing page
+(https://dev.homepage.plask.ai/en-US/pricing) does not list at all
+(Freemium / Standard $18-mo / Pro $50-mo only). Plask's FAQ says
+animations you create belong to you, but the ToS default is personal
+non-commercial. Plask's free tier is 15 s/day, FBX/GLB/BVH export,
+full-body + hand — but the licence kills it for a shipped game.
+Plask's public API (https://pose-api.plask.ai, docs
+https://plask.ai/en-US/docs/8) exists but needs a paid account + API
+key + paid credits — no free route an agent can run, and no sign-ups
+on the owner's behalf. **Route switches to Rokoko Vision
+(Rokoko Create, free Starter): 30 s/month Vision AI video-to-motion,
+FBX export with a Mixamo skeleton preset, and Rokoko Create's FAQ
+states "all generated data with text-to-motion and with video-to-motion
+can be used commercially"** (verified via Rokoko's own FAQ as quoted
+by Asset Forge Index 2026-10-19 and StarterLoot 2026-10-31; Rokoko
+Services Terms 3.1/6.3: you retain all rights to your User Content).
+Backup: Autodesk Flow Studio free (300 credits/month, FBX export,
+Autodesk's terms allow commercial use on all tiers including Free;
+free rendered video is watermarked 720p, the FBX mocap data is not
+the video). DeepMotion free is also NON-COMMERCIAL (personal use
+only) — never use it for this game. Full tool table + exact Rokoko
+browser steps: `out/video-mocap-test.md`.
+
+**Video source order (Patrick, 2026-12-06): YouTube ONLY. DVIDS was
+checked first (1031513 marksmanship — no slide, standing fire only;
+954103 battle drill — wide multi-person bounding shots; 957988
+obstacle course — downloaded, not vetted) and then DROPPED on
+Patrick's order. Pexels/Mixkit also dropped. Everything below is
+YouTube.**
+
+**Licence rule for every video below: Standard YouTube Licence
+(reference for hand-keyframing ONLY) unless marked Creative Commons.
+Licence check method: `yt-dlp --dump-json` returns no licence field
+for a Standard-licence video and a CC string for a CC video; all 21
+videos checked returned no licence field, and none of the 8 opened
+YouTube pages shows a CC notice. NO Creative Commons video was found
+for any move in this search — so NONE of these may be an AI mocap
+input. If a CC video is found later, it must be re-verified (licence
+string in metadata + CC notice on the page) before any upload.**
+
+**Rig verified:** `~/workspace/rust-game/assets/character-cinevva-wz-adjusted.glb`
+MD5 `0ae531c7a1cfc009ba74d70189796125` — matches the source of truth.
+
+### FINAL PICKS (one per move — all YouTube, all reference-only)
+
+| Move | Video (FINAL PICK) | Uploader | Dur. | What it shows / vetting |
+|---|---|---|---|---|
+| **Slide** (priority: one hand on floor, weapon in other) | https://www.youtube.com/watch?v=3obl1jzIomI — "SpeedQB SLIDING 101!!!" | n00b soft (Taiwan SpeedQB) | 7:06 | Dedicated sliding breakdown for speedsoft/SpeedQB. Real players sliding low across indoor courts with rifles, third-person angles. Page opened + full video downloaded + frame-vetted (contact sheets). Tutorial with cuts/talking, NOT a single static take — hand-keyframe reference, not mocap input. Slide demos in gameplay inserts ~2:30–4:10. |
+| **Drop-shot / prone** | https://www.youtube.com/watch?v=jwZw43NpT30 — "Dan Brokos - Standing to Prone Carbine Drill" | RECOILtv | 1:56 | Standing → kneel → prone → fire → recover, single shooter, outdoor range, good light, mostly static camera. Page opened + downloaded + frame-vetted. Best drop-shot reference found. |
+| **Mantle / climb over wall** | https://www.youtube.com/watch?v=jSADPOMxQHA — "Kong Vault Tutorial" | Parkour Community Teahouse | 1:00 | Kong vault: run, hands on obstacle, legs through, land. Single person, side view dominant, good light. Page opened + downloaded + frame-vetted. Closest parkour vault to a wall mantle. |
+| **Tactical sprint** | https://www.youtube.com/watch?v=up8ZN_PLgiU — "Running with a Carbine - Haley Strategic D5 Carbine" | Shofar Defense | 6:40 | Proper way to run with a carbine in high/low port, Haley Strategic D5 course. Page opened, metadata-verified. |
+| **Jump / landing** | https://www.youtube.com/watch?v=fRenDRUjtyU — "Basic Landing Tutorial \| Learn Parkour" | StormFreerun | 4:58 | Fundamental jump landing techniques, single demonstrator. Page opened, metadata-verified. |
+| **Death / collapse** | https://www.youtube.com/watch?v=rMds59dFM8I — "How to do a STUNT FALL (Judo Side Fall)" | Ruustic (stuntman Rustic Bodomov) | 6:18 | Judo side fall turned into a stunt fall for fight scenes, single person, instructional. Page opened, metadata-verified. |
+| **ADS / idle** | https://www.youtube.com/watch?v=WzIrxnj2KF4 — "Master Basic Rifle Positioning: Low Ready" | E3 Firearms Association | 3:45 | Low ready → shoulder → on-target rifle positioning, standing. Page opened, metadata-verified. |
+| **Warzone timing ref** | https://www.youtube.com/watch?v=HjlRyvwdmVA — "How To Become a MOVEMENT Demon on Warzone" | Crashers | 3:49 | In-game Warzone movement incl. slide + slide-cancel — for the exact move TIMING only, never for mocap input (Activision game footage). Page opened, metadata-verified. |
+
+### SHORTLIST (backups — metadata-verified via yt-dlp, page NOT opened)
+
+- Slide backup: https://www.youtube.com/watch?v=bN2L4wZoL_4 — "Airsoft Skill Gaps Are Crazy | Speedsoft Tournament Practice", Valiant Airsoft, 8:43. Downloaded + frame-vetted: almost all first-person GoPro, only a few third-person slide glimpses. Weak backup.
+- Drop-shot backup: https://www.youtube.com/watch?v=UQyKgBWbTsE — "Dropping to Prone - Training Drills EP.22", The Tactical Rabbi, 3:26.
+- Mantle backups: https://www.youtube.com/watch?v=t-WQINn-HRU — "Step Vault - Learn Parkour", 2:31; https://www.youtube.com/watch?v=9E-QcfGC0rQ — "How to DASH VAULT - Parkour Tutorial", 2:46.
+- Sprint backup: https://www.youtube.com/watch?v=nalma_MtAaE — "The Tactical Games: GTI 2021 Sprint Bryan Oten", Central VA NAAGA, 2:52.
+- Jump backup: https://www.youtube.com/watch?v=EJb-pkmv-7Y — "How To Do Parkour: Landing tutorial", Zoic Nation, 2:49.
+- Collapse backup: https://www.youtube.com/watch?v=ZVzzJ4xDgoE — "How to Fall Safely - 3 Breakfall Techniques", GMB Fitness, 4:08.
+- ADS backup: https://www.youtube.com/watch?v=fyM72pMzX7k — "Shooting Stance & Grip | Pro's Guide to Rifle Shooting Fundamentals", UF PRO, 7:17.
+- Warzone backup: https://www.youtube.com/watch?v=kQPN0N38q64 — "The ULTIMATE Warzone Movement Guide", Zyro, 52:52.
+
+### REJECTED after checking (do not re-pick without a new reason)
+
+- https://www.youtube.com/watch?v=Dj8PcjxlkyQ — "Airsoft - Ball Pit & Slide at Airsoft Game" (Airsoft CamMan, 0:51). Title says "slide" but the video is a PLAYGROUND slide + ball pit at an airsoft venue, not a movement slide. Page opened, description confirms.
+- DVIDS 1031513 (public domain, U.S. Army Marksmanship Unit, Fort Bragg) — marksmanship course, standing rifle/pistol fire only, no slide. Dropped with the whole DVIDS route on Patrick's order.
+- DVIDS 954103 (battle drill 3 & 7 B-roll) — bounding/drop-to-prone exists but wide multi-person shots, moving camera. Dropped with DVIDS.
+- Mixkit 855 "Baseball player slides into base" (Mixkit free licence) — ground-level head-on camera, player runs AT the lens, dirt covers the lens at the end. Reference only, not mocap-usable. Dropped with non-YouTube sources.
+- Pexels 6008792 "Man Going Down a Wall" (Mary Taylor, 4K parkour wall jump, Pexels free licence) — page verified, but download blocked by Cloudflare 403 via yt-dlp. Dropped with non-YouTube sources.
+
+### Rules (standing, from the brief — still binding)
+
+- Videos are REFERENCE and (only if CC/free) mocap source for GENERIC human movement. Never copy a copyrighted character, choreography, or distinctive performance. Never lift video or audio into the game.
+- The current in-game slide already has BOTH hands trailing on the ground (WZ adjustment: right hand IK-baked to 0.07 m, torso 43.2° recline). What Patrick's slide adds is the asymmetry: ONE hand on the floor + WEAPON held ready in the other. No clip in the game has a rifle in hand — the weapon is parented in-game.
+- Local working copies of downloaded reference videos live OUTSIDE the repo at `~/workspace/mocap-src/` (not committed, not game assets). No video or audio from any source is shipped in the game.
