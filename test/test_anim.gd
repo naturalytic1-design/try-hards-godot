@@ -142,6 +142,30 @@ func test_prone_branch_is_flat_not_crouch() -> void:
 	assert_almost_eq(anim.current_prone_blend(), 0.0, 0.05, "standing releases the prone branch")
 	assert_true(_hips_y(anim) > 0.8, "standing back up restores the pelvis (%.2f m)" % _hips_y(anim))
 
+# --- Jump holds the weapon, not a jumping jack (Stage 3) ---
+func test_jump_holds_weapon_not_jumping_jack() -> void:
+	var anim := _make_anim()
+	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	assert_true(alive.has_node("JumpShot"), "the Jump OneShot is in the tree")
+	assert_true(anim.anim_player.has_animation("jumpfix/JumpFixed"), "the grip-pose jump copy is registered")
+	# The tree's Jump node plays the FIXED clip, not the authored one.
+	var jump_node: AnimationNodeAnimation = alive.get_node("Jump") as AnimationNodeAnimation
+	assert_eq(jump_node.animation, "jumpfix/JumpFixed", "the tree plays the fixed jump (arms gripped)")
+	# The authored clip holds the arms WIDE (spread 1.32 m, hands
+	# behind the body); the fix pulls both hands forward together.
+	anim.drive_remote(5.0, CharacterAnimation.RemoteState.JUMP)
+	for i in range(15):
+		await get_tree().physics_frame
+	var hr: Vector3 = anim.skeleton.get_bone_global_pose(anim.skeleton.find_bone("hand_r")).origin
+	var hl: Vector3 = anim.skeleton.get_bone_global_pose(anim.skeleton.find_bone("hand_l")).origin
+	var spread: float = absf(hr.x - hl.x)
+	assert_true(spread < 0.3, "jump hands are together (spread %.2f m, not the authored 1.32 m)" % spread)
+	assert_true(hr.z > 0.1 and hl.z > 0.1, "jump hands are forward (handR z %.2f, handL z %.2f)" % [hr.z, hl.z])
+	# The legs keep the authored tuck: pelvis at the airborne hold
+	# height, feet off the ground.
+	assert_true(_hips_y(anim) > 0.7 and _hips_y(anim) < 1.0, "jump pelvis holds at the airborne height (%.2f m)" % _hips_y(anim))
+
 # --- Death is a distinct fall that holds (not a freeze, not a stand-up) ---
 func test_death_falls_and_holds() -> void:
 	var anim := _make_anim()

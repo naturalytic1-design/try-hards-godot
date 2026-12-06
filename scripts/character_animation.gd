@@ -106,9 +106,11 @@
 ## flash, HUD feedback). The Fire
 ## OneShot is only built when a real fire clip exists on the rig — the
 ## player is first person, so the body fire clip is invisible in the
-## prototype anyway. The UAL Jump loop holds its arms WIDE (hands
-## ±0.67 m at shoulder height — the jumping-jack read persists); Stage 3
-## pulls the arms to a weapon hold (grip-slerp, adapted to UAL).
+## prototype anyway. The UAL Jump loop held its arms WIDE (hands
+## ±0.67 m — the jumping-jack read); Stage 3 pulls both arms to the
+## pistol-aim weapon hold (see _build_jump_fix_clips — the grip-pose
+## overwrite, not a slerp: the aim hands sit 0.10 m apart, both
+## forward at chest height).
 class_name CharacterAnimation
 extends Node3D
 
@@ -167,6 +169,11 @@ var _has_slide_start := false
 var _has_slide_exit := false
 var _slide_start_len := 0.0
 var _slide_exit_len := 0.0
+# Jump clip actually used (the "jumpfix" copy when the arm fix builds,
+# else the authored clip). The authored UAL Jump loop holds its arms
+# WIDE (hands ±0.67 m — the jumping-jack read); the fix pulls both
+# arms to the pistol-aim weapon hold (see _build_jump_fix_clips).
+var _jump_clip := "extra/Jump"
 # Rig profile (BUILD 11, Stream C): the driver runs on either the
 # retiring 72-joint Cinevva rig or the 65-joint UAL skeleton (Unreal-
 # style names, CC0). Detected from the skeleton at setup(); the slide
@@ -223,6 +230,10 @@ const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
 # the index extended (trigger finger). Cinevva's slide fingers are
 # already curled in a grip, so its profile lists only the arm chain.
 const UAL_SLIDE_FINGER_BONES := ["index_01_r", "index_02_r", "index_03_r", "middle_01_r", "middle_02_r", "middle_03_r", "ring_01_r", "ring_02_r", "ring_03_r", "pinky_01_r", "pinky_02_r", "pinky_03_r", "thumb_01_r", "thumb_02_r", "thumb_03_r"]
+# UAL left-hand finger bones (mirror of the right): the jump fix grips
+# with BOTH hands, so both fingers lists are overwritten (see
+# _build_jump_fix_clips).
+const UAL_JUMP_FINGER_BONES_L := ["index_01_l", "index_02_l", "index_03_l", "middle_01_l", "middle_02_l", "middle_03_l", "ring_01_l", "ring_02_l", "ring_03_l", "pinky_01_l", "pinky_02_l", "pinky_03_l", "thumb_01_l", "thumb_02_l", "thumb_03_l"]
 # Remote-player drive state (drive_remote): the last state we were fed, so
 # one-shots fire once per entry and are ABORTed on exit.
 var _remote_state := RemoteState.IDLE
@@ -359,6 +370,10 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	# entry + held lying pose — must exist before _build_tree() wires
 	# the ProneBlend branch and the entry/exit OneShots to them.
 	_build_prone_clips()
+	# Jump fix (BUILD 11, Stream B, Stage 3): grip-pose copies of the
+	# jump chain — must exist before _build_tree() wires the Jump
+	# OneShot to the fixed clip.
+	_build_jump_fix_clips()
 	_build_rifle_prop()
 	# Twist driver runs after the animation, every frame.
 	twist_driver = TwistDriver.new()
@@ -632,6 +647,55 @@ func _build_prone_clips() -> void:
 	_has_prone = true
 	_prone_entry_len = lay.length
 
+## Jump fix (BUILD 11, Stream B, Stage 3): the authored UAL Jump loop
+## holds its arms WIDE (hands ±0.67 m at shoulder height, spread 1.32 m
+## — the jumping-jack read, measured 2026-12-06, out/b11_ual_jump_grip).
+## The fix overwrites BOTH arm chains (+ both fingers) in copies of
+## Jump_Start / Jump / Jump_Land with the Pistol_Aim_Neutral grip
+## quaternions (the slidefix pattern): in the aim pose the hands are
+## 0.10 m apart, both forward (z +0.36-0.40) at chest height — a
+## two-handed weapon hold. The legs keep their authored tuck (knees-up).
+## The torso is upright in the jump (pelvis flat at 0.87 m), so the
+## grip — authored for an upright torso — points the rifle forward,
+## unlike the reclined slide where it points up-back. The copies live
+## in a runtime "jumpfix" library; the source clips are never modified.
+## Fallback: if no grip source is found the fix is skipped and the tree
+## uses the authored Jump (wide arms) rather than breaking the rig.
+func _build_jump_fix_clips() -> void:
+	var grip: Animation = _find_grip_clip()
+	if grip == null:
+		push_warning("[TryHards] CharacterAnimation: no grip source (%s) — jump keeps its authored wide arms" % str(_prof_grip_sources))
+		return
+	var arm_bones: Array = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] + UAL_JUMP_FINGER_BONES_L + UAL_SLIDE_FINGER_BONES
+	var grip_quats := {}
+	for bone in arm_bones:
+		var track := _rotation_track(grip, String(bone))
+		if track >= 0 and grip.track_get_key_count(track) > 0:
+			grip_quats[String(bone)] = grip.track_get_key_value(track, 0)
+	if grip_quats.is_empty():
+		push_warning("[TryHards] CharacterAnimation: no arm tracks in grip source — jump arm fix skipped")
+		return
+	var lib := AnimationLibrary.new()
+	var built := {}
+	for spec in [["extra/Jump_Start", "JumpStartFixed"], ["extra/Jump", "JumpFixed"], ["extra/Jump_Land", "JumpLandFixed"]]:
+		var src_name: String = spec[0]
+		if not anim_library_has(src_name):
+			continue
+		var fixed: Animation = (anim_player.get_animation(src_name) as Animation).duplicate()
+		for bone in grip_quats:
+			var track := _rotation_track(fixed, String(bone))
+			if track < 0:
+				continue
+			for k in range(fixed.track_get_key_count(track)):
+				fixed.track_set_key_value(track, k, grip_quats[bone])
+		lib.add_animation(String(spec[1]), fixed)
+		built[src_name] = String(spec[1])
+	if built.is_empty():
+		return
+	anim_player.add_animation_library("jumpfix", lib)
+	if built.has("extra/Jump"):
+		_jump_clip = "jumpfix/" + String(built["extra/Jump"])
+
 ## Rifle prop on the profile's prop bone (BUILD 11, Stream C). The model
 ## is the CC0 Quaternius rifle already in the repo (assets/weapons/
 ## rifle-quaternius-zombie.glb, SOURCES.md) — our asset, not a
@@ -902,10 +966,12 @@ func _build_tree() -> void:
 	# everything below it while active, and blends back over fadeout
 	# when faded out on landing / slide end (see _fadeout_jump and friends).
 	# Clip picks are MEASURED (out/b11_ual_landmarks.gd, Dec 2026):
-	# - Jump: "extra/Jump" (the UAL airborne hold — pelvis flat at
-	#   0.87 m; the scripted jump provides the height, the clip holds
-	#   the tucked pose). The bare "Jump" (UAL1 rig's own library) is
-	#   the same clip and stays as the fallback.
+	# - Jump: the jumpfix copy when the arm fix builds (both arms
+	#   pulled to the pistol-aim weapon hold — see
+	#   _build_jump_fix_clips), else the authored "extra/Jump" (the
+	#   UAL airborne hold, pelvis flat at 0.87 m — but arms WIDE, the
+	#   jumping-jack read). The bare "Jump" (UAL1 rig's own library)
+	#   is the same clip and stays as the fallback.
 	# - Slide: the profile hold clip (Cinevva "Slide", hips 0.15-0.18 m;
 	#   UAL "Slide", pelvis 0.048 m — both true low holds).
 	#   "extra/slide" stands back up (hips 1.01 at the end) and is
@@ -913,7 +979,9 @@ func _build_tree() -> void:
 	# - Dive: "extra/dive" only. No fallback to the slide clip (BUILD 11
 	#   omni update — nobody fakes a dive).
 	var jump_clip := ""
-	if anim_library_has("extra/Jump"):
+	if anim_library_has(_jump_clip):
+		jump_clip = _jump_clip
+	elif anim_library_has("extra/Jump"):
 		jump_clip = "extra/Jump"
 	elif anim_library_has("Jump"):
 		jump_clip = "Jump"
@@ -1063,7 +1131,7 @@ func _build_tree() -> void:
 	# OneShot clips must NOT loop (see _unloop_clip): the UAL importer
 	# marks Slide_Loop/Jump_Loop LOOP_LINEAR, and a looping OneShot
 	# never ends. Un-loop every OneShot clip that exists on this rig.
-	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_clip, _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "extra/LayToIdle"]:
+	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_clip, _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "extra/LayToIdle", "jumpfix/JumpFixed"]:
 		if one_shot_clip != "":
 			_unloop_clip(one_shot_clip)
 	# The trimmed death is a duplicate of Death01 — it inherits the

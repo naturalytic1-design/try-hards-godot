@@ -1,0 +1,6 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[JUMP-GRIP] extra/Pistol_Aim_Neutral t=0.00 handR=(-0.188048, 1.402895, 0.397773) handL=(-0.119453, 1.339957, 0.362358) spread=0.07 handL_to_handR=0.10 elbowR=(-0.220887, 1.378241, 0.128243) elbowL=(0.08575, 1.290347, 0.189837)
+[JUMP-GRIP] extra/Jump t=1.25 handR=(-0.689717, 1.279201, -0.29613) handL=(0.626594, 1.271569, 0.083487) spread=1.32 handL_to_handR=1.37 elbowR=(-0.437098, 1.38166, -0.300419) elbowL=(0.401675, 1.371343, -0.033942)
+[JUMP-GRIP] extra/Jump t=0.00 handR=(-0.67295, 1.340334, -0.346887) handL=(0.642586, 1.238303, 0.092361) spread=1.32 handL_to_handR=1.39 elbowR=(-0.413197, 1.409397, -0.301158) elbowL=(0.428321, 1.347878, -0.035768)
+[JUMP-GRIP] DONE
