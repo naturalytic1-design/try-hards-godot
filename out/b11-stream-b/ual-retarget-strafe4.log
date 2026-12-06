@@ -1,0 +1,8 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[RETARGET] len=1.07 samples=34 bones=52 keys_track0=0 keys_pos=33
+[RETARGET] added strafe_left to ual_library (86 anims now)
+[RETARGET] len=1.07 samples=34 bones=52 keys_track0=0 keys_pos=33
+[RETARGET] added strafe_right to ual_library (87 anims now)
+[RETARGET] save res://assets/characters/ual_library.tres err=0
+[RETARGET] DONE

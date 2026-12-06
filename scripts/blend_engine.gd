@@ -40,16 +40,19 @@
 ## retarget targets ("extra/strafe_left/right"); until the retarget
 ## lands the tree warns and skips them, and strafing blends the nearest
 ## forward clip (the old 1D behaviour).
-## TRIANGULATION ANCHORS (BUILD 11, Stream B — TEMPORARY, remove when
-## the strafe retarget lands): a BlendSpace2D needs non-collinear points
-## (Delaunay triangulation). With only forward-axis points the space is
-## degenerate and outputs the REST POSE for every speed — the whole
-## locomotion tree freezes (proven 2026-12-06, out/b11_ual_tri_test.gd:
-## 0.0 deg thigh range without anchors, 70.9 deg with them). The anchors
-## are the real "extra/Walk" clip at (+/-1.0, 0) — a DOCUMENTED fallback,
-## the same compromise as backward: strafing plays a forward walk until
-## the retarget lands. They are NOT strafe clips and must not be presented
-## as such (Stream F: omit or label the strafe section honestly).
+## STRAFE (BUILD 11, Stream B — retarget LANDED 2026-12-06):
+## "extra/strafe_left/right" are retargeted from the Mixamo full16
+## strafe clips (tools/retarget_strafe_ual.gd, direct-track sampling —
+## the AnimationPlayer.seek() tight-loop approach does not advance the
+## pose, and the UAL "root" bone carries a -90 deg X rest rotation that
+## the retarget must remove from the pelvis local pose/rotation).
+## Measured natives on the UAL rig (foot-travel, 2026-12-06):
+## 1.39 m/s both sides (source measured 1.19-1.20; the UAL leg geometry
+## makes the step longer). The strafe points give the BlendSpace2D its
+## non-collinear spread — the temporary Walk triangulation anchors that
+## stood in for them (BUILD 11 Stage 1) are REMOVED with the retarget.
+## Backward still has no clip: forward Walk at (0, -0.92) is the
+## documented compromise — do NOT fake it with a reversed forward clip.
 class_name BlendEngine
 extends RefCounted
 
@@ -58,10 +61,8 @@ const LOCOMOTION_POINTS_2D := [
 	["extra/Walk", Vector2(0.0, 0.92)],
 	["extra/Jog_Fwd", Vector2(0.0, 2.49)],
 	["extra/Sprint", Vector2(0.0, 3.01)],
-	["extra/Walk", Vector2(-1.0, 0.0), "strafe_anchor_l"],
-	["extra/Walk", Vector2(1.0, 0.0), "strafe_anchor_r"],
-	["extra/strafe_left", Vector2(-0.99, 0.0)],
-	["extra/strafe_right", Vector2(1.06, 0.0)],
+	["extra/strafe_left", Vector2(-1.39, 0.0)],
+	["extra/strafe_right", Vector2(1.39, 0.0)],
 	["extra/Walk", Vector2(0.0, -0.92)], # backward: no backward clip exists, forward walk is the documented compromise
 ]
 

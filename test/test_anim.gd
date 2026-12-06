@@ -46,10 +46,10 @@ func _hips_y(anim: CharacterAnimation) -> float:
 func test_blendspace_has_fast_points_to_tac_sprint() -> void:
 	var anim := _make_anim()
 	var loco := _locomotion(anim)
-	# 7 points: 4 forward + 2 Walk triangulation anchors + 1 backward.
-	# The 2 strafe targets are missing (no UAL strafe clips yet — Stage 2
-	# retarget), so they are skipped at build, not counted.
-	assert_eq(loco.get_blend_point_count(), 7, "4 forward + 2 anchors + 1 backward: 7 points (strafe targets missing)")
+	# 7 points: 4 forward + 2 retargeted strafe + 1 backward.
+	# The strafe clips are the Mixamo retargets (landed 2026-12-06),
+	# so all 7 points are present in the tree.
+	assert_eq(loco.get_blend_point_count(), 7, "4 forward + 2 strafe + 1 backward: 7 points")
 	# Forward axis keeps the measured natives (sorted by y).
 	var forward_y := []
 	for i in range(loco.get_blend_point_count()):

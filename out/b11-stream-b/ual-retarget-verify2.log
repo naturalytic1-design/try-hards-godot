@@ -1,0 +1,7 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[RETF-VERIFY] has strafe_left=true strafe_right=true
+[RETF-VERIFY] strafe_left len=1.07 footL x-range=0.00 z-range=0.08 footR x-range=0.00 z-range=0.08 pelvisY min=-0.05 max=-0.05 spineYaw range=0.0
+[RETF-VERIFY] strafe_right len=1.07 footL x-range=0.00 z-range=0.08 footR x-range=0.00 z-range=0.08 pelvisY min=-0.05 max=-0.05 spineYaw range=0.0
+[RETF-VERIFY] Walk len=1.33 footL x-range=0.01 z-range=0.64 footR x-range=0.01 z-range=0.63 pelvisY min=0.87 max=0.92 spineYaw range=6.2
+[RETF-VERIFY] DONE

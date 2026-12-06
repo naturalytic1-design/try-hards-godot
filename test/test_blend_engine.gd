@@ -728,7 +728,7 @@ func test_blendspace2d_shape_and_points() -> void:
 	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
 	var loco: AnimationNodeBlendSpace2D = alive.get_node("Locomotion") as AnimationNodeBlendSpace2D
 	assert_not_null(loco, "locomotion is a BlendSpace2D (forward + strafe), not the old 1D space")
-	assert_eq(loco.get_blend_point_count(), 7, "7 points: 4 forward + 2 Walk triangulation anchors + 1 backward (strafe targets missing — Stage 2 retarget)")
+	assert_eq(loco.get_blend_point_count(), 7, "7 points: 4 forward + 2 retargeted strafe + 1 backward")
 	var forward_y := []
 	var strafe_x := []
 	for i in range(loco.get_blend_point_count()):
@@ -750,14 +750,14 @@ func test_blendspace2d_shape_and_points() -> void:
 			if absf(float(actual) - expected) < 0.01:
 				found = true
 		assert_true(found, "the forward axis has a point at %.2f (measured native)" % expected)
-	# The strafe-axis points are the temporary Walk triangulation anchors
-	# (±1.0) — the real strafe clips (±0.99/1.06) do not exist yet.
-	for expected in [-1.0, 1.0]:
+	# The strafe-axis points are the retargeted Mixamo strafe clips
+	# (tools/retarget_strafe_ual.gd), measured natives ±1.39 m/s.
+	for expected in [-1.39, 1.39]:
 		var found_x := false
 		for actual in strafe_x:
 			if absf(float(actual) - expected) < 0.01:
 				found_x = true
-		assert_true(found_x, "the strafe axis has a Walk anchor at %.2f (temporary — real strafe is a Stage 2 retarget)" % expected)
+		assert_true(found_x, "the strafe axis has a retargeted strafe clip at %.2f" % expected)
 
 func test_blend_strafe_uses_strafe_axis() -> void:
 	# Pure strafe right: the blend vector must sit on the strafe axis
@@ -888,10 +888,10 @@ func test_locomotion_clips_loop_but_oneshots_do_not() -> void:
 	# OneShot clips and Dead must stay non-looping (a looping Dead would
 	# fall, rise and fall again; a looping slide would never end).
 	var anim := _make_anim()
-	# The strafe points are the temporary Walk triangulation anchors
+	# The strafe points are the retargeted Mixamo strafe clips
 	# (BUILD 11, Stream B) — they loop like every other locomotion
-	# point. The real strafe clips do not exist yet, so the strafe
-	# targets are NOT in the tree and are not asserted here.
+	# point. The loop below asserts every LOCOMOTION_POINTS_2D clip
+	# that exists in the library, including the strafe targets.
 	for point in BlendEngine.LOCOMOTION_POINTS_2D:
 		var clip_name := String(point[0])
 		if not anim.anim_player.has_animation(clip_name):

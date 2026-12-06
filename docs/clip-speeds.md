@@ -245,6 +245,16 @@ Idle 0 → Walk 0.92 → Jog_Fwd 2.49 → Sprint 3.01,
 `FIRST_MOVING_NATIVE` 0.92, `MAX_NATIVE` 3.01,
 `CROUCH_WALK_NATIVE` 0.58 (in `character_animation.gd`).
 
+Retargeted strafe natives (BUILD 11, Stream B, 2026-12-06,
+`tools/retarget_strafe_ual.gd`, `out/b11_ual_strafe_native.gd`):
+`extra/strafe_left` and `extra/strafe_right` both **1.39 m/s**
+(step 0.74 m lateral, cadence 1.87/s, clip 1.07 s) on the UAL rig.
+The Mixamo source measured 1.19–1.20 m/s with the same method
+(step 0.63–0.64 m) — the UAL leg geometry makes the step longer,
+so the retargeted clips carry the higher native. Applied in code:
+`BlendEngine.LOCOMOTION_POINTS_2D` strafe points (±1.39, 0);
+the temporary Walk triangulation anchors are removed.
+
 Headline: the UAL Sprint native (**3.01 m/s**) is well below the
 Cinevva sprint native (4.83 m/s) and far below tac sprint (7.0 m/s),
 so tac sprint plays the clip at **2.32x**. At 2.32x the cycle is
