@@ -22,6 +22,7 @@ class_name MenuController
 extends Node
 
 signal play_started
+signal match_abandoned # the match was abandoned (pause QUIT / match-end HOME) — the lead quits the MatchController + Net from this.
 
 enum GameState { MENU, PLAYING, PAUSED } # PAUSED — the match is frozen (tree paused) and the pause panel is up.
 
@@ -52,6 +53,7 @@ const COL_OK := Color(0.22, 0.85, 0.54)
 # Player dict: {"name","is_host"}.
 var net: Node = null
 var local_player_name := "YOU"
+var match_controller_owns_match := false # set by the lead in main.gd: the MatchController owns the timer + match end, so the menu's own countdown stays off.
 
 var state: int = GameState.MENU
 var match_length_secs := GameConfig.MATCH_LENGTH_SECS # Pass 3: main can
@@ -77,7 +79,6 @@ var _pause_layer: CanvasLayer # Round-3 F2: the pause panel (RESUME / SETTINGS /
 var _best_label: Label # Rebuild 3: no longer built (one-button home screen) — kept so _refresh_best_label stays a safe no-op.
 var _status_label: Label # Rebuild 3: no longer built (no loading status to show) — kept so _set_status stays a safe no-op.
 var _last_hitch_log := -100.0 # Review F4: the HITCH warning is rate-limited to 1/s (it fired on every llvmpipe frame and buried real warnings).
-var _spawning_bots := false
 var _last_frame_ms := 0.0
 var _join_search_token := 0 # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
 
@@ -229,6 +230,7 @@ func _build_join() -> void:
 	_join_ui.refresh_requested.connect(_on_join_refresh_pressed)
 
 func _on_settings_pressed() -> void:
+	AudioManager.play_ui_click()
 	if settings_panel != null:
 		settings_panel.visible = true
 
@@ -237,6 +239,7 @@ func _on_settings_pressed() -> void:
 ## with just the local player and START MATCH runs a solo match, so
 ## the screen is demonstrable and the flow never dead-ends.
 func _on_host_pressed() -> void:
+	AudioManager.play_ui_click()
 	if state != GameState.MENU:
 		return
 	if _menu_layer != null:
@@ -251,6 +254,7 @@ func _on_host_pressed() -> void:
 ## via hosts_updated. Without Net, a 3 s simulated search ends in NO
 ## MATCHES FOUND (the honest state — there is no discovery yet).
 func _on_join_pressed() -> void:
+	AudioManager.play_ui_click()
 	if state != GameState.MENU:
 		return
 	if _menu_layer != null:
@@ -342,6 +346,7 @@ func _build_match_end() -> void:
 	match_end_ui.home_requested.connect(_on_results_menu_pressed)
 
 func _on_play_again_pressed() -> void:
+	AudioManager.play_ui_click()
 	if match_end_ui != null:
 		match_end_ui.hide_match_end()
 	if _results_layer != null:
@@ -349,6 +354,7 @@ func _on_play_again_pressed() -> void:
 	on_play_pressed()
 
 func _on_results_menu_pressed() -> void:
+	AudioManager.play_ui_click()
 	if match_end_ui != null:
 		match_end_ui.hide_match_end()
 	if _results_layer != null:
@@ -356,6 +362,7 @@ func _on_results_menu_pressed() -> void:
 	_refresh_best_label()
 	if _menu_layer != null:
 		_menu_layer.visible = true
+	match_abandoned.emit()
 
 func _refresh_best_label() -> void:
 	if _best_label == null:
@@ -372,6 +379,7 @@ func _set_status(s: String) -> void:
 # PLAY: a state flip ONLY. No spawning, no loading, no shader work.
 # Bots spawn one per frame AFTER the flip (spawner quota).
 func on_play_pressed() -> void:
+	AudioManager.play_ui_click()
 	if state != GameState.MENU:
 		return
 	state = GameState.PLAYING
@@ -405,7 +413,9 @@ func on_play_pressed() -> void:
 		_touch_ui.rebuild_hud()
 		_touch_ui.visible = true
 		_touch_ui.show_match_hint() # Round-3 F3: the opening cue (push the stick, sprint to the bots).
-	_spawning_bots = true
+	# Bot spawning is owned by the BotSpawner now (its target_count,
+	# set by the MatchController's bots_needed_changed) — the menu no
+	# longer drives it one per frame.
 	play_started.emit()
 
 # --- Pause (round-3 F2) ---
@@ -426,6 +436,7 @@ func pause_game() -> void:
 	get_tree().paused = true
 
 func resume_game() -> void:
+	AudioManager.play_ui_click()
 	if state != GameState.PAUSED:
 		return
 	if _pause_layer != null:
@@ -436,6 +447,7 @@ func resume_game() -> void:
 	state = GameState.PLAYING
 
 func quit_to_menu() -> void:
+	AudioManager.play_ui_click()
 	if state != GameState.PAUSED:
 		return
 	if _pause_layer != null:
@@ -449,7 +461,6 @@ func quit_to_menu() -> void:
 	get_tree().paused = false
 	state = GameState.MENU
 	match_time_left = match_length_secs
-	_spawning_bots = false
 	if _spawner != null:
 		_spawner.reset()
 	if _touch_ui != null:
@@ -457,6 +468,7 @@ func quit_to_menu() -> void:
 	_refresh_best_label()
 	if _menu_layer != null:
 		_menu_layer.visible = true
+	match_abandoned.emit()
 
 func _build_pause() -> void:
 	_pause_layer = CanvasLayer.new()
@@ -487,6 +499,7 @@ func _build_pause() -> void:
 	root.add_child(quit_btn)
 
 func _on_pause_settings_pressed() -> void:
+	AudioManager.play_ui_click()
 	if settings_panel != null:
 		settings_panel.visible = true
 
@@ -540,10 +553,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif state == GameState.PAUSED:
 			resume_game()
 
-func _end_match() -> void:
+func _end_match(p_rows: Array = [], p_winner: String = "") -> void:
 	state = GameState.MENU
 	match_time_left = match_length_secs
-	_spawning_bots = false
 	if _spawner != null:
 		_spawner.reset()
 	if _touch_ui != null:
@@ -559,11 +571,13 @@ func _end_match() -> void:
 		is_best = progress.record_match(kills)
 	if match_end_ui == null:
 		_build_match_end()
-	# Solo table: only the local player scores (bots do not kill each
-	# other). The Play stream replaces this row set with the real
-	# per-player table in PvP — see docs/ui-integration.md.
-	var rows: Array = [{"name": local_player_name, "kills": kills, "deaths": deaths}]
-	var winner := local_player_name if kills > 0 else "NOBODY"
+	# Solo table when the caller passes no rows (the timer path and the
+	# old tests); the MatchController passes the real standings instead.
+	var rows: Array = p_rows
+	var winner: String = p_winner
+	if rows.is_empty():
+		rows = [{"name": local_player_name, "kills": kills, "deaths": deaths}]
+		winner = local_player_name if kills > 0 else "NOBODY"
 	var local_stats := ""
 	if _touch_ui != null and _touch_ui.combat != null:
 		var c := _touch_ui.combat
@@ -571,10 +585,20 @@ func _end_match() -> void:
 	match_end_ui.show_match_end(winner, rows, is_best, local_stats)
 	_set_status("Match over — tap PLAY to restart.")
 
+## PvP match end (Play stream): the MatchController owns the rules and
+## hands us the real standings; the screen is the same one.
+func show_pvp_match_end(winner_name: String, rows: Array) -> void:
+	if state != GameState.PLAYING:
+		return
+	_end_match(rows, winner_name)
+
 func _process(_delta: float) -> void:
 	# Match timer: counts down while PLAYING, clamps at 0, never below.
 	# At 0 the match ends: back to the menu, bots reset, timer refilled.
-	if state == GameState.PLAYING:
+	# Skipped when the MatchController owns the match (the lead sets
+	# match_controller_owns_match): the controller drives the HUD timer
+	# and ends the match itself, so this countdown must not fire too.
+	if state == GameState.PLAYING and not match_controller_owns_match:
 		match_time_left = maxf(0.0, match_time_left - _delta)
 		var shown_second: int = int(ceil(match_time_left))
 		if shown_second != _last_timer_second:
@@ -600,14 +624,3 @@ func _process(_delta: float) -> void:
 		_last_hitch_log = now_s
 		push_warning("[TryHards] HITCH %.1f ms in state %d" % [frame_ms, state])
 	_last_frame_ms = frame_ms
-
-	# Staggered bot spawn: one per frame (Chimera quota).
-	if _spawning_bots and state == GameState.PLAYING:
-		if _spawner == null:
-			push_error("[TryHards] Arena scene never loaded — no bots.")
-			_set_status("Arena failed to load — no bots.")
-			_spawning_bots = false
-			return
-		if not _spawner.spawn_next():
-			_spawning_bots = false
-			_set_status("")

@@ -91,7 +91,8 @@ var _hitmarker: Label
 var _hitmarker_timer := 0.0
 var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MOVE..."), shown at match start and faded out after 4 s.
 var _match_hint_timer := 0.0
-var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed from combat here; the Play stream feeds real killer/victim names through kill_feed_add().
+var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed by the MatchController's kill_feed signal (via kill_feed_add) — the single feed source.
+var effects: EffectsManager = null # set by main.gd; kill-confirm banner on a confirmed kill.
 var _damage_flash: ColorRect
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
 var _hud_root: Control
@@ -336,7 +337,9 @@ func _build_hud() -> void:
 	# settings mid-match. Tapping it emits pause_pressed; main.gd
 	# connects that to the menu controller's pause_game().
 	_pause_button = _make_button("II", Vector2(470.0, -495.0), Vector2(90.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
-	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
+	_pause_button.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		pause_pressed.emit())
 
 func _make_circle_texture(color: Color) -> ImageTexture:
 	# Soft round sprite: 128 px, alpha falls off at the rim (same shape
@@ -406,11 +409,17 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 			btn.button_down.connect(func() -> void: _crouch_held = true)
 			btn.button_up.connect(func() -> void: _crouch_held = false)
 		"KNIFE":
-			btn.pressed.connect(func() -> void: combat.knife_slash() if combat != null else null)
+			btn.pressed.connect(func() -> void:
+				AudioManager.play_ui_click()
+				if combat != null: combat.knife_slash())
 		"RLD":
-			btn.pressed.connect(func() -> void: combat.start_reload() if combat != null else null)
+			btn.pressed.connect(func() -> void:
+				AudioManager.play_ui_click()
+				if combat != null: combat.start_reload())
 		"SWAP":
-			btn.pressed.connect(func() -> void: combat.swap_weapon() if combat != null else null)
+			btn.pressed.connect(func() -> void:
+				AudioManager.play_ui_click()
+				if combat != null: combat.swap_weapon())
 		"NADES":
 			btn.button_down.connect(func() -> void: _grenade_hold_start = Time.get_ticks_msec() / 1000.0)
 			btn.button_up.connect(_on_grenade_up)
@@ -489,11 +498,12 @@ func _on_health_changed(health: float) -> void:
 func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
 	if _hitmarker == null:
 		return
-	# UI stream: a confirmed kill goes on the feed. Dummy hits never
-	# emit killed=true (combat emits killed=false for them), so the
-	# feed never logs a practice target.
-	if killed:
-		kill_feed_add("YOU", "BOT", _headshot)
+	# The kill feed is fed by the MatchController now (kill_feed signal
+	# -> kill_feed_add, real killer/victim names) — this handler only
+	# owns the hitmarker. Dummy hits never emit killed=true, so the
+	# kill confirm never fires for a practice target.
+	if killed and effects != null:
+		effects.kill_confirm()
 	_hitmarker.add_theme_color_override("font_color",
 		Color(1.0, 0.2, 0.2, 0.95) if killed else Color(1, 1, 1, 0.95))
 	# Kill pop (Pass 3): the hitmarker pops 1.5x on a kill (pivoted at
@@ -510,9 +520,9 @@ func _on_score_changed(kills: int) -> void:
 	_refresh_score_label()
 
 func _on_died() -> void:
-	# UI stream: a death updates the score and goes on the feed.
+	# A death updates the score; the feed entry comes from the
+	# MatchController (kill_feed signal), which names the real killer.
 	_refresh_score_label()
-	kill_feed_add("BOT", "YOU")
 
 func _refresh_score_label() -> void:
 	if _score_label != null and combat != null:

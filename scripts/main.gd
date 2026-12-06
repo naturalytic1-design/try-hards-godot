@@ -25,6 +25,9 @@ var _viewmodel: Node
 var _menu: MenuController
 var _touch_ui: TouchUI
 var _spawner: BotSpawner
+var _match_controller: MatchController # Play stream: match rules (timer, score, respawn, win, kill feed, bot filler).
+var _effects: EffectsManager # Effects stream: world-space muzzle flash, hit sparks, death bursts, smoke.
+var _bot_footsteps_connected: Dictionary = {} # instance id -> true; bots spawn dynamically, each connects once.
 var _settings: TryHardsSettings
 var _settings_panel: SettingsPanel
 var _adaptive_t := 0.0 # adaptive quality: seconds since the last check
@@ -47,10 +50,9 @@ func _ready() -> void:
 	_build_environment()
 
 	# Arena first: built behind the menu so PLAY has nothing to load.
-	var arena := ArenaBuilder.new()
-	arena.name = "ArenaBuilder"
-	add_child(arena)
-	arena.build()
+	# ArenaPvP is the PvP map (Map stream): central fort, cover lanes,
+	# 8 spawns. The old ArenaBuilder courtyard is kept as fallback only.
+	ArenaPvP.build_arena(self)
 
 	# Player.
 	_movement = _build_player()
@@ -62,6 +64,24 @@ func _ready() -> void:
 	add_child(_tracer_pool)
 	_combat.tracer_pool = _tracer_pool
 
+	# World-space effects (Effects stream): muzzle flash, hit sparks,
+	# death bursts, smoke. The local muzzle flash stays in the viewmodel.
+	_effects = EffectsManager.new()
+	_effects.name = "EffectsManager"
+	add_child(_effects)
+	_effects.tracer_pool = _tracer_pool
+	_combat.effects = _effects
+
+	# Match rules (Play stream): timer, score, death/respawn, win,
+	# kill feed, bot filler. The single source of truth for kills.
+	_match_controller = MatchController.new()
+	_match_controller.name = "MatchController"
+	add_child(_match_controller)
+	_match_controller.spawn_points = ArenaPvP.get_spawn_points()
+	_match_controller.add_local_player("YOU")
+	_combat.match_controller = _match_controller
+	_combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
+
 	# Bots: one template PackedScene, spawned one per frame after PLAY.
 	_spawner = BotSpawner.new()
 	_spawner.name = "BotSpawner"
@@ -70,6 +90,8 @@ func _ready() -> void:
 	_spawner.target_player = _movement
 	_spawner.target_combat = _combat
 	_spawner.tracer_pool = _tracer_pool
+	_spawner.match_controller = _match_controller
+	_spawner.effects = _effects
 
 	# Touch HUD (hidden until PLAY) + menu (built in code, overlays all).
 	_touch_ui = TouchUI.new()
@@ -77,6 +99,7 @@ func _ready() -> void:
 	_touch_ui.visible = false
 	add_child(_touch_ui)
 	_touch_ui.wire_player(_movement, _combat, _viewmodel)
+	_touch_ui.effects = _effects # kill-confirm banner on a confirmed kill.
 
 	_menu = MenuController.new()
 	_menu.name = "MenuController"
@@ -99,6 +122,12 @@ func _ready() -> void:
 	# and the match-end screen.
 	_menu.progress = TryHardsProgress.load_progress()
 
+	# Integration wiring (after everything exists): the menu owns the
+	# match flow (PLAY / PLAY AGAIN / HOME / pause); the MatchController
+	# owns the rules; the combat reports kills/deaths into it.
+	_wire_match()
+	_wire_audio()
+
 	if "--quit-secs" in args:
 		var i := args.find("--quit-secs")
 		var secs := float(args[i + 1]) if i + 1 < args.size() else 10.0
@@ -113,6 +142,114 @@ func _ready() -> void:
 		_schedule_shot()
 
 	print("[TryHards] Main ready: arena built, player at %s, demo=%s" % [_movement.global_position, _demo])
+
+## Match wiring (integration): the menu owns the flow, the controller
+## owns the rules, the combat reports into it. The controller is the
+## single source of truth for kills — the HUD feed, the score and the
+## win condition all read from it, never from combat directly.
+func _wire_match() -> void:
+	_menu.play_started.connect(_on_play_started)
+	_menu.match_abandoned.connect(_on_match_abandoned)
+	_menu.match_controller_owns_match = true
+	_combat.kill_attributed.connect(_on_local_kill_attributed)
+	_combat.died.connect(_on_local_died)
+	_combat.respawned.connect(_on_local_respawned)
+	_match_controller.kill_feed.connect(_on_kill_feed)
+	_match_controller.time_changed.connect(_on_match_time_changed)
+	_match_controller.match_started.connect(_on_match_started)
+	_match_controller.match_ended.connect(_on_match_ended)
+	_match_controller.respawn_ready.connect(_on_respawn_ready)
+	_match_controller.bots_needed_changed.connect(_on_bots_needed_changed)
+
+func _on_play_started() -> void:
+	# The roster was cleared by quit_to_home; rebuild it for the new match.
+	if not _match_controller.has_player("local"):
+		_match_controller.add_local_player("YOU")
+	_match_controller.start_match(_menu.match_length_secs)
+
+func _on_match_abandoned() -> void:
+	_match_controller.quit_to_home()
+	_bot_footsteps_connected.clear()
+	AudioManager.stop_ambient()
+
+func _on_local_kill_attributed(victim_id: String, weapon_kind: int) -> void:
+	_match_controller.record_kill("local", victim_id, weapon_kind)
+
+func _on_local_died() -> void:
+	_match_controller.record_death("local", WeaponDefs.WeaponKind.AK)
+
+func _on_local_respawned() -> void:
+	# Spread-out respawn: the controller picks the point farthest from
+	# live enemies. The combat's own _respawn already teleported to a
+	# random PvP spawn — this overrides it with the spread-out pick,
+	# facing the arena centre.
+	if _movement == null:
+		return
+	var pos := _match_controller.pick_spawn_point(_live_enemy_positions())
+	_movement.global_position = pos
+	_movement.rotation = Vector3.ZERO
+	if _movement.view_rig != null:
+		_movement.view_rig.rotation.y = atan2(pos.x, pos.z)
+
+func _on_kill_feed(killer_name: String, victim_name: String, _weapon_name: String, _killer_is_bot: bool, _victim_is_bot: bool) -> void:
+	if _touch_ui != null:
+		_touch_ui.kill_feed_add(killer_name, victim_name, false)
+
+func _on_match_time_changed(secs_left: float) -> void:
+	if _touch_ui != null:
+		_touch_ui.set_timer(secs_left)
+
+func _on_match_started() -> void:
+	AudioManager.play_match_start()
+
+func _on_match_ended(_winner_id: String, winner_name: String, _reason: String) -> void:
+	AudioManager.play_match_end()
+	if _menu == null:
+		return
+	var rows: Array = []
+	for s in _match_controller.get_standings():
+		rows.append({"name": s["name"], "kills": s["kills"], "deaths": s["deaths"]})
+	_menu.show_pvp_match_end(winner_name, rows)
+
+func _on_respawn_ready(player_id: String, spawn_point: Vector3) -> void:
+	# Bots only — the local player is teleported by _on_local_respawned.
+	if player_id == "local":
+		return
+	var bot := _spawner.get_bot(player_id)
+	if bot != null:
+		bot.global_position = spawn_point
+
+func _on_bots_needed_changed(count: int) -> void:
+	_spawner.set_target_count(count)
+
+func _live_enemy_positions() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if _spawner != null:
+		for b in _spawner.spawned_bots:
+			if b != null and b.health > 0.0:
+				out.append(b.global_position)
+	return out
+
+## Audio wiring (Sound stream): hit sound on every confirmed hit,
+## footsteps (local 2D, bots 3D positional), ambience under the game.
+func _wire_audio() -> void:
+	_combat.hit_confirmed.connect(func(_dmg: float, _head: bool, killed: bool) -> void:
+		AudioManager.play_hit(killed))
+	_movement.stepped.connect(func() -> void: AudioManager.play_footstep_local())
+	AudioManager.start_ambient()
+
+func _connect_bot_footsteps() -> void:
+	# Bots spawn dynamically; connect each one's stepped signal once.
+	if _spawner == null:
+		return
+	for b in _spawner.spawned_bots:
+		if b == null:
+			continue
+		var id := b.get_instance_id()
+		if _bot_footsteps_connected.has(id):
+			continue
+		_bot_footsteps_connected[id] = true
+		b.stepped.connect(func(pos: Vector3) -> void: AudioManager.play_footstep(pos))
 
 ## Settings apply (Depth 2): MSAA + sun shadows + frame cap + the
 ## touch sensitivity + the viewmodel hip FOV. All runtime-safe (the
@@ -146,6 +283,7 @@ func _set_sun_shadows(enabled: bool) -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	_connect_bot_footsteps()
 	if "--tick" in OS.get_cmdline_user_args():
 		_tick_t += delta
 		if _tick_t >= 2.0:
@@ -522,5 +660,10 @@ func _build_bot_template() -> PackedScene:
 	if err != OK:
 		push_error("[TryHards] Main: could not pack bot template: %s" % err)
 		return null
-	bot.queue_free()
+	# The bot was never added to the tree, so queue_free() (which needs
+	# the tree's deletion queue) never frees it — it leaked one Bot +
+	# rig per Main instantiation and GUT reported it as orphans.
+	# free() is immediate and correct for an out-of-tree node; the
+	# packed scene already holds its own serialised copy.
+	bot.free()
 	return packed

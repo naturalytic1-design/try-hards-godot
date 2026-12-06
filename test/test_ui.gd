@@ -162,8 +162,12 @@ func test_hud_score_shows_kills_and_deaths() -> void:
 	assert_eq(ui._score_label.text, "KILLS 2  •  DEATHS 1", "the score shows kills and deaths")
 	c.died.emit()
 	assert_eq(ui._score_label.text, "KILLS 2  •  DEATHS 1", "a death refreshes the score too")
-	assert_eq(ui.kill_feed.entry_count(), 1, "the death lands on the kill feed")
-	assert_eq(ui.kill_feed.entry_texts()[0], "BOT  >  YOU", "the death reads BOT killed YOU")
+	# The feed is owned by the MatchController now (kill_feed signal) —
+	# a bare died signal refreshes the score but feeds nothing.
+	assert_eq(ui.kill_feed.entry_count(), 0, "a death alone does not feed — the MatchController owns the feed")
+	ui.kill_feed_add("BOT-1", "YOU")
+	assert_eq(ui.kill_feed.entry_count(), 1, "the controller-fed death lands on the kill feed")
+	assert_eq(ui.kill_feed.entry_texts()[0], "BOT-1  >  YOU", "the death reads BOT-1 killed YOU")
 
 func test_hud_kill_goes_on_feed_but_dummy_hit_does_not() -> void:
 	var m := PlayerMovement.new()
@@ -174,9 +178,13 @@ func test_hud_kill_goes_on_feed_but_dummy_hit_does_not() -> void:
 	ui.wire_player(m, c, null)
 	c.hit_confirmed.emit(0.0, false, false) # a dummy hit: hitmarker, no kill
 	assert_eq(ui.kill_feed.entry_count(), 0, "a non-kill hit never reaches the feed")
+	# A real kill shows the hitmarker only — the feed comes from the
+	# MatchController (kill_feed signal), which names the real victim.
 	c.hit_confirmed.emit(34.0, false, true) # a real kill
-	assert_eq(ui.kill_feed.entry_count(), 1, "a confirmed kill reaches the feed")
-	assert_eq(ui.kill_feed.entry_texts()[0], "YOU  >  BOT", "the kill reads YOU killed BOT")
+	assert_eq(ui.kill_feed.entry_count(), 0, "a confirmed kill does not feed directly — the MatchController owns the feed")
+	ui.kill_feed_add("YOU", "BOT-1")
+	assert_eq(ui.kill_feed.entry_count(), 1, "a controller-fed kill reaches the feed")
+	assert_eq(ui.kill_feed.entry_texts()[0], "YOU  >  BOT-1", "the kill reads YOU killed BOT-1")
 
 # --- Match end: winner name + per-player kills/deaths, sorted ---
 func test_match_end_shows_winner_and_table() -> void:

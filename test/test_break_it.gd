@@ -170,7 +170,11 @@ func test_play_spam_starts_one_match() -> void:
 		menu.on_play_pressed()
 	assert_eq(menu.state, MenuController.GameState.PLAYING, "PLAY starts the match")
 	assert_eq(menu.match_time_left, GameConfig.MATCH_LENGTH_SECS, "the timer is the full match length, not reset five times over")
-	assert_true(menu._spawning_bots, "bots are spawning once")
+	# The menu no longer drives spawning directly (the MatchController
+	# sets the spawner target via bots_needed_changed) — PLAY spam must
+	# not touch the spawner at all. The real "four bots, once" proof is
+	# test_integration_main.gd::test_play_starts_match_and_fills_four_bots.
+	assert_eq(menu._spawner.target_count, 0, "the menu does not drive the spawner")
 
 # --- Rapid taps: PLAY AGAIN spammed restarts exactly one match ---
 func test_play_again_spam_restarts_one_match() -> void:
