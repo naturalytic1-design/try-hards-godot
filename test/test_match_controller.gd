@@ -390,3 +390,27 @@ func test_snapshot_remap_winner_name_both_directions() -> void:
 	assert_eq(String(remapped2["winner_name"]), "YOU", "client win shows YOU WIN")
 	host.free()
 	host2.free()
+
+func test_snapshot_remap_winner_name_unknown_winner_cleared() -> void:
+	# Hardening (BUILD 10): if winner_id matches no player in the
+	# remapped array, the host's verbatim winner_name must NOT be
+	# copied — a losing client would otherwise see "YOU WIN".
+	var host := MatchController.new()
+	host.add_local_player("YOU")
+	host.add_player("2", "FRIEND", false)
+	host.start_match()
+	host.record_kill("local", "bot-1", AK) # host has 1 kill
+	host.time_left = 0.5
+	_step(host, 1.0) # host wins on the timer
+	assert_eq(host.state, MatchController.MatchState.ENDED, "host ended on the timer")
+	var snap := host.get_snapshot()
+	assert_eq(String(snap["winner_name"]), "YOU", "host snapshot names the host YOU")
+	# Simulate a stale/unknown winner id: no player in the snapshot
+	# carries it (e.g. the winner left before the snapshot arrived).
+	snap["winner_id"] = "99"
+	var remapped := MatchController.remap_snapshot_for_client(snap, 2, "YOU")
+	assert_eq(String(remapped["winner_id"]), "99", "unknown winner id passes through untouched")
+	assert_eq(String(remapped["winner_name"]), "", "unknown winner clears the name — never a stale YOU WIN")
+	# The remap must not mutate the host's snapshot.
+	assert_eq(String(snap["winner_name"]), "YOU", "remap leaves the host snapshot untouched")
+	host.free()

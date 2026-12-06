@@ -272,11 +272,15 @@ static func remap_snapshot_for_client(snapshot: Dictionary, local_peer_id: int, 
 	# "HOST", client wins -> "YOU"). Without this the host's "YOU"
 	# would be copied verbatim and a losing client shown "YOU WIN".
 	if String(out.get("winner_id", "")) != "":
+		var winner_found := false
 		for p in players:
 			var pd2: Dictionary = p
 			if String(pd2.get("id", "")) == String(out.get("winner_id", "")):
 				out["winner_name"] = String(pd2.get("name", ""))
+				winner_found = true
 				break
+		if not winner_found:
+			out["winner_name"] = ""
 	return out
 
 func is_bot(p_id: String) -> bool:
