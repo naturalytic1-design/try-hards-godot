@@ -28,12 +28,37 @@ const FOV_KICK_SLIDE_DEG := 10.0
 const FOV_KICK_RATE := 8.0
 
 # --- Tac-sprint stamina: ONE shared pool for tac sprint + slide ---
-const TAC_STAMINA_SECS := 4.0
-const TAC_STAMINA_REGEN_SECS := 3.0
+# BUILD 11 (Stream A): 3 s max tac sprint, matching the COD Movement in
+# Godot 4 reference (MovementData.tac_sprint_duration = 3). Was 4.0.
+# Slide still costs 0.25 of the pool (now 0.75 s of tac time).
+const TAC_STAMINA_SECS := 3.0
+const TAC_STAMINA_REGEN_SECS := 3.0 # full refill in 3 s (COD drains and refills symmetrically)
 const SLIDE_STAMINA_COST := 0.25
 const TAC_STAMINA_LOCKOUT_RELEASE := 0.5
 const TAC_SPRINT_RECOVERY_SECS := 0.3
 const TOUCH_AIM_GAIN := 2.0
+
+# --- Quake-style accel / friction (BUILD 11, Stream A) ---
+# Port of the COD Movement in Godot 4 MovementData values (MIT, see
+# SOURCES.md): ground friction is a speed-dependent drop, acceleration
+# is an addspeed-clamped push along the wish direction, air accel is a
+# fraction of ground accel. Speeds are NOT changed by these — the
+# addspeed clamp caps every state at its target speed (walk 4.8 /
+# sprint 5.5 / tac 7.0).
+const MOVE_ACCEL := 10.0 # base_accel: accel rate = MOVE_ACCEL * target_speed
+const MOVE_FRICTION := 3.5 # base_friction: ground drop = speed * MOVE_FRICTION
+const MOVE_DEACCEL := 3.0 # base_deaccel: friction floor at low speed
+const MOVE_AIR_ACCEL_MULT := 0.3 # base_air_accel: air accel is 30% of ground
+const MOVE_SPRINT_ACCEL_MULT := 0.7 # sprint_accel_mult: sprint ramps slower
+const MOVE_TAC_ACCEL_MULT := 0.5 # tac_sprint_accel_mult: tac ramps slowest
+
+# --- Camera roll / tilt (BUILD 11, Stream A) ---
+# Slide roll is pre-existing (8 deg); sprint/tac tilt is the COD
+# reference's camera tilt during sprinting, kept subtle and bounded.
+const CAMERA_ROLL_SLIDE_DEG := 8.0
+const CAMERA_TILT_SPRINT_DEG := 2.0
+const CAMERA_TILT_TAC_DEG := 3.5
+const CAMERA_ROLL_RATE := 30.0 # deg/s toward the target roll
 
 # --- Bunny hop / air ---
 const BHOP_ENABLED := true
