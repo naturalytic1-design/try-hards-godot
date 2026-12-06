@@ -55,8 +55,13 @@ func test_blendspace_has_fast_points_to_tac_sprint() -> void:
 		if absf(p.x) < 0.01:
 			forward_y.append(p.y)
 	forward_y.sort()
-	assert_true(forward_y.has(4.83), "the top forward point is extra/sprint at its measured 4.83 m/s")
-	assert_true(forward_y.has(3.86), "RunFast sits at its measured 3.86 m/s")
+	# BlendSpace2D stores positions as float32, so match with tolerance.
+	for expected in [4.83, 3.86]:
+		var found := false
+		for actual in forward_y:
+			if absf(float(actual) - expected) < 0.01:
+				found = true
+		assert_true(found, "a forward point sits at %.2f (measured native)" % expected)
 
 # --- Blend position follows the real (replicated) speed ---
 func test_blend_position_follows_real_speed() -> void:
@@ -164,9 +169,12 @@ func test_drive_bot_uses_remote_path() -> void:
 	bot.add_child(bshape)
 	add_child_autofree(bot)
 	bot.character_anim = anim
-	# Run bot: blend follows its speed, step rate near 1.
+	# Run bot: blend follows its speed, step rate near 1. The blend is
+	# DAMPED (BlendEngine, 12 m/s per second), so drive until it settles.
 	bot.init_bot(BotController.BotPattern.RUN, Vector3(0.0, 0.9, 2.0), 180.0)
-	anim.drive_bot(bot)
+	for i in range(40):
+		anim.drive_bot(bot)
+		await get_tree().physics_frame
 	assert_almost_eq(anim.current_blend(), 5.5, 0.01, "the run bot blends to 5.5")
 	assert_almost_eq(anim.current_step_rate(), 1.14, 0.06, "the run bot steps at ~1.14x")
 	# Crouch bot: the crouch branch engages (one call starts the lerp).
