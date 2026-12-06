@@ -1,0 +1,202 @@
+## LoadoutUI — the gunsmith / loadout screen (gap #4).
+##
+## Standalone screen built in code like the other UI screens
+## (settings_panel.gd pattern): viewport-scaled from the live size,
+## rebuilt on size_changed, industrial-terminal look via TryHardsUiKit.
+## Pick primary / secondary (AK / MP5 / Glock), cycle one attachment
+## per slot (barrel / optic / stock / grip / ammo) on the primary, and
+## toggle up to 2 perks. A live stats readout shows the primary's
+## effective tuning (damage bands, ADS time, recoil, spread, range,
+## mag) so the player sees what each attachment does.
+##
+## API for the menu (Integration Lead plugs it in after the prototype):
+##   setup(loadout) -> show_loadout() / hide_loadout()
+##   signal loadout_changed(loadout) — every selection change
+##   signal closed — hide_loadout() after the screen was visible
+## The screen never saves: the menu owns persistence (LoadoutStore)
+## and saves on loadout_changed / closed. It runs standalone headless
+## for tests (no network, no combat needed).
+class_name LoadoutUI
+extends CanvasLayer
+
+signal loadout_changed(loadout: Loadout)
+signal closed
+
+const COL_BG := Color(0.05, 0.07, 0.09, 1.0)
+const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
+
+const WEAPON_NAMES := {
+	WeaponDefs.WeaponKind.AK: "AK",
+	WeaponDefs.WeaponKind.MP5: "MP5",
+	WeaponDefs.WeaponKind.GLOCK: "GLOCK",
+}
+const GUN_KINDS: Array[int] = [
+	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5, WeaponDefs.WeaponKind.GLOCK,
+]
+
+var loadout: Loadout
+
+var _root: Control
+var _primary_buttons: Dictionary = {} # kind -> Button
+var _secondary_buttons: Dictionary = {} # kind -> Button
+var _slot_buttons: Dictionary = {} # slot -> Button
+var _perk_buttons: Dictionary = {} # perk id -> Button
+var _stats_label: Label
+
+func setup(p_loadout: Loadout) -> void:
+	loadout = p_loadout
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 30
+	visible = false
+	_build()
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+
+func show_loadout() -> void:
+	_refresh_all()
+	visible = true
+
+func hide_loadout() -> void:
+	if not visible:
+		return
+	visible = false
+	closed.emit()
+
+func current_loadout() -> Loadout:
+	return loadout
+
+func _on_viewport_size_changed() -> void:
+	if visible:
+		_build()
+
+func _build() -> void:
+	if _root != null:
+		_root.queue_free()
+		_root = null
+		_primary_buttons.clear()
+		_secondary_buttons.clear()
+		_slot_buttons.clear()
+		_perk_buttons.clear()
+	var vp := get_viewport()
+	var scale := TryHardsUiKit.scale_factor(vp)
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
+	var bg := ColorRect.new()
+	bg.color = COL_BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(bg)
+
+	TryHardsUiKit.centred_label(_root, vp, scale, "LOADOUT", Vector2(0, -470), Vector2(600, 56), 56)
+
+	TryHardsUiKit.centred_label(_root, vp, scale, "PRIMARY", Vector2(0, -405), Vector2(600, 40), 32)
+	for i in GUN_KINDS.size():
+		var kind: int = GUN_KINDS[i]
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-320 + i * 320, -355), Vector2(280, 80), 36, false)
+		b.name = "Primary_%s" % WEAPON_NAMES[kind]
+		b.pressed.connect(_on_primary_pressed.bind(kind))
+		_primary_buttons[kind] = b
+
+	TryHardsUiKit.centred_label(_root, vp, scale, "SECONDARY", Vector2(0, -270), Vector2(600, 40), 32)
+	for i in GUN_KINDS.size():
+		var kind2: int = GUN_KINDS[i]
+		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-320 + i * 320, -220), Vector2(280, 80), 36, false)
+		b2.name = "Secondary_%s" % WEAPON_NAMES[kind2]
+		b2.pressed.connect(_on_secondary_pressed.bind(kind2))
+		_secondary_buttons[kind2] = b2
+
+	TryHardsUiKit.centred_label(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(0, -135), Vector2(900, 40), 32)
+	for i in AttachmentDefs.SLOTS.size():
+		var slot: String = AttachmentDefs.SLOTS[i]
+		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(-480 + i * 240, -85), Vector2(220, 80), 26, false)
+		sb.name = "Slot_%s" % slot
+		sb.pressed.connect(_on_slot_pressed.bind(slot))
+		_slot_buttons[slot] = sb
+
+	TryHardsUiKit.centred_label(_root, vp, scale, "PERKS — PICK UP TO 2", Vector2(0, 5), Vector2(900, 40), 32)
+	var perk_ids := PerkDefs.all_ids()
+	for i in perk_ids.size():
+		var pid: String = perk_ids[i]
+		var perk: Dictionary = PerkDefs.by_id(pid)
+		var row: int = i / 3
+		var col: int = i % 3
+		var pb := TryHardsUiKit.centred_button(_root, vp, scale, String(perk["name"]), Vector2(-320 + col * 320, 55 + row * 80), Vector2(280, 64), 26, false)
+		pb.name = "Perk_%s" % pid
+		pb.pressed.connect(_on_perk_pressed.bind(pid))
+		_perk_buttons[pid] = pb
+
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, 235), Vector2(1200, 96), 28)
+	_stats_label.name = "StatsLabel"
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 380), Vector2(300, 80), 44)
+	close.name = "CloseButton"
+	close.pressed.connect(hide_loadout)
+
+	_refresh_all()
+
+func _refresh_all() -> void:
+	if _root == null:
+		return
+	for kind in _primary_buttons:
+		_set_selected(_primary_buttons[kind], loadout.primary_kind == kind)
+	for kind in _secondary_buttons:
+		_set_selected(_secondary_buttons[kind], loadout.secondary_kind == kind)
+	for slot in _slot_buttons:
+		var att: Dictionary = AttachmentDefs.by_id(slot, loadout.attachment_for(loadout.primary_kind, slot))
+		(_slot_buttons[slot] as Button).text = "%s: %s" % [slot.to_upper(), String(att["name"])]
+		_set_selected(_slot_buttons[slot], String(att["id"]) != "none")
+	for pid in _perk_buttons:
+		_set_selected(_perk_buttons[pid], loadout.perks.has(pid))
+	_refresh_stats()
+
+func _refresh_stats() -> void:
+	if _stats_label == null:
+		return
+	var t := loadout.effective_primary_tuning()
+	_stats_label.text = "%s  •  DMG %.0f / %.0f / %.0f  •  HEAD x%.1f  •  ADS %.2fs  •  MAG %d\nRECOIL %.3f / %.3f  •  HIP %.2f°  •  ADS %.2f°  •  RANGE %.0fm / %.0fm  •  RELOAD %.1fs  •  %d RPM" % [
+		t.weapon_name, t.damage_close, t.damage_mid, t.damage_far,
+		t.head_mult, t.ads_time_secs, t.mag_size,
+		t.recoil_vertical, t.recoil_horizontal,
+		t.hip_spread_deg, t.ads_spread_deg,
+		t.range_close_m, t.range_far_m, t.reload_secs, int(t.rpm()),
+	]
+
+func _set_selected(b: Button, selected: bool) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(1.0, 0.30, 0.0, 0.95) if selected else Color(0.15, 0.18, 0.22, 0.9)
+	normal.set_corner_radius_all(10)
+	b.add_theme_stylebox_override("normal", normal)
+
+func _on_primary_pressed(kind: int) -> void:
+	if loadout.set_primary(kind):
+		_refresh_all()
+		loadout_changed.emit(loadout)
+
+func _on_secondary_pressed(kind: int) -> void:
+	if loadout.set_secondary(kind):
+		_refresh_all()
+		loadout_changed.emit(loadout)
+
+## Cycle one slot on the primary weapon: NONE -> first attachment ->
+## ... -> last -> NONE. Emits loadout_changed.
+func _on_slot_pressed(slot: String) -> void:
+	var options := AttachmentDefs.for_slot(slot)
+	if options.is_empty():
+		return
+	var current := loadout.attachment_for(loadout.primary_kind, slot)
+	var idx := 0
+	for i in options.size():
+		if String((options[i] as Dictionary)["id"]) == current:
+			idx = i
+			break
+	var next_att: Dictionary = options[(idx + 1) % options.size()]
+	loadout.set_attachment(loadout.primary_kind, slot, String(next_att["id"]))
+	_refresh_all()
+	loadout_changed.emit(loadout)
+
+func _on_perk_pressed(perk_id: String) -> void:
+	if loadout.toggle_perk(perk_id):
+		_refresh_all()
+		loadout_changed.emit(loadout)

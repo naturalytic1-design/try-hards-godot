@@ -139,6 +139,46 @@ Manager: `scripts/audio_manager.gd` (`TryHardsAudioManager`, autoload
 name `AudioManager`). Per-file notes + integration call sites:
 `audio/README.md`. Tests: `test/test_audio.gd`.
 
+## Gunsmith / loadouts (gap #4, 2026-12-05)
+
+Clean-room rule, same as the rest of the repo: no CODM / Blood Strike
+code or art. The CODM playbook (`~/workspace/custom-skills/codm-mobile-fps-playbook/SKILL.md`
+§5 and §12, and `~/workspace/research_notes/codm-how-it-is-built-20261129-0834/report.md`)
+is the MODEL for the SHAPE of the system only — data-driven per-weapon
+tuning (damage bands, range bands, head/limb multipliers, fire rate,
+ADS time, sprint-to-fire, hip/ADS spread, recoil, bullet velocity)
+and attachments that trade spread / recoil / range / ADS time in
+percent terms. **No CODM number was copied**: CODM's exact attachment
+values, damage tables and perk values were never a source here.
+
+- **Stock weapon numbers** (`scripts/weapon_tuning.gd`,
+  `resources/tuning/*.tres`): from our own `scripts/weapon_defs.gd`
+  (the Unity port) and `resources/weapons/*.tres` — same values the
+  game already ships. Damage bands are `WeaponDefs.damage_at()` at
+  0 m / 25 m / 45 m, computed, not copied from anywhere.
+- **ADS time, sprint-to-fire, bullet velocity, limb multiplier**:
+  our own tuning choices for this game (rifle slow/steady, SMG fast,
+  pistol fastest to aim), recorded in `WeaponTuning._EXTRA`.
+  Bullet velocities (650 / 420 / 360 m/s) are gameplay tuning, NOT
+  real-world firearm data and NOT CODM's published 900–950 m/s
+  examples.
+- **Attachment numbers** (`scripts/attachment_defs.gd`): our own
+  tuning, chosen per slot (e.g. long barrel −10% vertical recoil,
+  −15% horizontal, +10% range, +10% ADS time). Composition rule:
+  modifiers multiply (two −10% recoil attachments give 0.81×, never
+  0.80×) and the total per-stat multiplier is clamped to the CAPS
+  table in the same file.
+- **Perk numbers** (`scripts/perk_defs.gd`): our own tuning
+  (e.g. Toughness 40% less flinch, Sleight of Hand 15% faster
+  reload). Same compose rule as attachments; non-stat effects
+  (flinch, ammo on kill) are carried as data flags for the plug-in
+  step.
+- **Loadout + persistence** (`scripts/loadout.gd`,
+  `scripts/loadout_store.gd`): own code, same ConfigFile-in-`user://`
+  pattern as `scripts/settings.gd`. No external source.
+- **Loadout screen** (`scripts/loadout_ui.gd`): own code, built in
+  code with `TryHardsUiKit` like the settings panel. No external art.
+
 ## Art stream — sourced models (2026-12-05)
 
 All models CC0, downloaded as single GLBs (no account), imported clean
