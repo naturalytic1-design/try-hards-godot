@@ -245,7 +245,12 @@ func _physics_process(delta: float) -> void:
 			horizontal = _apply_ground_friction(horizontal, delta)
 		var accel_mult: float = GameConfig.MOVE_AIR_ACCEL_MULT if not is_on_floor() \
 			else GameConfig.MOVE_TAC_ACCEL_MULT if is_tac_sprinting \
-			else GameConfig.MOVE_SPRINT_ACCEL_MULT if wish_mag > 0.9 else 1.0
+			else GameConfig.MOVE_SPRINT_ACCEL_MULT if (current_pose == Pose.STAND and wish_mag > 0.9) else 1.0
+		# NOTE: the sprint mult keys off actually sprinting (standing
+		# + full stick), not raw stick deflection — a crouch-walk at
+		# full stick is not a sprint and must ramp at the full rate
+		# (caught by the BUILD 11 crouch-walk cap test: with the mult
+		# on deflection alone it took 20+ frames to reach 2.5).
 		horizontal = _accelerate(horizontal, wish_dir, target_speed, accel_mult, delta)
 		# Air strafing: in air, clamp to bhop max speed (Source-style, little air accel)
 		if not is_on_floor():

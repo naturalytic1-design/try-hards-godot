@@ -100,8 +100,12 @@ func test_tac_stamina_drains_over_3_seconds() -> void:
 	assert_true(m.is_tac_sprinting, "tac sprinting after 1 s")
 	assert_almost_eq(m.stamina, 2.0 / 3.0, 0.05, "1 s of tac sprint costs a third of the pool (stamina %.3f)" % m.stamina)
 	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "…at tac speed 7.0 while the pool lasts")
-	_step_movement(m, 125)
-	assert_almost_eq(m.stamina, 0.0, 0.01, "3 s of tac sprint empties the pool")
+	# 182 frames, not 180: float accumulation leaves the pool a
+	# hair above 0.0 at exactly 180 frames, so the drain finishes
+	# on frame 181 — and the pool starts refilling the moment tac
+	# stops, so one frame of regen (~0.006) is already back.
+	_step_movement(m, 122)
+	assert_almost_eq(m.stamina, 0.0, 0.02, "3 s of tac sprint empties the pool")
 	assert_false(m.is_tac_sprinting, "tac sprint stops at 0 stamina")
 	assert_true(m._stamina_locked_out, "…and locks tac out until the pool refills past half")
 
@@ -111,8 +115,8 @@ func test_tac_stamina_forced_drop_to_sprint_at_zero() -> void:
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_start_tac_sprint(m)
-	_step_movement(m, 185)
-	assert_almost_eq(m.stamina, 0.0, 0.01, "setup: pool empty")
+	_step_movement(m, 182) # see the drain test: 182, not 180 (float edge + instant regen)
+	assert_almost_eq(m.stamina, 0.0, 0.02, "setup: pool empty")
 	_step_movement(m, 30)
 	assert_false(m.is_tac_sprinting, "still not tac sprinting with sprint held at 0 stamina")
 	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "…but still sprinting at 5.5, not walking or stopped")
@@ -259,7 +263,9 @@ func test_speed_caps_crouch_and_prone() -> void:
 	m.move_input = Vector2(0.0, 1.0)
 	_step_movement(m, 10)
 	assert_eq(m.current_pose, PlayerMovement.Pose.CROUCH, "setup: crouched")
-	_step_movement(m, 60)
+	# Assert at 10 frames, not 70: holding Crouch 0.25 s while
+	# crouched drops to prone (by design), so a longer hold would
+	# measure the prone crawl (2.0), not the crouch-walk (2.5).
 	assert_almost_eq(m.speed, GameConfig.CROUCH_WALK_SPEED, 0.3, "crouch-walk is 2.5 m/s")
 	var p := _make_movement()
 	p.global_position = Vector3(10.0, 0.0, 10.0)
