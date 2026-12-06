@@ -371,7 +371,8 @@ func test_match_initial_state_in_range() -> void:
 
 # --- Rebuild 3 (phone test): the home screen has exactly ONE button ---
 # --- UI stream: the home screen has PLAY + HOST MATCH + JOIN MATCH + SETTINGS ---
-func test_home_screen_has_four_buttons() -> void:
+# --- Gunsmith stream (BUILD 10): LOADOUT joins them, so five buttons ---
+func test_home_screen_has_five_buttons() -> void:
 	var spawner := BotSpawner.new()
 	add_child_autofree(spawner)
 	var touch := TouchUI.new()
@@ -381,11 +382,12 @@ func test_home_screen_has_four_buttons() -> void:
 	add_child_autofree(menu)
 	assert_eq(menu.state, MenuController.GameState.MENU, "the home screen opens straight onto the menu, no loading")
 	var buttons: Array[Node] = menu._menu_layer.find_children("*", "Button", true, false)
-	assert_eq(buttons.size(), 4, "the home screen has PLAY, HOST MATCH, JOIN MATCH and SETTINGS")
+	assert_eq(buttons.size(), 5, "the home screen has PLAY, LOADOUT, HOST MATCH, JOIN MATCH and SETTINGS")
 	var texts: Array[String] = []
 	for b in buttons:
 		texts.append((b as Button).text)
 	assert_true(texts.has("PLAY"), "PLAY is on the home screen")
+	assert_true(texts.has("LOADOUT"), "LOADOUT is on the home screen")
 	assert_true(texts.has("HOST MATCH"), "HOST MATCH is on the home screen")
 	assert_true(texts.has("JOIN MATCH"), "JOIN MATCH is on the home screen")
 	assert_true(texts.has("SETTINGS"), "SETTINGS is on the home screen")

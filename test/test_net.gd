@@ -283,7 +283,10 @@ func test_remote_sync_is_hittable() -> void:
 	var s := _make_sync(7, false)
 	assert_eq(s.collision_layer, 2, "remote sync is on layer 2 like the bots")
 	assert_not_null(s.get_node_or_null("CollisionShape3D"), "remote sync has a capsule collider")
-	assert_not_null(s.get_node_or_null("BodyMesh"), "remote sync has a placeholder body")
+	assert_not_null(s.character_anim, "remote sync has a CharacterAnimation driver for the real rig")
+	assert_not_null(s.get_node_or_null("CharacterAnimation"), "remote sync has a CharacterAnimation node")
+	var meshes: Array = s.find_children("*", "MeshInstance3D", true, false)
+	assert_true(meshes.size() > 0, "remote sync shows the real rig meshes, not a capsule placeholder")
 	assert_not_null(s.get_node_or_null("NameLabel"), "remote sync shows a name label")
 
 func test_client_damage_request_does_not_apply_locally() -> void:
