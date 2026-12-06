@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://b11ualdrivepr"]
+
+[ext_resource type="Script" path="res://out/b11_ual_drive_probe.gd" id="1"]
+
+[node name="UALDriveProbe" type="Node"]
+script = ExtResource("1")

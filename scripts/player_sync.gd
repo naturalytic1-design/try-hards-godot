@@ -67,9 +67,11 @@ const INTERP_RATE := 12.0 # /s; snap instead when further than this
 const SNAP_DISTANCE := 6.0
 
 ## Rig assets — the same paths main.gd uses for the player and the bots.
-const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/extra_library.tres"
-const WEAPON_LIBRARY_PATH := "res://assets/characters/weapon_library.tres"
+## UAL (BUILD 11): no weapon library (Cinevva-skeleton clips cannot play
+## on the UAL rig; rifle ADS/reload is a Stage 2 retarget).
+const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const WEAPON_LIBRARY_PATH := ""
 
 ## Shared rig assets, loaded ONCE and reused by every remote player:
 ## main already loads RIG_PATH at startup (player + bot template), so by
@@ -173,10 +175,10 @@ func _build_body() -> void:
 	_shape.position = Vector3(0.0, 0.9, 0.0)
 	add_child(_shape)
 
-## The real Cinevva character rig (72 joints) + floating name label.
+## The real UAL character rig (65 joints) + floating name label.
 ## Mirrors the bot template in main.gd exactly: CharacterAnimation
-## setup with the shared rig scene + extra/weapon libraries, rig
-## rotated PI (Mixamo/Cinevva rigs face +Z, the body faces -Z), meshes
+## setup with the shared rig scene + extra library (no weapon library
+## on UAL), rig rotated PI (UAL rigs face +Z, the body faces -Z), meshes
 ## VISIBLE (unlike the local first-person player, whose meshes are
 ## hidden). There is deliberately NO fallback visual here: if the rig
 ## fails to load, the error above is loud and the puppet has no body —

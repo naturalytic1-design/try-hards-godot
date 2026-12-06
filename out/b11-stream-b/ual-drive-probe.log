@@ -1,0 +1,77 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:312)
+         [1] _ready (res://out/b11_ual_drive_probe.gd:58)
+ERROR: Can't add animation library twice with name: extra
+   at: add_animation_library (scene/animation/animation_mixer.cpp:304)
+   GDScript backtrace (most recent call first):
+       [0] setup (res://scripts/character_animation.gd:316)
+       [1] _ready (res://out/b11_ual_drive_probe.gd:58)
+WARNING: [TryHards] CharacterAnimation: missing locomotion clip: extra/strafe_left
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:606)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_drive_probe.gd:58)
+WARNING: [TryHards] CharacterAnimation: missing locomotion clip: extra/strafe_right
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:606)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_drive_probe.gd:58)
+WARNING: [TryHards] CharacterAnimation: no fire clip on the rig — Fire OneShot skipped (viewmodel carries fire feedback)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:683)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_drive_probe.gd:58)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:699)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_drive_probe.gd:58)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:845)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_drive_probe.gd:58)
+[UAL-DRIVE] rig_profile=1 tree_state=Start
+[UAL-DRIVE] tac7.0 warm-up done: blend=(0.0, 7.0) rate=1.45
+[UAL-DRIVE] tac7.0 win0 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 7.0)
+[UAL-DRIVE] tac7.0 win1 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 7.0)
+[UAL-DRIVE] tac7.0 win2 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 7.0)
+[UAL-DRIVE] tac7.0 win3 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 7.0)
+[UAL-DRIVE] tac7.0 win4 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 7.0)
+[UAL-DRIVE] tac7.0 win5 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 7.0)
+[UAL-DRIVE] tac7.0 0.3s-apart delta 1: 0.0 deg
+[UAL-DRIVE] tac7.0 0.3s-apart delta 2: 0.0 deg
+[UAL-DRIVE] tac7.0 0.3s-apart delta 3: 0.0 deg
+[UAL-DRIVE] tac7.0 0.3s-apart delta 4: 0.0 deg
+[UAL-DRIVE] sprint5.5 warm-up done: blend=(0.0, 5.5) rate=1.14
+[UAL-DRIVE] sprint5.5 win0 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 5.5)
+[UAL-DRIVE] sprint5.5 win1 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 5.5)
+[UAL-DRIVE] sprint5.5 win2 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 5.5)
+[UAL-DRIVE] sprint5.5 win3 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 5.5)
+[UAL-DRIVE] sprint5.5 win4 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 5.5)
+[UAL-DRIVE] sprint5.5 win5 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 5.5)
+[UAL-DRIVE] sprint5.5 0.3s-apart delta 1: 0.0 deg
+[UAL-DRIVE] sprint5.5 0.3s-apart delta 2: 0.0 deg
+[UAL-DRIVE] sprint5.5 0.3s-apart delta 3: 0.0 deg
+[UAL-DRIVE] sprint5.5 0.3s-apart delta 4: 0.0 deg
+[UAL-DRIVE] walk1.2 warm-up done: blend=(0.0, 1.2) rate=1.00
+[UAL-DRIVE] walk1.2 win0 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 1.2)
+[UAL-DRIVE] walk1.2 win1 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 1.2)
+[UAL-DRIVE] walk1.2 win2 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 1.2)
+[UAL-DRIVE] walk1.2 win3 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 1.2)
+[UAL-DRIVE] walk1.2 win4 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 1.2)
+[UAL-DRIVE] walk1.2 win5 (0.3s): thighL range=0.0 deg thighR range=0.0 deg blend=(0.0, 1.2)
+[UAL-DRIVE] walk1.2 0.3s-apart delta 1: 0.0 deg
+[UAL-DRIVE] walk1.2 0.3s-apart delta 2: 0.0 deg
+[UAL-DRIVE] walk1.2 0.3s-apart delta 3: 0.0 deg
+[UAL-DRIVE] walk1.2 0.3s-apart delta 4: 0.0 deg
+[UAL-DRIVE] DONE

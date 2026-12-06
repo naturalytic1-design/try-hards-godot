@@ -1,0 +1,10 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[UAL-TRACK] player root_node=..
+[UAL-TRACK] Sprint           thigh range over 0.6s: 104.9 deg (first=23.9 last=31.8)
+[UAL-TRACK] Sprint           track0 path: Armature/Skeleton3D:pelvis type=1
+[UAL-TRACK] extra/Sprint     thigh range over 0.6s: 104.9 deg (first=23.9 last=31.8)
+[UAL-TRACK] extra/Sprint     track0 path: Armature/Skeleton3D:pelvis type=1
+[UAL-TRACK] extra/Walk       thigh range over 0.6s: 33.6 deg (first=26.3 last=-3.2)
+[UAL-TRACK] extra/Walk       track0 path: Armature/Skeleton3D:pelvis type=1
+[UAL-TRACK] DONE

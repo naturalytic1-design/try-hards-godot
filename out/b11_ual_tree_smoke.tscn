@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://b11ualtreesmo"]
+
+[ext_resource type="Script" path="res://out/b11_ual_tree_smoke.gd" id="1"]
+
+[node name="UALTreeSmoke" type="Node"]
+script = ExtResource("1")

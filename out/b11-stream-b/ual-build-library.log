@@ -1,0 +1,29 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[build_ual_library] Starting merge of 2 sources
+[build_ual_library] character-ual-standard.glb (ual1): 43 clips
+[build_ual_library] Main rig: 65 bones, skeleton path from player: Armature/Skeleton3D
+[build_ual_library] character-ual2-standard.glb (ual2): 43 clips
+[build_ual_library] DUPLICATE: 'A_TPose' from character-ual2-standard.glb skipped (already in library from earlier source)
+[build_ual_library] Saved res://assets/characters/ual_library.tres with 85 animations
+[build_ual_library] Driver clip 'Idle': extra library
+[build_ual_library] Driver clip 'Walk': extra library
+[build_ual_library] Driver clip 'Jog_Fwd': extra library
+[build_ual_library] Driver clip 'Sprint': extra library
+[build_ual_library] Driver clip 'Crouch_Idle': extra library
+[build_ual_library] Driver clip 'Crouch_Fwd': extra library
+[build_ual_library] Driver clip 'Jump': extra library
+[build_ual_library] Driver clip 'Jump_Start': extra library
+[build_ual_library] Driver clip 'Jump_Land': extra library
+[build_ual_library] Driver clip 'Death01': extra library
+[build_ual_library] Driver clip 'Slide': extra library
+[build_ual_library] Driver clip 'Slide_Start': extra library
+[build_ual_library] Driver clip 'Slide_Exit': extra library
+[build_ual_library] Driver clip 'ClimbUp_1m': extra library
+[build_ual_library] Driver clip 'LayToIdle': extra library
+[build_ual_library] Driver clip 'Pistol_Aim_Neutral': extra library
+[build_ual_library] Driver clip 'Pistol_Reload': extra library
+[build_ual_library] Driver clip 'Pistol_Shoot': extra library
+[build_ual_library] Wrote res://docs/ual-clip-inventory.md (86 clip lines)
+[build_ual_library] SUMMARY: sources=2 clips_in_sources=86 merged=85 skipped_dupes=1 dropped_tracks=0 rewritten_tracks=0
+[build_ual_library] DONE exit=0

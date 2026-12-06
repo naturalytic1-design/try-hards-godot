@@ -1,0 +1,12 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[DERIVE] weapon/ads_idle rotation-track bones: ["mixamorig_Hips", "mixamorig_LeftUpLeg", "mixamorig_LeftLeg", "mixamorig_LeftFoot", "mixamorig_LeftToeBase", "mixamorig_RightUpLeg", "mixamorig_RightLeg", "mixamorig_RightFoot", "mixamorig_RightToeBase", "mixamorig_Spine", "mixamorig_Spine1", "mixamorig_Spine2", "mixamorig_LeftShoulder", "mixamorig_LeftArm", "mixamorig_LeftForeArm", "mixamorig_LeftHand", "mixamorig_Neck", "mixamorig_Head", "mixamorig_HeadTop_End", "mixamorig_RightShoulder", "mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"]
+[DERIVE] jump-orig apex: hips_y=1.51 hands_spread=1.14 hands_fwd=+0.37/-0.33 thighL=173 thighR=157 feet_fwd=+0.26/+0.08 feet_y=1.12/1.09
+[DERIVE] jump-fixed apex: hips_y=1.51 hands_spread=0.04 hands_fwd=+0.48/+0.34 thighL=174 thighR=161 feet_fwd=+0.07/-0.04 feet_y=1.32/1.35
+[DERIVE] sprint-orig spine tilt avg=62.5 deg samples=[60.9083168190731, 63.0241566172078, 60.8512547094543, 65.1515620742903] (target: sprint_fixed > Running + 5)
+[DERIVE] sprint-fixed spine tilt avg=78.1 deg samples=[76.2432587326211, 78.8748793097126, 76.1423833073123, 81.07195670061] (target: sprint_fixed > Running + 5)
+[DERIVE] run-orig spine tilt avg=20.6 deg samples=[22.2536866829201, 19.0898699523537, 21.8842030668613, 19.1880070434127] (target: sprint_fixed > Running + 5)
+[DERIVE] crouchfwd-orig: hips 0.54-0.60 (target 0.55-0.75) footY min L/R 0.14/0.17 (target >= 0.0) max L/R 0.20/0.25 (target swing >= 0.2) feet_fwd L=[0.35124022513628, 0.29880104586482, 0.16643713414669, -0.02072083950043, -0.15992017090321, -0.30577327311039, 0.10169799625874, 0.3172497600317, 0.35124014317989] R=[-0.14794580638409, -0.30890087783337, 0.09216472506523, 0.31259933114052, 0.34189320355654, 0.21702620014548, 0.06190446019173, -0.06714078783989, -0.14794574677944]
+[DERIVE] crouchwalk-fixed: hips 0.79-0.85 (target 0.55-0.75) footY min L/R -0.06/-0.06 (target >= 0.0) max L/R 0.25/0.23 (target swing >= 0.2) feet_fwd L=[-0.32575939642265, 0.03312176838517, 0.06494347099215, -0.09858792461455, -0.2586600179784, -0.40048237657174, -0.52818026207387, -0.60038554668427, -0.41141861164942] R=[-0.25784371839836, -0.39544619247317, -0.52445249911398, -0.57034558989108, -0.35962128592655, -0.01354867918417, 0.07038689590991, -0.07462125271559, -0.2249378063716]
+[DERIVE] prone-hold: hips_y=0.26 head_y=0.31 head_fwd=+0.52 chest_y=0.30 feet_z=-0.70/-0.85 (target behind hips, <0) hands_fwd=-0.12/-0.26 body_len=1.30 (target > 1.2)
+[DERIVE] DONE

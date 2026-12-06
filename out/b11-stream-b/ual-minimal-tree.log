@@ -1,0 +1,6 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[UAL-MINITREE] rig name=character-ual-standard player=AnimationPlayer
+[UAL-MINITREE] clip=extra/Sprint thigh range over 1.0s: 57.0 deg (first=156.1 last=152.7) tree active=true cb=1
+[UAL-MINITREE] clip=Sprint thigh range over 1.0s: 57.0 deg (first=156.1 last=152.7) tree active=true cb=1
+[UAL-MINITREE] DONE

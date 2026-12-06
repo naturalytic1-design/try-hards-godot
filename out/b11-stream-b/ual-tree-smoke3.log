@@ -1,0 +1,81 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:312)
+         [1] _ready (res://out/b11_ual_tree_smoke.gd:27)
+ERROR: Can't add animation library twice with name: extra
+   at: add_animation_library (scene/animation/animation_mixer.cpp:304)
+   GDScript backtrace (most recent call first):
+       [0] setup (res://scripts/character_animation.gd:316)
+       [1] _ready (res://out/b11_ual_tree_smoke.gd:27)
+WARNING: [TryHards] CharacterAnimation: missing locomotion clip: extra/strafe_left
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:606)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_tree_smoke.gd:27)
+WARNING: [TryHards] CharacterAnimation: missing locomotion clip: extra/strafe_right
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:606)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_tree_smoke.gd:27)
+WARNING: [TryHards] CharacterAnimation: no fire clip on the rig — Fire OneShot skipped (viewmodel carries fire feedback)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:683)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_tree_smoke.gd:27)
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:699)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_tree_smoke.gd:27)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:845)
+         [1] setup (res://scripts/character_animation.gd:334)
+         [2] _ready (res://out/b11_ual_tree_smoke.gd:27)
+[UAL-TREE] rig_profile=1 (0=Cinevva 1=UAL)
+[UAL-TREE] player libraries: [&"", &"extra", &"slidefix", &"trimmed"]
+[UAL-TREE] has extra/Sprint: true extra/Slide: true extra/ClimbUp_1m: true extra/Death01: true
+[UAL-TREE] rifle prop present: true
+[UAL-TREE] tree active: true root: ():<AnimationNodeStateMachine#-9223371996237134126>
+SCRIPT ERROR: Invalid call. Nonexistent function 'get_parameter_list' in base 'AnimationTree'.
+          at: _ready (res://out/b11_ual_tree_smoke.gd:40)
+          GDScript backtrace (most recent call first):
+              [0] _ready (res://out/b11_ual_tree_smoke.gd:40)
+[UAL-TREE] DIAG tree_state=Alive
+[UAL-TREE] DIAG anim_player path=../character-ual-standard/AnimationPlayer
+[UAL-TREE] DIAG anim_player resolves: true (is anim_player: true)
+[UAL-TREE] DIAG player current_animation= is_playing=false playback_active=true
+[UAL-TREE] DIAG tree blend_position=(0.0, 3.600001) timescale=1.94444410962829 active=true process_callback=1
+[UAL-TREE] DIAG thigh_l pose euler=(-3.134598, 0.0, 0.0)
+ERROR: AnimationPlayer has no current animation.
+   at: get_current_animation_position (scene/animation/animation_player.cpp:732)
+   GDScript backtrace (most recent call first):
+       [0] _process (res://out/b11_ual_tree_smoke.gd:72)
+[UAL-TREE] DIAG player pos=0.0
+ERROR: AnimationPlayer has no current animation.
+   at: get_current_animation_position (scene/animation/animation_player.cpp:732)
+   GDScript backtrace (most recent call first):
+       [0] _process (res://out/b11_ual_tree_smoke.gd:75)
+[UAL-TREE] DIAG after manual advance(0.5): thigh_l euler=(-3.134598, 0.0, 0.0) player pos=0.0
+[UAL-TREE] drive window 0.0-0.3: thighL range 0.0 deg, thighR range 0.0 deg (n=4)
+[UAL-TREE] drive window 0.3-0.6: thighL range 0.0 deg, thighR range 0.0 deg (n=14)
+[UAL-TREE] drive window 0.6-0.9: thighL range 0.0 deg, thighR range 0.0 deg (n=19)
+[UAL-TREE] drive window 0.9-1.2: thighL range 0.0 deg, thighR range 0.0 deg (n=19)
+[UAL-TREE] drive window 1.2-1.5: thighL range 0.0 deg, thighR range 0.0 deg (n=15)
+[UAL-TREE] drive window 1.5-1.8: thighL range 0.0 deg, thighR range 0.0 deg (n=18)
+[UAL-TREE] drive window 1.8-2.1: thighL range 0.0 deg, thighR range 0.0 deg (n=12)
+[UAL-TREE] drive 0.3s-apart t=0.0->0.3: thighL d=0.0 thighR d=0.0
+[UAL-TREE] drive 0.3s-apart t=0.3->0.6: thighL d=0.0 thighR d=0.0
+[UAL-TREE] drive 0.3s-apart t=0.6->0.9: thighL d=0.0 thighR d=0.0
+[UAL-TREE] drive 0.3s-apart t=0.9->1.2: thighL d=0.0 thighR d=0.0
+[UAL-TREE] drive 0.3s-apart t=1.2->1.5: thighL d=0.0 thighR d=0.0
+[UAL-TREE] blend: 7.0
+[UAL-TREE] DONE

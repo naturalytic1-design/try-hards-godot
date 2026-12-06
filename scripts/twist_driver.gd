@@ -26,6 +26,16 @@ func _ready() -> void:
 	if skeleton == null:
 		push_warning("[TryHards] TwistDriver: no skeleton found")
 		return
+	# UAL (BUILD 11) has NO twist bones at all — the driver is a silent
+	# no-op there, not four warnings per rig. Only warn when SOME twist
+	# bones exist and others are missing (a half-migrated skeleton).
+	var any_twist := false
+	for twist_name in TWIST_BONES:
+		if skeleton.find_bone(twist_name) >= 0:
+			any_twist = true
+			break
+	if not any_twist:
+		return
 	for twist_name in TWIST_BONES:
 		var parent_name: String = TWIST_BONES[twist_name]
 		var twist_idx: int = skeleton.find_bone(twist_name)

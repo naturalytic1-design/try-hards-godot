@@ -23,10 +23,11 @@ var _tac_active := false
 var _facing := 0.0
 
 func _ready() -> void:
-	var rig_scene: PackedScene = load("res://assets/characters/character-cinevva-wz-adjusted.glb")
+	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	rig = rig_scene.instantiate()
-	# Mixamo/Cinevva rigs face +Z; the body faces -Z, so turn the mesh around
-	# or the camera sees the character's front while it walks away.
+	# UAL rigs face +Z (toes point +Z, verified 2026-12-06); the body
+	# faces -Z, so turn the mesh around or the camera sees the
+	# character's front while it walks away.
 	rig.rotation.y = PI
 	add_child(rig)
 	anim = rig.find_child("AnimationPlayer", true, false) as AnimationPlayer

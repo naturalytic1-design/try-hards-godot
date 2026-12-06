@@ -13,9 +13,16 @@
 ## No sound is ever played while testing.
 extends Node3D
 
-const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/extra_library.tres"
-const WEAPON_LIBRARY_PATH := "res://assets/characters/weapon_library.tres"
+## UAL rig (BUILD 11): single-skeleton switch to the 65-joint UAL rig.
+## The rig is UAL1 (locomotion base); the merged UAL1+UAL2 library
+## (85 clips) is the "extra" library. There is NO weapon library on UAL:
+## weapon_library.tres is Cinevva-skeleton clips and cannot play on the
+## UAL rig — rifle ADS/reload is a Stage 2 retarget; until then the
+## fire/reload/swap/knife/grenade OneShots are skipped and those actions
+## are viewmodel-only.
+const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const WEAPON_LIBRARY_PATH := ""
 const FEEL_PATH := "res://resources/feel_arcade.tres"
 const VIEWMODEL_SCRIPT_PATH := "res://scripts/viewmodel.gd"
 
@@ -621,13 +628,14 @@ func _build_environment() -> void:
 func _extra_library() -> AnimationLibrary:
 	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
 		return load(EXTRA_LIBRARY_PATH) as AnimationLibrary
-	push_warning("[TryHards] No extra animation library yet (merge tool has not run) — rig clips only.")
+	push_warning("[TryHards] No UAL animation library yet (build_ual_library tool has not run) — rig clips only.")
 	return null
 
 func _weapon_library() -> AnimationLibrary:
-	if ResourceLoader.exists(WEAPON_LIBRARY_PATH):
-		return load(WEAPON_LIBRARY_PATH) as AnimationLibrary
-	push_warning("[TryHards] No weapon animation library yet (retarget tool has not run) — fire/reload/swap/knife/grenade are viewmodel-only.")
+	# No weapon library on the UAL rig (BUILD 11): the Cinevva-skeleton
+	# weapon clips cannot play on the 65-joint UAL skeleton. Rifle
+	# ADS/reload is a Stage 2 retarget; until then fire/reload/swap/
+	# knife/grenade are viewmodel-only.
 	return null
 
 func _build_player() -> PlayerMovement:
@@ -668,7 +676,8 @@ func _build_player() -> PlayerMovement:
 		push_error("[TryHards] Main: could not load rig: %s" % RIG_PATH)
 	else:
 		anim.setup(rig_scene, _extra_library(), _weapon_library())
-		# Mixamo/Cinevva rigs face +Z; the body faces -Z, so turn the mesh.
+		# UAL rigs face +Z (toes point +Z, verified 2026-12-06); the body
+		# faces -Z, so turn the mesh.
 		var rig: Node = anim.get_child(0)
 		if rig is Node3D:
 			(rig as Node3D).rotation.y = PI

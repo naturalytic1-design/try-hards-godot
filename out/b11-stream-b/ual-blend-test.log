@@ -1,0 +1,12 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[UAL-BLEND] point extra/Idle at (0.0, 0.0)
+[UAL-BLEND] point extra/Walk at (0.0, 1.2)
+[UAL-BLEND] point extra/Jog_Fwd at (0.0, 2.34)
+[UAL-BLEND] point extra/Sprint at (0.0, 4.83)
+[UAL-BLEND] MISSING point extra/strafe_left
+[UAL-BLEND] MISSING point extra/strafe_right
+[UAL-BLEND] point extra/Walk at (0.0, -1.2)
+[UAL-BLEND] thigh range over 0.5s at blend (0,7): 0.0 deg (first=179.6 last=179.6)
+[UAL-BLEND] readback blend=(0.0, 7.0) scale=1.45
+[UAL-BLEND] DONE

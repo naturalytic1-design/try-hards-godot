@@ -221,6 +221,46 @@ or fall artifacts, not ground travel:
   0.67 m/s is foot shuffle during the lean.
 - `Sprint Enter` (1.37 m/s) — acceleration transition, not a steady gait.
 
+## UAL natives (BUILD 11, Stream B, 2026-12-06)
+
+Same foot-travel method, retargeted to UAL bone names
+(`pelvis`/`foot_l`/`foot_r`) in `tools/measure_ual_clip_speeds.py`.
+All four locomotion cadences agree (peaks = bob = cross), so the
+numbers are trusted. Full table:
+`out/b11-stream-b/ual-clip-speeds.md`, JSON
+`out/b11-stream-b/ual-clip-speeds.json`.
+
+| clip | dur (s) | step (m) | cadence (/s) | implied speed (m/s) |
+|---|---|---|---|---|
+| Walk_Loop | 1.333 | 0.611 | 1.50 | **0.917** |
+| Walk_Formal_Loop | 1.333 | 0.611 | 1.50 | 0.916 |
+| Jog_Fwd_Loop | 0.933 | 1.161 | 2.14 | **2.488** |
+| Sprint_Loop | 0.667 | 1.004 | 3.00 | **3.013** |
+| Crouch_Fwd_Loop | 2.000 | 0.579 | 1.00 | **0.579** |
+| Walk_Carry_Loop | 2.000 | 0.611 | 1.00 | 0.611 |
+| Zombie_Walk_Fwd_Loop | 1.333 | 0.183 | 2.25 | 0.411 |
+
+Applied in code: `BlendEngine.LOCOMOTION_POINTS_2D` ladder
+Idle 0 → Walk 0.92 → Jog_Fwd 2.49 → Sprint 3.01,
+`FIRST_MOVING_NATIVE` 0.92, `MAX_NATIVE` 3.01,
+`CROUCH_WALK_NATIVE` 0.58 (in `character_animation.gd`).
+
+Headline: the UAL Sprint native (**3.01 m/s**) is well below the
+Cinevva sprint native (4.83 m/s) and far below tac sprint (7.0 m/s),
+so tac sprint plays the clip at **2.32x**. At 2.32x the cycle is
+0.667 / 2.32 ≈ 0.29 s — 0.3 s-apart frames are again nearly
+phase-aliased (the same sampling effect as the Cinevva G2 finding),
+while per-0.3 s-window thigh ranges stay 60–69 deg, so the drive
+advances phase and the "frozen" read is presentation, not drive.
+Stage 3 must check the 2.32x sprint read at PvP distance.
+
+Non-locomotion UAL notes: `Crouch_Fwd_Loop` carries a
+RANGE-OVER-STEP 34% flag (swing range 0.778 vs step 0.579 — the
+planted foot travels back past the next strike, the expected toe-off
+overshoot, larger in a crouch); `Slide_Loop`/`Slide_Start`/`Slide_Exit`
+and `ClimbUp_1m`/`LayToIdle` are not locomotion (no step cycle) — their
+"speed" numbers are slide/fall artifacts.
+
 ## Reproduce
 
 ```sh

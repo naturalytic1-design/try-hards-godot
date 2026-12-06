@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://b11ualspineax"]
+
+[ext_resource type="Script" path="res://out/b11_ual_spine_axes.gd" id="1"]
+
+[node name="UALSpineAxes" type="Node"]
+script = ExtResource("1")

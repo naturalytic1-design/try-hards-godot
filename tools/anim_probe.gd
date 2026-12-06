@@ -8,9 +8,9 @@ extends Node3D
 ## Run: xvfb-run -a --server-args="-screen 0 1920x1080x24" \
 ##   godot --path . res://tools/anim_probe.tscn
 ## Frames land in res://out/anim-probe-1..4.png (1920x1080).
-const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
-const EXTRA_PATH := "res://assets/characters/extra_library.tres"
-const WEAPON_PATH := "res://assets/characters/weapon_library.tres"
+const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
+const EXTRA_PATH := "res://assets/characters/ual_library.tres"
+const WEAPON_PATH := ""
 
 var _rigs: Array = [] # [{anim, skel, hips, foot_l, foot_r, label}]
 var _t := 0.0
@@ -70,7 +70,10 @@ func _build_environment() -> void:
 func _add_rig(x: float, label: String, speed: float, state: int) -> void:
 	var rig_scene: PackedScene = ResourceLoader.load(RIG_PATH) as PackedScene
 	var extra: AnimationLibrary = ResourceLoader.load(EXTRA_PATH) as AnimationLibrary
-	var weapon: AnimationLibrary = ResourceLoader.load(WEAPON_PATH) as AnimationLibrary
+	# No weapon library on the UAL rig (BUILD 11) — pass null.
+	var weapon: AnimationLibrary = null
+	if WEAPON_PATH != "":
+		weapon = ResourceLoader.load(WEAPON_PATH) as AnimationLibrary
 	var anim := CharacterAnimation.new()
 	anim.name = "Anim_" + label.replace(" ", "_").replace(".", "_")
 	add_child(anim)

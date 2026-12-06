@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://out/b11_ual_blend_test.gd" id="1"]
+
+[node name="UALBlendTest" type="Node"]
+script = ExtResource("1")

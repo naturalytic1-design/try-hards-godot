@@ -942,6 +942,16 @@ func _build_tree() -> void:
 	from_start.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
 	life.add_transition("Start", "Alive", from_start)
 
+	# OneShot clips must NOT loop (see _unloop_clip): the UAL importer
+	# marks Slide_Loop/Jump_Loop LOOP_LINEAR, and a looping OneShot
+	# never ends. Un-loop every OneShot clip that exists on this rig.
+	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_clip, _slide_start_clip, _slide_exit_clip]:
+		if one_shot_clip != "":
+			_unloop_clip(one_shot_clip)
+	# The trimmed death is a duplicate of Death01 — it inherits the
+	# source's loop mode, so un-loop it too if it was built.
+	_unloop_clip("trimmed/DeadTrimmed")
+
 	anim_tree.tree_root = life
 	anim_tree.active = true
 	# Manual entry: travel() always works, the Start transition does not.
@@ -960,6 +970,20 @@ func _loop_clip(clip_name: String) -> void:
 		return
 	var clip: Animation = anim_player.get_animation(clip_name)
 	BlendEngine.make_looping(clip)
+
+## Un-loop a clip used by a OneShot (jump/slide/mantle/death): the UAL
+## importer marks the "_Loop"-suffixed sources LOOP_LINEAR (Slide_Loop
+## -> "Slide", Jump_Loop -> "Jump"), but a OneShot must play once and
+## fade out — a looping OneShot clip never ends. The BUILD 10 invariant
+## (OneShot clips are LOOP_NONE) is restored here at build time.
+## Runtime-only: mutates the loaded Animation, not the file on disk.
+func _unloop_clip(clip_name: String) -> void:
+	if anim_player == null:
+		return
+	if not anim_player.has_animation(clip_name):
+		return
+	var clip: Animation = anim_player.get_animation(clip_name)
+	clip.loop_mode = Animation.LOOP_NONE
 
 ## Return a copy of `anim` with its first `cut_secs` seconds removed
 ## (all keys before the cut are dropped, later keys are re-timed to start

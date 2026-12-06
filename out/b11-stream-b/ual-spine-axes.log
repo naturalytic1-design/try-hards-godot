@@ -1,0 +1,9 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[UAL-AXES] spine_01 rest global basis X=(1.00,0.00,0.00) Y=(0.00,0.99,0.12) Z=(0.00,-0.12,0.99)
+[UAL-AXES] spine_02 rest global basis X=(1.00,0.00,0.00) Y=(0.00,1.00,-0.03) Z=(0.00,0.03,1.00)
+[UAL-AXES] spine_03 rest global basis X=(1.00,0.00,0.00) Y=(0.00,1.00,-0.03) Z=(0.00,0.03,1.00)
+[UAL-AXES] pelvis rest global basis X=(1.00,0.00,0.00) Y=(0.00,0.97,0.25) Z=(0.00,-0.25,0.97)
+[UAL-AXES] neck_01 rest global basis X=(1.00,0.00,0.00) Y=(0.00,0.98,0.19) Z=(0.00,-0.19,0.98)
+[UAL-AXES] spine_02 bone_rest basis X=(1.00,0.00,0.00) Y=(0.00,0.99,-0.15) Z=(0.00,0.15,0.99) origin=(0.00,0.12,0.00)
+[UAL-AXES] DONE

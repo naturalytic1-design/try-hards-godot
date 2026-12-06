@@ -9,8 +9,8 @@ extends SceneTree
 ## naming the file (proven by the planted case 2026-12-03). So the editor
 ## import is NOT the import check; this loader check is.
 
-const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/extra_library.tres"
+const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
 const SOURCE_GLBS: Array[String] = [
 	"res://assets/characters/character-cinevva-wz-adjusted.glb",
 	"res://assets/characters/character-mixamo-full16.glb",
