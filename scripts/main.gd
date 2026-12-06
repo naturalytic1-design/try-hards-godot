@@ -27,6 +27,9 @@ var _touch_ui: TouchUI
 var _spawner: BotSpawner
 var _match_controller: MatchController # Play stream: match rules (timer, score, respawn, win, kill feed, bot filler).
 var _effects: EffectsManager # Effects stream: world-space muzzle flash, hit sparks, death bursts, smoke.
+var _net_manager: TryHardsNetManager # Net stream: ENet host/join, player sync, server-authoritative damage.
+var _net_adapter: TryHardsNetAdapter # NetUI stream: translates the NetManager API into the menu's contract.
+var _killed_by_sync: PlayerSync = null # the local sync whose killed_by is connected (re-created on every host/join, so track the instance, not a bool).
 var _bot_footsteps_connected: Dictionary = {} # instance id -> true; bots spawn dynamically, each connects once.
 var _settings: TryHardsSettings
 var _settings_panel: SettingsPanel
@@ -127,6 +130,7 @@ func _ready() -> void:
 	# owns the rules; the combat reports kills/deaths into it.
 	_wire_match()
 	_wire_audio()
+	_wire_net()
 
 	if "--quit-secs" in args:
 		var i := args.find("--quit-secs")
@@ -171,6 +175,10 @@ func _on_match_abandoned() -> void:
 	_match_controller.quit_to_home()
 	_bot_footsteps_connected.clear()
 	AudioManager.stop_ambient()
+	# Leave the Net match too (host or client): the ENet peer closes
+	# and the lobby state clears. Safe when offline (stop_match no-ops).
+	if _net_adapter != null:
+		_net_adapter.leave_match()
 
 func _on_local_kill_attributed(victim_id: String, weapon_kind: int) -> void:
 	_match_controller.record_kill("local", victim_id, weapon_kind)
@@ -238,6 +246,106 @@ func _wire_audio() -> void:
 	_movement.stepped.connect(func() -> void: AudioManager.play_footstep_local())
 	AudioManager.start_ambient()
 
+## Net wiring (Slice 2): the NetManager owns the ENet connection, the
+## adapter translates it into the menu's contract, and this lead wires
+## the game consequences (roster, hit confirmation, kill attribution)
+## into the MatchController. The host is the authority for score; each
+## peer keeps a LOCAL controller for its own HUD/feed/timer.
+func _wire_net() -> void:
+	_net_manager = TryHardsNetManager.new()
+	_net_manager.name = "NetManager"
+	add_child(_net_manager)
+	_net_adapter = TryHardsNetAdapter.new(_net_manager)
+	_net_adapter.name = "NetAdapter"
+	add_child(_net_adapter)
+	_menu.set_net(_net_adapter)
+	_net_manager.register_local_player(_movement, _combat)
+	# Direct-IP join (the JoinUI IP field + JOIN button) — the menu
+	# connects the discovered-host rows itself; this field needs the
+	# adapter, which only the lead has.
+	var join_ui := _menu.get_node_or_null("JoinUI")
+	if join_ui != null and join_ui.has_signal("join_ip_requested"):
+		join_ui.join_ip_requested.connect(_net_adapter.join_ip)
+	_net_manager.peer_joined.connect(_on_net_peer_joined)
+	_net_manager.peer_left.connect(_on_net_peer_left)
+	_net_manager.remote_hit_confirmed.connect(_on_remote_hit_confirmed)
+	_net_manager.pvp_kill.connect(_on_pvp_kill)
+	_net_manager.match_ended.connect(_on_net_match_ended)
+
+func _on_net_peer_joined(peer_id: int, player_name: String) -> void:
+	# A human joined (host or client, lobby or mid-match): roster them
+	# and shrink the bot filler. The controller id is str(peer_id);
+	# the local player stays "local".
+	_match_controller.on_human_joined(str(peer_id), player_name)
+
+func _on_net_peer_left(peer_id: int) -> void:
+	_match_controller.on_human_left(str(peer_id))
+
+func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool) -> void:
+	# CLIENT ONLY. The host's kills come via kill_attributed, and the
+	# host's remote_hit_confirmed fires for its own shots too — handling
+	# it here as well would double-record every host kill. A client
+	# shooting a remote player gets no combat.hit_confirmed (the damage
+	# went to the server and the confirmation comes back async), so the
+	# hitmarker + kill mirror live here.
+	if _net_manager == null or _net_manager.is_server():
+		return
+	if _touch_ui != null:
+		_touch_ui.show_hitmarker(damage, headshot, killed)
+	if killed and _combat != null:
+		# The server confirms the kill but does not name the victim in
+		# the confirmation — the combat remembers the last target its
+		# hitscan hit (last_hit_victim_id). Fast successive shots at
+		# two targets can misattribute (noted, not fixed: the proper
+		# fix is for the server to send the victim id in the confirm).
+		var victim_id := _combat.last_hit_victim_id
+		if victim_id != "":
+			_match_controller.record_kill("local", victim_id, _combat.current_weapon)
+			_combat.kills += 1 # the HUD score reads combat.kills
+
+func _on_pvp_kill(shooter_peer_id: int, victim_peer_id: int) -> void:
+	# HOST ONLY (only the server runs the damage authority). Records a
+	# remote player killing another remote player. Skips the two cases
+	# the local paths already cover, or the kill would double-record:
+	# shooter is us -> kill_attributed; victim is us -> killed_by + died.
+	if _net_manager == null:
+		return
+	var local_id := _net_manager.local_peer_id()
+	if shooter_peer_id == local_id or victim_peer_id == local_id:
+		return
+	# pvp_kill carries no weapon kind (the feed does not show weapons).
+	_match_controller.record_kill(str(shooter_peer_id), str(victim_peer_id), WeaponDefs.WeaponKind.AK)
+
+func _on_local_killed_by(shooter_peer_id: int) -> void:
+	# The server named our killer BEFORE driving our death flow, so
+	# record the damage now — died fires synchronously inside the
+	# death flow and record_death credits the last attacker.
+	if _match_controller == null or _net_manager == null:
+		return
+	var shooter_id := "local" if shooter_peer_id == _net_manager.local_peer_id() else str(shooter_peer_id)
+	_match_controller.record_damage("local", shooter_id, 0.0, WeaponDefs.WeaponKind.AK)
+
+func _on_net_match_ended(_reason: String) -> void:
+	# The server left (or we left): stop the local match too. The menu
+	# stays where it is — the player pauses out to home from there.
+	# Guarded: _on_match_abandoned calls leave_match, which would emit
+	# match_ended again, but stop_match early-returns once offline.
+	if _match_controller != null and _match_controller.state == MatchController.MatchState.PLAYING:
+		_on_match_abandoned()
+
+func _connect_local_sync() -> void:
+	# The local PlayerSync is created lazily by host/join, and
+	# re-created on every rejoin — connect killed_by to the live one.
+	if _net_manager == null:
+		return
+	var sync: PlayerSync = _net_manager._local_sync
+	if sync == null:
+		return
+	if is_instance_valid(_killed_by_sync) and _killed_by_sync == sync:
+		return
+	_killed_by_sync = sync
+	sync.killed_by.connect(_on_local_killed_by)
+
 func _connect_bot_footsteps() -> void:
 	# Bots spawn dynamically; connect each one's stepped signal once.
 	if _spawner == null:
@@ -284,6 +392,7 @@ func _set_sun_shadows(enabled: bool) -> void:
 func _process(delta: float) -> void:
 	_elapsed += delta
 	_connect_bot_footsteps()
+	_connect_local_sync()
 	if "--tick" in OS.get_cmdline_user_args():
 		_tick_t += delta
 		if _tick_t >= 2.0:

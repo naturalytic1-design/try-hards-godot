@@ -97,3 +97,97 @@ func test_full_pvp_flow() -> void:
 	assert_eq(_menu().match_end_ui.winner_name(), "YOU", "the winner is the player with the kill")
 	assert_true(_menu().match_end_ui.table_text().contains("BOT-1"), "the standings name the bot")
 	assert_eq(_controller().state, MatchController.MatchState.ENDED, "the controller is ENDED")
+
+## Net wiring (Slice 2) — host AND client on ONE Main, one NetManager,
+## sequentially (host -> stop -> join). Two separate Mains timed out in
+## this sandbox (GUT inter-test frames with the full scene are minutes
+## each), so the phases share the Main: the host phase proves peer
+## join/leave + pvp_kill + killed_by attribution; the client phase
+## proves the async hit-confirm mirror. A real NetManager hosts/joins
+## headless; peers and kills are driven by emitting the Net signals
+## directly (no real second peer is needed to prove the wiring).
+func test_net_pvp_wiring() -> void:
+	var net: TryHardsNetManager = _main.get_node("NetManager") as TryHardsNetManager
+	assert_not_null(net, "the NetManager exists")
+	assert_not_null(_main.get_node_or_null("NetAdapter"), "the NetAdapter exists")
+	assert_eq(_menu().net, _main.get_node("NetAdapter"), "the menu uses the adapter")
+
+	# --- HOST phase ---
+	assert_eq(net.host_match("YOU"), OK, "hosting starts headless")
+	assert_true(net.is_server(), "we are the host")
+	_menu().on_play_pressed()
+	assert_eq(_controller().state, MatchController.MatchState.PLAYING, "PLAY starts the match")
+	net.peer_joined.emit(2, "FRIEND")
+	net.peer_joined.emit(3, "PAL")
+	assert_true(_controller().has_player("2"), "the roster has the first remote human")
+	assert_true(_controller().has_player("3"), "the roster has the second remote human")
+	# Remote kills remote: recorded from pvp_kill.
+	net.pvp_kill.emit(2, 3)
+	assert_eq(_controller().get_kills("2"), 1, "the remote kill is credited to the shooter")
+	assert_eq(_controller().get_deaths("3"), 1, "the remote kill is recorded as the victim's death")
+	assert_eq(_touch_ui().kill_feed.entry_count(), 1, "the remote kill lands on the feed")
+	assert_eq(_touch_ui().kill_feed.entry_texts()[0], "FRIEND  >  PAL", "the feed names the remote killer and victim")
+	# Local shooter: skipped (kill_attributed covers it).
+	net.pvp_kill.emit(1, 2)
+	assert_eq(_controller().get_kills("local"), 0, "a local-shooter pvp_kill is skipped, not double-recorded")
+	assert_eq(_controller().get_deaths("2"), 0, "the skipped kill records no death")
+	# Local victim: skipped (killed_by + died covers it).
+	net.pvp_kill.emit(2, 1)
+	assert_eq(_controller().get_deaths("local"), 0, "a local-victim pvp_kill is skipped, not double-recorded")
+	# Our death by a remote shooter: killed_by names them first, so
+	# the death is attributed to FRIEND, not WORLD.
+	_main._connect_local_sync()
+	var sync: PlayerSync = net._local_sync
+	assert_not_null(sync, "the local sync exists after hosting")
+	sync.apply_remote_health(0.0, true, 2)
+	assert_true(_combat().is_dead, "the server health update kills the player")
+	assert_eq(_controller().get_deaths("local"), 1, "the death is recorded once")
+	assert_eq(_controller().get_kills("2"), 2, "the kill is credited to the remote shooter (1 remote + 1 on us)")
+	assert_eq(_touch_ui().kill_feed.entry_texts()[0], "FRIEND  >  YOU", "the feed names the remote killer")
+	net.peer_left.emit(3)
+	assert_false(_controller().has_player("3"), "a peer leaving drops them from the roster")
+
+	# --- CLIENT phase (same NetManager: stop the host, then go client) ---
+	# stop_match emits match_ended, which quits the local controller
+	# match (roster cleared) — so the client phase rebuilds it.
+	net.stop_match()
+	# NOTE: no real join_match() here on purpose. A real client peer
+	# starts a connection attempt to 127.0.0.1:7777, and the sandbox
+	# blocks all UDP sends — the attempt retries, close() sends a
+	# disconnect ("Sending failed!"), and the run hangs at exit.
+	# join_match itself is covered by test_net.gd (27/27); what this
+	# phase must prove is the lead's client-side wiring, which only
+	# needs the CLIENT state (is_server() == false).
+	net.state = TryHardsNetManager.NetState.CLIENT
+	assert_false(net.is_server(), "we are a client, not the host")
+	assert_true(net.is_in_match(), "the client is in a match")
+	_controller().add_local_player("YOU")
+	net.peer_joined.emit(2, "HOST")
+	_controller().start_match(300.0)
+	assert_eq(_controller().state, MatchController.MatchState.PLAYING, "the client match restarts")
+	assert_true(_controller().has_player("2"), "the roster has the host")
+	# Our shot at the host: the confirmation comes back async (no
+	# combat.hit_confirmed on the client), so the mirror must show the
+	# hitmarker and record the kill from last_hit_victim_id.
+	_combat().last_hit_victim_id = "2"
+	net.remote_hit_confirmed.emit(34.0, false, true)
+	assert_true(_touch_ui()._hitmarker.visible, "the confirmed hit shows the hitmarker")
+	assert_eq(_controller().get_kills("local"), 1, "the client mirrors its kill into the controller")
+	assert_eq(_combat().kills, 1, "the client mirrors its kill into the HUD score")
+	assert_eq(_touch_ui().kill_feed.entry_texts()[0], "YOU  >  HOST", "the mirrored kill lands on the feed")
+	# A non-kill confirmed hit: hitmarker, no kill.
+	_combat().last_hit_victim_id = "2"
+	net.remote_hit_confirmed.emit(34.0, false, false)
+	assert_eq(_controller().get_kills("local"), 1, "a non-kill hit adds no kill")
+	# Teardown guards: no bot spawns on GUT's teardown frames, and the
+	# NetManager fully offline (the faked CLIENT state would otherwise
+	# keep its per-frame broadcast path live while Main is freed).
+	_spawner().set_target_count(0)
+	net.state = TryHardsNetManager.NetState.OFFLINE
+	# No stop_match() here on purpose: closing a client peer that is
+	# mid-connection-attempt sends a disconnect packet, and the sandbox
+	# blocks all UDP sends ("Sending failed!" engine error, which GUT
+	# counts as an unexpected error). The Main teardown frees the
+	# NetManager and its peer without sending. The transition
+	# stop_match() above is fine — the server peer has no connection
+	# to disconnect, so its close sends nothing.

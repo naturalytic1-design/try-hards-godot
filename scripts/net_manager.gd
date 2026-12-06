@@ -71,6 +71,19 @@ signal connection_failed(reason: String)
 signal match_started
 ## The server confirmed one of OUR shots (hitmarker + score feed).
 signal remote_hit_confirmed(damage: float, headshot: bool, killed: bool)
+## Server-authoritative kill: <shooter> killed <victim> (both peer ids).
+## Fires on the HOST only (only the server runs the damage authority).
+## The lead's wiring records remote-vs-remote kills from this; local
+## kills are already covered by PlayerCombat.kill_attributed, and the
+## local player's death is covered by PlayerSync.killed_by + died, so
+## the handler skips those two cases to avoid double-recording.
+signal pvp_kill(shooter_peer_id: int, victim_peer_id: int)
+## The host pressed START (or PLAY AGAIN): everyone starts the match.
+## Fires on the host when start_match_for_all() runs, and on every
+## client when the broadcast RPC arrives. This is NOT match_started
+## (which means "hosting started / connected") — the adapter forwards
+## this one as match_started so the menu starts the match on all peers.
+signal match_start_broadcast
 ## Any player's kill count changed (server broadcast).
 signal score_updated(peer_id: int, kills: int)
 ## Any player's health changed (server broadcast).
@@ -175,6 +188,16 @@ func stop_match() -> void:
 	_clear_match_state()
 	print("[Net] Match stopped")
 	match_ended.emit("Left the match")
+
+## Host only: tell EVERYONE the match starts now (lobby START / PLAY
+## AGAIN). Broadcasts the RPC to all clients and fires locally too, so
+## the host's own menu starts from the same signal. Clients ignore this
+## call — only the host may start a match for everyone.
+func start_match_for_all() -> void:
+	if not is_server():
+		return
+	rpc("_rpc_match_started")
+	match_start_broadcast.emit()
 
 func is_in_match() -> bool:
 	return state != NetState.OFFLINE
@@ -419,6 +442,9 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 		var shooter_entry: Dictionary = _players[shooter_peer_id]
 		shooter_entry["kills"] = int(shooter_entry["kills"]) + 1
 		_broadcast_score(shooter_peer_id, int(shooter_entry["kills"]))
+		# Server-authoritative kill event (host only): the lead records
+		# remote-vs-remote kills from this signal.
+		pvp_kill.emit(shooter_peer_id, target_peer_id)
 	# Tell every peer the target's new health (the target mirrors it
 	# into its local combat; the shooter gets its hit confirmation).
 	# rpc() does not invoke locally, so the server's own copy of the
@@ -569,6 +595,19 @@ func _rpc_roster(roster: Array) -> void:
 		if id == local_peer_id():
 			continue
 		_add_remote_player(id, String(entry["name"]))
+		# The newcomer must roster the players already here (the host
+		# included) — otherwise its MatchController never learns them
+		# and the kill feed / standings miss the host.
+		peer_joined.emit(id, String(entry["name"]))
+
+## Server -> all: the host pressed START — everyone starts the match.
+## Only the server (sender 1) may send this; a client forging it is ignored.
+@rpc("any_peer", "reliable")
+func _rpc_match_started() -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	match_start_broadcast.emit()
 
 # --- discovery internals ---
 

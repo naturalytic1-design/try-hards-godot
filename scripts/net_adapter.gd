@@ -51,6 +51,20 @@ func _init(net_node: Node = null) -> void:
 		_net.connection_failed.connect(_on_net_connection_failed)
 	if _net.has_signal("match_ended"):
 		_net.match_ended.connect(_on_net_match_ended)
+	if _net.has_signal("match_start_broadcast"):
+		_net.match_start_broadcast.connect(_on_net_match_start_broadcast)
+
+## Is the wrapped net in a match (hosting or joined)?
+func is_in_match() -> bool:
+	if _net == null or not _net.has_method("is_in_match"):
+		return false
+	return bool(_net.is_in_match())
+
+## Are we the host (server) of this match?
+func is_host() -> bool:
+	if _net == null or not _net.has_method("is_server"):
+		return false
+	return bool(_net.is_server())
 
 ## Host a match as YOU. On OK the lobby opens (host_started) with just
 ## the local player — match_started is NOT emitted here: hosting is not
@@ -86,9 +100,14 @@ func join_ip(address: String) -> void:
 		return
 	_net.join_match(address, LOCAL_PLAYER_NAME, DEFAULT_GAME_PORT)
 
-## The lobby START button. The Integration Lead starts the real match
-## from this signal — the adapter itself starts nothing on the network.
+## The lobby START button (and the host's PLAY AGAIN). The host's call
+## broadcasts "match started" to every peer via the net; the broadcast
+## (local + RPC) is what fires match_started on all sides. With no real
+## net (fake/null in tests) it just emits locally.
 func start_match() -> void:
+	if _net != null and _net.has_method("start_match_for_all"):
+		_net.start_match_for_all()
+		return
 	match_started.emit()
 
 func leave_match() -> void:
@@ -117,6 +136,11 @@ func _on_net_match_started() -> void:
 
 func _on_net_connection_failed(reason: String) -> void:
 	join_failed.emit(reason)
+
+## The host pressed START: the broadcast reached us (locally on the
+## host, by RPC on a client) — the menu starts the match on this peer.
+func _on_net_match_start_broadcast() -> void:
+	match_started.emit()
 
 ## No MenuController signal for this: match end is handled by the lead's
 ## wiring, not the lobby/join flow. Connected only so the signal is

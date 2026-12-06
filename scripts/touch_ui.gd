@@ -496,12 +496,20 @@ func _on_health_changed(health: float) -> void:
 	_last_health = health
 
 func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
-	if _hitmarker == null:
-		return
 	# The kill feed is fed by the MatchController now (kill_feed signal
 	# -> kill_feed_add, real killer/victim names) — this handler only
 	# owns the hitmarker. Dummy hits never emit killed=true, so the
 	# kill confirm never fires for a practice target.
+	show_hitmarker(_damage, _headshot, killed)
+
+## Flash the hitmarker (and the kill confirm on a kill). Public so the
+## lead can show a server-confirmed remote hit: a client shooting a
+## remote player gets no combat.hit_confirmed (the damage went to the
+## server and the confirmation comes back async), so main calls this
+## from the Net remote_hit_confirmed handler.
+func show_hitmarker(_damage: float, _headshot: bool, killed: bool) -> void:
+	if _hitmarker == null:
+		return
 	if killed and effects != null:
 		effects.kill_confirm()
 	_hitmarker.add_theme_color_override("font_color",

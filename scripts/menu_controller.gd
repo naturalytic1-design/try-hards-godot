@@ -53,6 +53,7 @@ const COL_OK := Color(0.22, 0.85, 0.54)
 # Player dict: {"name","is_host"}.
 var net: Node = null
 var local_player_name := "YOU"
+var _last_lobby_players: Array = [] # last players_updated list, so a client pressing PLAY AGAIN can wait in the lobby with the real roster.
 var match_controller_owns_match := false # set by the lead in main.gd: the MatchController owns the timer + match end, so the menu's own countdown stays off.
 
 var state: int = GameState.MENU
@@ -228,6 +229,7 @@ func _build_join() -> void:
 	_join_ui.host_selected.connect(_on_join_host_selected)
 	_join_ui.back_requested.connect(_on_join_back_pressed)
 	_join_ui.refresh_requested.connect(_on_join_refresh_pressed)
+	_join_ui.join_ip_requested.connect(_on_join_ip_requested)
 
 func _on_settings_pressed() -> void:
 	AudioManager.play_ui_click()
@@ -294,6 +296,12 @@ func _on_join_host_selected(host: Dictionary) -> void:
 	# Without Net there are no hosts to select (the list is empty),
 	# so there is nothing to do here.
 
+## Direct-IP join (the JoinUI IP field + JOIN button): the address the
+## player typed, e.g. 127.0.0.1 for the adb-tunnel LAN test.
+func _on_join_ip_requested(address: String) -> void:
+	if net != null and net.has_method("join_ip"):
+		net.join_ip(address)
+
 func _on_lobby_start_pressed() -> void:
 	if net != null and net.has_method("start_match"):
 		net.start_match()
@@ -315,6 +323,7 @@ func _on_net_hosts_updated(hosts: Array) -> void:
 		_join_ui.set_hosts(hosts)
 
 func _on_net_players_updated(players: Array) -> void:
+	_last_lobby_players = players
 	if _lobby_ui != null:
 		_lobby_ui.set_players(players)
 
@@ -351,6 +360,21 @@ func _on_play_again_pressed() -> void:
 		match_end_ui.hide_match_end()
 	if _results_layer != null:
 		_results_layer.visible = false
+	# In a Net match the rematch is host-driven: the host broadcasts
+	# "match started" to everyone; a client waits in the lobby instead
+	# of restarting locally (a local restart would desync them from the
+	# host, and the host's broadcast would then hit a menu already
+	# PLAYING and be ignored). Solo matches restart locally as before.
+	if net != null and net.has_method("is_in_match") and bool(net.is_in_match()):
+		var is_host := net.has_method("is_host") and bool(net.is_host())
+		if is_host:
+			if net.has_method("start_match"):
+				net.start_match()
+			return
+		if _lobby_ui != null:
+			var players: Array = _last_lobby_players if not _last_lobby_players.is_empty() else [{"name": local_player_name, "is_host": false}]
+			_lobby_ui.show_lobby(players, false, "LOBBY")
+		return
 	on_play_pressed()
 
 func _on_results_menu_pressed() -> void:

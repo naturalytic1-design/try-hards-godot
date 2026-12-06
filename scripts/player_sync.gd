@@ -23,6 +23,11 @@ extends CharacterBody3D
 
 signal health_changed(health: float)
 signal died
+## The server says WE were killed by <shooter_peer_id>. Fires BEFORE the
+## local death flow (combat.apply_damage(0.0) -> died), so the lead can
+## record the attacker first and the MatchController credits the right
+## killer instead of "WORLD". Only fires on the local node.
+signal killed_by(shooter_peer_id: int)
 
 var peer_id := 0
 var player_name := "Player"
@@ -147,6 +152,11 @@ func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int)
 		combat.health = new_health
 		combat.health_changed.emit(new_health)
 		if killed and not combat.is_dead:
+			# Name the killer BEFORE driving the death flow: the
+			# MatchController credits the kill to the last attacker
+			# recorded via record_damage, and died fires synchronously
+			# inside apply_damage(0.0) below.
+			killed_by.emit(_shooter_peer_id)
 			# Drive the standard death/respawn flow (deaths+1, respawn timer).
 			combat.apply_damage(0.0, false, Vector3.ZERO)
 		_applying_server_health = false
