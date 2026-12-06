@@ -249,7 +249,7 @@ func test_speed_caps_walk_sprint_tac() -> void:
 	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "tac sprint is 7.0 m/s")
 	# And the caps are caps: 5 s at full tac never creeps past 7.0.
 	_step_movement(m, 240)
-	assert_le(m.speed, GameConfig.TAC_SPRINT_SPEED + 0.3, "5 s of tac sprint never exceeds 7.0 (speed %.2f)" % m.speed)
+	assert_lte(m.speed, GameConfig.TAC_SPRINT_SPEED + 0.3, "5 s of tac sprint never exceeds 7.0 (speed %.2f)" % m.speed)
 
 func test_speed_caps_crouch_and_prone() -> void:
 	# Crouch-walk 2.5, prone crawl 2.0 — the low poses keep their caps.
@@ -301,7 +301,7 @@ func test_speed_cap_holds_through_reversal() -> void:
 	for i in range(30):
 		m._physics_process(1.0 / 60.0)
 		max_speed = maxf(max_speed, m.speed)
-	assert_le(max_speed, GameConfig.RUN_SPEED + 0.3, "the reversal never exceeds the sprint cap (max %.2f)" % max_speed)
+	assert_lte(max_speed, GameConfig.RUN_SPEED + 0.3, "the reversal never exceeds the sprint cap (max %.2f)" % max_speed)
 	assert_gt(m.velocity.z, 0.0, "…and the player is actually moving backwards now")
 
 # --- (d) Friction + accel feel ---
