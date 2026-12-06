@@ -683,18 +683,24 @@ func _build_player() -> PlayerMovement:
 				(mesh_inst as MeshInstance3D).visible = false
 	player.character_anim = anim
 
-	# Viewmodel (first-person gun) under the camera.
-	_viewmodel = _build_viewmodel(camera)
-	if _viewmodel != null:
-		player.viewmodel = _viewmodel
-
-	# Combat.
+	# Combat (created BEFORE the viewmodel: the viewmodel's setup
+	# connects to combat's fired/weapon_changed signals and reads
+	# movement for bob/sway/FOV kick — both must exist at setup time.
+	# The old order built the viewmodel first, so setup got null
+	# combat AND null movement and every one of those systems was
+	# silently dead: no gun recoil/flash on fire, no gun swap visuals,
+	# no viewmodel bob, no FOV kick, no sway.
 	var combat := PlayerCombat.new()
 	combat.name = "PlayerCombat"
 	player.add_child(combat)
 	combat.movement = player
 	combat.character_anim = anim
 	combat.fps_camera = camera
+
+	# Viewmodel (first-person gun) under the camera.
+	_viewmodel = _build_viewmodel(camera, combat, player)
+	if _viewmodel != null:
+		player.viewmodel = _viewmodel
 	if _viewmodel != null and _viewmodel is TryHardsViewmodel:
 		combat.viewmodel = _viewmodel
 	if _viewmodel != null and _viewmodel.get("muzzle") != null:
@@ -734,7 +740,7 @@ func _build_player() -> PlayerMovement:
 	player.rotation = Vector3(0.0, 0.0, 0.0)
 	return player
 
-func _build_viewmodel(camera: Camera3D) -> Node:
+func _build_viewmodel(camera: Camera3D, combat: PlayerCombat, movement: PlayerMovement) -> Node:
 	# The real viewmodel (COBRA/Jeh3no/BoomerShooter) if it exists; a
 	# procedural placeholder gun if it does not, so the prototype always
 	# has a gun + muzzle.
@@ -747,7 +753,7 @@ func _build_viewmodel(camera: Camera3D) -> Node:
 		if ResourceLoader.exists(FEEL_PATH):
 			feel = load(FEEL_PATH)
 		if vm.has_method("setup"):
-			vm.setup(_combat, _movement, feel, camera)
+			vm.setup(combat, movement, feel, camera)
 		return vm
 	return _build_fallback_viewmodel(camera)
 

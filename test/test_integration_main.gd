@@ -67,6 +67,18 @@ func test_full_pvp_flow() -> void:
 	assert_eq(_touch_ui().gyro_aim.mode, _touch_ui().settings.gyro_mode, "gyro mode follows the saved setting")
 	assert_eq(_touch_ui().gyro_aim.sensitivity, _touch_ui().settings.gyro_sensitivity, "gyro sensitivity follows the saved setting")
 
+	# 1c. Viewmodel wiring (BUILD 10 Integrate): the viewmodel's setup
+	# got the real combat + movement, so its fire recoil/flash, gun
+	# swap visuals, bob, FOV kick and sway are live — they were
+	# silently dead before (setup ran with null combat + movement
+	# because the viewmodel was built before combat existed).
+	var vm: Node = _main.find_child("Viewmodel", true, false)
+	assert_not_null(vm, "the viewmodel exists")
+	assert_not_null(vm.get("_movement"), "the viewmodel has the movement (bob/sway/FOV kick live)")
+	assert_not_null(vm.get("_combat"), "the viewmodel has the combat (fire/swap signals live)")
+	assert_true(_combat().weapon_changed.is_connected(Callable(vm, "_on_combat_weapon_changed")), "the viewmodel listens for weapon swaps")
+	assert_true(_combat().fired.is_connected(Callable(vm, "_on_combat_fired")), "the viewmodel listens for shots fired")
+
 	# 2. PLAY starts the match and four bots fill it.
 	_menu().match_length_secs = 2.0
 	_menu().on_play_pressed()
