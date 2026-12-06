@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://b11stills000"]
+
+[ext_resource type="Script" path="res://out/b11_stills.gd" id="1"]
+
+[node name="B11Stills" type="Node"]
+script = ExtResource("1")

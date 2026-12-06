@@ -1,0 +1,42 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[G2] clip-alone extra/sprint len=0.367 loop=0
+[G2] clip-alone thighL range over one cycle (0.05s steps): 61.8 deg values=[133.460072903607, 143.46346890201, 174.0601156308, 155.287201023914, 169.122233894946, 122.914961462501, 112.236871629528, 119.944003541396]
+[G2] clip-alone thighL at t=0.05: 143.5 deg, t=0.35 (0.3s later): 119.9 deg, delta=23.5 deg
+[G2] A-60Hz-tac7.0 warm-up done: blend=(0.0, 7.0) step_rate=1.45
+[G2] A-60Hz-tac7.0 win0 (0.3s): thighL range=65.5 deg thighR range=80.5 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] A-60Hz-tac7.0 win1 (0.3s): thighL range=67.1 deg thighR range=76.4 deg hips_y=1.02 blend=(0.0, 7.0) rate=1.45
+[G2] A-60Hz-tac7.0 win2 (0.3s): thighL range=63.8 deg thighR range=74.4 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] A-60Hz-tac7.0 win3 (0.3s): thighL range=60.1 deg thighR range=71.1 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] A-60Hz-tac7.0 win4 (0.3s): thighL range=63.3 deg thighR range=73.5 deg hips_y=1.02 blend=(0.0, 7.0) rate=1.45
+[G2] A-60Hz-tac7.0 win5 (0.3s): thighL range=67.2 deg thighR range=79.6 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] A-60Hz-tac7.0 0.3s-apart delta 1: |166.7 - 133.9| = 32.8 deg
+[G2] A-60Hz-tac7.0 0.3s-apart delta 2: |155.0 - 166.7| = 11.7 deg
+[G2] A-60Hz-tac7.0 0.3s-apart delta 3: |149.8 - 155.0| = 5.2 deg
+[G2] A-60Hz-tac7.0 0.3s-apart delta 4: |113.1 - 149.8| = 36.7 deg
+[G2] A-60Hz-tac7.0 0.3s-apart delta 5: |121.2 - 113.1| = 8.1 deg
+[G2] B-showcase20Hz-tac7.0 warm-up done: blend=(0.0, 7.0) step_rate=1.45
+[G2] B-showcase20Hz-tac7.0 win0 (0.3s): thighL range=43.4 deg thighR range=74.1 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] B-showcase20Hz-tac7.0 win1 (0.3s): thighL range=43.8 deg thighR range=80.7 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] B-showcase20Hz-tac7.0 win2 (0.3s): thighL range=48.5 deg thighR range=78.7 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] B-showcase20Hz-tac7.0 win3 (0.3s): thighL range=52.8 deg thighR range=69.2 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] B-showcase20Hz-tac7.0 win4 (0.3s): thighL range=57.0 deg thighR range=63.1 deg hips_y=1.02 blend=(0.0, 7.0) rate=1.45
+[G2] B-showcase20Hz-tac7.0 win5 (0.3s): thighL range=60.3 deg thighR range=59.5 deg hips_y=1.03 blend=(0.0, 7.0) rate=1.45
+[G2] B-showcase20Hz-tac7.0 0.3s-apart delta 1: |121.4 - 177.2| = 55.9 deg
+[G2] B-showcase20Hz-tac7.0 0.3s-apart delta 2: |113.3 - 121.4| = 8.0 deg
+[G2] B-showcase20Hz-tac7.0 0.3s-apart delta 3: |134.3 - 113.3| = 21.0 deg
+[G2] B-showcase20Hz-tac7.0 0.3s-apart delta 4: |176.6 - 134.3| = 42.3 deg
+[G2] B-showcase20Hz-tac7.0 0.3s-apart delta 5: |158.2 - 176.6| = 18.4 deg
+[G2] A-60Hz-sprint5.5 warm-up done: blend=(0.0, 5.5) step_rate=1.14
+[G2] A-60Hz-sprint5.5 win0 (0.3s): thighL range=67.1 deg thighR range=77.1 deg hips_y=1.02 blend=(0.0, 5.5) rate=1.14
+[G2] A-60Hz-sprint5.5 win1 (0.3s): thighL range=61.4 deg thighR range=74.8 deg hips_y=1.03 blend=(0.0, 5.5) rate=1.14
+[G2] A-60Hz-sprint5.5 win2 (0.3s): thighL range=62.1 deg thighR range=81.3 deg hips_y=1.03 blend=(0.0, 5.5) rate=1.14
+[G2] A-60Hz-sprint5.5 win3 (0.3s): thighL range=67.5 deg thighR range=78.2 deg hips_y=1.03 blend=(0.0, 5.5) rate=1.14
+[G2] A-60Hz-sprint5.5 win4 (0.3s): thighL range=62.2 deg thighR range=74.2 deg hips_y=1.03 blend=(0.0, 5.5) rate=1.14
+[G2] A-60Hz-sprint5.5 win5 (0.3s): thighL range=61.0 deg thighR range=67.7 deg hips_y=1.02 blend=(0.0, 5.5) rate=1.14
+[G2] A-60Hz-sprint5.5 0.3s-apart delta 1: |145.8 - 125.1| = 20.7 deg
+[G2] A-60Hz-sprint5.5 0.3s-apart delta 2: |173.0 - 145.8| = 27.3 deg
+[G2] A-60Hz-sprint5.5 0.3s-apart delta 3: |164.4 - 173.0| = 8.6 deg
+[G2] A-60Hz-sprint5.5 0.3s-apart delta 4: |153.8 - 164.4| = 10.5 deg
+[G2] A-60Hz-sprint5.5 0.3s-apart delta 5: |159.0 - 153.8| = 5.2 deg
+[G2] DONE

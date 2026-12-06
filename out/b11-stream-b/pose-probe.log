@@ -1,0 +1,82 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[POSE] == extra/stand_to_prone len=0.29 loop=0 ==
+[POSE] extra/stand_to_prone   t=0.00 hips_y=0.97 spine_pitch= +14.1 hands_spread=0.61 hands_fwd=0.19/-0.21 feet_fwd=+0.23/-0.24 feet_y=0.16/0.17 thighL=150 thighR=179
+[POSE] extra/stand_to_prone   t=0.15 hips_y=0.72 spine_pitch= +22.3 hands_spread=0.71 hands_fwd=0.24/-0.50 feet_fwd=+0.65/+0.01 feet_y=0.27/0.04 thighL=166 thighR=175
+[POSE] extra/stand_to_prone   t=0.29 hips_y=0.32 spine_pitch= +52.8 hands_spread=0.51 hands_fwd=0.31/-0.56 feet_fwd=+0.82/+0.25 feet_y=0.13/0.07 thighL=138 thighR=174
+[POSE] == extra/crouch_to_prone len=0.29 loop=0 ==
+[POSE] extra/crouch_to_prone  t=0.00 hips_y=0.47 spine_pitch= +54.8 hands_spread=0.46 hands_fwd=0.04/0.10 feet_fwd=-0.17/-0.16 feet_y=0.11/0.12 thighL=140 thighR=180
+[POSE] extra/crouch_to_prone  t=0.15 hips_y=0.42 spine_pitch= +47.2 hands_spread=0.75 hands_fwd=0.07/-0.12 feet_fwd=+0.16/-0.06 feet_y=-0.02/0.04 thighL=146 thighR=179
+[POSE] extra/crouch_to_prone  t=0.29 hips_y=0.32 spine_pitch= +52.8 hands_spread=0.51 hands_fwd=0.31/-0.56 feet_fwd=+0.82/+0.25 feet_y=0.13/0.07 thighL=138 thighR=174
+[POSE] == extra/dive len=1.04 loop=0 ==
+[POSE] extra/dive             t=0.00 hips_y=0.50 spine_pitch= +28.4 hands_spread=0.88 hands_fwd=0.46/0.41 feet_fwd=-0.52/-0.52 feet_y=-0.17/-0.17 thighL=137 thighR=137
+[POSE] extra/dive             t=0.52 hips_y=0.89 spine_pitch= +75.0 hands_spread=0.39 hands_fwd=0.58/0.57 feet_fwd=-0.84/-0.84 feet_y=0.79/0.78 thighL=90 thighR=90
+[POSE] extra/dive             t=1.04 hips_y=0.32 spine_pitch= +23.5 hands_spread=0.72 hands_fwd=0.49/0.44 feet_fwd=-0.56/-0.56 feet_y=-0.26/-0.26 thighL=152 thighR=152
+[POSE] == Slide len=2.00 loop=0 ==
+[POSE] Slide                  t=0.00 hips_y=0.15 spine_pitch= -30.9 hands_spread=0.57 hands_fwd=-0.11/-0.09 feet_fwd=+0.43/+0.85 feet_y=0.15/0.15 thighL=77 thighR=80
+[POSE] Slide                  t=1.00 hips_y=0.16 spine_pitch= -30.9 hands_spread=0.58 hands_fwd=-0.11/-0.09 feet_fwd=+0.49/+0.82 feet_y=0.15/0.16 thighL=74 thighR=67
+[POSE] Slide                  t=2.00 hips_y=0.15 spine_pitch= -30.9 hands_spread=0.57 hands_fwd=-0.11/-0.09 feet_fwd=+0.43/+0.85 feet_y=0.15/0.15 thighL=77 thighR=80
+[POSE] == extra/jump len=1.93 loop=0 ==
+[POSE] extra/jump             t=0.00 hips_y=0.94 spine_pitch=  +4.8 hands_spread=0.61 hands_fwd=0.16/-0.22 feet_fwd=+0.24/-0.25 feet_y=0.14/0.15 thighL=180 thighR=164
+[POSE] extra/jump             t=0.48 hips_y=0.75 spine_pitch=  +8.2 hands_spread=0.75 hands_fwd=0.54/-0.10 feet_fwd=+0.28/-0.23 feet_y=0.11/0.11 thighL=175 thighR=149
+[POSE] extra/jump             t=0.87 hips_y=1.51 spine_pitch= +17.4 hands_spread=1.14 hands_fwd=0.37/-0.33 feet_fwd=+0.26/+0.08 feet_y=1.12/1.09 thighL=173 thighR=157
+[POSE] extra/jump             t=1.16 hips_y=0.84 spine_pitch= +11.8 hands_spread=0.84 hands_fwd=0.48/-0.26 feet_fwd=+0.17/-0.29 feet_y=0.12/0.15 thighL=179 thighR=155
+[POSE] extra/jump             t=1.64 hips_y=0.91 spine_pitch= +19.5 hands_spread=0.60 hands_fwd=0.16/-0.30 feet_fwd=+0.22/-0.26 feet_y=0.14/0.15 thighL=179 thighR=162
+[POSE] extra/jump             t=1.93 hips_y=0.94 spine_pitch=  +4.8 hands_spread=0.61 hands_fwd=0.16/-0.22 feet_fwd=+0.24/-0.25 feet_y=0.14/0.15 thighL=180 thighR=164
+[POSE] == extra/mantle len=3.87 loop=0 ==
+[POSE] extra/mantle           t=0.00 hips_y=1.26 spine_pitch= -15.3 hands_spread=0.60 hands_fwd=0.10/0.09 feet_fwd=-0.02/-0.07 feet_y=0.40/0.41 thighL=180 thighR=173
+[POSE] extra/mantle           t=0.97 hips_y=1.47 spine_pitch=  +2.2 hands_spread=0.60 hands_fwd=0.34/0.34 feet_fwd=+0.29/+0.04 feet_y=1.18/0.72 thighL=178 thighR=171
+[POSE] extra/mantle           t=1.93 hips_y=2.23 spine_pitch= +24.9 hands_spread=0.61 hands_fwd=0.29/0.32 feet_fwd=+0.25/+0.25 feet_y=1.49/1.76 thighL=172 thighR=162
+[POSE] extra/mantle           t=2.90 hips_y=2.88 spine_pitch= +72.6 hands_spread=0.48 hands_fwd=0.25/-0.24 feet_fwd=+0.01/-0.31 feet_y=2.51/2.14 thighL=157 thighR=179
+[POSE] extra/mantle           t=3.87 hips_y=2.87 spine_pitch= +84.6 hands_spread=0.36 hands_fwd=0.11/0.14 feet_fwd=-0.16/-0.24 feet_y=2.56/2.63 thighL=161 thighR=170
+[POSE] == extra/mantle_med len=1.04 loop=0 ==
+[POSE] extra/mantle_med       t=0.00 hips_y=0.95 spine_pitch= +10.3 hands_spread=0.41 hands_fwd=0.44/0.45 feet_fwd=-0.13/-0.13 feet_y=0.11/0.11 thighL=172 thighR=172
+[POSE] extra/mantle_med       t=0.26 hips_y=0.81 spine_pitch= +24.3 hands_spread=0.39 hands_fwd=0.40/0.42 feet_fwd=+0.41/+0.37 feet_y=0.20/0.15 thighL=117 thighR=123
+[POSE] extra/mantle_med       t=0.52 hips_y=0.91 spine_pitch= +42.0 hands_spread=0.41 hands_fwd=0.35/0.36 feet_fwd=+0.30/+0.27 feet_y=0.27/0.46 thighL=123 thighR=84
+[POSE] extra/mantle_med       t=0.78 hips_y=1.00 spine_pitch= +23.4 hands_spread=0.41 hands_fwd=0.15/0.16 feet_fwd=+0.16/+0.20 feet_y=0.21/0.24 thighL=151 thighR=140
+[POSE] extra/mantle_med       t=1.04 hips_y=0.95 spine_pitch=  +7.3 hands_spread=0.41 hands_fwd=-0.08/-0.06 feet_fwd=-0.12/-0.12 feet_y=0.11/0.11 thighL=172 thighR=172
+[POSE] == extra/mantle__mantle len=1.04 loop=0 ==
+[POSE] extra/mantle__mantle   t=0.00 hips_y=0.95 spine_pitch= +14.3 hands_spread=0.41 hands_fwd=0.26/0.28 feet_fwd=-0.14/-0.14 feet_y=0.11/0.11 thighL=172 thighR=172
+[POSE] extra/mantle__mantle   t=0.26 hips_y=0.88 spine_pitch= +21.0 hands_spread=0.41 hands_fwd=0.30/0.32 feet_fwd=+0.16/+0.12 feet_y=0.14/0.12 thighL=137 thighR=142
+[POSE] extra/mantle__mantle   t=0.52 hips_y=0.94 spine_pitch= +27.2 hands_spread=0.41 hands_fwd=0.37/0.39 feet_fwd=+0.17/+0.24 feet_y=0.22/0.42 thighL=133 thighR=94
+[POSE] extra/mantle__mantle   t=0.78 hips_y=0.98 spine_pitch= +17.9 hands_spread=0.41 hands_fwd=0.12/0.14 feet_fwd=+0.02/+0.07 feet_y=0.15/0.17 thighL=166 thighR=155
+[POSE] extra/mantle__mantle   t=1.04 hips_y=0.95 spine_pitch=  +7.3 hands_spread=0.41 hands_fwd=-0.08/-0.06 feet_fwd=-0.12/-0.12 feet_y=0.11/0.11 thighL=172 thighR=172
+[POSE] == Climb Ledge len=0.62 loop=0 ==
+[POSE] Climb Ledge            t=0.00 hips_y=0.95 spine_pitch= -10.8 hands_spread=0.70 hands_fwd=0.20/0.17 feet_fwd=+0.06/+0.08 feet_y=0.57/0.26 thighL=111 thighR=163
+[POSE] Climb Ledge            t=0.31 hips_y=0.89 spine_pitch= +11.8 hands_spread=0.62 hands_fwd=0.11/0.16 feet_fwd=+0.07/+0.07 feet_y=0.07/0.04 thighL=157 thighR=172
+[POSE] Climb Ledge            t=0.62 hips_y=0.97 spine_pitch=  +4.9 hands_spread=1.19 hands_fwd=0.11/-0.30 feet_fwd=-0.01/+0.01 feet_y=0.43/0.16 thighL=144 thighR=169
+[POSE] == extra/sprint len=0.37 loop=0 ==
+[POSE] extra/sprint           t=0.00 hips_y=1.03 spine_pitch= +60.9 hands_spread=0.45 hands_fwd=-0.43/0.43 feet_fwd=+0.29/-0.42 feet_y=0.32/0.71 thighL=133 thighR=171
+[POSE] extra/sprint           t=0.09 hips_y=1.03 spine_pitch= +62.8 hands_spread=0.59 hands_fwd=0.30/-0.29 feet_fwd=-0.29/-0.03 feet_y=0.26/0.58 thighL=178 thighR=105
+[POSE] extra/sprint           t=0.18 hips_y=1.03 spine_pitch= +57.8 hands_spread=0.40 hands_fwd=0.45/-0.47 feet_fwd=-0.50/+0.29 feet_y=0.65/0.36 thighL=176 thighR=124
+[POSE] extra/sprint           t=0.28 hips_y=1.02 spine_pitch= +64.7 hands_spread=0.60 hands_fwd=-0.21/0.19 feet_fwd=-0.08/-0.22 feet_y=0.62/0.26 thighL=114 thighR=165
+[POSE] == Sprint len=0.67 loop=0 ==
+[POSE] Sprint                 t=0.00 hips_y=0.97 spine_pitch= +20.0 hands_spread=0.61 hands_fwd=-0.22/0.32 feet_fwd=+0.24/-0.48 feet_y=0.18/0.44 thighL=156 thighR=170
+[POSE] Sprint                 t=0.17 hips_y=1.00 spine_pitch= +21.4 hands_spread=0.61 hands_fwd=0.18/-0.03 feet_fwd=-0.51/+0.05 feet_y=0.31/0.41 thighL=140 thighR=115
+[POSE] Sprint                 t=0.33 hips_y=0.97 spine_pitch= +18.1 hands_spread=0.59 hands_fwd=0.31/-0.21 feet_fwd=-0.43/+0.27 feet_y=0.54/0.21 thighL=177 thighR=144
+[POSE] Sprint                 t=0.50 hips_y=1.00 spine_pitch= +18.0 hands_spread=0.57 hands_fwd=-0.00/0.22 feet_fwd=+0.22/-0.47 feet_y=0.39/0.29 thighL=110 thighR=145
+[POSE] == RunFast len=0.46 loop=0 ==
+[POSE] RunFast                t=0.00 hips_y=1.03 spine_pitch= +29.5 hands_spread=0.34 hands_fwd=-0.01/0.29 feet_fwd=+0.29/-0.42 feet_y=0.32/0.71 thighL=133 thighR=171
+[POSE] RunFast                t=0.11 hips_y=1.03 spine_pitch= +27.8 hands_spread=0.51 hands_fwd=0.28/0.18 feet_fwd=-0.29/-0.03 feet_y=0.27/0.57 thighL=177 thighR=105
+[POSE] RunFast                t=0.23 hips_y=1.03 spine_pitch= +28.4 hands_spread=0.38 hands_fwd=0.31/-0.01 feet_fwd=-0.49/+0.29 feet_y=0.65/0.36 thighL=176 thighR=123
+[POSE] RunFast                t=0.34 hips_y=1.02 spine_pitch= +30.0 hands_spread=0.48 hands_fwd=0.21/0.27 feet_fwd=-0.08/-0.22 feet_y=0.62/0.26 thighL=114 thighR=165
+[POSE] == Running len=0.62 loop=0 ==
+[POSE] Running                t=0.00 hips_y=0.99 spine_pitch= +22.4 hands_spread=0.54 hands_fwd=-0.30/0.27 feet_fwd=-0.14/-0.30 feet_y=0.57/0.24 thighL=139 thighR=177
+[POSE] Running                t=0.16 hips_y=1.02 spine_pitch= +20.0 hands_spread=0.45 hands_fwd=-0.20/0.15 feet_fwd=+0.25/-0.44 feet_y=0.23/0.65 thighL=145 thighR=170
+[POSE] Running                t=0.31 hips_y=0.98 spine_pitch= +21.0 hands_spread=0.49 hands_fwd=0.32/-0.25 feet_fwd=-0.34/-0.08 feet_y=0.25/0.53 thighL=172 thighR=120
+[POSE] Running                t=0.47 hips_y=1.03 spine_pitch= +18.7 hands_spread=0.46 hands_fwd=0.18/-0.20 feet_fwd=-0.47/+0.31 feet_y=0.73/0.26 thighL=160 thighR=145
+[POSE] == Crouch Forward len=2.00 loop=0 ==
+[POSE] Crouch Forward         t=0.00 hips_y=0.55 spine_pitch= +31.0 hands_spread=0.69 hands_fwd=-0.02/0.11 feet_fwd=+0.35/-0.15 feet_y=0.17/0.25 thighL=70 thighR=125
+[POSE] Crouch Forward         t=0.50 hips_y=0.60 spine_pitch= +27.5 hands_spread=0.68 hands_fwd=0.02/0.13 feet_fwd=+0.17/+0.09 feet_y=0.16/0.19 thighL=87 thighR=86
+[POSE] Crouch Forward         t=1.00 hips_y=0.54 spine_pitch= +31.0 hands_spread=0.69 hands_fwd=0.00/0.09 feet_fwd=-0.16/+0.34 feet_y=0.20/0.18 thighL=145 thighR=67
+[POSE] Crouch Forward         t=1.50 hips_y=0.60 spine_pitch= +27.5 hands_spread=0.68 hands_fwd=0.02/0.13 feet_fwd=+0.10/+0.06 feet_y=0.16/0.17 thighL=96 thighR=93
+[POSE] == extra/crouch_walk len=1.17 loop=0 ==
+[POSE] extra/crouch_walk      t=0.00 hips_y=0.82 spine_pitch= +41.7 hands_spread=0.41 hands_fwd=0.62/-0.16 feet_fwd=+0.15/-0.06 feet_y=0.23/0.13 thighL=175 thighR=175
+[POSE] extra/crouch_walk      t=0.29 hips_y=0.76 spine_pitch= +31.3 hands_spread=0.42 hands_fwd=0.63/-0.09 feet_fwd=+0.51/-0.32 feet_y=0.15/0.18 thighL=179 thighR=167
+[POSE] extra/crouch_walk      t=0.58 hips_y=0.80 spine_pitch= +37.0 hands_spread=0.38 hands_fwd=0.63/-0.11 feet_fwd=+0.12/-0.14 feet_y=0.14/0.26 thighL=178 thighR=156
+[POSE] extra/crouch_walk      t=0.87 hips_y=0.82 spine_pitch= +33.8 hands_spread=0.37 hands_fwd=0.62/-0.19 feet_fwd=-0.30/+0.30 feet_y=0.20/0.17 thighL=177 thighR=176
+[POSE] == Crouch Idle len=2.92 loop=0 ==
+[POSE] Crouch Idle            t=0.00 hips_y=0.54 spine_pitch= +28.7 hands_spread=0.69 hands_fwd=0.00/0.12 feet_fwd=+0.35/-0.15 feet_y=0.17/0.25 thighL=70 thighR=125
+[POSE] Crouch Idle            t=1.46 hips_y=0.55 spine_pitch= +27.8 hands_spread=0.69 hands_fwd=-0.02/0.10 feet_fwd=+0.35/-0.13 feet_y=0.17/0.25 thighL=73 thighR=120
+[POSE] Crouch Idle            t=2.92 hips_y=0.54 spine_pitch= +28.7 hands_spread=0.69 hands_fwd=0.00/0.12 feet_fwd=+0.35/-0.15 feet_y=0.17/0.25 thighL=70 thighR=125
+[POSE] DONE
