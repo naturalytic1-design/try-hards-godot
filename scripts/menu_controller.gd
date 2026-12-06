@@ -9,7 +9,7 @@
 ## MATCHES FOUND, so every screen is demonstrable without a network.
 ##
 ## PLAY is still a state flip only; bots spawn ONE PER FRAME after the
-## flip. A build label ("BUILD 9") sits on the home screen so the player
+## flip. A build label ("BUILD 10") sits on the home screen so the player
 ## can see which build is installed. Layout is built from the LIVE
 ## viewport size (scale = height / 1080) and rebuilt on size_changed —
 ## the BUILD 4/5 lesson: a phone's window size is still settling at
@@ -215,7 +215,7 @@ func _rebuild_menu() -> void:
 	# "still the same" report can be checked against the build number
 	# instead of guessed.
 	var version := Label.new()
-	version.text = "BUILD 9"
+	version.text = "BUILD 10"
 	version.add_theme_font_size_override("font_size", int(24 * scale))
 	version.add_theme_font_override("font", DISPLAY_FONT)
 	version.add_theme_color_override("font_color", COL_MUTE)

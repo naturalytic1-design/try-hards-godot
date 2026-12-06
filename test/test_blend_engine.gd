@@ -27,9 +27,19 @@
 ##   before reading a modifier-written bone (diag2: manual call gives
 ##   0.07 deg error vs half-parent; without it the twist reads identity).
 ##   The modifiers DO run in the real game (Anim stream verified).
-## - Mantle rise is measured on the MOVEMENT node's world position, not
-##   skeleton-local hips: the climb moves the body (position
-##   interpolation), the clip only dips the local hips.
+## - SAMPLING (QA Phase 2, 2026-12-06): the AnimationTree defaults to
+##   the IDLE/process callback, but this harness awaits physics_frame —
+##   so several tree updates collapse into one sample (diag1 chunking)
+##   and the pop-ratio metric flakes (sprint->tac 3.47/4.24, mantle
+##   9.47/9.33 with a 128-deg single step, while a clean solo run is
+##   40/40 and a process_frame probe shows the same mantle swing as
+##   smooth ~11 deg/frame). _make_anim() therefore pins the tree to the
+##   PHYSICS callback, so one tree update of exactly 1/60 s lands per
+##   physics_frame await — deterministic sampling, unchanged time base.
+##   (Awaiting process_frame instead was tried and REJECTED: idle frames
+##   under llvmpipe are far longer than 1/60 s, which broke the
+##   time-calibrated tests — slide-cancel hips stuck at 0.70, fire leg
+##   range 66 vs baseline 15.5.)
 ## Run headless:
 ##   godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://.gut-batch \
 ##     -gexit   (with this file symlinked into .gut-batch)
@@ -64,6 +74,10 @@ func _make_anim() -> CharacterAnimation:
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, weapon)
+	# Pin the tree to the physics callback (see header): one 1/60 s
+	# update per physics_frame await, so the pop-ratio samples are
+	# deterministic instead of chunked.
+	anim.anim_tree.process_callback = AnimationTree.ANIMATION_PROCESS_PHYSICS
 	return anim
 
 func _make_movement() -> PlayerMovement:
