@@ -22,6 +22,18 @@
   sway-from-angular-velocity pattern (code MIT; art CC-BY-NC-SA 4.0 —
   **art never copied**).
 - Bukkbeek `GodotFPS-Template` `weapon.gd` — ADS FOV 60, hip/ADS positions.
+- **Call of Duty Movement in Godot 4 — TheHyper-Dev
+  (https://github.com/TheHyper-Dev/Call-of-Duty-Movement-in-Godot-4),
+  MIT Licence (Copyright (c) 2024 TheHyper-Dev).** Reference copy at
+  `references/cod-movement-godot4/`. BUILD 11 (Stream A) adapts its
+  IDEAS to GDScript — Quake-style ground friction (speed-dependent
+  drop), accelerate with an addspeed clamp, air accel as a fraction
+  of ground accel, sprint/tac-sprint accel multipliers, camera tilt
+  on sprint/tac sprint, and the 3 s tac-sprint stamina pool with a
+  HUD bar. No C# was copied into the project; the movement, camera
+  and HUD code is our own GDScript written from the reference's
+  design. Speeds were NOT taken from the reference — walk 4.8 /
+  sprint 5.5 / tac 7.0 m/s are our own Warzone-retuned spec.
 
 ## Map stream (PvP arena, 2026-12-05)
 
