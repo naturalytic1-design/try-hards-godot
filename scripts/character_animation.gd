@@ -1482,10 +1482,10 @@ func _build_tree() -> void:
 	else:
 		push_warning("[TryHards] CharacterAnimation: no fire clip on the rig — Fire OneShot skipped (viewmodel carries fire feedback)")
 
-	# Reload OneShot — Cinevva "Pistol Reload" exists.
-	if anim_library_has("Pistol Reload"):
+	# Reload OneShot — UAL rig clip is "Pistol_Reload" (underscore).
+	if anim_library_has("Pistol_Reload"):
 		_has_reload = true
-		alive.add_node("Reload", _anim_node("Pistol Reload"))
+		alive.add_node("Reload", _anim_node("Pistol_Reload"))
 		var reload_shot := AnimationNodeOneShot.new()
 		reload_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
 		reload_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
@@ -2096,7 +2096,7 @@ func play_fire() -> void:
 
 func play_reload(is_rifle: bool = false) -> void:
 	# Rifle (AK/MP5) reloads play the weapon-library clip; the pistol
-	# (Glock) keeps Cinevva's "Pistol Reload". Falls back to whichever
+	# (Glock) plays the UAL rig's "Pistol_Reload". Falls back to whichever
 	# reload exists if the other is missing.
 	if is_rifle and _has_reload_rifle:
 		anim_tree.set(P_RELOAD_RIFLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)

@@ -216,7 +216,29 @@ func test_death_falls_and_holds() -> void:
 		await get_tree().physics_frame
 	assert_eq(anim.current_tree_state(), "Alive", "a live state after DEAD respawns once the get-up clip plays")
 
-# --- Jump / slide one-shots exist and fire without error; dive does NOT exist (no fake dive) ---
+# --- Pistol reload: the UAL rig clip is "Pistol_Reload" (underscore) ---
+func test_pistol_reload_oneshot_plays_on_ual_rig() -> void:
+	var anim := _make_anim()
+	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	# The rig carries the clip under its exact UAL name (BUILD 12,
+	# Stream G: the driver used to check the spaced "Pistol Reload"
+	# and skipped the OneShot with the "no reload clip" warning).
+	assert_true(anim.anim_player.has_animation("Pistol_Reload"), "the UAL rig carries Pistol_Reload")
+	assert_true(anim._has_reload, "the driver knows the pistol reload (no 'no reload clip' warning path taken)")
+	assert_true(alive.has_node("ReloadShot"), "the Reload OneShot is in the tree")
+	assert_false(alive.has_node("ReloadRifleShot"), "no rifle reload on UAL — no weapon library, so the pistol path is the only reload")
+	var reload_node: AnimationNodeAnimation = alive.get_node("Reload") as AnimationNodeAnimation
+	assert_not_null(reload_node, "the Reload node is in the tree")
+	# Guard the .animation read: on the old (broken) lookup the node
+	# is null, and reading .animation on null drops the runner into
+	# the debugger under -d instead of failing the test cleanly.
+	if reload_node != null:
+		assert_eq(reload_node.animation, "Pistol_Reload", "the tree plays the UAL clip, not the spaced name")
+	# Firing the pistol reload requests the pistol OneShot (read back
+	# synchronously: the tree has not processed the request yet).
+	anim.play_reload(false)
+	assert_eq(anim.anim_tree.get(CharacterAnimation.P_RELOAD_REQ), AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE, "play_reload(false) fires the pistol ReloadShot")
 func test_drive_remote_jump_slide_dive_fire() -> void:
 	var anim := _make_anim()
 	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
