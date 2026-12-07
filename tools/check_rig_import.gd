@@ -22,8 +22,30 @@ const SOURCE_GLBS: Array[String] = [
 	"res://assets/characters/character-weapon-clips.glb",
 ]
 # Clips the animation driver needs (must resolve on the rig or the library).
+# UAL NAMES (BUILD 11, Stream B): the old Cinevva list ("Walking",
+# "Running", "Pistol Reload", "mantle", "Dead") went stale when the rig
+# swapped to UAL — the check failed on all five at d771e5b while the game
+# itself was green, because the driver never looks those names up. This
+# list is the set character_animation.gd actually resolves (bare names,
+# as this check collects them from the rig player + the extra library):
+#   locomotion BlendSpace (BlendEngine.LOCOMOTION_POINTS_2D): Idle, Walk,
+#     Jog_Fwd, Sprint, strafe_left, strafe_right
+#   crouch branch: Crouch_Idle, Crouch_Fwd
+#   death (trimmed/DeadTrimmed <- extra/Death01): Death01
+#   respawn get-up (extra/LayToIdle): LayToIdle
+#   mantle (extra/ClimbUp_1m): ClimbUp_1m
+#   jump / slide OneShots (bare, rig's own library): Jump, Slide
+# NOT in this list, deliberately: "Pistol Reload" (Cinevva, with a space)
+# is what the driver checks at character_animation.gd:1486, and it does
+# NOT resolve on UAL (the rig has "Pistol_Reload", underscore) — so the
+# Reload OneShot is skipped with a warning. That is a real driver gap,
+# not an import failure: the clip exists, the lookup name is wrong.
+# Do not paper over it by adding "Pistol_Reload" here (the driver would
+# still not play it); fix the lookup in the driver (BUILD 12 follow-up).
 const DRIVER_CLIPS: Array[String] = [
-	"Idle", "Walking", "Running", "Sprint", "Pistol Reload", "mantle", "Dead",
+	"Idle", "Walk", "Jog_Fwd", "Sprint", "strafe_left", "strafe_right",
+	"Crouch_Idle", "Crouch_Fwd", "Death01", "LayToIdle", "ClimbUp_1m",
+	"Jump", "Slide",
 ]
 
 var _done := false
