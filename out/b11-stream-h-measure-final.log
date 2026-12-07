@@ -1,0 +1,5 @@
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
