@@ -474,23 +474,54 @@ func test_blend_run_to_death_no_pop() -> void:
 
 func test_blend_respawn_no_pop() -> void:
 	var anim := _make_anim()
-	for i in range(20):
+	# 80 frames of DEAD (1.33 s): the ~1.0 s Death01 fall must COMPLETE
+	# before the respawn fires, or the get-up starts from a mid-fall
+	# pose — the real flow (dead for a while, then respawn) always has
+	# the body fully lying. The old 20-frame settle measured a
+	# mid-fall respawn.
+	for i in range(80):
 		anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
 		await get_tree().physics_frame
 	var s := await _transition(anim, 0.0, CharacterAnimation.RemoteState.DEAD, 0.0, CharacterAnimation.RemoteState.IDLE, 24, 0)
 	var r: Array = _report("dead->respawn", s)
 	assert_true(bool(r[0]), "respawn blends without a pop (ratio %.2f, max %.3f)" % [r[1], r[2]])
 
-func test_blend_respawn_xfade_is_quarter_second() -> void:
+# BUILD 11, Stream J: respawn is a CLIP-PLAYED get-up, not a crossfade.
+# The old Dead -> Alive xfade (0.25 s) interpolated lying-flat <->
+# standing and its midpoint was a collapsed body (reel: bbox height
+# 363 -> 40 px). Dead -> Respawn joins two lying poses, Respawn ->
+# Alive joins two standing poses and fires automatically at clip end.
+func test_blend_respawn_is_clip_played_getup() -> void:
 	var anim := _make_anim()
 	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
+	assert_not_null(life, "the Life state machine exists")
+	var to_respawn: AnimationNodeStateMachineTransition = null
+	var get_up: AnimationNodeStateMachineTransition = null
 	var to_alive: AnimationNodeStateMachineTransition = null
 	for i in range(life.get_transition_count()):
-		if life.get_transition_from(i) == "Dead" and life.get_transition_to(i) == "Alive":
+		var f: String = life.get_transition_from(i)
+		var t: String = life.get_transition_to(i)
+		if f == "Dead" and t == "Respawn":
+			to_respawn = life.get_transition(i)
+		elif f == "Respawn" and t == "Alive":
+			get_up = life.get_transition(i)
+		elif f == "Dead" and t == "Alive":
 			to_alive = life.get_transition(i)
-	assert_not_null(to_alive, "a Dead->Alive transition exists")
-	assert_almost_eq(to_alive.xfade_time, BlendEngine.XFADE_RESPAWN, 0.001, "respawn crossfade is the engine's 0.25 s (was 0.0 = a 72.8 deg snap)")
-	assert_eq(to_alive.switch_mode, AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE, "respawn switches immediately, like death")
+	assert_null(to_alive, "no direct Dead -> Alive transition remains (the melt)")
+	assert_not_null(to_respawn, "a Dead -> Respawn transition exists")
+	assert_almost_eq(to_respawn.xfade_time, BlendEngine.XFADE_LYING, 0.001, "Dead -> Respawn joins two lying poses (xfade 0.10 s)")
+	assert_eq(to_respawn.switch_mode, AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE, "respawn starts at once, like death")
+	assert_not_null(get_up, "a Respawn -> Alive transition exists")
+	assert_eq(get_up.advance_mode, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO, "Respawn -> Alive is automatic (no travel call needed)")
+	# AT_END, not IMMEDIATE: AUTO with no condition is ALWAYS true
+	# (Godot docs), so an IMMEDIATE auto transition fires the moment the
+	# state is entered (probe: Respawn lasted 6 frames). AT_END makes the
+	# switch wait for the get-up clip to finish.
+	assert_eq(get_up.switch_mode, AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END, "Respawn -> Alive waits for the get-up clip to end")
+	assert_almost_eq(get_up.xfade_time, BlendEngine.XFADE_GETUP, 0.001, "Respawn -> Alive joins two standing poses (xfade 0.10 s)")
+	var respawn_node: AnimationNodeAnimation = life.get_node("Respawn") as AnimationNodeAnimation
+	assert_not_null(respawn_node, "a Respawn state exists")
+	assert_eq(respawn_node.animation, "extra/LayToIdle", "Respawn plays the authored get-up clip (lying -> standing)")
 
 # --- Area 1: ADS (AdsBlend, lerped 8/s, driven every frame) ---
 

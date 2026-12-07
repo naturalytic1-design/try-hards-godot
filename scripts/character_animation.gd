@@ -21,8 +21,11 @@
 ##   `request` = FIRE/FADE_OUT (ABORT cuts in one frame — BlendEngine).
 ## - Death is a StateMachine state (nested machine — zalldd
 ##   nested_state_machine.gd), NOT a OneShot: a OneShot blends back to
-##   locomotion, a dead bot must HOLD the dead pose. Alive -> Dead and
-##   Dead -> Alive are travel() transitions, no auto_advance.
+##   locomotion, a dead bot must HOLD the dead pose. Alive -> Dead is a
+##   travel() transition; Dead -> Alive is NEVER travelled directly
+##   (BUILD 11, Stream J: the lying <-> standing crossfade melts the
+##   body) — respawn travels Dead -> Respawn (LayToIdle get-up clip)
+##   and Respawn -> Alive auto-advances when the clip ends.
 ## - Clip selection by (weapon class, stance, direction, speed), same as Unity.
 ## - Banking lean: the root rolls into turns (cap ~12.6 deg).
 ## - Step matching: clip rate = ground speed / native speed, clamped 0.5-2.0.
@@ -51,7 +54,11 @@
 ##     everything while it plays) -> output
 ##   Dead (Animation "trimmed/DeadTrimmed" — the UAL "Death01" clip;
 ##   no stand/rise preamble on UAL, so the trim is 0.0 and the fall
-##   starts at once) — full body, holds until travel("Alive").
+##   starts at once) — full body, holds until travel("Respawn").
+##   Respawn (Animation "extra/LayToIdle" — the get-up clip, lying ->
+##   standing) — plays once on respawn, then auto-advances to Alive.
+##   There is NO direct Dead -> Alive transition: a lying <-> standing
+##   crossfade melts the body (BUILD 11, Stream J).
 ##
 ## READABILITY (Anim stream, Dec 2026 — the owner said the animations
 ## were "meh" and he "didn't know if any were inserted"): the old
@@ -146,6 +153,7 @@ var _prone_blend := 0.0 # current ProneBlend amount (lerped toward the target)
 var _prone := false # latch: true while the pose is PRONE (entry/exit OneShots fire once per transition)
 var _has_prone := false # true when the pronefix clips exist on this rig
 var _prone_entry_len := 0.0 # LayToIdle length (the entry is the reversed clip, same length)
+var _has_respawn := false # true when the Respawn (get-up clip) state exists in the Life machine
 # Latches so a transient pose fires its OneShot exactly once per entry
 # (drive() runs every physics frame; re-firing would restart the clip).
 var _diving := false
@@ -257,7 +265,7 @@ var _remote_state := RemoteState.IDLE
 ## PRONE uses the prone branch (held lying pose, pelvis 0.04 m — see
 ## _build_prone_clips). The two branches do not stack.
 ## DEAD travels to the Dead state (fall + hold); any other state after
-## DEAD travels back to Alive (respawn).
+## DEAD travels to Respawn (get-up clip) and auto-advances to Alive.
 enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD }
 
 # Crouch walk native (UAL "Crouch_Fwd", pelvis 0.47-0.52 m —
@@ -1619,7 +1627,7 @@ func _build_tree() -> void:
 	if _has_prone:
 		alive.add_node("ProneEntry", _anim_node("pronefix/ProneEntry"))
 		var prone_entry_shot := AnimationNodeOneShot.new()
-		prone_entry_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		prone_entry_shot.fadein_time = BlendEngine.FADE_IN_PRONE_ENTRY
 		prone_entry_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
 		alive.add_node("ProneEntryShot", prone_entry_shot)
 		alive.connect_node("ProneEntryShot", 0, last_layer)
@@ -1636,7 +1644,7 @@ func _build_tree() -> void:
 
 	alive.connect_node("output", 0, last_layer)
 
-	# --- Life: StateMachine root (Alive holds, Dead holds) ---
+	# --- Life: StateMachine root (Alive holds, Dead holds, Respawn plays the get-up clip once) ---
 	var life := AnimationNodeStateMachine.new()
 	life.add_node("Alive", alive)
 	if anim_library_has("extra/Death01"):
@@ -1664,16 +1672,50 @@ func _build_tree() -> void:
 	to_dead.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
 	to_dead.xfade_time = BlendEngine.XFADE_DEATH
 	life.add_transition("Alive", "Dead", to_dead)
-	var to_alive := AnimationNodeStateMachineTransition.new()
-	to_alive.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
-	# IMMEDIATE, like death: a respawn must read at once, not wait for
-	# the dead clip to end. xfade 0.25 (BlendEngine) — the old default
-	# 0.0 snapped the legs 72.8 deg in one frame on respawn (pop ratio
-	# 145, baseline probe); the 0.25 s crossfade covers the cut, as it
-	# already did for run->dead.
-	to_alive.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
-	to_alive.xfade_time = BlendEngine.XFADE_RESPAWN
-	life.add_transition("Dead", "Alive", to_alive)
+	# Respawn is a CLIP-PLAYED stand-up, not a crossfade (BUILD 11,
+	# Stream J): the old Dead -> Alive xfade (0.25 s) interpolated
+	# lying-flat <-> standing and its midpoint was a collapsed body
+	# (reel: bbox height 363 -> 40 px, mask area dipping to 434).
+	# Respawn plays LayToIdle (lying -> standing, 1.53 s); Dead ->
+	# Respawn joins two lying poses (xfade 0.10, XFADE_LYING) and
+	# Respawn -> Alive joins two standing poses (xfade 0.10,
+	# XFADE_GETUP) and fires automatically when the clip ends. A 0.0 s
+	# xfade Dead -> Alive would NOT fix it: that was the old 72.8 deg
+	# leg snap — lying -> standing with no clip at all.
+	if anim_library_has("extra/LayToIdle"):
+		life.add_node("Respawn", _anim_node("extra/LayToIdle"))
+		_has_respawn = true
+		var to_respawn := AnimationNodeStateMachineTransition.new()
+		to_respawn.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+		to_respawn.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+		to_respawn.xfade_time = BlendEngine.XFADE_LYING
+		life.add_transition("Dead", "Respawn", to_respawn)
+		var get_up := AnimationNodeStateMachineTransition.new()
+		get_up.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+		# SWITCH_MODE_AT_END, not IMMEDIATE: AUTO with no condition is
+		# ALWAYS true (Godot docs — "if there are no advance conditions
+		# / expressions"), so an IMMEDIATE auto transition fires the
+		# moment the state is entered (probe: Respawn lasted 6 frames).
+		# AT_END makes the switch wait for the get-up clip to finish.
+		get_up.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
+		get_up.xfade_time = BlendEngine.XFADE_GETUP
+		life.add_transition("Respawn", "Alive", get_up)
+		# Re-death mid-get-up keeps the graph connected: travel("Dead")
+		# from Respawn must have a path, or the death would silently fail.
+		var redeath := AnimationNodeStateMachineTransition.new()
+		redeath.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+		redeath.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+		redeath.xfade_time = BlendEngine.XFADE_DEATH
+		life.add_transition("Respawn", "Dead", redeath)
+	else:
+		# No get-up clip on this rig: keep the old direct crossfade
+		# respawn (the quarter-second cover) rather than breaking.
+		push_warning("[TryHards] CharacterAnimation: no LayToIdle clip — respawn falls back to a direct Dead -> Alive crossfade")
+		var to_alive := AnimationNodeStateMachineTransition.new()
+		to_alive.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+		to_alive.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+		to_alive.xfade_time = BlendEngine.XFADE_DEATH
+		life.add_transition("Dead", "Alive", to_alive)
 	# Entry: Godot 4 state machines have NO start_node property or
 	# set_start_node() method (verified against the 4.7.2 binary) — the
 	# built-in "Start" pseudo-state is the entry point, and an
@@ -1837,14 +1879,20 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_set_guarded(P_CROUCH_TIMESCALE, crouch_rate)
 
 	# Prone branch (BUILD 11, Stream B, Stage 3): lerp toward 1
-	# (lying flat) or 0 at the crouch rate (~10/s). When prone the
-	# crouch blend is 0 — the callers pass crouched=false for PRONE,
-	# so the prone branch replaces the crouch branch, it does not
-	# stack on it (a stacked blend would show a crouched body under
-	# the lying pose).
+	# (lying flat) or 0 at the prone rate (~0.65/s, BlendEngine.
+	# PRONE_BLEND_RATE) — the hold arrives over ~1.54 s, exactly when
+	# the 1.53 s entry/exit clip ends, so the CLIP does the visible
+	# lie-down/stand-up and the blend only takes over the hold. The
+	# old crouch rate (10/s) slammed the hold from a mid-sprint pose
+	# to lying-flat in 0.1 s UNDER the entry OneShot (Stream J) — the
+	# first frames of every prone entry were a fast morph the fade-in
+	# could not mask. When prone the crouch blend is 0 — the callers
+	# pass crouched=false for PRONE, so the prone branch replaces the
+	# crouch branch, it does not stack on it (a stacked blend would
+	# show a crouched body under the lying pose).
 	if _has_prone:
 		var prone_target := 1.0 if prone else 0.0
-		_prone_blend = move_toward(_prone_blend, prone_target, BlendEngine.CROUCH_LERP_RATE * dt)
+		_prone_blend = move_toward(_prone_blend, prone_target, BlendEngine.PRONE_BLEND_RATE * dt)
 		_set_guarded(P_PRONE_BLEND, _prone_blend)
 
 	# Additive layer: recoil kick + sway, ticked every frame by the
@@ -1939,7 +1987,8 @@ func drive(movement: PlayerMovement) -> void:
 ##   drive_remote(5.0, RemoteState.JUMP)     — airborne (call with MOVE on landing)
 ##   drive_remote(0.0, RemoteState.DEAD)     — dead (fall + hold)
 ##   drive_remote(0.0, RemoteState.IDLE)     — respawned (any non-DEAD state
-##                                             after DEAD travels back to Alive)
+##                                             after DEAD travels to Respawn,
+##                                             the get-up clip, then Alive)
 ## `ads` is optional: pass true while the remote player is aiming and the
 ## ADS locomotion branch blends in like the local player's.
 ## `move_dir` is optional (default pure forward): the remote player's
@@ -2048,7 +2097,12 @@ func play_respawn() -> void:
 	# Same for prone: a remote who died prone must not keep the prone
 	# latch, or the next prone entry would never fire its OneShot.
 	_prone = false
-	_travel("Alive")
+	# Clip-played stand-up (BUILD 11, Stream J): travel to Respawn,
+	# which plays LayToIdle (lying -> standing) and auto-advances to
+	# Alive when the clip ends — never a lying <-> standing crossfade
+	# (the old direct travel melted the body mid-morph). Falls back
+	# to Alive on rigs without the get-up clip.
+	_travel("Respawn" if _has_respawn else "Alive")
 
 func play_mantle(tall: bool) -> void:
 	# MantleShot sits below SlideExitShot in the chain: a mantle

@@ -79,9 +79,52 @@ const FADE_IN_TRANSIENT := 0.08 # jump / slide / dive entries
 const FADE_OUT_TRANSIENT := 0.25 # jump / slide / dive exits (slide-cancel, landing, dive->prone)
 const FADE_IN_MANTLE := 0.10 # mantle entry
 const FADE_OUT_MANTLE := 0.20 # mantle exit (climb end)
+const FADE_IN_HEAVY := 0.17 # knockback-class full-body displacement
+	# OneShots ONLY (Hit_Knockback). BUILD 11 Stream J: the 0.08 s
+	# action band is too short for a clip that whips the body from
+	# vertical to horizontal in 4 frames (reel peak 13.21, x100 vs
+	# local idle) — the fade only softens the first 1-2 frames. 0.17 s
+	# sits inside the 0.15-0.20 s band the diagnosis recommends. Do NOT
+	# apply it to the 0.08 s action band: fire/reload/aim are measured
+	# clean at 0.08 s and would only get duller. The game has no
+	# knockback OneShot yet (no hit reactions in CharacterAnimation) —
+	# the reel wires it; the game picks it up when one lands.
+const FADE_IN_PRONE_ENTRY := 0.35 # prone entry OneShot (reversed
+	# LayToIdle). BUILD 11 Stream J: the 0.08 s transient fade starts
+	# the lie-down from whatever mid-stride pose the sprint cycle was
+	# in and has 3 frames to morph it (reel peak 14.45, x72 vs idle).
+	# 0.35 s (7 frames at 20 fps) is the 0.35-0.50 s band the diagnosis
+	# recommends; the damped blend bleeds 6.0 -> ~1.8 m/s over the same
+	# window, so the morph starts from near-idle, not mid-sprint.
+	# Prone EXIT keeps FADE_IN_TRANSIENT: its clip starts lying and
+	# the hold it fades in from is lying too, so 0.08 s is clean there.
+const PRONE_BLEND_RATE := 0.65 # per second: the ProneBlend hold ramps
+	# 0 -> 1 over ~1.54 s, matching the 1.53 s prone entry/exit clips.
+	# BUILD 11 Stream J: the old CROUCH_LERP_RATE (10/s) slammed the
+	# hold from a mid-sprint pose to lying-flat in 0.1 s UNDER the
+	# entry OneShot, so the first 2 frames of every prone entry were
+	# a fast morph the fade-in could not mask. At 0.65/s the hold
+	# arrives exactly when the entry clip ends (and leaves exactly
+	# when the exit clip ends), so the clip — not the blend — does the
+	# visible work. Crouch keeps CROUCH_LERP_RATE (10/s): crouch is a
+	# 0.1 s lower, not a 1.5 s lie-down.
 const XFADE_DEATH := 0.25 # Alive -> Dead crossfade (was already 0.25, kept)
-const XFADE_RESPAWN := 0.25 # Dead -> Alive crossfade (was 0.0 = a 72.8 deg
-	# one-frame leg snap on respawn, pop ratio 145; now matches death)
+# Lying <-> standing is NEVER crossfaded (BUILD 11 Stream J): a linear
+# xfade between poses ~1 m apart in pelvis height has no clean
+# intermediate — the midpoint is a collapsed body (reel: bbox height
+# 363 -> 40 px, mask area dipping to 434 mid-morph; longer fades only
+# show the melt for longer). The transitions below are clip-played:
+# Respawn plays LayToIdle (lying -> standing), so each crossfade joins
+# two poses that already match.
+const XFADE_LYING := 0.10 # Dead -> Respawn: lying-flat hold -> the
+	# get-up clip's lying-flat first frame. Both flat; the 0.10 s only
+	# covers the small limb-pose difference between the two lying poses.
+const XFADE_GETUP := 0.10 # Respawn -> Alive: get-up clip's standing
+	# end pose -> idle. Both standing; the 0.10 s covers the small
+	# pelvis-height difference (LayToIdle ends ~0.66 m, idle ~0.88 m).
+# XFADE_RESPAWN (0.25) is DELETED: the old Dead -> Alive crossfade was
+# the melt itself (lying-flat <-> standing). Respawn goes through the
+# Respawn state now; there is no direct Dead -> Alive transition.
 
 ## Lerp rates (per second) for the Blend2 branches that were already
 ## damped and measured clean in the baseline: ADS 8/s, crouch 10/s.
