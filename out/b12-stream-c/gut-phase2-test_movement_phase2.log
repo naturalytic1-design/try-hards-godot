@@ -1,0 +1,45 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://test/test_movement_phase2.gd
+[0m* test_prone_exits_on_crouch_tap_after_drop_shot
+* test_hold_entered_prone_exits_on_release
+* test_crouch_release_stands_up
+* test_prone_crawl_slower_than_crouch_walk
+* test_prone_ads_recoil_mult_value
+* test_mantle_completes_within_duration
+* test_mantle_no_stuck_state_after_completion
+* test_mantle_refuses_when_no_ledge
+* test_slide_cancel_to_sprint_keeps_momentum
+* test_slide_cancel_requires_sprint_input
+* test_drop_shot_from_slide_is_noop
+* test_drop_shot_from_crouch_keeps_velocity_damped
+* test_low_pose_tour_no_stuck_states
+[1m13/13 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                13
+Passing Tests        13
+Asserts              55
+Time              0.803s
+
+
+Ran Scripts matching "test_movement_phase2"
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to res://test/junit-stream-c-phase2-test_movement_phase2.xml

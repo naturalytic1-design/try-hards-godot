@@ -91,6 +91,9 @@ var _land_slow_timer := 0.0
 var _crouch_hold_timer := 0.0
 var _air_time := 0.0
 var _stamina_locked_out := false
+var _prev_sprint_held := false # edge memory for the slide-cancel: a sprint
+	# already held when the slide starts must NOT cancel it in the same
+	# frame — only a FRESH sprint press after the slide starts cancels.
 var _just_jumped := false # set on the frame the jump fires: the landing branch must not eat it (floor snap still reads grounded that frame)
 var _prone_hold_timer := 0.0 # Crouch held while CROUCHED: 0.25 s drops to prone
 var _prone_hold_exit := false # PRONE entered by HOLDING Crouch exits on release; PRONE entered by drop-shot / dive landing is sticky (needs a Crouch tap, sprint or jump)
@@ -114,6 +117,12 @@ func _ready() -> void:
 		view_rig.position = Vector3(0.0, _eye_height, 0.0)
 
 func _physics_process(delta: float) -> void:
+	# Sprint rising edge, sampled FIRST (before the MANTLE early
+	# return, so the memory stays in step on every frame): the
+	# slide-cancel below fires on this edge only. A tac sprint held
+	# through the slide start is not a fresh press.
+	var sprint_pressed: bool = sprint_held and not _prev_sprint_held
+	_prev_sprint_held = sprint_held
 	# NOTE: Godot forward is -Z. move_input.y = +1 means forward (stick up),
 	# so the basis maps (x, 0, -y) to world space.
 	# wish_dir is a DIRECTION (normalised): the stick magnitude lives in
@@ -206,7 +215,12 @@ func _physics_process(delta: float) -> void:
 				_prone_hold_timer = 0.0
 
 	# --- Slide update ---
-	if current_pose == Pose.SLIDE and sprint_held and wish_mag > 0.5:
+	# Edge-triggered cancel: only a FRESH sprint press after the slide
+	# started cancels it. Sprint already held when the slide starts
+	# (the tac sprint that got you INTO the slide) must not cancel it
+	# in the same frame — the old level-triggered check did exactly
+	# that (Stream C Phase 1: stamina charged, pose never SLIDE).
+	if current_pose == Pose.SLIDE and sprint_pressed and wish_mag > 0.5:
 		# Slide-cancel into sprint: back on feet, slide speed kept
 		# (tac sprint engages from here if sprint is still held).
 		_end_slide()

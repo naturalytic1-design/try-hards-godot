@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="13" >
+  <testsuite name="test/test_movement_phase2.gd" tests="13" failures="0" skipped="0" time="0.328809" >
+      <testcase name="test_prone_exits_on_crouch_tap_after_drop_shot" assertions="5" status="pass" classname="test/test_movement_phase2.gd" time="0.018765" >
+      </testcase>
+      <testcase name="test_hold_entered_prone_exits_on_release" assertions="6" status="pass" classname="test/test_movement_phase2.gd" time="0.08691" >
+      </testcase>
+      <testcase name="test_crouch_release_stands_up" assertions="2" status="pass" classname="test/test_movement_phase2.gd" time="0.002183" >
+      </testcase>
+      <testcase name="test_prone_crawl_slower_than_crouch_walk" assertions="4" status="pass" classname="test/test_movement_phase2.gd" time="0.011955" >
+      </testcase>
+      <testcase name="test_prone_ads_recoil_mult_value" assertions="2" status="pass" classname="test/test_movement_phase2.gd" time="0.000328" >
+      </testcase>
+      <testcase name="test_mantle_completes_within_duration" assertions="6" status="pass" classname="test/test_movement_phase2.gd" time="0.001791" >
+      </testcase>
+      <testcase name="test_mantle_no_stuck_state_after_completion" assertions="5" status="pass" classname="test/test_movement_phase2.gd" time="0.075915" >
+      </testcase>
+      <testcase name="test_mantle_refuses_when_no_ledge" assertions="2" status="pass" classname="test/test_movement_phase2.gd" time="0.001705" >
+      </testcase>
+      <testcase name="test_slide_cancel_to_sprint_keeps_momentum" assertions="6" status="pass" classname="test/test_movement_phase2.gd" time="0.013384" >
+      </testcase>
+      <testcase name="test_slide_cancel_requires_sprint_input" assertions="3" status="pass" classname="test/test_movement_phase2.gd" time="0.080875" >
+      </testcase>
+      <testcase name="test_drop_shot_from_slide_is_noop" assertions="4" status="pass" classname="test/test_movement_phase2.gd" time="0.014682" >
+      </testcase>
+      <testcase name="test_drop_shot_from_crouch_keeps_velocity_damped" assertions="2" status="pass" classname="test/test_movement_phase2.gd" time="0.006487" >
+      </testcase>
+      <testcase name="test_low_pose_tour_no_stuck_states" assertions="8" status="pass" classname="test/test_movement_phase2.gd" time="0.013829" >
+      </testcase>
+  </testsuite>
+</testsuites>

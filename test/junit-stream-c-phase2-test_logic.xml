@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="37" >
+  <testsuite name="test/test_logic.gd" tests="37" failures="0" skipped="0" time="13.858316" >
+      <testcase name="test_fire_lowers_ammo_by_exactly_one" assertions="3" status="pass" classname="test/test_logic.gd" time="0.009878" >
+      </testcase>
+      <testcase name="test_fire_with_no_ammo_does_not_go_negative" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000535" >
+      </testcase>
+      <testcase name="test_reload_refills_mag" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000275" >
+      </testcase>
+      <testcase name="test_bot_hit_lowers_health_by_weapon_damage" assertions="3" status="pass" classname="test/test_logic.gd" time="0.069939" >
+      </testcase>
+      <testcase name="test_bot_health_never_negative" assertions="2" status="pass" classname="test/test_logic.gd" time="0.002515" >
+      </testcase>
+      <testcase name="test_dead_bot_stops_moving" assertions="1" status="pass" classname="test/test_logic.gd" time="0.000338" >
+      </testcase>
+      <testcase name="test_player_health_never_negative" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000507" >
+      </testcase>
+      <testcase name="test_player_stays_in_arena_bounds" assertions="4" status="pass" classname="test/test_logic.gd" time="0.080419" >
+      </testcase>
+      <testcase name="test_match_timer_never_below_zero" assertions="4" status="pass" classname="test/test_logic.gd" time="0.084757" >
+      </testcase>
+      <testcase name="test_movement_walk_speed" assertions="1" status="pass" classname="test/test_logic.gd" time="0.011268" >
+      </testcase>
+      <testcase name="test_movement_sprint_speed" assertions="1" status="pass" classname="test/test_logic.gd" time="0.01094" >
+      </testcase>
+      <testcase name="test_movement_tac_sprint_speed" assertions="2" status="pass" classname="test/test_logic.gd" time="0.071919" >
+      </testcase>
+      <testcase name="test_menu_play_reaches_arena_in_one_tap" assertions="3" status="pass" classname="test/test_logic.gd" time="0.11108" >
+      </testcase>
+      <testcase name="test_grenade_fuse_explodes_once" assertions="2" status="pass" classname="test/test_logic.gd" time="0.002101" >
+      </testcase>
+      <testcase name="test_kill_increments_score" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000486" >
+      </testcase>
+      <testcase name="test_bot_without_target_never_shoots_player" assertions="1" status="pass" classname="test/test_logic.gd" time="0.000949" >
+      </testcase>
+      <testcase name="test_bot_with_target_damages_player" assertions="2" status="pass" classname="test/test_logic.gd" time="0.001327" >
+      </testcase>
+      <testcase name="test_settings_save_load_round_trip" assertions="5" status="pass" classname="test/test_logic.gd" time="1.175693" >
+      </testcase>
+      <testcase name="test_progress_save_load_and_best" assertions="8" status="pass" classname="test/test_logic.gd" time="0.006607" >
+      </testcase>
+      <testcase name="test_match_end_shows_results_and_records_best" assertions="9" status="pass" classname="test/test_logic.gd" time="0.098721" >
+      </testcase>
+      <testcase name="test_damage_flash_and_kill_pop" assertions="6" status="pass" classname="test/test_logic.gd" time="0.022702" >
+      </testcase>
+      <testcase name="test_combat_stats_and_results_row" assertions="4" status="pass" classname="test/test_logic.gd" time="0.298423" >
+      </testcase>
+      <testcase name="test_match_initial_state_in_range" assertions="9" status="pass" classname="test/test_logic.gd" time="0.06313" >
+      </testcase>
+      <testcase name="test_home_screen_has_five_buttons" assertions="8" status="pass" classname="test/test_logic.gd" time="0.124838" >
+      </testcase>
+      <testcase name="test_can_fire_refuses_empty_mag" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000538" >
+      </testcase>
+      <testcase name="test_left_half_touch_routes_to_stick" assertions="7" status="pass" classname="test/test_logic.gd" time="0.078067" >
+      </testcase>
+      <testcase name="test_swap_keeps_each_weapons_mag" assertions="7" status="pass" classname="test/test_logic.gd" time="0.001439" >
+      </testcase>
+      <testcase name="test_glock_fires_only_on_press_edge" assertions="3" status="pass" classname="test/test_logic.gd" time="0.000657" >
+      </testcase>
+      <testcase name="test_grenade_kill_counts" assertions="3" status="pass" classname="test/test_logic.gd" time="0.004123" >
+      </testcase>
+      <testcase name="test_pause_resume_quit" assertions="9" status="pass" classname="test/test_logic.gd" time="0.0114" >
+      </testcase>
+      <testcase name="test_nades_button_shows_count_and_dims_when_spent" assertions="7" status="pass" classname="test/test_logic.gd" time="0.085442" >
+      </testcase>
+      <testcase name="test_weapon_label_names_the_weapon" assertions="3" status="pass" classname="test/test_logic.gd" time="0.025965" >
+      </testcase>
+      <testcase name="test_ammo_label_shows_mag_count_only" assertions="3" status="pass" classname="test/test_logic.gd" time="0.070459" >
+      </testcase>
+      <testcase name="test_mantle_clip_resolves_from_extra_library" assertions="8" status="pass" classname="test/test_logic.gd" time="10.72315" >
+      </testcase>
+      <testcase name="test_dummy_hit_shows_hitmarker_no_damage_no_score" assertions="7" status="pass" classname="test/test_logic.gd" time="0.073413" >
+      </testcase>
+      <testcase name="test_bots_hunt_stationary_player" assertions="1" status="pass" classname="test/test_logic.gd" time="0.033674" >
+      </testcase>
+      <testcase name="test_player_walks_past_ramp_foot_to_keep" assertions="3" status="pass" classname="test/test_logic.gd" time="0.500642" >
+      </testcase>
+  </testsuite>
+</testsuites>

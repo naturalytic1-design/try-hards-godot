@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="5" >
+  <testsuite name="test/test_stream_c_tac_slide.gd" tests="5" failures="0" skipped="0" time="0.488324" >
+      <testcase name="test_full_stick_engages_tac_sprint_through_touch_ui" assertions="5" status="pass" classname="test/test_stream_c_tac_slide.gd" time="0.196142" >
+      </testcase>
+      <testcase name="test_below_edge_stick_does_not_tac_sprint" assertions="5" status="pass" classname="test/test_stream_c_tac_slide.gd" time="0.080173" >
+      </testcase>
+      <testcase name="test_tac_slide_survives_more_than_one_frame" assertions="9" status="pass" classname="test/test_stream_c_tac_slide.gd" time="0.035427" >
+      </testcase>
+      <testcase name="test_tac_slide_survives_movement_level" assertions="3" status="pass" classname="test/test_stream_c_tac_slide.gd" time="0.16044" >
+      </testcase>
+      <testcase name="test_fresh_sprint_press_mid_slide_still_cancels" assertions="5" status="pass" classname="test/test_stream_c_tac_slide.gd" time="0.016142" >
+      </testcase>
+  </testsuite>
+</testsuites>

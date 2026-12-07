@@ -1,0 +1,48 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://test/test_viewmodel_states.gd
+[0m* test_melee_swings_gun_and_returns
+* test_hide_sinks_gun_and_take_restores
+* test_reload_full_longer_and_racks
+* test_fire_state_transient_and_smoke
+* test_ads_spring_overshoots_and_settles
+* test_ads_spring_settles_at_large_step
+* test_subviewport_owns_its_world
+[33m    1 Orphans[0m
+[33m        * [@PhysicalBoneSimulator3D@50:<PhysicalBoneSimulator3D#114017962194>][0m
+* test_arms_enabled_by_default
+* test_tac_raise_springs_gun_up
+* test_slide_cant_rolls_gun
+* test_hold_breath_damps_sway_and_drains
+* test_hold_breath_damps_sway_vs_no_hold
+* test_arms_use_cinevva_rig
+* test_arms_follow_weapon_kind
+* test_play_state_dispatches_all_seven
+[1m15/15 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                15
+Passing Tests        15
+Asserts              96
+Time              27.841s
+
+
+Ran Scripts matching "test_viewmodel_states"
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+

@@ -1,0 +1,11 @@
++ cd /home/hatch/workspace/try-hards-godot
++ ID=android_usea_01m98ak4h5fvdagj1wqfem2jwp
++ OUT=out/b12-stream-c
++ npx -y lim android record start --id android_usea_01m98ak4h5fvdagj1wqfem2jwp --daemon
++ sleep 3
++ setsid nohup npx -y lim android scroll --id android_usea_01m98ak4h5fvdagj1wqfem2jwp up --x 360 --y 600 --amount 500 --daemon
++ sleep 16
++ setsid nohup npx -y lim android tap --id android_usea_01m98ak4h5fvdagj1wqfem2jwp 1028 119 --daemon
++ npx -y lim android record stop --id android_usea_01m98ak4h5fvdagj1wqfem2jwp -o /home/hatch/workspace/try-hards-godot/out/b12-stream-c/d08-slide-run1.mp4 --daemon
++ ls -la out/b12-stream-c/d08-slide-run1.mp4
+-rw-rw---- 1 root nogroup 3331525 Dec  7 14:38 out/b12-stream-c/d08-slide-run1.mp4

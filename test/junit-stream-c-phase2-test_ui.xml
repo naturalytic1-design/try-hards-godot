@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="15" >
+  <testsuite name="test/test_ui.gd" tests="15" failures="0" skipped="0" time="1.236387" >
+      <testcase name="test_host_opens_lobby_and_start_runs_solo_match" assertions="5" status="pass" classname="test/test_ui.gd" time="0.376454" >
+      </testcase>
+      <testcase name="test_lobby_leave_returns_to_home" assertions="4" status="pass" classname="test/test_ui.gd" time="0.107937" >
+      </testcase>
+      <testcase name="test_lobby_hides_start_for_guests" assertions="2" status="pass" classname="test/test_ui.gd" time="0.0857" >
+      </testcase>
+      <testcase name="test_join_shows_searching_then_hosts" assertions="5" status="pass" classname="test/test_ui.gd" time="0.088675" >
+      </testcase>
+      <testcase name="test_join_empty_list_shows_no_matches_found" assertions="3" status="pass" classname="test/test_ui.gd" time="0.004996" >
+      </testcase>
+      <testcase name="test_join_back_returns_to_home" assertions="2" status="pass" classname="test/test_ui.gd" time="0.082082" >
+      </testcase>
+      <testcase name="test_settings_volume_round_trip" assertions="2" status="pass" classname="test/test_ui.gd" time="0.096491" >
+      </testcase>
+      <testcase name="test_settings_panel_has_volume_slider" assertions="2" status="pass" classname="test/test_ui.gd" time="0.106992" >
+      </testcase>
+      <testcase name="test_kill_feed_adds_and_fades_entries" assertions="5" status="pass" classname="test/test_ui.gd" time="0.004986" >
+      </testcase>
+      <testcase name="test_kill_feed_caps_at_five_entries" assertions="3" status="pass" classname="test/test_ui.gd" time="0.006448" >
+      </testcase>
+      <testcase name="test_hud_score_shows_kills_and_deaths" assertions="5" status="pass" classname="test/test_ui.gd" time="0.021031" >
+      </testcase>
+      <testcase name="test_hud_kill_goes_on_feed_but_dummy_hit_does_not" assertions="4" status="pass" classname="test/test_ui.gd" time="0.069968" >
+      </testcase>
+      <testcase name="test_match_end_shows_winner_and_table" assertions="5" status="pass" classname="test/test_ui.gd" time="0.00341" >
+      </testcase>
+      <testcase name="test_match_end_play_again_and_home_signals" assertions="2" status="pass" classname="test/test_ui.gd" time="0.002422" >
+      </testcase>
+      <testcase name="test_match_end_no_kills_names_nobody" assertions="1" status="pass" classname="test/test_ui.gd" time="0.178795" >
+      </testcase>
+  </testsuite>
+</testsuites>

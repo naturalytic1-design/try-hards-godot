@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="22" >
+  <testsuite name="test/test_movement_gaps.gd" tests="22" failures="0" skipped="0" time="0.583204" >
+      <testcase name="test_prone_drop_shot_lowers_eye_height_and_profile" assertions="3" status="pass" classname="test/test_movement_gaps.gd" time="0.070037" >
+      </testcase>
+      <testcase name="test_prone_moves_at_prone_speed" assertions="1" status="pass" classname="test/test_movement_gaps.gd" time="0.011335" >
+      </testcase>
+      <testcase name="test_prone_entry_from_crouch_via_drop_shot" assertions="6" status="pass" classname="test/test_movement_gaps.gd" time="0.021235" >
+      </testcase>
+      <testcase name="test_prone_entry_from_dive_landing" assertions="6" status="pass" classname="test/test_movement_gaps.gd" time="0.073568" >
+      </testcase>
+      <testcase name="test_drop_shot_fires_while_shooting" assertions="5" status="pass" classname="test/test_movement_gaps.gd" time="0.001814" >
+      </testcase>
+      <testcase name="test_mantle_onto_ledge_in_range" assertions="7" status="pass" classname="test/test_movement_gaps.gd" time="0.004288" >
+      </testcase>
+      <testcase name="test_mantle_refuses_ledge_above_max" assertions="3" status="pass" classname="test/test_movement_gaps.gd" time="0.003195" >
+      </testcase>
+      <testcase name="test_mantle_refuses_wall_above_jump" assertions="2" status="pass" classname="test/test_movement_gaps.gd" time="0.0014" >
+      </testcase>
+      <testcase name="test_mantle_integration_jump_onto_ledge" assertions="3" status="pass" classname="test/test_movement_gaps.gd" time="0.006369" >
+      </testcase>
+      <testcase name="test_mantle_integration_too_high_wall_blocks" assertions="2" status="pass" classname="test/test_movement_gaps.gd" time="0.087174" >
+      </testcase>
+      <testcase name="test_slide_cancel_jump_keeps_momentum" assertions="7" status="pass" classname="test/test_movement_gaps.gd" time="0.012792" >
+      </testcase>
+      <testcase name="test_slide_cancel_landing_keeps_sprint_speed" assertions="8" status="pass" classname="test/test_movement_gaps.gd" time="0.075888" >
+      </testcase>
+      <testcase name="test_slide_end_timer_stands_player_up" assertions="7" status="pass" classname="test/test_movement_gaps.gd" time="0.022581" >
+      </testcase>
+      <testcase name="test_slide_cancel_into_ads" assertions="9" status="pass" classname="test/test_movement_gaps.gd" time="0.072918" >
+      </testcase>
+      <testcase name="test_gap_stand_to_crouch_on_hold" assertions="2" status="pass" classname="test/test_movement_gaps.gd" time="0.00182" >
+      </testcase>
+      <testcase name="test_gap_crouch_to_prone_on_hold" assertions="5" status="pass" classname="test/test_movement_gaps.gd" time="0.018195" >
+      </testcase>
+      <testcase name="test_gap_slide_cancel_to_sprint" assertions="5" status="pass" classname="test/test_movement_gaps.gd" time="0.011953" >
+      </testcase>
+      <testcase name="test_gap_stand_up_after_slide_ends" assertions="6" status="pass" classname="test/test_movement_gaps.gd" time="0.079873" >
+      </testcase>
+      <testcase name="test_gap_prone_stand_up_on_sprint" assertions="3" status="pass" classname="test/test_movement_gaps.gd" time="0.003494" >
+      </testcase>
+      <testcase name="test_gap_mantle_low_ledge" assertions="4" status="pass" classname="test/test_movement_gaps.gd" time="0.001494" >
+      </testcase>
+      <testcase name="test_gap_mantle_on_first_jump_press" assertions="4" status="pass" classname="test/test_movement_gaps.gd" time="0.0015" >
+      </testcase>
+      <testcase name="test_gap_prone_ads_recoil_mult" assertions="3" status="pass" classname="test/test_movement_gaps.gd" time="0.000281" >
+      </testcase>
+  </testsuite>
+</testsuites>

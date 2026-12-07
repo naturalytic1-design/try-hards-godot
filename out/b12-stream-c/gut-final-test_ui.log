@@ -1,0 +1,46 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://test/test_ui.gd
+[0m* test_host_opens_lobby_and_start_runs_solo_match
+* test_lobby_leave_returns_to_home
+* test_lobby_hides_start_for_guests
+* test_join_shows_searching_then_hosts
+* test_join_empty_list_shows_no_matches_found
+* test_join_back_returns_to_home
+* test_settings_volume_round_trip
+* test_settings_panel_has_volume_slider
+* test_kill_feed_adds_and_fades_entries
+* test_kill_feed_caps_at_five_entries
+* test_hud_score_shows_kills_and_deaths
+* test_hud_kill_goes_on_feed_but_dummy_hit_does_not
+* test_match_end_shows_winner_and_table
+* test_match_end_play_again_and_home_signals
+* test_match_end_no_kills_names_nobody
+[1m15/15 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                15
+Passing Tests        15
+Asserts              50
+Time              0.91s
+
+
+Ran Scripts matching "test_ui"
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+

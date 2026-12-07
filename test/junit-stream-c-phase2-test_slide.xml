@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="10" >
+  <testsuite name="test/test_slide.gd" tests="10" failures="0" skipped="0" time="96.890138" >
+      <testcase name="test_rig_profile_detected" assertions="2" status="pass" classname="test/test_slide.gd" time="9.314316" >
+      </testcase>
+      <testcase name="test_slide_fix_clips_exist_with_grip_arm" assertions="9" status="pass" classname="test/test_slide.gd" time="8.881841" >
+      </testcase>
+      <testcase name="test_slide_oneshots_in_tree" assertions="10" status="pass" classname="test/test_slide.gd" time="9.513095" >
+      </testcase>
+      <testcase name="test_slide_phase_sequence" assertions="6" status="pass" classname="test/test_slide.gd" time="12.884502" >
+      </testcase>
+      <testcase name="test_slide_hold_pose" assertions="5" status="pass" classname="test/test_slide.gd" time="12.006666" >
+      </testcase>
+      <testcase name="test_slide_cancel_pushes_up" assertions="4" status="pass" classname="test/test_slide.gd" time="11.569443" >
+      </testcase>
+      <testcase name="test_slide_cancel_into_jump_cancels_exit" assertions="3" status="pass" classname="test/test_slide.gd" time="9.314148" >
+      </testcase>
+      <testcase name="test_rifle_prop_attached" assertions="6" status="pass" classname="test/test_slide.gd" time="10.897729" >
+      </testcase>
+      <testcase name="test_slide_omni_lateral_and_backwards" assertions="10" status="pass" classname="test/test_slide.gd" time="11.809011" >
+      </testcase>
+      <testcase name="test_slide_progress_interface" assertions="9" status="pass" classname="test/test_slide.gd" time="0.699387" >
+      </testcase>
+  </testsuite>
+</testsuites>

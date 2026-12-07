@@ -1,0 +1,37 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://test/test_stream_c_tac_slide.gd
+[0m* test_full_stick_engages_tac_sprint_through_touch_ui
+* test_below_edge_stick_does_not_tac_sprint
+* test_tac_slide_survives_more_than_one_frame
+* test_tac_slide_survives_movement_level
+* test_fresh_sprint_press_mid_slide_still_cancels
+[1m5/5 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                 5
+Passing Tests         5
+Asserts              27
+Time              0.806s
+
+
+Ran Scripts matching "test_stream_c_tac_slide"
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to test/junit-stream-c-phase2-final.xml

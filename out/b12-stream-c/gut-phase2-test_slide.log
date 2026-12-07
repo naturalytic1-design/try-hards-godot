@@ -1,0 +1,441 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+WARNING: The parameter "color" is never used in the function "_textured_material()". If this is intended, prefix it with an underscore: "_color".
+     at: GDScript::reload (res://scripts/arena_builder.gd:253)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local function parameter "is_bot" is shadowing an already-declared function at line 286 in the current class.
+     at: GDScript::reload (res://scripts/match_controller.gd:196)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local variable "hand" is declared but never used in the block. If this is intended, prefix it with an underscore: "_hand".
+     at: GDScript::reload (res://scripts/viewmodel_arms.gd:389)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The local variable "scale" is shadowing an already-declared property in the base class "Node3D".
+     at: GDScript::reload (res://scripts/viewmodel.gd:618)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/arena_pvp.gd:212)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/arena_pvp.gd:212)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/arena_pvp.gd:280)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/arena_pvp.gd:283)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/arena_pvp.gd:316)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/arena_pvp.gd:380)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer division. Decimal part will be discarded.
+     at: GDScript::reload (res://scripts/arena_pvp.gd:400)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: Integer used when an enum value is expected. If this is intended, cast the integer to the enum type using the "as" keyword.
+     at: GDScript::reload (res://scripts/character_animation.gd:2063)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: The parameter "tall" is never used in the function "play_mantle()". If this is intended, prefix it with an underscore: "_tall".
+     at: GDScript::reload (res://scripts/character_animation.gd:2138)
+     GDScript backtrace (most recent call first):
+         [0] load_script_using_custom_warnings (res://addons/gut/warnings_manager.gd:173)
+         [1] _parse_script (res://addons/gut/test_collector.gd:76)
+         [2] add_script (res://addons/gut/test_collector.gd:128)
+         [3] add_script (res://addons/gut/gut.gd:1070)
+         [4] add_directory (res://addons/gut/gut.gd:1093)
+         [5] _apply_options (res://addons/gut/gut_config.gd:136)
+         [6] apply_options (res://addons/gut/gut_config.gd:207)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:192)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+[4m
+
+res://test/test_slide.gd
+[0m* test_rig_profile_detected
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_rig_profile_detected (res://test/test_slide.gd:91)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [6] test_scripts (res://addons/gut/gut.gd:1045)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_rig_profile_detected (res://test/test_slide.gd:91)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [6] test_scripts (res://addons/gut/gut.gd:1045)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+* test_slide_fix_clips_exist_with_grip_arm
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_fix_clips_exist_with_grip_arm (res://test/test_slide.gd:96)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_fix_clips_exist_with_grip_arm (res://test/test_slide.gd:96)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_slide_oneshots_in_tree
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_oneshots_in_tree (res://test/test_slide.gd:118)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_oneshots_in_tree (res://test/test_slide.gd:118)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_slide_phase_sequence
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_phase_sequence (res://test/test_slide.gd:129)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_phase_sequence (res://test/test_slide.gd:129)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_slide_hold_pose
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_hold_pose (res://test/test_slide.gd:144)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_hold_pose (res://test/test_slide.gd:144)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_slide_cancel_pushes_up
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_cancel_pushes_up (res://test/test_slide.gd:153)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_cancel_pushes_up (res://test/test_slide.gd:153)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_slide_cancel_into_jump_cancels_exit
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_cancel_into_jump_cancels_exit (res://test/test_slide.gd:177)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_cancel_into_jump_cancels_exit (res://test/test_slide.gd:177)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_rifle_prop_attached
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_rifle_prop_attached (res://test/test_slide.gd:187)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_rifle_prop_attached (res://test/test_slide.gd:187)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_slide_omni_lateral_and_backwards
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_omni_lateral_and_backwards (res://test/test_slide.gd:199)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://test/test_slide.gd:48)
+         [3] test_slide_omni_lateral_and_backwards (res://test/test_slide.gd:199)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_slide_progress_interface
+[1m10/10 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                10
+Passing Tests        10
+Asserts              64
+Time              97.319s
+
+
+Ran Scripts matching "test_slide"
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to res://test/junit-stream-c-phase2-test_slide.xml

@@ -1,0 +1,53 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://test/test_movement_build11.gd
+[0m* test_tac_stamina_drains_over_3_seconds
+* test_tac_stamina_forced_drop_to_sprint_at_zero
+* test_tac_stamina_regens_when_not_tac_sprinting
+* test_tac_stamina_does_not_drain_without_tac
+* test_tac_stamina_lockout_until_half_refill
+* test_knife_out_tac_is_unlimited
+* test_sprint_tilt_bounds_and_return_to_zero
+* test_tac_sprint_tilt_is_3_5_degrees
+* test_tilt_zeroed_under_ads
+* test_slide_roll_unchanged_at_8_degrees
+* test_speed_caps_walk_sprint_tac
+* test_speed_caps_crouch_and_prone
+* test_air_speed_clamped_at_bhop_max
+* test_speed_cap_holds_through_reversal
+* test_release_stick_stops_the_player
+* test_accel_reaches_walk_speed_fast
+* test_tac_sprint_works_strafing_left
+* test_tac_sprint_works_backwards
+* test_tac_sprint_works_strafing_right
+* test_sprint_works_strafing_and_backwards
+* test_stamina_bar_tracks_movement_stamina
+* test_touch_ui_feeds_ads_state_to_movement
+[1m22/22 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                22
+Passing Tests        22
+Asserts              80
+Time              0.974s
+
+
+Ran Scripts matching "test_movement_build11"
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+

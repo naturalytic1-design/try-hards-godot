@@ -780,7 +780,14 @@ func _update_stick(screen_pos: Vector2) -> void:
 		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
 		return
 	if mag > STICK_TAC:
-		local = local.normalized() * STICK_TAC # past the edge = tac sprint
+		# Past the edge = tac sprint. Clamp a hair PAST the edge
+		# (not exactly on it): normalized() in float32 can land the
+		# clamped magnitude 1 ulp below 1.15, and the feed's >= then
+		# reads it as "not tac" — the Phase 1 bug, which a bare >=
+		# alone does not fix (verified: GUT still saw sprint_held
+		# false with >= only). 1.16 vs 1.15 is invisible downstream:
+		# wish_mag clamps to 1.0 in PlayerMovement either way.
+		local = local.normalized() * (STICK_TAC + 0.01)
 	# Screen y is down; stick up = forward (move_input.y = +1 forward).
 	_stick = Vector2(local.x, -local.y)
 	var knob_local: Vector2 = Vector2(local.x, local.y) * JOYSTICK_RADIUS * _scale
@@ -1094,7 +1101,7 @@ func _physics_process(_delta: float) -> void:
 	movement.move_input = stick
 	movement.jump_held = _jump_held or Input.is_physical_key_pressed(KEY_SPACE)
 	movement.crouch_held = _crouch_held or Input.is_physical_key_pressed(KEY_C)
-	movement.sprint_held = stick.length() > STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT)
+	movement.sprint_held = stick.length() >= STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT)
 	# BUILD 11 (Stream A): the sprint/tac camera tilt reads this so
 	# ADS zeroes the tilt instead of fighting the ADS camera.
 	movement.ads_active = combat.is_ads

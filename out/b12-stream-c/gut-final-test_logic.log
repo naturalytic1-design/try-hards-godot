@@ -1,0 +1,88 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://test/test_logic.gd
+[0m* test_fire_lowers_ammo_by_exactly_one
+* test_fire_with_no_ammo_does_not_go_negative
+* test_reload_refills_mag
+* test_bot_hit_lowers_health_by_weapon_damage
+* test_bot_health_never_negative
+* test_dead_bot_stops_moving
+* test_player_health_never_negative
+* test_player_stays_in_arena_bounds
+* test_match_timer_never_below_zero
+* test_movement_walk_speed
+* test_movement_sprint_speed
+* test_movement_tac_sprint_speed
+* test_menu_play_reaches_arena_in_one_tap
+* test_grenade_fuse_explodes_once
+* test_kill_increments_score
+* test_bot_without_target_never_shoots_player
+* test_bot_with_target_damages_player
+* test_settings_save_load_round_trip
+* test_progress_save_load_and_best
+* test_match_end_shows_results_and_records_best
+* test_damage_flash_and_kill_pop
+* test_combat_stats_and_results_row
+* test_match_initial_state_in_range
+* test_home_screen_has_five_buttons
+* test_can_fire_refuses_empty_mag
+* test_left_half_touch_routes_to_stick
+* test_swap_keeps_each_weapons_mag
+* test_glock_fires_only_on_press_edge
+* test_grenade_kill_counts
+* test_pause_resume_quit
+* test_nades_button_shows_count_and_dims_when_spent
+* test_weapon_label_names_the_weapon
+* test_ammo_label_shows_mag_count_only
+* test_mantle_clip_resolves_from_extra_library
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] test_mantle_clip_resolves_from_extra_library (res://test/test_logic.gd:610)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] test_mantle_clip_resolves_from_extra_library (res://test/test_logic.gd:610)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_dummy_hit_shows_hitmarker_no_damage_no_score
+* test_bots_hunt_stationary_player
+* test_player_walks_past_ramp_foot_to_keep
+[1m37/37 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m
+Totals
+------
+Scripts               1
+Tests                37
+Passing Tests        37
+Asserts             154
+Time              8.234s
+
+
+Ran Scripts matching "test_logic"
+[32m---- All tests passed! ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+

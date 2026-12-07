@@ -1,0 +1,25 @@
++ cd /home/hatch/workspace/try-hards-godot
++ ID=android_usea_01m98ak4h5fvdagj1wqfem2jwp
++ OUT=out/b12-stream-c
++ npx -y lim android tap --id android_usea_01m98ak4h5fvdagj1wqfem2jwp 808 466 --daemon
++ sleep 4
++ npx -y lim android record start --id android_usea_01m98ak4h5fvdagj1wqfem2jwp --daemon
++ sleep 0.10
++ setsid nohup npx -y lim android scroll --id android_usea_01m98ak4h5fvdagj1wqfem2jwp up --x 700 --y 600 --amount 500 --daemon
++ setsid nohup npx -y lim android tap --id android_usea_01m98ak4h5fvdagj1wqfem2jwp 1028 119 --daemon
++ sleep 1.5
++ sleep 0.20
++ setsid nohup npx -y lim android scroll --id android_usea_01m98ak4h5fvdagj1wqfem2jwp up --x 700 --y 600 --amount 500 --daemon
++ sleep 1.5
++ setsid nohup npx -y lim android tap --id android_usea_01m98ak4h5fvdagj1wqfem2jwp 1028 119 --daemon
++ sleep 0.30
++ setsid nohup npx -y lim android scroll --id android_usea_01m98ak4h5fvdagj1wqfem2jwp up --x 700 --y 600 --amount 500 --daemon
++ sleep 1.5
++ setsid nohup npx -y lim android tap --id android_usea_01m98ak4h5fvdagj1wqfem2jwp 1028 119 --daemon
++ sleep 0.15
++ setsid nohup npx -y lim android scroll --id android_usea_01m98ak4h5fvdagj1wqfem2jwp up --x 700 --y 600 --amount 500 --daemon
++ sleep 10
++ setsid nohup npx -y lim android tap --id android_usea_01m98ak4h5fvdagj1wqfem2jwp 1028 119 --daemon
++ npx -y lim android record stop --id android_usea_01m98ak4h5fvdagj1wqfem2jwp -o /home/hatch/workspace/try-hards-godot/out/b12-stream-c/d17-slide-run5.mp4 --daemon
++ ls -la out/b12-stream-c/d17-slide-run5.mp4
+-rw-rw---- 1 root nogroup 3355248 Dec  7 15:02 out/b12-stream-c/d17-slide-run5.mp4
