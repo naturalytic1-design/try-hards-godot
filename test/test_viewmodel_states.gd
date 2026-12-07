@@ -194,17 +194,18 @@ func test_subviewport_owns_its_world() -> void:
 	vm.queue_free()
 
 
-# --- Arms held off by default: the full-body rig's head sits
-# in-frame (see viewmodel.gd arms_enabled note) until the IK rework.
-# The arms node still exists and is testable; it just does not render.
-func test_arms_hidden_by_default() -> void:
-	assert_false(_vm.arms_enabled, "arms ship hidden until the IK rework")
-	assert_not_null(_vm._arms, "arms node still built (testable)")
-	assert_false(_vm._arms.visible, "arms node invisible by default")
-	_vm.set_arms_enabled(true)
-	assert_true(_vm._arms.visible, "set_arms_enabled(true) shows the arms")
+# --- Arms ON by default (Stream A): the two-bone IK rework replaced
+# the BUILD 11 hold-off — the head bone is collapsed, the left
+# shoulder is shifted into reach, and both hands are IK-pinned to
+# the gun, so the arms ship visible.
+func test_arms_enabled_by_default() -> void:
+	assert_true(_vm.arms_enabled, "arms ship enabled after the Stream A IK rework")
+	assert_not_null(_vm._arms, "arms node built")
+	assert_true(_vm._arms.visible, "arms node visible by default")
 	_vm.set_arms_enabled(false)
 	assert_false(_vm._arms.visible, "set_arms_enabled(false) hides them again")
+	_vm.set_arms_enabled(true)
+	assert_true(_vm._arms.visible, "set_arms_enabled(true) shows them again")
 
 
 # --- Tac-raise: tac sprint springs the gun to its raised carry ---

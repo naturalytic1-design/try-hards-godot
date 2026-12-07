@@ -267,20 +267,17 @@ var _idle_t := 0.0
 var _smoke_pool: Array = []
 var _smoke_next := 0
 ## Cinevva rig arms (TryHardsViewmodelArms), child of _gun_root.
-## HELD OFF by default (arms_enabled = false): the full-body rig's
-## aim pose puts its HEAD 0.33 m ahead of the camera at the frame's
-## bottom edge (diagnosed 2026-12-06, out/qa_vm_diag.gd + probe
-## frame-check: the head fills the lower-right corner and occludes
-## the gun; in ADS it is 0.10 m from the camera and fills the frame).
-## The aim clip's hands sit only 0.27-0.40 m ahead of the head, so no
-## rigid offset can put the head behind the camera AND the hands on
-## the gun — the correct fix is two-bone IK arms (hands pinned to the
-## grip/foregrip, head at/behind the camera), which is also the right
-## moment to switch the arms to the UAL rig. Until then the viewmodel
-## ships gun-only; the arms system stays built, tested, and togglable
-## via set_arms_enabled(true) for the IK rework.
+## ON by default since BUILD 12 Stream A: the arms are posed by
+## two-bone IK (viewmodel_arms.gd update_pose_fixes) — the head bone
+## is collapsed to ~0 so it can never sit in-frame (in ADS it was
+## 0.10 m from the camera and filled the frame — the BUILD 11 reason
+## the arms were held off), either shoulder is shifted into reach
+## when its target is beyond the arm, and both hands are IK-pinned
+## to the gun (right = pistol grip, left = foregrip, or the magazine
+## while reloading). The third-person rig is a separate instance and
+## is untouched by any of this.
 var _arms: TryHardsViewmodelArms
-var arms_enabled := false
+var arms_enabled := true
 
 
 func set_arms_enabled(enabled: bool) -> void:
@@ -302,8 +299,8 @@ func _build_arms() -> void:
 		return
 	_arms = TryHardsViewmodelArms.new()
 	_arms.name = "Arms"
-	# Held off by default (see the arms_enabled note above): the rig's
-	# head sits in-frame until the IK arms rework lands.
+	# On by default since BUILD 12 Stream A (two-bone IK hands; the
+	# head bone is collapsed so it can never sit in-frame).
 	_arms.visible = arms_enabled
 	_gun_root.add_child(_arms)
 
@@ -314,6 +311,61 @@ func _build_arms() -> void:
 func advance_arms(delta: float) -> void:
 	if _arms != null:
 		_arms.advance(delta)
+
+
+## Push this frame's hand targets to the arms (BUILD 12 Stream A):
+## right hand = pistol grip, left hand = foregrip — live node
+## positions in gun-root space, so the targets follow the weapon
+## shape (MP5/Glock) and the gun's own motion. While reloading, the
+## left hand blends to the (moving) magazine so it reads as a mag
+## change, then returns to the foregrip; the right hand stays on the
+## grip throughout. The Glock has no foregrip: the left hand is the
+## support hand under the trigger hand. Also drives the pose fixes
+## for the manual-stepped path (tests / frame-stepped probes call
+## vm._process directly, so the arms' own late _process never runs
+## there); the live game applies them again in the arms' _process
+## (process_priority 100, after the AnimationPlayer) and that
+## application wins.
+func _push_arm_targets(delta: float) -> void:
+	if _arms == null or _grip == null:
+		return
+	var right_target: Vector3 = _grip.position
+	var left_target: Vector3
+	if _weapon != null and _weapon.weapon_id == WeaponDefs.WeaponKind.GLOCK:
+		# Support hand under the trigger hand (no foregrip on a pistol).
+		left_target = _grip.position + Vector3(0.0, -0.03, -0.06)
+	elif _foregrip != null and (_reloading or _reload_full):
+		var t := 0.0
+		if _reloading:
+			t = clampf(_reload_t / _reload_duration, 0.0, 1.0)
+		else:
+			t = clampf(_reload_full_t / _reload_full_duration, 0.0, 1.0)
+		var mag_pos := Vector3(0.0, -0.03, -0.05)
+		if _magazine_root != null:
+			mag_pos = _magazine_root.position
+		left_target = _foregrip.position.lerp(mag_pos, _reload_hand_blend(t))
+	elif _foregrip != null:
+		left_target = _foregrip.position
+	else:
+		left_target = TryHardsViewmodelArms.DEFAULT_LEFT_TARGET
+	_arms.set_hand_targets(right_target, left_target)
+	_arms.update_pose_fixes(delta)
+
+
+## Reload hand blend: 0 at the reload's start/end (left hand on the
+## foregrip), 1 while the magazine is out (left hand on the mag).
+## Smoothstep up over t 0.15-0.35 (the hand meets the mag as it
+## drops, mag trapezoid 0.25-0.40) and down over 0.65-0.85 (the mag
+## seats 0.60-0.80, the hand is back on the foregrip by 0.85).
+static func _reload_hand_blend(t: float) -> float:
+	var up := _smoothstep(0.15, 0.35, t)
+	var down := 1.0 - _smoothstep(0.65, 0.85, t)
+	return up * down
+
+
+static func _smoothstep(a: float, b: float, x: float) -> float:
+	var k := clampf((x - a) / (b - a), 0.0, 1.0)
+	return k * k * (3.0 - 2.0 * k)
 
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, feel: FeelPreset, camera: Camera3D) -> void:
@@ -620,6 +672,7 @@ func _process(delta: float) -> void:
 	_update_slide_cant(delta)
 	_update_fire_state(delta)
 	_update_gun_transform()
+	_push_arm_targets(delta)
 	_sync_subviewport_camera()
 
 
