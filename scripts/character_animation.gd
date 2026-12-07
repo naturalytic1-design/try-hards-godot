@@ -254,6 +254,90 @@ const UAL_JUMP_FINGER_BONES_L := ["index_01_l", "index_02_l", "index_03_l", "mid
 # one-shots fire once per entry and are ABORTed on exit.
 var _remote_state := RemoteState.IDLE
 
+## DrawDriver — BUILD 13 Stream V. A SkeletonModifier3D (the same
+## pattern as AdditiveDriver). It raises the right arm up and back over
+## the shoulder while
+## a weapon draw is in progress, so a remote player visibly draws the
+## gun from the back instead of the gun appearing in the hands. The
+## UAL library has no draw/equip/holster clip (checked both libraries),
+## so this is procedural, like the viewmodel's tac-raise. The reach
+## axes were measured by probe (out/b13v-axes.log): upperarm X- and
+## Y+ move the hand back+up, clavicle X- adds back, clavicle Z- is the
+## big lifter (up), lowerarm X+ adds back+up. Progress 0..1; the
+## envelope is sin(PI*p) — 0 at the ends, full reach at the grab. The
+## left arm is left alone: it holds the foregrip position in front of
+## the chest while the right hand goes back, and the gun returns to it.
+## NOTE: the engine does NOT reliably auto-invoke _process_modification
+## after the AnimationTree in this setup (measured: out/b13v-diag2.log
+## — the auto read showed no change while a manual call moved the hand
+## 0.20 m back). CharacterAnimation._process runs LATE (priority 100)
+## and drives the modifier by hand; the tree rewrites the poses every
+## frame, so the delta lands exactly once per frame.
+class DrawDriver extends SkeletonModifier3D:
+	var _draw := 0.0
+	var _upper_r := -1
+	var _clav_r := -1
+	var _lower_r := -1
+
+	func _ready() -> void:
+		var skel := get_skeleton()
+		if skel == null:
+			return
+		_upper_r = skel.find_bone("upperarm_r")
+		if _upper_r < 0:
+			_upper_r = skel.find_bone("mixamorig_RightArm")
+		_clav_r = skel.find_bone("clavicle_r")
+		if _clav_r < 0:
+			_clav_r = skel.find_bone("mixamorig_RightShoulder")
+		_lower_r = skel.find_bone("lowerarm_r")
+		if _lower_r < 0:
+			_lower_r = skel.find_bone("mixamorig_RightForeArm")
+
+	func set_draw(p: float) -> void:
+		_draw = clampf(p, 0.0, 1.0)
+
+	func draw_progress() -> float:
+		return _draw
+
+	func _process_modification() -> void:
+		if _draw <= 0.0:
+			return
+		var skel := get_skeleton()
+		if skel == null:
+			return
+		var k := sin(PI * _draw)
+		_add(skel, _upper_r, Quaternion(Vector3.RIGHT, -0.80 * k))
+		_add(skel, _upper_r, Quaternion(Vector3.UP, 0.35 * k))
+		_add(skel, _clav_r, Quaternion(Vector3.RIGHT, -0.20 * k))
+		_add(skel, _clav_r, Quaternion(Vector3.BACK, -0.35 * k))
+		_add(skel, _lower_r, Quaternion(Vector3.RIGHT, 0.40 * k))
+
+	func _add(skel: Skeleton3D, idx: int, q: Quaternion) -> void:
+		if idx < 0:
+			return
+		var cur: Quaternion = skel.get_bone_pose_rotation(idx)
+		skel.set_bone_pose_rotation(idx, (q * cur).normalized())
+
+## Weapon-draw state (BUILD 13 Stream V, third person): the procedural
+## draw started by play_draw() (remote path) or play_swap() (local
+## path). The hand prop hides while the hand is behind the shoulder
+## (DRAW_HIDE_START..DRAW_HIDE_END of the draw) — the stowed weapon
+## is on the back and the drawn weapon appears as the hand clears the
+## shoulder, so the swap of which rifle is in hand is hidden behind
+## the body. The slung prop (build_slung_prop) is the weapon on the
+## back: it stays visible through the draw — it IS the other weapon.
+var draw_driver: DrawDriver = null
+var _drawing := false
+var _draw_procedural := false
+var _draw_t := 0.0
+var _draw_duration := 0.5
+const DRAW_DEFAULT_SECS := 0.5
+const DRAW_HIDE_START := 0.42
+const DRAW_HIDE_END := 0.58
+## Slung (stowed) weapon prop on the back (BUILD 13 Stream V).
+var _slung_prop: BoneAttachment3D = null
+var _slung_visible := false
+
 ## Remote-player state, fed by the Net stream once per frame. This is the
 ## contract: Net replicates (speed_mps, state) and calls
 ##   character_anim.drive_remote(speed_mps, RemoteState.MOVE)
@@ -510,6 +594,21 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	additive_driver = AdditiveDriver.new()
 	additive_driver.name = "AdditiveDriver"
 	skeleton.add_child(additive_driver)
+	# Draw driver (BUILD 13 Stream V): the procedural over-the-shoulder
+	# reach for weapon draws, same SkeletonModifier3D pattern.
+	draw_driver = DrawDriver.new()
+	draw_driver.name = "DrawDriver"
+	skeleton.add_child(draw_driver)
+	# The driver must apply AFTER the AnimationTree has written the
+	# frame's pose: the engine does not reliably auto-invoke
+	# _process_modification after the tree in this setup (measured,
+	# out/b13v-diag2.log — the auto read showed no change while a
+	# manual call moved the hand 0.20 m back). So this node runs its
+	# _process LATE (priority 100, the viewmodel-arms pattern) and
+	# drives the modifier by hand. The tree rewrites the poses every
+	# frame, so the delta is applied exactly once per frame and can
+	# never accumulate.
+	process_priority = 100
 	_build_tree()
 	animation_ready.emit()
 
@@ -2031,6 +2130,10 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	if additive_driver != null:
 		additive_driver.set_sway(sway_target)
 		additive_driver.tick(dt)
+	# Weapon draw (BUILD 13 Stream V): advanced here, in the shared
+	# drive core, so the local drive() and the remote drive_remote()
+	# both advance it on the same clock as the locomotion.
+	_update_draw(dt)
 
 func drive(movement: PlayerMovement) -> void:
 	if anim_tree == null:
@@ -2136,6 +2239,7 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 		# would restart the fall.
 		if _remote_state != RemoteState.DEAD:
 			play_death()
+			_cancel_draw() # a dead player is not mid-draw
 		_remote_state = RemoteState.DEAD
 		return
 	if _remote_state == RemoteState.DEAD:
@@ -2205,9 +2309,95 @@ func play_reload(is_rifle: bool = false) -> void:
 	elif _has_reload_rifle:
 		anim_tree.set(P_RELOAD_RIFLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
+## Weapon swap, third person (BUILD 13 Stream V): fires the Swap
+## OneShot when the rig has one (Cinevva weapon library), and starts
+## the procedural over-the-shoulder draw when it does not (UAL — the
+## library has no draw/equip clip, so the DrawDriver reaches the arm
+## back instead). Called by PlayerCombat on EVERY swap (not just YY —
+## a normal swap draws the weapon too) and by the remote path via
+## play_draw(). The two never stack: _start_draw resets the timer,
+## and the driver is only armed when there is no clip to fight.
 func play_swap() -> void:
 	if _has_swap:
 		anim_tree.set(P_SWAP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	_start_draw(DRAW_DEFAULT_SECS)
+
+
+## Weapon draw for the remote path (PlayerSync applies a networked
+## swap): same as play_swap but with the sender's draw duration, so
+## the remote puppet's draw lasts as long as the swapper's. Fires the
+## Swap OneShot when the rig has one; otherwise the procedural reach.
+func play_draw(duration_secs: float = DRAW_DEFAULT_SECS) -> void:
+	if _has_swap:
+		anim_tree.set(P_SWAP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	_start_draw(duration_secs)
+
+
+func is_drawing() -> bool:
+	return _drawing
+
+
+## Draw progress 0..1 (0 when no draw is running). Tests and probes
+## read this to sample the reach at the grab.
+func draw_progress() -> float:
+	if not _drawing:
+		return 0.0
+	return clampf(_draw_t / _draw_duration, 0.0, 1.0)
+
+
+func _start_draw(duration_secs: float) -> void:
+	_drawing = true
+	_draw_t = 0.0
+	_draw_duration = maxf(duration_secs, 0.05)
+	# Procedural reach only when there is no authored swap clip to
+	# fight (UAL). On Cinevva the clip owns the arm; the driver stays
+	# at 0 and the hand-prop hide below is skipped with it.
+	_draw_procedural = not _has_swap
+	if draw_driver != null:
+		draw_driver.set_draw(0.0)
+
+
+## Advance the draw by `delta` (called from _apply_locomotion, the
+## shared drive core, so both the local drive() and the remote
+## drive_remote() advance it on the locomotion clock). The hand prop
+## hides while the hand is behind the shoulder and returns as the hand
+## clears it; the slung prop is untouched (it is the other weapon,
+## still on the back).
+## Applies the draw driver AFTER the AnimationTree's write for this
+## frame (see setup() for why the engine's own invocation cannot be
+## relied on). Only runs while a draw is active; the tree rewrites
+## the poses every frame, so the delta lands exactly once per frame.
+func _process(_delta: float) -> void:
+	if _drawing and draw_driver != null:
+		draw_driver._process_modification()
+
+
+func _update_draw(delta: float) -> void:
+	if not _drawing:
+		return
+	_draw_t += delta
+	var p := clampf(_draw_t / _draw_duration, 0.0, 1.0)
+	if _draw_procedural and draw_driver != null:
+		draw_driver.set_draw(p)
+	if _draw_procedural and _rifle_prop != null:
+		_rifle_prop.visible = not (DRAW_HIDE_START <= p and p <= DRAW_HIDE_END)
+	if p >= 1.0:
+		_drawing = false
+		if draw_driver != null:
+			draw_driver.set_draw(0.0)
+		if _rifle_prop != null:
+			_rifle_prop.visible = true
+
+
+func _cancel_draw() -> void:
+	if not _drawing:
+		return
+	_drawing = false
+	_draw_t = 0.0
+	if draw_driver != null:
+		draw_driver.set_draw(0.0)
+	if _rifle_prop != null:
+		_rifle_prop.visible = true
 
 func play_knife() -> void:
 	if _has_knife:
@@ -2311,6 +2501,72 @@ func set_manual_advance_step(step: float) -> void:
 
 func current_slide_phase() -> int:
 	return _slide_phase
+
+## Slung (stowed) weapon on the back (BUILD 13 Stream V). The same CC0
+## Quaternius rifle as the hand prop, on a BoneAttachment3D on the
+## chest spine bone, lying diagonally across the back (muzzle up over
+## the left shoulder, butt down at the right hip). Built on demand and
+## hidden by default: remote players show it (PlayerSync enables it —
+## a remote always carries a second weapon), bots do not (they carry
+## one weapon; a slung rifle on every bot would be a visual lie, and
+## building a second prop per bot costs nodes for nothing). The local
+## player's own rig is hidden in first person, so it is not built there.
+func build_slung_prop() -> void:
+	if skeleton == null or _slung_prop != null:
+		return
+	if not ResourceLoader.exists(RIFLE_PROP_PATH):
+		push_warning("[TryHards] CharacterAnimation: rifle GLB missing — no slung prop")
+		return
+	var rifle_scene: PackedScene = ResourceLoader.load(RIFLE_PROP_PATH) as PackedScene
+	if rifle_scene == null:
+		push_warning("[TryHards] CharacterAnimation: rifle GLB failed to load — no slung prop")
+		return
+	var spine_bone := skeleton.find_bone("spine_02")
+	if spine_bone < 0:
+		spine_bone = skeleton.find_bone("mixamorig_Spine2")
+	if spine_bone < 0:
+		spine_bone = skeleton.find_bone(_prof_spine_bone)
+	if spine_bone < 0:
+		push_warning("[TryHards] CharacterAnimation: no spine bone — no slung prop")
+		return
+	var attach := BoneAttachment3D.new()
+	attach.name = "SlungRifleProp"
+	attach.bone_idx = spine_bone
+	# Behind the torso, centred, slightly up: the rifle lies on the
+	# back, not inside the chest, and its barrel clears the arms.
+	attach.position = Vector3(0.0, 0.05, -0.19)
+	skeleton.add_child(attach)
+	var rifle: Node = rifle_scene.instantiate()
+	rifle.name = "SlungRifle"
+	attach.add_child(rifle)
+	rifle.scale = Vector3.ONE * RIFLE_PROP_SCALE
+	# Muzzle straight up over the head, butt down the centre of the
+	# back: a vertical sling. A diagonal sling (roll 0.6) crossed the
+	# hand prop — which lies diagonally up-right across the back at
+	# idle — in an X that read as two rifles strapped on. Vertical,
+	# the two form a narrow V, both stay visible, and the hand's
+	# reach (upper back, right of centre) lands on the rifle's upper
+	# receiver.
+	rifle.rotation = Vector3(-2.05, 0.0, 0.0)
+	attach.visible = _slung_visible
+	_slung_prop = attach
+
+
+## Show or hide the slung (stowed) weapon. Remote players show it;
+## everyone else leaves it hidden (see build_slung_prop).
+func set_slung_weapon_visible(visible: bool) -> void:
+	_slung_visible = visible
+	if _slung_prop != null:
+		_slung_prop.visible = visible
+
+
+func has_slung_prop() -> bool:
+	return _slung_prop != null
+
+
+func is_slung_weapon_visible() -> bool:
+	return _slung_prop != null and _slung_prop.visible
+
 
 func has_rifle_prop() -> bool:
 	return _rifle_prop != null

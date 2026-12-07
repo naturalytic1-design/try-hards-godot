@@ -286,8 +286,6 @@ func swap_weapon() -> void:
 	if yy:
 		_yy_cooldown = GameConfig.YY_COOLDOWN_SECS
 		_yy_fire_delay = GameConfig.YY_FIRE_DELAY_SECS
-		if character_anim != null and character_anim.has_method("play_swap"):
-			character_anim.play_swap()
 	var tmp: int = current_weapon
 	current_weapon = previous_weapon
 	previous_weapon = tmp
@@ -303,6 +301,14 @@ func swap_weapon() -> void:
 	_draw_timer = _def()["draw_secs"]
 	ammo_changed.emit(ammo_in_mag, _def()["mag"])
 	weapon_changed.emit(current_weapon)
+	# BUILD 13 Stream V: every swap animates the third-person rig —
+	# the old YY-only call meant a normal swap showed no draw at all
+	# on the character. play_swap() fires the Swap OneShot when the
+	# rig has one (Cinevva) and starts the procedural over-the-shoulder
+	# draw when it does not (UAL). The first-person draw is the
+	# viewmodel's weapon_changed listener, unchanged.
+	if character_anim != null and character_anim.has_method("play_swap"):
+		character_anim.play_swap()
 
 func toggle_ads(on: bool) -> void:
 	is_ads = on and not movement.is_tac_sprinting

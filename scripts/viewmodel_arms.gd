@@ -107,7 +107,13 @@ const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
 const WEAPON_LIB_PATH := "res://assets/characters/weapon_library.tres"
 
 ## Rigid rig offset in gun-root space (see header for the measurement).
-const RIG_OFFSET := Vector3(-0.063, -1.601, 0.44)
+## BUILD 13 Stream V: y -1.601 -> -1.681. The centred/level hip pose
+## (HIP_POS further out + higher) lifted the rig's torso into the
+## frame — the vest filled the bottom-centre at idle. The hands are
+## IK-pinned to the gun, so dropping the rig 0.08 m only extends the
+## arms (left shoulder shift stays under its 0.30 cap, elbows under
+## 160 deg) while the torso drops back below the frame.
+const RIG_OFFSET := Vector3(-0.063, -1.681, 0.44)
 const AIM_SEEK_SECS := 0.5
 
 ## Default hand targets in gun-root space (AK): pistol grip + foregrip.

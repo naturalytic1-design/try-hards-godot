@@ -94,20 +94,29 @@ func test_reload_anim_dips_gun_and_drops_mag() -> void:
 # --- Weapon switching: the shape follows the weapon ---
 
 func test_weapon_switch_changes_shape() -> void:
+	# BUILD 13 Stream V: on a swap the new weapon's shape lands
+	# MID-DRAW (at 50% of draw_secs, while the gun is high behind
+	# the shoulder), not at the set_weapon call — so step past the
+	# midpoint (20 frames = 0.33 s clears every weapon's mid-draw)
+	# before asserting the shape.
 	var mp5 := load("res://resources/weapons/mp5.tres") as WeaponResource
 	_vm.set_weapon(mp5)
+	assert_true(_vm._gas_tube.visible, "old AK shape still showing at swap start")
+	_step(_vm, 20)
 	assert_false(_vm._gas_tube.visible, "MP5 has no gas tube")
 	assert_true(_vm._stock.visible, "MP5 keeps its stock")
 	assert_almost_eq((_vm._barrel.mesh as CylinderMesh).height, 0.16, 0.001,
 		"MP5 barrel is shorter than the AK's")
 	var glock := load("res://resources/weapons/glock.tres") as WeaponResource
 	_vm.set_weapon(glock)
+	_step(_vm, 20)
 	assert_false(_vm._stock.visible, "the pistol has no stock")
 	assert_false(_vm._handguard.visible, "the pistol has no handguard")
 	assert_false(_vm._muzzle_brake.visible, "the pistol has no muzzle brake")
 	assert_false(_vm._gas_tube.visible, "the pistol has no gas tube")
 	var ak := load("res://resources/weapons/ak47.tres") as WeaponResource
 	_vm.set_weapon(ak)
+	_step(_vm, 20)
 	assert_true(_vm._stock.visible, "switching back restores the AK stock")
 	assert_true(_vm._gas_tube.visible, "switching back restores the gas tube")
 	assert_almost_eq((_vm._barrel.mesh as CylinderMesh).height, 0.24, 0.001,
@@ -133,8 +142,11 @@ func test_combat_weapon_changed_swaps_viewmodel_shape() -> void:
 	_vm.setup(c, null, FeelPreset.new(), _camera)
 	assert_true(_vm._gas_tube.visible, "starts as the AK, gas tube visible")
 	c.swap_weapon() # AK -> MP5
+	assert_true(_vm._gas_tube.visible, "old AK shape still showing at swap start")
+	_step(_vm, 20) # past the MP5 mid-draw (0.2 s): shape lands
 	assert_false(_vm._gas_tube.visible, "the swap signal reshapes the viewmodel to the MP5")
 	c.swap_weapon() # MP5 -> AK
+	_step(_vm, 20) # past the AK mid-draw (0.25 s)
 	assert_true(_vm._gas_tube.visible, "swapping back restores the AK shape")
 
 

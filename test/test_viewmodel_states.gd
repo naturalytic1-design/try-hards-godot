@@ -76,7 +76,11 @@ func test_melee_swings_gun_and_returns() -> void:
 	_step(_vm, 30) # past 0.6 s total
 	assert_false(_vm.is_melee_anim(), "the melee animation ends on time")
 	assert_eq(_vm.current_state, TryHardsViewmodel.WeaponState.IDLE, "melee returns to idle")
-	assert_almost_eq(_vm._gun_root.rotation.y, 0.0, 0.05, "the gun comes back to centre yaw")
+	# BUILD 13 Stream V: the rest yaw is HIP_YAW (0.18 rad — the barrel
+	# points through the crosshair), not 0; the melee swing returns to
+	# the hip yaw, not to a dead-centre yaw.
+	assert_almost_eq(_vm._gun_root.rotation.y, TryHardsViewmodel.HIP_YAW, 0.05,
+		"the gun comes back to the hip yaw")
 	assert_almost_eq(_vm._gun_root.rotation.x, 0.0, 0.05, "the gun comes back to level pitch")
 
 

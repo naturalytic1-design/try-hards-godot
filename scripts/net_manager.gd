@@ -245,6 +245,10 @@ func register_local_player(movement: PlayerMovement, combat: PlayerCombat) -> vo
 	if _combat != null:
 		_combat.health_changed.connect(_on_local_health_changed)
 		_combat.respawned.connect(_on_local_respawned)
+		# BUILD 13 Stream V: every weapon swap broadcasts the draw, so
+		# the other phone plays the third-person draw-from-the-back
+		# instead of the gun appearing in the hands.
+		_combat.weapon_changed.connect(_on_local_weapon_changed)
 
 # ---------------------------------------------------------------- discovery
 
@@ -543,6 +547,14 @@ func _on_local_respawned() -> void:
 		_server_set_health(local_peer_id(), GameConfig.MAX_HEALTH)
 	elif _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_local_sync.rpc_id(1, "_rpc_respawned")
+
+## BUILD 13 Stream V: the local player swapped weapons — broadcast the
+## draw event so every other phone plays the third-person
+## draw-from-the-back. broadcast_swap() no-ops when not in a match.
+func _on_local_weapon_changed(_weapon_kind: int) -> void:
+	if _local_sync == null:
+		return
+	_local_sync.broadcast_swap()
 
 # --- multiplayer signals ---
 

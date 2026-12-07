@@ -134,8 +134,36 @@ const CANT_SPRING_DAMPING := 12.0
 ## overshoot, settles ~0.26 s; 90% in ~0.10 s).
 const ADS_SPRING_STIFFNESS := 500.0
 const ADS_SPRING_DAMPING := 31.0
+## SWAP DRAW (BUILD 13 Stream V): a weapon swap draws the new gun
+## from the back — the old weapon arcs up and over the shoulder, the
+## new one comes down the same arc into the grip. Two phases inside
+## the weapon's draw time: STOW (0-44%: gun rises to the top of the
+## arc, pitched up, over the right shoulder), HOLD (44-56%: the gun
+## hangs at the top, behind the shoulder — the shape swaps here, at
+## 50%, while the gun is high and moving), DRAW (56-100%: the new gun
+## arcs down into the hip pose). The hands ride the gun through the
+## arc (they are children of the gun root, IK-pinned to the grips),
+## so they reach back/up to meet it without a separate arm path.
+const DRAW_STOW_END := 0.44
+const DRAW_GRAB := 0.56
+const DRAW_SHAPE_AT := 0.50
+const DRAW_ARC_POS := Vector3(-0.12, 0.25, 0.15) # top of the arc, in camera space
+# 0.25 m rise: the neck must stay below the frame at the top of the
+# arc (0.38 m put the neck at frac 0.83 — visible skin above the vest).
+# The pitch (1.05 rad) keeps the muzzle high and the gun vertical, so
+# the over-the-shoulder read survives the lower rise.
+const DRAW_ARC_ROT := Vector3(1.05, -0.25, 0.30) # muzzle up, across the body, rolled
 ## HOLD-BREATH: 4 s of held breath while ADS; sway drops to 15%.
 const BREATH_MAX_SECS := 4.0
+## FILL LIGHT (BUILD 13 Stream V): a small warm omni light riding with
+## the camera, so the hands read against the dark gunmetal in every
+## level. The BUILD 12 crop showed the right hand's fingers blending
+## into the dark receiver — the arena sun lights the gun from above
+## and the grip side falls into shadow. Range 1.6 m reaches the gun
+## (0.5-1.3 m) and the hands, and almost no world geometry.
+const FILL_LIGHT_POS := Vector3(0.0, 0.12, -0.45)
+const FILL_LIGHT_RANGE := 1.6
+const FILL_LIGHT_ENERGY := 0.55
 const SMOKE_LIFE_SECS := 0.7
 const SMOKE_POOL_SIZE := 6
 
@@ -145,10 +173,19 @@ const SMOKE_POOL_SIZE := 6
 ## Built in code in _ready(); main.gd reads it as viewmodel.muzzle.
 @export var muzzle: Node3D
 
-const HIP_POS := Vector3(0.30, -0.30, -0.68) # Hip: further right/down/
-# back than 0.28/-0.24/-0.55 — the old spot let the gun dominate the
-# bottom-right quarter (pass-2-before), and the first pull-back
-# (0.30/-0.27/-0.62) was not perceptible as a fix (Pass 2 answer).
+const HIP_POS := Vector3(0.24, -0.27, -0.80) # BUILD 13 Stream V: centred + level.
+# The BUILD 12 hip (0.30/-0.30/-0.68) put the butt plate OFF the bottom
+# of the frame (measured y frac 1.13) and the gun's axis at ~47 deg from
+# horizontal — the stock sat in the bottom-right corner while the muzzle
+# pointed up-left, and the left hand rode the frame edge with it.
+# Further out + closer to centre + higher pulls the whole gun in-frame
+# (butt y frac ~0.85) and flattens the axis; see out/b13v-measure-*.log.
+## Hip yaw (rad): the barrel points through the crosshair. A gun offset
+## right of the camera that points straight ahead shoots (visually) to
+## the right of the crosshair and its screen axis stays steep; yawing
+## the muzzle left by atan(x/depth) centres the barrel and flattens the
+## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
+const HIP_YAW := 0.18
 const ADS_POS := Vector3(0.0, -0.08, -0.45)
 const FLASH_POOL_SIZE := 4
 const FLASH_VISIBLE_SECS := 0.05
@@ -230,6 +267,18 @@ var _reload_duration := 2.3
 var _drawing := false
 var _draw_t := 0.0
 var _draw_duration := 0.5
+## Swap-draw state (BUILD 13 Stream V): true while the current draw
+## is a weapon SWAP (two-phase over-the-shoulder arc); false for a
+## spawn / take (the old dip-rise). `_pending_weapon` is the new
+## weapon's resource, applied at DRAW_SHAPE_AT mid-draw so the old
+## weapon visibly stows before the new one appears.
+var _draw_is_swap := false
+var _pending_weapon: WeaponResource = null
+var _draw_shape_applied := true
+## Swap-arc position offset this frame (camera space), computed in
+## _update_gun_transform from the draw phase; Vector3.ZERO outside a
+## swap draw.
+var _arc_offset := Vector3.ZERO
 ## Current weapon state (Stream D 7-state set).
 var current_state: int = WeaponState.IDLE
 var _fire_t := 0.0
@@ -292,6 +341,25 @@ func _ready() -> void:
 	_build_smoke_pool()
 	_build_arms()
 	_apply_render_mode()
+	_build_fill_light()
+
+
+## BUILD 13 Stream V — viewmodel fill light (camera-child mode only):
+## a small warm omni light riding with the camera so the hands read
+## against the dark gunmetal. In SUBVIEWPORT mode the viewport has
+## its own key light and this node stays in the main scene, so the
+## light is not built there.
+func _build_fill_light() -> void:
+	if render_mode != RenderMode.CAMERA_CHILD:
+		return
+	var fill := OmniLight3D.new()
+	fill.name = "ViewmodelFill"
+	fill.position = FILL_LIGHT_POS
+	fill.omni_range = FILL_LIGHT_RANGE
+	fill.light_energy = FILL_LIGHT_ENERGY
+	fill.light_color = Color(1.0, 0.95, 0.85)
+	fill.shadow_enabled = false
+	add_child(fill)
 
 
 func _build_arms() -> void:
@@ -398,6 +466,20 @@ func _set_arms_kind(kind: int) -> void:
 
 func set_weapon(res: WeaponResource) -> void:
 	var changed: bool = _weapon != res
+	# A real swap (a weapon was already equipped and it is a different
+	# one): the shape does NOT change yet. The draw plays the
+	# over-the-shoulder arc with the OLD weapon stowing, and the new
+	# shape is applied mid-draw (DRAW_SHAPE_AT) while the gun is high
+	# behind the shoulder — so the player sees the old gun go to the
+	# back and the new gun come from the back, not an instant morph
+	# in the hip pose. First equip (spawn / loadout) applies at once.
+	if changed and _weapon != null:
+		_pending_weapon = res
+		_draw_shape_applied = false
+		_weapon = res
+		_set_arms_kind(res.weapon_id)
+		play_draw(res.draw_secs, true)
+		return
 	_weapon = res
 	if _gun_root == null or res == null:
 		return
@@ -410,12 +492,34 @@ func set_weapon(res: WeaponResource) -> void:
 
 
 ## Equip animation: the gun starts dipped low and pitched up, and
-## eases into the hip position over `duration_secs`.
-func play_draw(duration_secs: float) -> void:
+## eases into the hip position over `duration_secs`. On a swap
+## (`is_swap`) the gun instead arcs up and over the shoulder (see
+## DRAW_STOW_END / DRAW_GRAB) and the new shape lands mid-draw.
+func play_draw(duration_secs: float, is_swap: bool = false) -> void:
 	_drawing = true
 	_draw_t = 0.0
 	_draw_duration = maxf(duration_secs, 0.05)
+	_draw_is_swap = is_swap
+	# A non-swap take (spawn / un-hide) during a pending swap lands
+	# the new shape at once instead of orphaning it: the take has no
+	# over-the-shoulder beat to hide the change behind.
+	if not is_swap and _pending_weapon != null:
+		_apply_weapon_shape(_pending_weapon)
+		_pending_weapon = null
+		_draw_shape_applied = true
+	# A draw ends any reload / melee in flight (a swap cancels the
+	# reload in combat too) — the draw arc owns the gun now.
+	_reloading = false
+	_reload_t = 0.0
+	_reload_full = false
+	_reload_full_t = 0.0
+	_melee = false
+	_melee_t = 0.0
 	current_state = WeaponState.TAKE
+	if is_swap and _arms != null:
+		# The arms play the swap clip under the arc (rifles only —
+		# the Glock has no swap clip, so its draw is the arc alone).
+		_arms.play_swap()
 	# Apply the starting pose NOW, not on the next _process: the draw
 	# must START dipped low the moment the weapon is equipped, with no
 	# one-frame flash of the hip pose.
@@ -888,9 +992,21 @@ func _update_melee_state(delta: float) -> void:
 func _update_draw_state(delta: float) -> void:
 	if _drawing:
 		_draw_t += delta
+		# Swap draw: the new weapon's shape lands mid-draw, while the
+		# gun is high behind the shoulder (DRAW_SHAPE_AT) — the old
+		# weapon stows, the new one draws. The arms kind was already
+		# switched in set_weapon; the shape + proportions land here.
+		if _draw_is_swap and not _draw_shape_applied and _pending_weapon != null \
+				and _draw_t / _draw_duration >= DRAW_SHAPE_AT:
+			_apply_weapon_shape(_pending_weapon)
+			_pending_weapon = null
+			_draw_shape_applied = true
 		if _draw_t >= _draw_duration:
 			_drawing = false
 			_draw_t = 0.0
+			_draw_is_swap = false
+			_pending_weapon = null
+			_draw_shape_applied = true
 			if current_state == WeaponState.TAKE:
 				current_state = WeaponState.IDLE
 
@@ -947,6 +1063,7 @@ static func _trapezoid(t: float, a: float, b: float, c: float, d: float) -> floa
 func _update_gun_transform() -> void:
 	if _gun_root == null:
 		return
+	_arc_offset = Vector3.ZERO # only a swap draw sets it, below
 	var dip := 0.0
 	var pitch := 0.0
 	var roll := 0.0
@@ -986,14 +1103,33 @@ func _update_gun_transform() -> void:
 		dip += 0.06 * swing
 	if _drawing:
 		var p: float = clampf(_draw_t / _draw_duration, 0.0, 1.0)
-		var e := 1.0 - pow(1.0 - p, 3.0) # ease-out cubic
-		# D-05 fix: the draw dip must be POSITIVE — _gun_root.position
-		# subtracts `dip` (Vector3(0, -dip, ...)), so a negative dip
-		# RAISED the gun instead of dipping it low. The old
-		# `dip += -0.22 * (1.0 - e)` started the draw 0.22 m ABOVE the
-		# hip pose; now it starts 0.22 m below and rises into place.
-		dip += 0.22 * (1.0 - e)
-		pitch += 0.35 * (1.0 - e)
+		if _draw_is_swap:
+			# SWAP DRAW (BUILD 13 Stream V): the gun arcs up and over
+			# the shoulder and back down into the grip. k_up rises
+			# over the stow phase, k_down rises over the draw phase;
+			# between them the gun hangs at the top of the arc (the
+			# shape swaps there — see _update_draw_state). The
+			# smoothsteps ease the gun into and out of the top so it
+			# never snaps, and the hands ride the arc with it.
+			var k_up := _smoothstep(0.0, DRAW_STOW_END, p)
+			var k_down := _smoothstep(DRAW_GRAB, 1.0, p)
+			var k := k_up - k_down
+			_arc_offset = DRAW_ARC_POS * k
+			var arc_rot := DRAW_ARC_ROT * k
+			pitch += arc_rot.x
+			yaw += arc_rot.y
+			roll += arc_rot.z
+		else:
+			# Spawn / take: the old dip-rise — the gun starts low and
+			# pitched up and eases into the hip position.
+			var e := 1.0 - pow(1.0 - p, 3.0) # ease-out cubic
+			# D-05 fix: the draw dip must be POSITIVE — _gun_root.position
+			# subtracts `dip` (Vector3(0, -dip, ...)), so a negative dip
+			# RAISED the gun instead of dipping it low. The old
+			# `dip += -0.22 * (1.0 - e)` started the draw 0.22 m ABOVE the
+			# hip pose; now it starts 0.22 m below and rises into place.
+			dip += 0.22 * (1.0 - e)
+			pitch += 0.35 * (1.0 - e)
 	# TAC-RAISE (procedural-first): the gun springs to its raised
 	# carry while tac sprinting.
 	pitch += TAC_RAISE_PITCH * _tac_blend
@@ -1016,8 +1152,14 @@ func _update_gun_transform() -> void:
 	if current_state == WeaponState.IDLE and still:
 		breath_y = sin(_idle_t * 1.7) * 0.004
 	_gun_root.position = HIP_POS.lerp(ADS_POS, clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
-		+ Vector3(0.0, -dip + breath_y, _gun_kick * KICK_BACK_M)
-	_gun_root.rotation = _sway_rot + Vector3(pitch + _gun_kick * KICK_PITCH_RAD, yaw, roll)
+		+ Vector3(0.0, -dip + breath_y, _gun_kick * KICK_BACK_M) \
+		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0))
+	# Hip yaw: the barrel points through the crosshair at hip (see
+	# HIP_YAW) and blends out as ADS centres the gun.
+	_gun_root.rotation = _sway_rot + Vector3(
+		pitch + _gun_kick * KICK_PITCH_RAD,
+		yaw + HIP_YAW * (1.0 - clampf(_ads_blend, 0.0, 1.0)),
+		roll)
 
 
 func _update_flash(delta: float) -> void:

@@ -192,6 +192,11 @@ func _build_visual() -> void:
 	add_child(character_anim)
 	if _rig_scene != null:
 		character_anim.setup(_rig_scene, _extra_library, _weapon_library)
+		# BUILD 13 Stream V: a remote player always carries a second
+		# weapon, so the stowed one is slung on the back. The local
+		# node never builds a visual, and bots never enable it.
+		character_anim.build_slung_prop()
+		character_anim.set_slung_weapon_visible(true)
 		var rig: Node = character_anim.get_child(0)
 		if rig is Node3D:
 			(rig as Node3D).rotation.y = PI
@@ -217,6 +222,29 @@ func broadcast_state(pos: Vector3, yaw: float, pitch: float) -> void:
 		rpc("_rpc_state", peer_id, pos, yaw, pitch)
 	else:
 		rpc_id(1, "_rpc_state_to_server", pos, yaw, pitch)
+
+## Broadcast a weapon swap (BUILD 13 Stream V): the draw is a
+## transient event (~0.5 s), not continuous state, so it travels as a
+## reliable RPC event like health/score — not in the 20 Hz unreliable
+## state packets, where it could be dropped and the remote would show
+## the gun appearing in the hands. The server relays it to all peers;
+## each remote puppet applies it via apply_remote_swap().
+func broadcast_swap() -> void:
+	if net_manager == null or not net_manager.is_in_match():
+		return
+	if net_manager.is_server():
+		rpc("_rpc_swap", peer_id)
+	else:
+		rpc_id(1, "_rpc_swap_to_server")
+
+
+## Apply a swap that arrived over the network (or a direct test call):
+## the puppet plays the third-person draw — the arm reaches over the
+## shoulder and the gun travels from the back into the hands. The
+## slung prop stays visible: it is the other weapon, still on the back.
+func apply_remote_swap() -> void:
+	if character_anim != null:
+		character_anim.play_draw()
 
 ## Snap to a state immediately (tests + first sighting of a remote player).
 func set_state_direct(pos: Vector3, yaw: float, pitch: float) -> void:
@@ -299,6 +327,30 @@ func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float) ->
 	_target_pitch = pitch
 	_has_target = true
 	net_manager._update_registry_state(relayed_peer_id, pos, yaw, pitch)
+
+## Client -> server: I swapped weapons. Server applies it locally
+## (its own puppet for this peer) and relays it to all.
+@rpc("any_peer", "reliable")
+func _rpc_swap_to_server() -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		sender = peer_id
+	apply_remote_swap()
+	rpc("_rpc_swap", sender)
+
+## Server relay -> all: peer <relayed_peer_id> swapped weapons — play
+## the draw on this puppet so the other phone sees the gun come from
+## the back instead of appearing in the hands.
+@rpc("any_peer", "reliable")
+func _rpc_swap(relayed_peer_id: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return # only the server relays swaps
+	if net_manager == null or relayed_peer_id == net_manager.local_peer_id():
+		return # our own echo; the local draw is driven by our own swap
+	apply_remote_swap()
 
 ## Server -> all: peer <peer_id>'s health is now new_health.
 @rpc("any_peer", "reliable")
