@@ -134,9 +134,13 @@ func build() -> void:
 
 	# One directional sun + low-cost lighting (1 cascade via project
 	# settings, no SSAO/bloom on mobile).
+	# SIGN FIX (Stream D, BUILD 12): rotation.x was +50 deg, but Godot
+	# lights shine along -Z — positive X pitched the sun UP, so no
+	# direct sun ever reached the ground (the slate-blue ground in
+	# every BUILD 11 screenshot). Negative X pitches it down.
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.rotation = Vector3(deg_to_rad(50.0), deg_to_rad(-30.0), 0.0)
+	sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(-30.0), 0.0)
 	sun.shadow_enabled = true
 	root.add_child(sun)
 
