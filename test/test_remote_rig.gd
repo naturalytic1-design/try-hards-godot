@@ -1,6 +1,7 @@
-## Rig stream tests — the remote player is the REAL Cinevva rig, not a
-## capsule placeholder (BUILD 10 headline job). A remote PlayerSync
-## carries the 72-joint rig the bots use (CharacterAnimation +
+## Rig stream tests — the remote player is the REAL UAL rig, not a
+## capsule placeholder (BUILD 10 headline job; rig source of truth
+## switched from the 72-joint Cinevva rig to the 65-joint UAL rig in
+## BUILD 11). A remote PlayerSync carries the 65-joint rig the bots use (CharacterAnimation +
 ## AnimationTree, meshes visible), drives its gait from the synced
 ## movement (speed derived from the interpolated position delta — state
 ## packets carry pos/yaw/pitch only, no protocol change), hides the rig
@@ -45,7 +46,10 @@ func test_remote_has_rig_skeleton_and_tree() -> void:
 	assert_not_null(anim.skeleton, "the rig has a Skeleton3D")
 	assert_not_null(anim.anim_tree, "the rig has an AnimationTree")
 	assert_true(anim.anim_tree.active, "the AnimationTree is active")
-	assert_eq(anim.skeleton.get_bone_count(), 72, "the Cinevva rig has 72 joints")
+	# BUILD 12 E2: 65, not 72 — the rig source of truth switched from the
+	# 72-joint Cinevva rig to the 65-joint UAL rig in BUILD 11; the test
+	# still asserted the old count. The game is correct; the test was stale.
+	assert_eq(anim.skeleton.get_bone_count(), 65, "the UAL rig has 65 joints")
 	# The tree's travel("Alive") only takes effect on the next processed
 	# frame, so the state reads Start until a frame passes. The reveal
 	# runs in PlayerSync._process, which fires before the tree's own
@@ -116,7 +120,14 @@ func test_anim_walk_at_walk_speed() -> void:
 	s.set_state_direct(Vector3.ZERO, 0.0, 0.0)
 	_drive_frames(s, GameConfig.WALK_SPEED, 60)
 	assert_almost_eq(s.character_anim.current_blend(), GameConfig.WALK_SPEED, 0.5, "walking at 4.8 m/s blends to the walk point")
-	assert_almost_eq(s.character_anim.current_step_rate(), 1.0, 0.15, "walk plays near its native rate (readable gait, not a blur)")
+	# BUILD 12 E2: ~1.59, not 1.0 — the UAL ladder (Walk 0.92, Jog 2.49,
+	# Sprint 3.01, re-measured in c08de96) tops out at Sprint 3.01, so
+	# walk at 4.8 m/s plays the Sprint clip at 4.8/3.01 ≈ 1.59x. The old
+	# 1.0 expectation was written against the pre-remeasure ladder
+	# (Sprint 4.83). 1.59x is below the 1.76x leg-blur threshold the old
+	# list hit; walk/sprint differ by cadence (same clip, 15% apart) and
+	# tac is clearly faster — documented in character_animation.gd.
+	assert_almost_eq(s.character_anim.current_step_rate(), 1.59, 0.15, "walk at 4.8 m/s plays the UAL Sprint clip (native 3.01) at ~1.59x")
 
 func test_anim_run_at_run_speed() -> void:
 	var s := _make_remote()

@@ -1871,12 +1871,15 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_last_blend_vec = _blend_vec
 	# Step matching: rate = ground speed / native speed of the clip the
 	# BlendSpace is actually playing. The native is the damped blend
-	# vector's magnitude (BlendEngine.blended_native_2d): with the
-	# extended points (RunFast 3.86, extra/sprint 4.83) the native at
-	# 4.8 m/s is ~4.79, so walk plays at rate ~0.99 — a full readable
-	# stride, not a blur. The rate uses the TARGET speed over the DAMPED
-	# native, so the planted foot never slides even while the blend is
-	# still easing toward a step; STEP_RATE_MAX bounds the transient.
+	# vector's magnitude (BlendEngine.blended_native_2d): with the UAL
+	# ladder (Walk 0.92, Jog 2.49, Sprint 3.01) the native at 4.8 m/s is
+	# 3.01, so walk plays the Sprint clip at rate ~1.59 — below the 1.76x
+	# leg-blur threshold, and the planted foot never slides. (An older
+	# comment here claimed ~0.99 from a pre-remeasure ladder with
+	# Sprint 4.83; c08de96 re-measured the UAL natives.) The rate uses
+	# the TARGET speed over the DAMPED native, so the planted foot never
+	# slides even while the blend is still easing toward a step;
+	# STEP_RATE_MAX bounds the transient.
 	var native: float = BlendEngine.blended_native_2d(_blend_vec)
 	var hip_rate: float = clampf(speed / native, GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
 	var step_rate: float = hip_rate
