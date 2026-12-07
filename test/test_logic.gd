@@ -553,7 +553,8 @@ func test_nades_button_shows_count_and_dims_when_spent() -> void:
 	c.fps_camera = Camera3D.new()
 	add_child_autofree(c.fps_camera)
 	var ui := _make_touch_ui(c, m)
-	assert_eq(ui._nades_button.text, "NADES\nx1", "one grenade per life, so the button starts at x1")
+	assert_eq(ui._nades_button.text, "", "the NADES button is an icon now (BUILD 13 Stream I), not text")
+	assert_eq(ui._nades_count_label.text, "x1", "one grenade per life, so the badge starts at x1")
 	assert_almost_eq(ui._nades_button.modulate.a, 1.0, 0.01, "the button is fully live with a grenade left")
 	# Throw it the way the button does (hold + release).
 	ui._grenade_hold_start = 0.0
@@ -567,11 +568,11 @@ func test_nades_button_shows_count_and_dims_when_spent() -> void:
 		if child is Grenade:
 			child.free()
 	assert_eq(c.grenades, 0, "the throw spends the one grenade")
-	assert_eq(ui._nades_button.text, "NADES\nx0", "the button shows x0 after the throw")
+	assert_eq(ui._nades_count_label.text, "x0", "the badge shows x0 after the throw")
 	assert_almost_eq(ui._nades_button.modulate.a, 0.4, 0.01, "the button dims when spent")
 	# Respawn refills the grenade — the button comes back live.
 	c._respawn()
-	assert_eq(ui._nades_button.text, "NADES\nx1", "respawn refills the grenade, so the button shows x1 again")
+	assert_eq(ui._nades_count_label.text, "x1", "respawn refills the grenade, so the badge shows x1 again")
 	assert_almost_eq(ui._nades_button.modulate.a, 1.0, 0.01, "the button is live again after respawn")
 
 func test_weapon_label_names_the_weapon() -> void:

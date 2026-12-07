@@ -32,6 +32,22 @@ signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause t
 # (OFL, bundled at fonts/JetBrainsMono-Bold.ttf with its licence).
 const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 
+# BUILD 13 Stream I: the nine action buttons show a picture, not text —
+# Patrick: "real pictures on the buttons". Custom-drawn white SVG
+# silhouettes (assets/ui/icons/, sources in SOURCES.md); Godot imports
+# SVG as a texture. Pause "II" and the edit-mode DONE button keep text.
+const BUTTON_ICONS := {
+	"FIRE": preload("res://assets/ui/icons/fire.svg"),
+	"JUMP": preload("res://assets/ui/icons/jump.svg"),
+	"SLIDE": preload("res://assets/ui/icons/slide.svg"),
+	"ADS": preload("res://assets/ui/icons/ads.svg"),
+	"CROUCH": preload("res://assets/ui/icons/crouch.svg"),
+	"KNIFE": preload("res://assets/ui/icons/knife.svg"),
+	"RLD": preload("res://assets/ui/icons/reload.svg"),
+	"SWAP": preload("res://assets/ui/icons/swap.svg"),
+	"NADES": preload("res://assets/ui/icons/nades.svg"),
+}
+
 const JOYSTICK_RADIUS := 150.0 # px in the 1920x1080 reference space (was 110: the stick hit full deflection on ~73 screen px, so a small thumb move was full speed — twitchy / uncontrollable)
 const STICK_DEADZONE := 0.12 # ignore tiny thumb offsets so the player does not drift
 const STICK_TAC := 1.15 # past the edge = tac sprint
@@ -97,6 +113,7 @@ var _stick_knob: Control
 var _ammo_label: Label
 var _weapon_label: Label # Round-3 F6: the current weapon name ("AK • AUTO") above the ammo counter.
 var _nades_button: Button # Round-3 F5: the NADES button, so its count + spent state can be updated.
+var _nades_count_label: Label # BUILD 13 Stream I: the NADES button is an icon now, so its "x1"/"x0" count lives on a small badge label in its bottom-right corner (a Button cannot show icon + text side by side and stay readable at 130 px).
 var _pause_button: Button # Round-3 F2: the pause button ("II", top-right), emits pause_pressed.
 var _health_label: Label
 var _health_bar: ColorRect
@@ -197,6 +214,7 @@ func _to_screen(ref_pos: Vector2) -> Vector2:
 func _build_hud() -> void:
 	_scale = _scale_factor()
 	_hud_buttons.clear()
+	_nades_count_label = null
 	_edit_done_button = null
 	_hud_root = Control.new()
 	_hud_root.name = "HudRoot"
@@ -403,6 +421,7 @@ func _build_hud() -> void:
 		_hud_buttons[label] = btn
 		if label == "NADES":
 			_nades_button = btn
+			_nades_count_label = _make_nades_badge(btn)
 			_update_nades_button()
 
 	# Pause button (round-3 F2): a small "II" top-right, clear of the
@@ -412,7 +431,8 @@ func _build_hud() -> void:
 	# connects that to the menu controller's pause_game().
 	_pause_button = _make_button("II", Vector2(470.0, -495.0), Vector2(90.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
 	_pause_button.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
+		# BUILD 13 Stream I: Patrick does not want click sounds on HUD
+		# buttons — no click here (or on any HUD button).
 		pause_pressed.emit())
 
 	# HUD edit mode: the DONE button (top-centre) exits edit mode and
@@ -465,12 +485,20 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	# display_text is the on-screen label; it defaults to the layout
 	# key. The font size is chosen from the DISPLAYED text length, so
 	# a long display label (RELOAD) still fits its button.
+	# BUILD 13 Stream I: the nine action buttons show an SVG icon
+	# instead of text (BUTTON_ICONS); expand_icon scales the 128 px
+	# icon to the button. Pause "II" / DONE keep their text labels.
 	var shown := display_text if display_text != "" else label
-	btn.text = shown
+	if label in BUTTON_ICONS:
+		btn.icon = BUTTON_ICONS[label]
+		btn.expand_icon = true
+		btn.text = ""
+	else:
+		btn.text = shown
+		btn.add_theme_font_size_override("font_size", int(40 * _scale) if shown.length() <= 4 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Round-2 F5: NADES (5 letters) filled its 130 px button edge-to-edge at 40 (4 px margin) — 5-letter labels get 30 too. Every label <= 4 letters keeps 40.
 	btn.add_theme_font_override("font", DISPLAY_FONT) # Round-3 F8: mono display font on the HUD buttons too.
 	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
 	btn.size = ref_size * _scale
-	btn.add_theme_font_size_override("font_size", int(40 * _scale) if shown.length() <= 4 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Round-2 F5: NADES (5 letters) filled its 130 px button edge-to-edge at 40 (4 px margin) — 5-letter labels get 30 too. Every label <= 4 letters keeps 40.
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = bg
 	normal.set_corner_radius_all(int(18 * _scale))
@@ -499,16 +527,14 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 			btn.button_down.connect(func() -> void: _crouch_held = true)
 			btn.button_up.connect(func() -> void: _crouch_held = false)
 		"KNIFE":
+			# BUILD 13 Stream I: no click on HUD buttons.
 			btn.pressed.connect(func() -> void:
-				AudioManager.play_ui_click()
 				if combat != null: combat.knife_slash())
 		"RLD":
 			btn.pressed.connect(func() -> void:
-				AudioManager.play_ui_click()
 				if combat != null: combat.start_reload())
 		"SWAP":
 			btn.pressed.connect(func() -> void:
-				AudioManager.play_ui_click()
 				if combat != null: combat.swap_weapon())
 		"NADES":
 			btn.button_down.connect(func() -> void: _grenade_hold_start = Time.get_ticks_msec() / 1000.0)
@@ -626,16 +652,46 @@ func show_match_hint() -> void:
 		_match_hint.visible = true
 		_match_hint_timer = 4.0
 
+## BUILD 13 Stream I: the NADES button is an icon now, so its grenade
+## count ("x1"/"x0") lives on this small badge in the button's
+## bottom-right corner. The badge is a child of the button, so it
+## follows the button through layout moves and rebuilds.
+func _make_nades_badge(btn: Button) -> Label:
+	var badge := Label.new()
+	badge.name = "NadesCount"
+	badge.text = "x1"
+	badge.add_theme_font_override("font", DISPLAY_FONT)
+	badge.add_theme_font_size_override("font_size", int(26 * _scale))
+	badge.add_theme_color_override("font_color", Color.WHITE)
+	badge.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	badge.add_theme_constant_override("outline_size", 4)
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.anchor_left = 1.0
+	badge.anchor_right = 1.0
+	badge.anchor_top = 1.0
+	badge.anchor_bottom = 1.0
+	badge.offset_left = -56.0 * _scale
+	badge.offset_top = -36.0 * _scale
+	badge.offset_right = -6.0 * _scale
+	badge.offset_bottom = -4.0 * _scale
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(badge)
+	return badge
+
 func _update_nades_button(_grenades: int = -1) -> void:
-	# Round-3 F5: the NADES button shows its count ("NADES\nx1") and
-	# dims when spent ("NADES\nx0") — 1 grenade per life, and a tap
-	# after the throw used to do nothing with no feedback. Connected
-	# to combat.grenades_changed, which passes the new count; the
-	# default (-1) means "read it from combat" (the _build_hud call).
+	# Round-3 F5: the NADES button shows its count ("x1") and dims
+	# when spent ("x0") — 1 grenade per life, and a tap after the
+	# throw used to do nothing with no feedback. Connected to
+	# combat.grenades_changed, which passes the new count; the default
+	# (-1) means "read it from combat" (the _build_hud call).
+	# BUILD 13 Stream I: the count is the badge label now — the button
+	# itself carries the grenade icon, not the "NADES\nx1" text.
 	if _nades_button == null:
 		return
 	var n: int = _grenades if _grenades >= 0 else (combat.grenades if combat != null else 1)
-	_nades_button.text = "NADES\nx%d" % n
+	if _nades_count_label != null:
+		_nades_count_label.text = "x%d" % n
 	_nades_button.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.4)
 
 func _on_health_changed(health: float) -> void:

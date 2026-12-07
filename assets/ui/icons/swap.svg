@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- SWAP: two opposed arrows — top points right, bottom points left.
+       Custom-drawn for Try Hards. -->
+  <g fill="#ffffff">
+    <rect x="16" y="42" width="66" height="11" rx="3"/>
+    <polygon points="82,36 82,59 110,47"/>
+    <rect x="46" y="76" width="66" height="11" rx="3"/>
+    <polygon points="46,70 46,93 18,81"/>
+  </g>
+</svg>

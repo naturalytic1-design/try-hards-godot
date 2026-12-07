@@ -24,6 +24,19 @@
   procedural gun already matches the three weapons' proportions and
   costs nothing to load. If a future pass wants a sourced model, record
   its exact URL + licence here first.
+- **HUD action-button icons (BUILD 13 Stream I): custom-drawn, no
+  external source.** `assets/ui/icons/` — fire.svg (crosshair),
+  jump.svg (person jumping), slide.svg (person sliding), ads.svg
+  (scope reticle), crouch.svg (person crouching), knife.svg (knife),
+  reload.svg (magazine + circular arrow), swap.svg (opposed arrows),
+  nades.svg (grenade). White silhouettes on transparency, 128x128,
+  drawn from scratch for this build in `scripts/touch_ui.gd`
+  (BUTTON_ICONS); no ripped game art, no icon set, no copyrighted
+  image. A CC0 set (e.g. Kenney) was considered and not needed — the
+  figures are custom. The pause "II" button and the edit-mode DONE
+  button keep text labels. The NADES grenade count ("x1"/"x0") moved
+  from button text to a small badge label on the button, because an
+  icon button cannot also carry readable text.
 
 ## Code / numbers research (licences as noted in `scripts/viewmodel.gd`)
 

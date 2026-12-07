@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- KNIFE: combat knife, blade to the upper right — handle, guard,
+       tapering blade. Custom-drawn for Try Hards. -->
+  <g fill="#ffffff" transform="rotate(-24 64 64)">
+    <rect x="16" y="57" width="32" height="14" rx="7"/>
+    <rect x="48" y="50" width="9" height="28" rx="4"/>
+    <polygon points="57,57 104,59 118,64 104,69 57,71"/>
+  </g>
+</svg>

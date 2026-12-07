@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- ADS: scope reticle — ring with full-diameter cross lines, centre dot,
+       top turret + side knob so it reads as a scope, not the FIRE crosshair.
+       Custom-drawn for Try Hards. -->
+  <circle cx="64" cy="66" r="38" fill="none" stroke="#ffffff" stroke-width="8"/>
+  <g fill="#ffffff">
+    <rect x="61" y="28" width="6" height="76"/>
+    <rect x="26" y="63" width="76" height="6"/>
+    <circle cx="64" cy="66" r="5"/>
+    <rect x="58" y="8" width="12" height="16" rx="3"/>
+    <rect x="98" y="60" width="16" height="12" rx="3"/>
+  </g>
+</svg>
