@@ -640,8 +640,15 @@ func test_dummy_hit_shows_hitmarker_no_damage_no_score() -> void:
 	assert_eq(seen[0][0], 0.0, "a dummy hit deals 0 damage")
 	assert_false(seen[0][2], "a dummy hit is never a kill")
 
-# --- Round-6 F2: bots hold behind the keep until the player advances ---
-func test_bots_hold_until_player_advances() -> void:
+# --- Stream E (BUILD 12): the Round-6 F2 hold is GONE. The hold kept
+# bots frozen until the player crossed z = 20 — a stopgap until the
+# hunting-bot AI arrived. Stream E IS that AI, so a bot now hunts a
+# stationary player from the first frame instead of waiting in silence
+# (Stream F: a player who stood still at the south spawn took NO
+# damage for a full 5-minute match under the hold). This test replaces
+# test_bots_hold_until_player_advances: the bot must move toward a
+# stationary player south of the old hold line, not stand still.
+func test_bots_hunt_stationary_player() -> void:
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -665,17 +672,13 @@ func test_bots_hold_until_player_advances() -> void:
 	add_child_autofree(player)
 	bot.target_player = player
 	var start: Vector3 = bot.global_position
-	for i in range(60):
+	for i in range(120):
 		bot._physics_process(1.0 / 60.0)
 	# XZ only: a direct _physics_process call sinks the bot ~0.5 m
-	# vertically before the floor registers — the hold is about
-	# patrol (horizontal), not settling.
+	# vertically before the floor registers — the hunt is about
+	# horizontal movement, not settling.
 	var moved_xz: float = Vector2(bot.global_position.x, bot.global_position.z).distance_to(Vector2(start.x, start.z))
-	assert_true(moved_xz < 0.2, "a held bot does not patrol while the player is south of z = 20")
-	player.position = Vector3(0.0, 0.0, 19.0)
-	for i in range(60):
-		bot._physics_process(1.0 / 60.0)
-	assert_true(bot.global_position.distance_to(start) > 1.0, "once the player crosses z = 20 the bot patrols")
+	assert_true(moved_xz > 1.0, "a bot hunts a stationary player south of z = 20 instead of holding still")
 
 # --- Phone test, 2026-12-04: the player walks north past the old ramp foot ---
 # The shipped ramp was built backwards (high end at the south, z = 12),

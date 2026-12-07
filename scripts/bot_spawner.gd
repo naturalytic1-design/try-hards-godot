@@ -28,13 +28,20 @@ const BOTS := [
 # was at z 16, CROUCH at z 15 — both in open line of sight from the
 # south spawn, and both patrolled into it: the round-6 demo farmed 13
 # kills without moving). All four bots start north of the keep / on
-# the far side, and they HOLD there until the player crosses z = 20
+# the far side, and they HELD there until the player crossed z = 20
 # (BotController._holding) — standing still now sees an empty
 # courtyard and scores near 0, and the demo walks forward to release
 # them (main.gd). The full fix — bots that advance/retreat so
 # standing still loses the angle — is still the hunting-bot AI
 # (deferred nextAsk, Depth 2); this is the hold that makes standing
 # still lose right now.
+# BUILD 12 Stream E: the hold is REMOVED — the hunting-bot AI has
+# arrived (BotController._engagement_move: SEEK + ENGAGE). Bots now
+# advance on a stationary player from the first frame, so standing
+# still loses the angle for real instead of waiting in silence
+# (Stream F: a stationary south-spawn player took NO damage for a
+# full 5-minute match under the hold). Spawn positions are unchanged:
+# all four still start north of the keep / on the far side.
 # Round-5 F4: STRAFE and RUN were at (±12, z 21-22) — wide, but still
 # in open line of sight from the spawn, so the player could farm all
 # four by turning in place (the 30 s demo killed 14 without moving).
@@ -81,13 +88,19 @@ func spawn_next() -> bool:
 		return false
 	var spec: Array = BOTS[slot]
 	var bot: BotController = bot_scene.instantiate() as BotController
+	# Init BEFORE entering the tree: an instantiated bot sits at the
+	# origin (the middle of the fort platform) until init_bot moves
+	# it to its slot — entering the physics space there overlaps the
+	# platform solid for one step and the solver shoves the body out
+	# (in a headless test the same ordering launched a player standing
+	# at the origin upward by 1.28 m). Init first, add second.
+	bot.init_bot(spec[2], spec[0], spec[1])
 	add_child(bot)
 	bot.name = "Bot%d" % (slot + 1) # Review F10: named, so the TICK log reads Bot1..Bot4, not @CharacterBody3D@117.
 	# Review F3: a bot shows its bind/T-pose until the AnimationTree
 	# has driven one frame. Spawn hidden; the bot unhides itself after
 	# its first two _process frames (BotController._hide_frames).
 	bot.visible = false
-	bot.init_bot(spec[2], spec[0], spec[1])
 	bot.roster_id = "bot-%d" % (slot + 1)
 	bot.target_player = target_player
 	bot.target_combat = target_combat
