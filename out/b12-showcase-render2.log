@@ -1,0 +1,406 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
+OpenGL API 4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 20.1.2, 256 bits)
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM default
+ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
+   at: init_output_device (drivers/alsa/audio_driver_alsa.cpp:97)
+WARNING: All audio drivers failed, falling back to the dummy driver.
+     at: initialize (servers/audio/audio_server.cpp:258)
+
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_checkpoint (res://scripts/arena_pvp.gd:1015)
+         [3] build (res://scripts/arena_pvp.gd:134)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_checkpoint (res://scripts/arena_pvp.gd:1016)
+         [3] build (res://scripts/arena_pvp.gd:134)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_checkpoint (res://scripts/arena_pvp.gd:1018)
+         [3] build (res://scripts/arena_pvp.gd:134)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_checkpoint (res://scripts/arena_pvp.gd:1021)
+         [3] build (res://scripts/arena_pvp.gd:134)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_checkpoint (res://scripts/arena_pvp.gd:1022)
+         [3] build (res://scripts/arena_pvp.gd:134)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_props (res://scripts/arena_pvp.gd:1033)
+         [3] build (res://scripts/arena_pvp.gd:135)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_props (res://scripts/arena_pvp.gd:1038)
+         [3] build (res://scripts/arena_pvp.gd:135)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+WARNING: The load-time scene is not defined in the glTF2 file. Picking the first scene.
+     at: _parse_scenes (modules/gltf/gltf_document.cpp:533)
+     GDScript backtrace (most recent call first):
+         [0] _gltf_template (res://scripts/arena_pvp.gd:879)
+         [1] _add_gltf_prop (res://scripts/arena_pvp.gd:917)
+         [2] _add_props (res://scripts/arena_pvp.gd:1045)
+         [3] build (res://scripts/arena_pvp.gd:135)
+         [4] build_arena (res://scripts/arena_pvp.gd:111)
+         [5] _ready (res://out/b12_showcase.gd:118)
+[B12SHOW] ready, 12 segments, 91.0s total
+[B12SHOW] segment 1/12: TRY HARDS  BUILD 12 - FIRST-PERSON HANDS (2.0s, title)
+[B12SHOW] TRY HARDS  BUILD 12 - FIRST-PERSON HANDS mid: R hand=(0.0, -0.090001, 0.119997) (err 0.0000) L hand=(0.000004, -0.108, -0.216007) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.296091, -0.68)
+[B12SHOW] segment 2/12: 1  IDLE - BOTH HANDS ON THE GUN (7.0s, idle)
+[B12SHOW] 1  IDLE - BOTH HANDS ON THE GUN mid: R hand=(0.0, -0.090001, 0.119997) (err 0.0000) L hand=(0.000004, -0.108, -0.216007) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.30038, -0.68)
+[B12SHOW] segment 3/12: 2  FIRE - MUZZLE FLASH (6.0s, fire)
+[B12SHOW] FIRE shot 1 at t=0.55 (frame 193)
+[B12SHOW] FIRE shot 2 at t=2.55 (frame 233)
+[B12SHOW] 2  FIRE - MUZZLE FLASH mid: R hand=(0.000002, -0.090001, 0.119999) (err 0.0000) L hand=(0.000004, -0.108, -0.216005) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.29611, -0.6795)
+[B12SHOW] FIRE shot 3 at t=4.55 (frame 273)
+[B12SHOW] segment 4/12: 3  ADS - ON THE SIGHTS (7.0s, ads)
+[B12SHOW] 3  ADS - ON THE SIGHTS mid: R hand=(0.0, -0.090001, 0.119997) (err 0.0000) L hand=(0.000004, -0.108, -0.216007) (err 0.0000) head_scale=0.0010 ads=1.00 state=0 gun=(0.0, -0.08, -0.45)
+[B12SHOW] segment 5/12: 4  RELOAD - LEFT HAND ON THE MAG (5.0s, reload)
+ERROR: Animation not found: "".
+   at: get_animation (scene/animation/animation_mixer.cpp:411)
+   GDScript backtrace (most recent call first):
+       [0] _clip_finished (res://scripts/viewmodel_arms.gd:335)
+       [1] advance (res://scripts/viewmodel_arms.gd:311)
+       [2] advance_arms (res://scripts/viewmodel.gd:313)
+       [3] _process (res://out/b12_showcase.gd:319)
+[B12SHOW] 4  RELOAD - LEFT HAND ON THE MAG mid: R hand=(0.000001, -0.09, 0.120001) (err 0.0000) L hand=(-0.000002, -0.108, -0.215994) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.303776, -0.68)
+[B12SHOW] segment 6/12: 5  TAC SPRINT - GUN RAISED (8.0s, tac)
+[B12SHOW] 5  TAC SPRINT - GUN RAISED mid: R hand=(0.0, -0.09, 0.120001) (err 0.0000) L hand=(-0.000002, -0.108, -0.215993) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.35, -0.68)
+[B12SHOW] segment 7/12: 6  SLIDE - WEAPON CANTED (6.0s, slide)
+[B12SHOW] 6  SLIDE - WEAPON CANTED mid: R hand=(0.000001, -0.090001, 0.12) (err 0.0000) L hand=(-0.000002, -0.108, -0.215993) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.33, -0.68)
+[B12SHOW] segment 8/12: 7  WEAPON SWAP - AK TO GLOCK (8.0s, swap)
+[B12SHOW] SWAP took Glock at t=1.50
+[B12SHOW] 7  WEAPON SWAP - AK TO GLOCK mid: R hand=(-0.000004, -0.089997, 0.119972) (err 0.0000) L hand=(-0.00001, -0.12, 0.060027) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.296089, -0.68)
+[B12SHOW] segment 9/12: 8  ARENA - STREETS (13.0s, streets)
+ERROR: Animation not found: "".
+   at: get_animation (scene/animation/animation_mixer.cpp:411)
+   GDScript backtrace (most recent call first):
+       [0] _clip_finished (res://scripts/viewmodel_arms.gd:335)
+       [1] advance (res://scripts/viewmodel_arms.gd:311)
+       [2] advance_arms (res://scripts/viewmodel.gd:313)
+       [3] _process (res://out/b12_showcase.gd:319)
+[B12SHOW] 8  ARENA - STREETS mid: R hand=(0.0, -0.09, 0.119999) (err 0.0000) L hand=(-0.000008, -0.108008, -0.215977) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.29695, -0.68)
+[B12SHOW] segment 10/12: 9  ARENA - CHECKPOINT (13.0s, checkpoint)
+[B12SHOW] 9  ARENA - CHECKPOINT mid: R hand=(0.0, -0.09, 0.119997) (err 0.0000) L hand=(-0.000009, -0.108008, -0.215979) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.303313, -0.68)
+[B12SHOW] segment 11/12: 10  ARENA - WATCHTOWER (13.0s, watchtower)
+[B12SHOW] 10  ARENA - WATCHTOWER mid: R hand=(0.000004, -0.09, 0.119999) (err 0.0000) L hand=(-0.00001, -0.108008, -0.215977) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.296463, -0.68)
+[B12SHOW] segment 12/12: END  TRY HARDS BUILD 12 (3.0s, end)
+[B12SHOW] END  TRY HARDS BUILD 12 mid: R hand=(0.000004, -0.09, 0.119999) (err 0.0000) L hand=(-0.00001, -0.108008, -0.215977) (err 0.0000) head_scale=0.0010 ads=0.00 state=0 gun=(0.3, -0.296421, -0.68)
+[B12SHOW] DONE 1828 frames
+ERROR: Pages in use exist at exit in PagedAllocator: N20RasterizerSceneGLES323GeometryInstanceSurfaceE
+   at: ~PagedAllocator (./core/templates/paged_allocator.h:170)
+ERROR: Pages in use exist at exit in PagedAllocator: N20RasterizerSceneGLES321GeometryInstanceGLES3E
+   at: ~PagedAllocator (./core/templates/paged_allocator.h:170)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+ERROR: 1 shaders of type SceneShaderGLES3 were never freed
+   at: ~ShaderGLES3 (drivers/gles3/shader_gles3.cpp:838)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+   at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+ERROR: Texture with GL ID of 28: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 29: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 30: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 31: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 32: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 33: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 34: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 35: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 37: leaked 5592404 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Buffer with GL ID of 133: leaked 40032 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 134: leaked 13344 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 135: leaked 11310 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 173: leaked 35040 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 174: leaked 11680 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 175: leaked 10266 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 177: leaked 20772 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 178: leaked 6924 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 179: leaked 6120 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 181: leaked 23664 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 182: leaked 7888 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 183: leaked 6708 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 185: leaked 28764 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 186: leaked 9588 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 187: leaked 8136 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 189: leaked 28476 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 190: leaked 9492 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 191: leaked 8334 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 193: leaked 16704 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 194: leaked 5568 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 195: leaked 4968 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 197: leaked 22116 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 198: leaked 7372 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 199: leaked 6492 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 201: leaked 864 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 202: leaked 144 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 203: leaked 1728 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 204: leaked 288 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 205: leaked 432 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 206: leaked 72 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 210: leaked 432 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 211: leaked 72 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 212: leaked 2160 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 213: leaked 360 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 214: leaked 432 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 215: leaked 72 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 216: leaked 1728 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 217: leaked 288 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 222: leaked 3888 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 223: leaked 648 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 224: leaked 432 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 225: leaked 72 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 226: leaked 432 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 227: leaked 72 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 231: leaked 6480 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 232: leaked 1080 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 233: leaked 864 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 234: leaked 144 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 235: leaked 432 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 236: leaked 72 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 240: leaked 5616 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 241: leaked 936 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 242: leaked 432 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 243: leaked 72 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 246: leaked 5184 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 247: leaked 864 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 249: leaked 1296 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 250: leaked 216 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 251: leaked 1296 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 252: leaked 216 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 255: leaked 5184 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 256: leaked 864 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 270: leaked 1392 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 271: leaked 464 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+ERROR: Buffer with GL ID of 272: leaked 384 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:113)
+WARNING: 118 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 28 RID allocations of type 'N5GLES34MeshE' were leaked at exit.
+ERROR: 28 RID allocations of type 'N5GLES38MaterialE' were leaked at exit.
+ERROR: 1 RID allocations of type 'N5GLES36ShaderE' were leaked at exit.
+ERROR: 9 RID allocations of type 'N5GLES37TextureE' were leaked at exit.
+ERROR: 28 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.
