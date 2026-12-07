@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="1" tests="63" >
+  <testsuite name=".gut-batch-k/test_ads_aim.gd" tests="3" failures="0" skipped="0" time="7.308177" >
+      <testcase name="test_ads_uses_aimfix_on_ual_rig" assertions="14" status="pass" classname=".gut-batch-k/test_ads_aim.gd" time="2.943653" >
+      </testcase>
+      <testcase name="test_ads_keeps_weapon_clips_on_cinevva_rig" assertions="10" status="pass" classname=".gut-batch-k/test_ads_aim.gd" time="1.085846" >
+      </testcase>
+      <testcase name="test_ads_hold_muzzle_forward_and_hands_on_weapon_live" assertions="7" status="pass" classname=".gut-batch-k/test_ads_aim.gd" time="3.278678" >
+      </testcase>
+  </testsuite>
+  <testsuite name=".gut-batch-k/test_anim.gd" tests="9" failures="1" skipped="0" time="38.176737" >
+      <testcase name="test_blendspace_has_fast_points_to_tac_sprint" assertions="5" status="pass" classname=".gut-batch-k/test_anim.gd" time="2.857013" >
+      </testcase>
+      <testcase name="test_blend_position_follows_real_speed" assertions="6" status="pass" classname=".gut-batch-k/test_anim.gd" time="5.403571" >
+      </testcase>
+      <testcase name="test_step_rate_near_one_at_game_speeds" assertions="4" status="pass" classname=".gut-batch-k/test_anim.gd" time="4.007938" >
+      </testcase>
+      <testcase name="test_crouch_branch_is_distinct_and_low" assertions="7" status="pass" classname=".gut-batch-k/test_anim.gd" time="3.722942" >
+      </testcase>
+      <testcase name="test_prone_branch_is_flat_not_crouch" assertions="16" status="pass" classname=".gut-batch-k/test_anim.gd" time="6.719209" >
+      </testcase>
+      <testcase name="test_jump_holds_weapon_not_jumping_jack" assertions="8" status="pass" classname=".gut-batch-k/test_anim.gd" time="3.042971" >
+      </testcase>
+      <testcase name="test_death_falls_and_holds" assertions="10" status="fail" classname=".gut-batch-k/test_anim.gd" time="5.722661" >
+      <failure message="failed"><![CDATA[["Respawn"] expected to equal ["Alive"]:  a live state after DEAD respawns
+            at line 206]]></failure></testcase>
+      <testcase name="test_drive_remote_jump_slide_dive_fire" assertions="8" status="pass" classname=".gut-batch-k/test_anim.gd" time="2.905137" >
+      </testcase>
+      <testcase name="test_drive_bot_uses_remote_path" assertions="6" status="pass" classname=".gut-batch-k/test_anim.gd" time="3.795295" >
+      </testcase>
+  </testsuite>
+  <testsuite name=".gut-batch-k/test_blend_engine.gd" tests="40" failures="0" skipped="0" time="138.634158" >
+      <testcase name="test_blend_idle_to_walk_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.353708" >
+      </testcase>
+      <testcase name="test_blend_walk_to_sprint_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.423533" >
+      </testcase>
+      <testcase name="test_blend_sprint_to_tac_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.690115" >
+      </testcase>
+      <testcase name="test_blend_tac_to_walk_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.332996" >
+      </testcase>
+      <testcase name="test_blend_run_to_stop_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.337537" >
+      </testcase>
+      <testcase name="test_blend_run_to_crouch_no_pop" assertions="4" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.359309" >
+      </testcase>
+      <testcase name="test_blend_crouch_to_run_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.358082" >
+      </testcase>
+      <testcase name="test_blend_crouch_to_prone_no_pop" assertions="4" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.382215" >
+      </testcase>
+      <testcase name="test_blend_drop_shot_stand_to_prone_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.406513" >
+      </testcase>
+      <testcase name="test_blend_run_to_slide_no_pop" assertions="4" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.37353" >
+      </testcase>
+      <testcase name="test_blend_slide_cancel_to_sprint_no_pop" assertions="4" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.963302" >
+      </testcase>
+      <testcase name="test_blend_slide_to_crouch_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.539845" >
+      </testcase>
+      <testcase name="test_blend_run_to_jump_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.360771" >
+      </testcase>
+      <testcase name="test_blend_jump_landing_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.459601" >
+      </testcase>
+      <testcase name="test_blend_run_to_dive_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.389874" >
+      </testcase>
+      <testcase name="test_blend_dive_to_prone_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.509223" >
+      </testcase>
+      <testcase name="test_blend_mantle_climb_no_pop" assertions="7" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.652402" >
+      </testcase>
+      <testcase name="test_blend_mantle_fadeout_on_exit_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.449757" >
+      </testcase>
+      <testcase name="test_blend_run_to_death_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.448321" >
+      </testcase>
+      <testcase name="test_blend_respawn_no_pop" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="4.462299" >
+      </testcase>
+      <testcase name="test_blend_respawn_is_clip_played_getup" assertions="13" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="2.893934" >
+      </testcase>
+      <testcase name="test_blend_hip_to_ads_no_pop" assertions="5" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.183903" >
+      </testcase>
+      <testcase name="test_blend_slide_cancel_into_ads_no_pop" assertions="4" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.557069" >
+      </testcase>
+      <testcase name="test_layer_fire_keeps_legs_running" assertions="8" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.527784" >
+      </testcase>
+      <testcase name="test_layer_fire_moves_upper_body_not_legs" assertions="7" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.241978" >
+      </testcase>
+      <testcase name="test_layer_reload_keeps_legs_running" assertions="8" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.572009" >
+      </testcase>
+      <testcase name="test_additive_banking_lean_does_not_break_legs" assertions="8" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.905289" >
+      </testcase>
+      <testcase name="test_additive_twist_driver_follows_arms" assertions="7" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.100379" >
+      </testcase>
+      <testcase name="test_additive_driver_exists_and_kicks_recoil" assertions="8" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="2.926136" >
+      </testcase>
+      <testcase name="test_additive_sway_follows_turn_rate" assertions="4" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.111477" >
+      </testcase>
+      <testcase name="test_blendspace2d_shape_and_points" assertions="11" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.111989" >
+      </testcase>
+      <testcase name="test_blend_strafe_uses_strafe_axis" assertions="5" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.793247" >
+      </testcase>
+      <testcase name="test_blend_diagonal_uses_both_axes" assertions="4" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.50755" >
+      </testcase>
+      <testcase name="test_blend_backward_uses_backward_point" assertions="5" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.544415" >
+      </testcase>
+      <testcase name="test_damping_speed_step_spreads_over_frames" assertions="5" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.403965" >
+      </testcase>
+      <testcase name="test_damping_step_rate_stays_bounded_on_a_step" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="3.431505" >
+      </testcase>
+      <testcase name="test_fadeout_slide_exit_rises_gradually" assertions="5" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="4.579472" >
+      </testcase>
+      <testcase name="test_slide_oneshot_path_blend_times" assertions="6" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="2.876388" >
+      </testcase>
+      <testcase name="test_locomotion_clips_loop_but_oneshots_do_not" assertions="16" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="2.881792" >
+      </testcase>
+      <testcase name="test_legs_keep_moving_past_one_clip_cycle" assertions="3" status="pass" classname=".gut-batch-k/test_blend_engine.gd" time="4.230944" >
+      </testcase>
+  </testsuite>
+  <testsuite name=".gut-batch-k/test_muzzle_direction.gd" tests="7" failures="0" skipped="0" time="20.060862" >
+      <testcase name="test_slide_hold_muzzle_points_forward" assertions="8" status="pass" classname=".gut-batch-k/test_muzzle_direction.gd" time="2.975985" >
+      </testcase>
+      <testcase name="test_slide_start_and_exit_muzzle_points_forward" assertions="10" status="pass" classname=".gut-batch-k/test_muzzle_direction.gd" time="2.91188" >
+      </testcase>
+      <testcase name="test_aim_muzzle_points_forward" assertions="7" status="pass" classname=".gut-batch-k/test_muzzle_direction.gd" time="2.817132" >
+      </testcase>
+      <testcase name="test_fire_muzzle_points_forward" assertions="9" status="pass" classname=".gut-batch-k/test_muzzle_direction.gd" time="2.818167" >
+      </testcase>
+      <testcase name="test_jump_hold_muzzle_points_forward" assertions="7" status="pass" classname=".gut-batch-k/test_muzzle_direction.gd" time="2.885443" >
+      </testcase>
+      <testcase name="test_aim_fire_muzzle_on_ual2_rig" assertions="8" status="pass" classname=".gut-batch-k/test_muzzle_direction.gd" time="2.850045" >
+      </testcase>
+      <testcase name="test_fire_oneshot_uses_fixed_clip" assertions="5" status="pass" classname=".gut-batch-k/test_muzzle_direction.gd" time="2.80221" >
+      </testcase>
+  </testsuite>
+  <testsuite name=".gut-batch-k/test_rifle_grip.gd" tests="4" failures="0" skipped="0" time="11.521994" >
+      <testcase name="test_aim_grip" assertions="12" status="pass" classname=".gut-batch-k/test_rifle_grip.gd" time="2.889223" >
+      </testcase>
+      <testcase name="test_fire_grip" assertions="24" status="pass" classname=".gut-batch-k/test_rifle_grip.gd" time="2.865" >
+      </testcase>
+      <testcase name="test_jump_hold_grip" assertions="21" status="pass" classname=".gut-batch-k/test_rifle_grip.gd" time="2.900052" >
+      </testcase>
+      <testcase name="test_slide_hold_grip" assertions="12" status="pass" classname=".gut-batch-k/test_rifle_grip.gd" time="2.867719" >
+      </testcase>
+  </testsuite>
+</testsuites>

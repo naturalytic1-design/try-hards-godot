@@ -7,8 +7,10 @@
 ## (character-ual-standard.glb + ual_library.tres, no weapon library —
 ## rifle ADS/reload is a Stage 2 retarget). Bone names are UAL
 ## (pelvis/thigh_l/thigh_r/upperarm_l/upperarm_r/spine_02). The twist
-## driver is a silent no-op on UAL (no twist bones); ADS is skipped
-## gracefully (no weapon library); there is no dive clip (no fake dive).
+## driver is a silent no-op on UAL (no twist bones); ADS is wired to
+## aimfix/AimFixed (Stream K — no weapon library on UAL, so the ADS
+## hold is the fixed aim clip at both blend points); there is no dive
+## clip (no fake dive).
 ## A POP is a single-frame discontinuity: for each bone, the per-frame
 ## deltas are compared — max_delta / second_max_delta (pop_ratio).
 ## A clean blend spreads the change over its fade (ratio ~1); a snap
@@ -532,12 +534,13 @@ func test_blend_hip_to_ads_no_pop() -> void:
 	# (the old test read 124 deg / ratio 249 for a lerp that is smooth by
 	# construction). The parameter must rise in small steps and land on
 	# 1.0, and the arm must end in the aim pose.
-	# UAL (BUILD 11): no weapon library, so ADS is SKIPPED gracefully —
-	# set_ads() must not error, the AdsBlend node must be absent, and
-	# the drive must keep working. The full ADS test waits on the rifle
-	# ADS retarget (Stage 2).
+	# UAL (BUILD 11, Stream K): no weapon library, but ADS is WIRED —
+	# AdsLocomotion plays aimfix/AimFixed, so the blend test below
+	# runs on UAL too. Only a rig with NO ADS branch at all (neither
+	# weapon clips nor aimfix) skips: set_ads() must not error and
+	# the drive must keep working.
 	var anim := _make_anim()
-	if not anim.anim_player.has_animation("weapon/ads_idle"):
+	if not anim._has_ads:
 		anim.set_ads(true)
 		# The blend damps at 12 m/s per second: 40 frames (0.67 s) for
 		# 0 -> 4.8 to settle (20 frames only reaches 4.0).
@@ -546,9 +549,9 @@ func test_blend_hip_to_ads_no_pop() -> void:
 			await get_tree().physics_frame
 		var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
 		var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
-		assert_false(alive.has_node("AdsBlend"), "no ADS blend without a weapon library (ADS skipped, not faked)")
+		assert_false(alive.has_node("AdsBlend"), "no ADS blend without any ADS clip (ADS skipped, not faked)")
 		assert_almost_eq(anim.current_blend(), 4.8, 0.1, "drive still works with ADS held but no ADS clip")
-		print("[BLEND] ADS skipped gracefully on UAL (no weapon library)")
+		print("[BLEND] ADS skipped gracefully (no ADS branch)")
 		return
 	anim.set_ads(true)
 	var arm_start: float = _leg_angle(anim, "upperarm_r")

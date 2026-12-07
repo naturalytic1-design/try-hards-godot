@@ -299,17 +299,27 @@ const DEAD_TRIM_SECS := 0.0
 # by cadence (same clip, 15% apart in speed) — that is the game speeds
 # being close, not a blend bug; tac sprint is clearly faster than both.
 
-# ADS locomotion (Depth 1): the weapon library's aim clips as a second
-# 1D blend — ads_idle at 0, ads_walk at its measured native 0.79 m/s
-# (the Cinevva "Walk Forward (ADS)" clip measured 0.79; the weapon
-# ads_walk is the same action). ads_strafe is NOT here: it needs a 2D
-# blend (strafe direction), and the extra library's ads_walk_fl/fr
-# diagonals overlap it — pick one set before building that branch.
-# weapon/tac_sprint is also NOT here: its ground speed was never
-# measured (the clip-speeds tool measured the Cinevva/full16 clips).
+# ADS locomotion (Depth 1): the aim clips as a second 1D blend — the
+# hold at 0, the aim-walk at its measured native 0.79 m/s (the Cinevva
+# "Walk Forward (ADS)" clip measured 0.79; the weapon ads_walk is the
+# same action). ads_strafe is NOT here: it needs a 2D blend (strafe
+# direction), and the extra library's ads_walk_fl/fr diagonals overlap
+# it — pick one set before building that branch. weapon/tac_sprint is
+# also NOT here: its ground speed was never measured (the clip-speeds
+# tool measured the Cinevva/full16 clips).
+# The points are profile-dependent (_ads_points, Stream K): Cinevva
+# plays the weapon library's ads_idle/ads_walk; UAL plays the aimfix
+# library's AimFixed at BOTH points — no UAL aim-walk clip exists
+# anywhere in the merged UAL library (no Pistol_Walk / aim-walk in
+# UAL1+UAL2), so the fixed hold is the only honest feed for the 0.79
+# point. Blending extra/Walk in instead would drop the aim arms to a
+# carry mid-stride. Honest cost: the legs stay in the idle-aim stance
+# while ADS-walking, so the feet slide at ADS walk speed until a real
+# aim-walk clip is authored/retargeted (BUILD 12 follow-up).
+const ADS_WALK_NATIVE := 0.79
 const ADS_POINTS := [
 	["weapon/ads_idle", 0.0],
-	["weapon/ads_walk", 0.79],
+	["weapon/ads_walk", ADS_WALK_NATIVE],
 ]
 
 # Parameter paths inside the nested BlendTree (root StateMachine -> Alive state).
@@ -1226,10 +1236,9 @@ func _resolve_clip_name(clip_name: String) -> String:
 ## pose), just the wrist-only muzzle fix, two-handed, composed over
 ## the idle legs the way the upper-body OneShot plays them. The game
 ## tree wires FireFixed as its fire fallback (no weapon library on
-## UAL); AimFixed is not wired to a game aim state (no ADS branch on
-## UAL) — it exists for the reel and the muzzle tests, and for a future
-## aim state. Fallback: if the clips are missing the library is skipped
-## and the game keeps its no-fire-clip behaviour. The sources resolve
+## UAL) and AimFixed as the ADS hold (Stream K: AdsLocomotion plays
+## aimfix/AimFixed on the UAL rig). Fallback: if the clips are missing
+## the library is skipped and the game keeps its no-fire-clip behaviour. The sources resolve
 ## through _resolve_clip_name: the UAL1 rig carries them in its default
 ## library, the UAL2 rig only in "extra".
 func _build_aim_fix_clips() -> void:
@@ -1299,6 +1308,18 @@ func _build_rifle_prop() -> void:
 	rifle.rotation = _prof_prop_rotation
 	_rifle_prop = attach
 
+## ADS blend points for this rig's profile (BUILD 11, Stream K).
+## Cinevva keeps the weapon library's ads_idle/ads_walk. UAL has no
+## weapon library and no aim-walk clip, so both points feed the
+## muzzle/grip-fixed aimfix/AimFixed hold (see the ADS_POINTS comment
+## for the honest cost: idle legs while ADS-walking). Called from
+## _build_tree, after _detect_rig_profile and _build_aim_fix_clips
+## have run in setup().
+func _ads_points() -> Array:
+	if _rig_profile == RigProfile.UAL:
+		return [["aimfix/AimFixed", 0.0], ["aimfix/AimFixed", ADS_WALK_NATIVE]]
+	return ADS_POINTS
+
 func _build_tree() -> void:
 	anim_tree = AnimationTree.new()
 	anim_tree.name = "AnimationTree"
@@ -1359,16 +1380,26 @@ func _build_tree() -> void:
 	# at TimeScale exactly as before (bots never ADS, so their trees
 	# carry the node but never leave blend 0).
 	var last_layer := "TimeScale"
+	var ads_points: Array = _ads_points()
 	var ads_ready := true
-	for point in ADS_POINTS:
+	for point in ads_points:
 		if not anim_library_has(String(point[0])):
 			ads_ready = false
 	if ads_ready:
 		_has_ads = true
 		var ads_locomotion := AnimationNodeBlendSpace1D.new()
-		for point in ADS_POINTS:
+		# The UAL points feed the SAME clip twice (AimFixed at 0 and
+		# at the walk native): point names must stay unique (Review
+		# F4, see the locomotion loop above), so suffix the position
+		# on the repeat.
+		var ads_names := {}
+		for point in ads_points:
 			_loop_clip(String(point[0]))
-			ads_locomotion.add_blend_point(_anim_node(String(point[0])), float(point[1]), -1, String(point[0])) # Review F4: name the point at add time (see above).
+			var ads_point_name := String(point[0])
+			if ads_names.has(ads_point_name):
+				ads_point_name = "%s@%s" % [ads_point_name, str(float(point[1]))]
+			ads_names[ads_point_name] = true
+			ads_locomotion.add_blend_point(_anim_node(String(point[0])), float(point[1]), -1, ads_point_name) # Review F4: name the point at add time (see above).
 		alive.add_node("AdsLocomotion", ads_locomotion)
 		var ads_blend := AnimationNodeBlend2.new()
 		alive.add_node("AdsBlend", ads_blend)
@@ -1859,7 +1890,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		var target_blend := 1.0 if ads else 0.0
 		_ads_blend = move_toward(_ads_blend, target_blend, BlendEngine.ADS_LERP_RATE * dt)
 		_set_guarded(P_ADS_BLEND, _ads_blend)
-		_set_guarded(P_ADS_BLEND_POS, clampf(_blend_vec.y, 0.0, 0.79))
+		_set_guarded(P_ADS_BLEND_POS, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE))
 		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
 	_set_guarded(P_TIMESCALE, step_rate)
 

@@ -1,0 +1,343 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[4m
+
+res://.gut-batch-k-death/test_anim.gd
+[0m* test_blendspace_has_fast_points_to_tac_sprint
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_blendspace_has_fast_points_to_tac_sprint (res://.gut-batch-k-death/test_anim.gd:47)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [5] test_scripts (res://addons/gut/gut.gd:1047)
+         [6] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [7] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [8] main (res://addons/gut/cli/gut_cli.gd:297)
+         [9] _init (res://addons/gut/gut_cmdln.gd:39)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_blendspace_has_fast_points_to_tac_sprint (res://.gut-batch-k-death/test_anim.gd:47)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [6] test_scripts (res://addons/gut/gut.gd:1047)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_blendspace_has_fast_points_to_tac_sprint (res://.gut-batch-k-death/test_anim.gd:47)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [6] test_scripts (res://addons/gut/gut.gd:1047)
+         [7] run_tests (res://addons/gut/gui/GutRunner.gd:198)
+         [8] _run_tests (res://addons/gut/cli/gut_cli.gd:239)
+         [9] main (res://addons/gut/cli/gut_cli.gd:297)
+         [10] _init (res://addons/gut/gut_cmdln.gd:39)
+* test_blend_position_follows_real_speed
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_blend_position_follows_real_speed (res://.gut-batch-k-death/test_anim.gd:70)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_blend_position_follows_real_speed (res://.gut-batch-k-death/test_anim.gd:70)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_blend_position_follows_real_speed (res://.gut-batch-k-death/test_anim.gd:70)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_step_rate_near_one_at_game_speeds
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_step_rate_near_one_at_game_speeds (res://.gut-batch-k-death/test_anim.gd:84)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_step_rate_near_one_at_game_speeds (res://.gut-batch-k-death/test_anim.gd:84)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_step_rate_near_one_at_game_speeds (res://.gut-batch-k-death/test_anim.gd:84)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[ANIM] UAL sprint rate at tac 7.0 is 2.33x — above the old 1.6 blur cap (Stage 3 PvP check)
+* test_crouch_branch_is_distinct_and_low
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_crouch_branch_is_distinct_and_low (res://.gut-batch-k-death/test_anim.gd:96)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_crouch_branch_is_distinct_and_low (res://.gut-batch-k-death/test_anim.gd:96)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_crouch_branch_is_distinct_and_low (res://.gut-batch-k-death/test_anim.gd:96)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_prone_branch_is_flat_not_crouch
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_prone_branch_is_flat_not_crouch (res://.gut-batch-k-death/test_anim.gd:114)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_prone_branch_is_flat_not_crouch (res://.gut-batch-k-death/test_anim.gd:114)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_prone_branch_is_flat_not_crouch (res://.gut-batch-k-death/test_anim.gd:114)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_jump_holds_weapon_not_jumping_jack
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_jump_holds_weapon_not_jumping_jack (res://.gut-batch-k-death/test_anim.gd:147)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_jump_holds_weapon_not_jumping_jack (res://.gut-batch-k-death/test_anim.gd:147)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_jump_holds_weapon_not_jumping_jack (res://.gut-batch-k-death/test_anim.gd:147)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_death_falls_and_holds
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_death_falls_and_holds (res://.gut-batch-k-death/test_anim.gd:171)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_death_falls_and_holds (res://.gut-batch-k-death/test_anim.gd:171)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_death_falls_and_holds (res://.gut-batch-k-death/test_anim.gd:171)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0m["Respawn"] expected to equal ["Alive"]:  a live state after DEAD respawns
+      at line 206
+* test_drive_remote_jump_slide_dive_fire
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_drive_remote_jump_slide_dive_fire (res://.gut-batch-k-death/test_anim.gd:210)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_drive_remote_jump_slide_dive_fire (res://.gut-batch-k-death/test_anim.gd:210)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_drive_remote_jump_slide_dive_fire (res://.gut-batch-k-death/test_anim.gd:210)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_drive_bot_uses_remote_path
+WARNING: [TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] setup (res://scripts/character_animation.gd:376)
+         [1] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [2] test_drive_bot_uses_remote_path (res://.gut-batch-k-death/test_anim.gd:229)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+[TryHards] CharacterAnimation: jump grip pose JumpStartFixed: { "keys": 41, "fallback_rear": 7, "max_err_r": 0.00492321373895, "max_err_l": 0.04394667968154, "max_reach_frac": 1.07990028217462, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpFixed: { "keys": 76, "fallback_rear": 33, "max_err_r": 0.00498181721196, "max_err_l": 0.02127052657306, "max_reach_frac": 1.03344930373337, "solved": true }
+[TryHards] CharacterAnimation: jump grip pose JumpLandFixed: { "keys": 39, "fallback_rear": 17, "max_err_r": 0.00498873228207, "max_err_l": 0.03886322304606, "max_reach_frac": 1.06996602942346, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose AimFixed: { "keys": 1, "fallback_rear": 0, "max_err_r": 0.00478908931836, "max_err_l": 0.00425807479769, "max_reach_frac": 0.92865801816449, "solved": true }
+[TryHards] CharacterAnimation: aim grip pose FireFixed: { "keys": 20, "fallback_rear": 0, "max_err_r": 0.00486448360607, "max_err_l": 0.00493422010913, "max_reach_frac": 0.93106116411673, "solved": true }
+WARNING: [TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1499)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_drive_bot_uses_remote_path (res://.gut-batch-k-death/test_anim.gd:229)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+WARNING: [TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:1649)
+         [1] setup (res://scripts/character_animation.gd:416)
+         [2] _make_anim (res://.gut-batch-k-death/test_anim.gd:23)
+         [3] test_drive_bot_uses_remote_path (res://.gut-batch-k-death/test_anim.gd:229)
+         [4] _run_test (res://addons/gut/gut.gd:622)
+         [5] _test_the_scripts (res://addons/gut/gut.gd:835)
+[1m8/9 passed.
+[0m
+
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m[4m
+res://.gut-batch-k-death/test_anim.gd
+[0m- test_death_falls_and_holds
+[31m    [Failed]:  [0m["Respawn"] expected to equal ["Alive"]:  a live state after DEAD respawns
+          at line 206
+
+Totals
+------
+Scripts               1
+Tests                 9
+Passing Tests         8
+Failing Tests         1
+Asserts           69/70
+Time              40.526s
+
+
+[31m---- 1 failing tests ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to res://test/junit-ads-aim-death.xml
