@@ -199,11 +199,22 @@ func test_death_falls_and_holds() -> void:
 	for i in range(10):
 		await get_tree().physics_frame
 	assert_eq(anim.current_tree_state(), "Dead", "death holds — no drift back to Alive")
-	# Respawn travels back.
+	# Respawn travels back — via the CLIP-PLAYED Respawn state (BUILD 11,
+	# Stream J), NOT a direct Dead -> Alive crossfade: drive_remote(IDLE)
+	# after DEAD travels Dead -> Respawn, and Respawn plays the 1.53 s
+	# LayToIdle get-up clip before auto-advancing to Alive. So 10 frames
+	# (~0.17 s) is NOT enough — the old expectation was written for the
+	# pre-J 0.25 s crossfade and is wrong at this HEAD (the timing is
+	# correct: a lying body must stand up through the clip, not snap).
 	anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
 	for i in range(10):
 		await get_tree().physics_frame
-	assert_eq(anim.current_tree_state(), "Alive", "a live state after DEAD respawns")
+	assert_eq(anim.current_tree_state(), "Respawn", "respawn plays the get-up clip first (Dead -> Respawn), not a snap to Alive")
+	# Wait out the 1.53 s clip (~92 physics frames) plus the 0.10 s
+	# get-up xfade, then it must reach Alive.
+	for i in range(120):
+		await get_tree().physics_frame
+	assert_eq(anim.current_tree_state(), "Alive", "a live state after DEAD respawns once the get-up clip plays")
 
 # --- Jump / slide one-shots exist and fire without error; dive does NOT exist (no fake dive) ---
 func test_drive_remote_jump_slide_dive_fire() -> void:

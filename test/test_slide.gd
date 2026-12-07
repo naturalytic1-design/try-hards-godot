@@ -155,7 +155,15 @@ func test_slide_cancel_pushes_up() -> void:
 	assert_true(_bone_y(anim, "pelvis") < 0.4, "setup: low in the hold")
 	var max_step := 0.0
 	var prev: float = _bone_y(anim, "pelvis")
-	for i in range(45):
+	# The exit clip (0.50 s) + its 0.25 s fadeout is exactly 0.75 s =
+	# 45 frames, so reading the pelvis at 45 frames samples the exact
+	# end of the fade — in the full batch it lands on the 0.80 boundary
+	# (pre-existing: same 0.80 miss in Stream H's own batch-h run, while
+	# the slide-only run passed). The sibling phase test already waits
+	# 60 frames for the exit to clear; wait the same 60 here so the
+	# damped locomotion blend has settled before asserting "back up".
+	# The max_step assertion below still guards against a one-frame pop.
+	for i in range(60):
 		anim.drive_remote(5.5, CharacterAnimation.RemoteState.MOVE)
 		await get_tree().physics_frame
 		var y: float = _bone_y(anim, "pelvis")
