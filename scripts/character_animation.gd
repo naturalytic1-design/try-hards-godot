@@ -193,16 +193,24 @@ var _prof_grip_sources: Array = ["weapon/ads_idle"]
 var _prof_arm_bones: Array = ["mixamorig_RightShoulder", "mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"]
 var _prof_prop_bone := "mixamorig_RightWeapon"
 var _prof_spine_bone := "Spine1"
-# Profile prop rotation (see _build_rifle_prop): the pitch that
-# levels the rifle in the hand. UAL: ZERO — the pistol-aim grip,
-# composed on the reclined slide torso, points the muzzle up-back
-# (0.04, 0.92, -0.40); a prop rotation cannot fix it without
-# misaligning the grip (measured 2026-12-06, probe_prop_calc.gd:
-# levelling needs a ~114 deg rotation in the hand). The muzzle is
-# levelled by the hand-keyed wrist fix instead (Stream G,
-# apply_muzzle_fix — per-key hand rotations, prop stays ZERO). A 0.5
-# rad pitch was tried and reverted — it only moved the muzzle
-# sideways (-0.43, 0.78, -0.46) and perturbed the run rifle.
+# Profile prop rotation (see _build_rifle_prop). UAL: a 180 deg ROLL
+# about the barrel axis (0, 0, PI) — NOT a pitch. Measured 2026-12-07
+# (Stream H, out/probe_h_hand_orient.gd): the pistol-aim grip holds
+# the hand with the fingers pointing DOWN and the palm inward, so a
+# correctly-held gun has its barrel on the hand's -Y side (opposite
+# the fingers) — but the Quaternius model puts its barrel on the
+# hand's +Y side, 0.22 m BELOW the wrist: the rifle hung upside-down
+# in the hand (grip pointing up, magazine up, barrel below the hands).
+# The Z-roll puts the barrel/sights above the hand and the magazine
+# below, exactly like a pistol in the same grip. It does NOT move the
+# muzzle direction (a roll about +Z preserves +Z), so Stream G's
+# muzzle fix is unaffected. A PITCH rotation still cannot level the
+# muzzle (measured 2026-12-06, probe_prop_calc.gd: levelling needs a
+# ~114 deg rotation in the hand, which misaligns the grip) — the
+# muzzle is levelled by the hand-keyed wrist fix instead (Stream G,
+# apply_muzzle_fix — per-key hand rotations). A 0.5 rad pitch was
+# tried and reverted — it only moved the muzzle sideways (-0.43, 0.78,
+# -0.46) and perturbed the run rifle.
 # Cinevva: untuned (ZERO) — the retiring rig's prop was never
 # visually tuned.
 var _prof_prop_rotation := Vector3.ZERO
@@ -437,6 +445,10 @@ func _detect_rig_profile() -> void:
 		_prof_arm_bones = ["clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] + UAL_SLIDE_FINGER_BONES
 		_prof_prop_bone = "hand_r"
 		_prof_spine_bone = "spine_01"
+		# Prop roll (Stream H): 180 deg about the barrel axis — the
+		# rifle's barrel/sights sit above the hand, magazine below
+		# (see the _prof_prop_rotation comment above).
+		_prof_prop_rotation = Vector3(0, 0, PI)
 	elif skeleton.find_bone("mixamorig_Hips") >= 0:
 		_rig_profile = RigProfile.CINEVVA
 		_prof_slide_start = "Slide Start"
@@ -705,6 +717,323 @@ static func apply_muzzle_fix(anim: Animation, skel: Skeleton3D, two_handed: bool
 			var old_q: Quaternion = anim.track_get_key_value(track, k)
 			anim.track_set_key_value(track, k, d * old_q)
 
+## --- Rifle-grip pose (BUILD 11, Stream H) ---
+## The pistol-aim grip puts BOTH hands bunched at the pistol grip
+## (0.10 m apart) while the rifle's foregrip sits 0.32 m from the
+## left hand — and the left shoulder is 0.80 m from the foregrip
+## against a 0.547 m max arm reach, so no arm re-pose alone can reach
+## it (measured 2026-12-07, out/b11-stream-h-measure.log). The fix is
+## a designed rifle hold, baked per key into the fix clips with a
+## two-bone CCD solve (shoulder + elbow only — the clavicle is NOT a
+## free joint: letting the CCD spin it fakes the reach with a
+## dislocated shoulder, measured 2026-12-07, out/b11-stream-h-ik.log):
+##   1. Spine blade -30 deg about Y (left shoulder FORWARD, right
+##      shoulder back — a rifle stance) + neck counter-rotation +30
+##      deg so the head stays on target.
+##   2. Butt against the (bladed) right shoulder, barrel at EYE level
+##      (head Y - 0.05, a cheek weld). The rolled prop puts the barrel
+##      0.22 m above the wrist, so the right wrist target is
+##      (shoulder_R.x, barrel_Y - 0.22, shoulder_R.z + 0.455).
+##   3. Left hand on the handguard (MID first, REAR fallback if the
+##      CCD cannot converge — the jump's MID is unreachable at 113%
+##      of max reach, so the jump uses REAR).
+##   4. Hand orientations set to the grip bases (right: fingers down,
+##      palm inward, +Z forward; left: fingers up toward the barrel,
+##      +Z forward) — the muzzle ends forward, so the muzzle fix
+##      that runs after this is a no-op or a fine-tune.
+## Reads the starting pose from a pristine duplicate (the write-back
+## would otherwise contaminate the next key's interpolation), writes
+## the solved quats into the clip's rotation tracks at each key time.
+## Returns a stats dict (keys solved, fallback count, max CCD error,
+## max reach as a fraction of the arm) for the tests and the logs.
+## UAL only (spine_01 / neck_01 / Head bone names); the builders gate
+## the call on the UAL profile.
+const GRIP_BLADE_DEG := -30.0
+const GRIP_BARREL_ABOVE_WRIST := 0.22 # rolled prop: barrel above wrist
+const GRIP_BUTT_BEHIND_GRIP := 0.455 # grip 0.455 m forward of the butt
+const GRIP_ARM_MAX_REACH := 0.547 # UAL upperarm 0.274 + forearm 0.273
+const GRIP_FORE_REAR_LOCAL := Vector3(0, -0.199, 0.138) # handguard rear, mesh z=0.45 (rolled prop)
+const GRIP_FORE_MID_LOCAL := Vector3(0, -0.199, 0.250) # handguard mid, mesh z=0.65 (rolled prop)
+const GRIP_FORE_WRIST_DROP := 0.05 # wrist sits just under the handguard
+
+static func _grip_hand_basis_r() -> Basis:
+	# Right-hand rifle-grip basis: fingers down, palm inward, +Z
+	# forward (measured on aimfix/AimFixed).
+	return Basis(Vector3(-1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, 1))
+
+static func _grip_hand_basis_l() -> Basis:
+	# Left hand on the handguard from below: fingers UP toward the
+	# barrel, +Z forward.
+	var ly := Vector3(0, 1, 0.25).normalized()
+	var lz := Vector3(0, 0, 1)
+	var lx := ly.cross(lz).normalized()
+	lz = lx.cross(ly).normalized()
+	return Basis(lx, ly, lz)
+
+## FK with rotation overrides (sample_bone_global + an `ovr` dict of
+## bone name -> Quaternion; the override REPLACES the track value).
+## Track lookups go through `tcache` (bone -> {pos,rot,scale} track
+## indices, built once per clip by _build_track_cache_static): the
+## naive per-bone scan of every track made the union-of-keys bake
+## take minutes (measured 2026-12-07 — a 4-minute setup run).
+static func _build_track_cache_static(anim: Animation, skel: Skeleton3D) -> Dictionary:
+	var cache := {}
+	if skel != null:
+		for bi in range(skel.get_bone_count()):
+			cache[skel.get_bone_name(bi)] = {"pos": -1, "rot": -1, "scale": -1}
+	for ti in range(anim.get_track_count()):
+		var p: String = str(anim.track_get_path(ti))
+		var colon: int = p.rfind(":")
+		if colon < 0:
+			continue
+		var bone: String = p.substr(colon + 1)
+		if not cache.has(bone):
+			cache[bone] = {"pos": -1, "rot": -1, "scale": -1}
+		var entry: Dictionary = cache[bone]
+		match anim.track_get_type(ti):
+			Animation.TYPE_POSITION_3D:
+				entry["pos"] = ti
+			Animation.TYPE_ROTATION_3D:
+				entry["rot"] = ti
+			Animation.TYPE_SCALE_3D:
+				entry["scale"] = ti
+	return cache
+
+static func _bone_local_ovr_static(anim: Animation, skel: Skeleton3D, idx: int, t: float, ovr: Dictionary, tcache: Dictionary) -> Transform3D:
+	var rest: Transform3D = skel.get_bone_rest(idx)
+	var pos: Vector3 = rest.origin
+	var rot: Quaternion = rest.basis.get_rotation_quaternion()
+	var scl: Vector3 = rest.basis.get_scale()
+	var bone_name: String = skel.get_bone_name(idx)
+	if ovr.has(bone_name):
+		rot = ovr[bone_name]
+	elif anim != null:
+		var entry: Dictionary = tcache.get(bone_name, {})
+		var pos_tr: int = int(entry.get("pos", -1))
+		var rot_tr: int = int(entry.get("rot", -1))
+		var scl_tr: int = int(entry.get("scale", -1))
+		if pos_tr >= 0:
+			pos = anim.position_track_interpolate(pos_tr, t)
+		if rot_tr >= 0:
+			rot = anim.rotation_track_interpolate(rot_tr, t)
+		if scl_tr >= 0:
+			scl = anim.scale_track_interpolate(scl_tr, t)
+		if entry.is_empty():
+			# Cache miss (a track added after the cache was built):
+			# fall back to the full scan.
+			for ti in range(anim.get_track_count()):
+				if not str(anim.track_get_path(ti)).ends_with(":" + bone_name):
+					continue
+				var type: int = anim.track_get_type(ti)
+				if type == Animation.TYPE_POSITION_3D:
+					pos = anim.position_track_interpolate(ti, t)
+				elif type == Animation.TYPE_ROTATION_3D:
+					rot = anim.rotation_track_interpolate(ti, t)
+				elif type == Animation.TYPE_SCALE_3D:
+					scl = anim.scale_track_interpolate(ti, t)
+	return Transform3D(Basis(rot).scaled(scl), pos)
+
+static func sample_bone_global_ovr(anim: Animation, base_anim: Animation, skel: Skeleton3D, bone: String, t: float, spine_bone: String, ovr: Dictionary, tc_main: Dictionary, tc_base: Dictionary) -> Transform3D:
+	var idx := skel.find_bone(bone)
+	if idx < 0:
+		return Transform3D()
+	var use: Animation = anim
+	var tc: Dictionary = tc_main
+	if base_anim != null and not _in_subtree_static(skel, idx, spine_bone):
+		use = base_anim
+		tc = tc_base
+	var local := _bone_local_ovr_static(use, skel, idx, t, ovr, tc)
+	var parent := skel.get_bone_parent(idx)
+	if parent < 0:
+		return local
+	return sample_bone_global_ovr(anim, base_anim, skel, skel.get_bone_name(parent), t, spine_bone, ovr, tc_main, tc_base) * local
+
+## Set a hand bone's local quat so its GLOBAL basis equals `desired`
+## (orthonormalized quat composition — sampled globals carry the
+## import scale, and get_rotation_quaternion() on a scaled basis is
+## wrong; measured 2026-12-07, out/b11-stream-h-ik.log).
+static func _set_hand_orientation_static(anim: Animation, base_anim: Animation, skel: Skeleton3D, t: float, spine_bone: String, ovr: Dictionary, hand_bone: String, parent_bone: String, desired: Basis, tc_main: Dictionary, tc_base: Dictionary) -> void:
+	var pg: Basis = sample_bone_global_ovr(anim, base_anim, skel, parent_bone, t, spine_bone, ovr, tc_main, tc_base).basis.orthonormalized()
+	var q_parent: Quaternion = pg.get_rotation_quaternion()
+	var q_des: Quaternion = desired.orthonormalized().get_rotation_quaternion()
+	ovr[hand_bone] = q_parent.inverse() * q_des
+
+## CCD: rotate joints (distal -> proximal) to bring `end_bone` to
+## `target`. The delta is computed in the world frame and applied in
+## the joint's parent frame (the apply_muzzle_fix pattern:
+## d = P^-1 * Q * P). Returns the final wrist-to-target error.
+static func _ccd_arm_static(anim: Animation, base_anim: Animation, skel: Skeleton3D, t: float, spine_bone: String, ovr: Dictionary, joints: Array, end_bone: String, target: Vector3, tc_main: Dictionary, tc_base: Dictionary, iters: int = 30) -> float:
+	var err := 999.0
+	for it in range(iters):
+		var wrist: Vector3 = sample_bone_global_ovr(anim, base_anim, skel, end_bone, t, spine_bone, ovr, tc_main, tc_base).origin
+		err = wrist.distance_to(target)
+		if err < 0.005:
+			break
+		for j in range(joints.size() - 1, -1, -1):
+			var joint: String = joints[j]
+			var jg := sample_bone_global_ovr(anim, base_anim, skel, joint, t, spine_bone, ovr, tc_main, tc_base)
+			var w2: Vector3 = sample_bone_global_ovr(anim, base_anim, skel, end_bone, t, spine_bone, ovr, tc_main, tc_base).origin
+			var a: Vector3 = w2 - jg.origin
+			var b: Vector3 = target - jg.origin
+			if a.length() < 0.001 or b.length() < 0.001:
+				continue
+			a = a.normalized()
+			b = b.normalized()
+			if a.angle_to(b) < 0.001:
+				continue
+			var q_world := Quaternion(a, b)
+			var parent := skel.get_bone_parent(skel.find_bone(joint))
+			var pg: Basis = Basis.IDENTITY
+			if parent >= 0:
+				pg = sample_bone_global_ovr(anim, base_anim, skel, skel.get_bone_name(parent), t, spine_bone, ovr, tc_main, tc_base).basis.orthonormalized()
+			var d: Quaternion = (pg.inverse() * Basis(q_world) * pg).get_rotation_quaternion()
+			var old_q: Quaternion = _bone_local_ovr_static(anim, skel, skel.find_bone(joint), t, ovr, tc_main).basis.orthonormalized().get_rotation_quaternion()
+			ovr[joint] = d * old_q
+	return err
+
+## Rotation value of a bone's track at time t (interpolated), or the
+## rest quat when the clip has no rotation track for the bone.
+static func _rotation_at_static(anim: Animation, skel: Skeleton3D, bone: String, t: float, tc_main: Dictionary) -> Quaternion:
+	var entry: Dictionary = tc_main.get(bone, {})
+	var track: int = int(entry.get("rot", -1))
+	if track < 0:
+		track = _rotation_track_static(anim, bone)
+	if track >= 0 and anim.track_get_key_count(track) > 0:
+		return anim.rotation_track_interpolate(track, t)
+	var idx := skel.find_bone(bone)
+	if idx < 0:
+		return Quaternion.IDENTITY
+	return skel.get_bone_rest(idx).basis.get_rotation_quaternion()
+
+## Write a solved quat into a bone's rotation track at time t (insert
+## the key when the track has none at exactly t). Creates the track
+## when the clip has none for the bone (the UAL aim/jump clips do not
+## key spine_01 at all — its rotation is the rest pose — so the blade
+## needs a track to live on; the path is derived from a sibling
+## rotation track) and records it in the cache. Returns false only
+## when no track can be made.
+static func _set_rotation_key_static(anim: Animation, bone: String, t: float, quat: Quaternion, tc_main: Dictionary) -> bool:
+	var entry: Dictionary = tc_main.get(bone, {})
+	var track: int = int(entry.get("rot", -1))
+	if track < 0:
+		track = _rotation_track_static(anim, bone)
+	if track < 0:
+		var path := NodePath("")
+		for ti in range(anim.get_track_count()):
+			if anim.track_get_type(ti) == Animation.TYPE_ROTATION_3D:
+				var p: String = str(anim.track_get_path(ti))
+				var colon: int = p.rfind(":")
+				if colon >= 0:
+					path = NodePath(p.substr(0, colon + 1) + bone)
+					break
+		if path == NodePath(""):
+			return false
+		track = anim.add_track(Animation.TYPE_ROTATION_3D)
+		anim.track_set_path(track, path)
+		if not tc_main.has(bone):
+			tc_main[bone] = {"pos": -1, "rot": -1, "scale": -1}
+		(tc_main[bone] as Dictionary)["rot"] = track
+	for k in range(anim.track_get_key_count(track)):
+		if absf(anim.track_get_key_time(track, k) - t) < 0.000001:
+			anim.track_set_key_value(track, k, quat)
+			return true
+	anim.track_insert_key(track, t, quat)
+	return true
+
+## Per-key rifle-grip bake (see the header above). `foregrip_local`
+## is the first foregrip tried (MID for aim/fire, REAR for jump);
+## a failed CCD (> 0.01 m) falls back to REAR for that key.
+static func apply_rifle_grip_pose(anim: Animation, skel: Skeleton3D, foregrip_local: Vector3, base_anim: Animation = null, spine_bone: String = "spine_01", blade_deg: float = GRIP_BLADE_DEG) -> Dictionary:
+	var stats := {"keys": 0, "fallback_rear": 0, "max_err_r": 0.0, "max_err_l": 0.0, "max_reach_frac": 0.0, "solved": false}
+	if skel == null or skel.find_bone("spine_01") < 0 or skel.find_bone("neck_01") < 0 or skel.find_bone("Head") < 0:
+		return stats
+	# Key times: the UNION of the pose bones' rotation-track key
+	# times. The hand tracks alone are not enough: the arm tracks
+	# carry far denser keys (the jump's lowerarm has 66, its hands 1)
+	# and a solved quat written at one hand key is overridden by the
+	# grip constants at the arm tracks' other keys (measured
+	# 2026-12-07, out/b11-stream-h-diag.log). Solving at the union
+	# keeps every track's keys solved.
+	var pose_bones: Array = ["spine_01", "neck_01", "upperarm_r", "lowerarm_r", "hand_r", "upperarm_l", "lowerarm_l", "hand_l"]
+	var key_times: Array = []
+	for bone in pose_bones:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		for k in range(anim.track_get_key_count(track)):
+			var t: float = anim.track_get_key_time(track, k)
+			if not key_times.has(t):
+				key_times.append(t)
+	if key_times.is_empty():
+		return stats
+	# Pristine copy: reads come from here, writes go to `anim`.
+	# Two track caches: tc_read serves the source (never mutated —
+	# a track added to the working copy must NOT leak a track index
+	# the source does not have; that leaked index 56 into a 56-track
+	# source and failed all 70 GUT tests with out-of-bounds errors,
+	# 2026-12-07) and tc_write serves the working copy (mutated when
+	# a track is created). The working copy shares the source's track
+	# layout (add_track only appends), so tc_write starts as a deep
+	# copy of tc_read.
+	var src: Animation = anim.duplicate() as Animation
+	var tc_read: Dictionary = _build_track_cache_static(src, skel)
+	var tc_write: Dictionary = tc_read.duplicate(true)
+	var tc_base: Dictionary = _build_track_cache_static(base_anim, skel) if base_anim != null else {}
+	key_times.sort()
+	var blade := Quaternion(Vector3(0, 1, 0), deg_to_rad(blade_deg))
+	var unblade := Quaternion(Vector3(0, 1, 0), deg_to_rad(-blade_deg))
+	for t in key_times:
+		var ovr := {}
+		for bone in pose_bones:
+			ovr[String(bone)] = _rotation_at_static(src, skel, String(bone), float(t), tc_read)
+		ovr["spine_01"] = blade * (ovr["spine_01"] as Quaternion)
+		ovr["neck_01"] = unblade * (ovr["neck_01"] as Quaternion)
+		# RIGHT wrist target: butt at the bladed right shoulder,
+		# barrel at eye level (head Y - 0.05), wrist 0.22 below it.
+		var sh_r := sample_bone_global_ovr(src, base_anim, skel, "upperarm_r", float(t), spine_bone, ovr, tc_read, tc_base).origin
+		var head_y: float = sample_bone_global_ovr(src, base_anim, skel, "Head", float(t), spine_bone, ovr, tc_read, tc_base).origin.y
+		var target_r := Vector3(sh_r.x, head_y - 0.05 - GRIP_BARREL_ABOVE_WRIST, sh_r.z + GRIP_BUTT_BEHIND_GRIP)
+		var reach_r: float = sh_r.distance_to(target_r)
+		stats["max_reach_frac"] = maxf(float(stats["max_reach_frac"]), reach_r / GRIP_ARM_MAX_REACH)
+		var err_r: float = _ccd_arm_static(src, base_anim, skel, float(t), spine_bone, ovr, ["upperarm_r", "lowerarm_r"], "hand_r", target_r, tc_read, tc_base)
+		stats["max_err_r"] = maxf(float(stats["max_err_r"]), err_r)
+		_set_hand_orientation_static(src, base_anim, skel, float(t), spine_bone, ovr, "hand_r", "lowerarm_r", _grip_hand_basis_r(), tc_read, tc_base)
+		# LEFT wrist target: the foregrip off the solved right wrist.
+		var hr := sample_bone_global_ovr(src, base_anim, skel, "hand_r", float(t), spine_bone, ovr, tc_read, tc_base)
+		var tried: Array = [foregrip_local]
+		if foregrip_local != GRIP_FORE_REAR_LOCAL:
+			tried.append(GRIP_FORE_REAR_LOCAL)
+		var best_err := 999.0
+		var best_ovr: Dictionary = {}
+		var first_err := -1.0
+		for fore_local in tried:
+			var trial := ovr.duplicate()
+			var fore: Vector3 = hr * (fore_local as Vector3)
+			var target_l: Vector3 = fore + Vector3(0, -GRIP_FORE_WRIST_DROP, 0)
+			var sh_l := sample_bone_global_ovr(src, base_anim, skel, "upperarm_l", float(t), spine_bone, trial, tc_read, tc_base).origin
+			var reach_l: float = sh_l.distance_to(target_l)
+			stats["max_reach_frac"] = maxf(float(stats["max_reach_frac"]), reach_l / GRIP_ARM_MAX_REACH)
+			var err_l: float = _ccd_arm_static(src, base_anim, skel, float(t), spine_bone, trial, ["upperarm_l", "lowerarm_l"], "hand_l", target_l, tc_read, tc_base)
+			if first_err < 0.0:
+				first_err = err_l
+			if err_l < best_err:
+				best_err = err_l
+				best_ovr = trial
+				if err_l <= 0.01:
+					break
+		if best_ovr.is_empty():
+			continue
+		ovr = best_ovr
+		stats["max_err_l"] = maxf(float(stats["max_err_l"]), best_err)
+		if first_err > 0.01:
+			stats["fallback_rear"] = int(stats["fallback_rear"]) + 1
+		_set_hand_orientation_static(src, base_anim, skel, float(t), spine_bone, ovr, "hand_l", "lowerarm_l", _grip_hand_basis_l(), tc_read, tc_base)
+		for bone in ovr:
+			_set_rotation_key_static(anim, String(bone), float(t), ovr[bone], tc_write)
+		stats["keys"] = int(stats["keys"]) + 1
+	stats["solved"] = int(stats["keys"]) > 0
+	return stats
+
 func _build_slide_fix_clips() -> void:
 	var grip: Animation = _find_grip_clip()
 	if grip == null:
@@ -854,6 +1183,13 @@ func _build_jump_fix_clips() -> void:
 				continue
 			for k in range(fixed.track_get_key_count(track)):
 				fixed.track_set_key_value(track, k, grip_quats[bone])
+		# Rifle-grip pose (Stream H): the jump's MID foregrip is
+		# unreachable (113% of max arm reach), so the jump uses the
+		# handguard REAR — blade + butt-at-shoulder + barrel at eye
+		# level, left hand on the foregrip. UAL only.
+		if _rig_profile == RigProfile.UAL:
+			var grip_stats: Dictionary = apply_rifle_grip_pose(fixed, skeleton, GRIP_FORE_REAR_LOCAL)
+			print("[TryHards] CharacterAnimation: jump grip pose %s: %s" % [String(spec[1]), str(grip_stats)])
 		# Muzzle fix (Stream G): the grip pose points the rifle
 		# up-forward ~65 deg in the air — wrist-only per-key deltas
 		# level it to forward, both hands (two-handed hold).
@@ -901,6 +1237,12 @@ func _build_aim_fix_clips() -> void:
 		if src_name == "":
 			continue
 		var fixed: Animation = (anim_player.get_animation(src_name) as Animation).duplicate()
+		# Rifle-grip pose (Stream H): blade + butt-at-shoulder +
+		# barrel at eye level, left hand on the handguard MID (REAR
+		# fallback per key if the CCD cannot converge). Runs before
+		# the muzzle fix, which then fine-tunes the muzzle.
+		var grip_stats: Dictionary = apply_rifle_grip_pose(fixed, skeleton, GRIP_FORE_MID_LOCAL, idle)
+		print("[TryHards] CharacterAnimation: aim grip pose %s: %s" % [String(spec[1]), str(grip_stats)])
 		apply_muzzle_fix(fixed, skeleton, true, idle)
 		if String(spec[1]) == "AimFixed":
 			BlendEngine.make_looping(fixed)
@@ -915,9 +1257,10 @@ func _build_aim_fix_clips() -> void:
 ## placeholder. It rides the hand bone, so it follows the grip through
 ## the slide, the run, ADS and every other state; the slide fix is
 ## what puts the hand on it while sliding. Scale 0.5 is the viewmodel's
-## scale for this model (SOURCES.md); the local rotation is tuned so
-## the barrel points forward along the grip (see the slide probe
-## renders — the bone's axes are not the model's axes).
+## scale for this model (SOURCES.md). The local rotation is the profile
+## rotation (UAL: a 180 deg roll about the barrel axis — Stream H —
+## so the barrel/sights sit above the hand and the magazine below;
+## see the _prof_prop_rotation comment).
 func _build_rifle_prop() -> void:
 	if skeleton == null:
 		return

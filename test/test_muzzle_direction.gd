@@ -63,7 +63,12 @@ func test_aim_muzzle_points_forward() -> void:
 	_assert_muzzle(anim, aim, idle, [0.08], "aim")
 	var hr: Vector3 = _hand_origin(anim, aim, idle, "hand_r", 0.08)
 	assert_true(hr.y > 1.2 and hr.y < 1.55, "the aim hand stays at chest height (%.2f)" % hr.y)
-	assert_gt(hr.z, 0.3, "the aim hand stays forward (%.2f)" % hr.z)
+	# Stream H: the -30 deg blade rotates the right shoulder back, so
+	# the wrist (butt at the shoulder, 0.455 m forward of it) sits at
+	# z ~= 0.23 instead of the pistol-aim's ~0.35. Still in front of
+	# the body, muzzle forward; the bar is the muzzle, not the old
+	# pistol geometry.
+	assert_gt(hr.z, 0.2, "the aim hand stays forward (%.2f)" % hr.z)
 
 # --- Fire: the shot's recoil must not throw the muzzle up ---
 func test_fire_muzzle_points_forward() -> void:

@@ -1,0 +1,33 @@
+[ik3] === AIM ===
+[ik3] aim before: handR=(-0.19,1.40,0.40) headY=1.52 shoulderR=(-0.21,1.41,-0.14) shoulderL=(0.16,1.41,-0.04)
+[ik3] aim BLADE: headZ before=(-0.00,-0.35,0.94) after=(0.00,-0.34,0.94) shoulderR=(-0.12,1.42,-0.22) shoulderL=(0.16,1.40,0.05)
+[ik3] aim RIGHT: target=(-0.12,1.25,0.23) reach=0.487 (89%) err=0.0047 elbow=124 deg wrist=(-0.12,1.25,0.23) basisY=(0.00,-1.00,0.00) basisZ=(0.00,-0.00,1.00)
+[ik3] aim LEFT-REAR: fore=(-0.12,1.45,0.37) target=(-0.12,1.40,0.37) reach=0.418 (76%) err=0.0045 elbow=101 deg wrist=(-0.12,1.40,0.37) basisY=(-0.00,0.97,0.24) basisZ=(0.00,-0.24,0.97)
+[ik3] aim FINAL (REAR): muzzle=0.0 deg L->fore=0.050 L-R=0.205
+[ik3] aim SOLVED QUATS (REAR):
+[ik3]   spine_01     (-0.0625, -0.2583, -0.0167, 0.9639)
+[ik3]   neck_01      (0.1234, 0.3590, -0.0346, 0.9245)
+[ik3]   upperarm_r   (0.7120, -0.2699, 0.5871, 0.2749)
+[ik3]   lowerarm_r   (0.3335, 0.3537, 0.3356, 0.8069)
+[ik3]   hand_r       (-0.5146, 0.4251, -0.0040, 0.7446)
+[ik3]   upperarm_l   (-0.4523, -0.4199, 0.7526, -0.2295)
+[ik3]   lowerarm_l   (0.2948, -0.3505, 0.5619, 0.6889)
+[ik3]   hand_l       (0.1635, -0.9346, -0.3022, 0.0915)
+[ik3] aim LEFT-MID: fore=(-0.12,1.45,0.48) target=(-0.12,1.40,0.48) reach=0.508 (93%) err=0.0043 elbow=134 deg wrist=(-0.11,1.40,0.47) basisY=(-0.00,0.97,0.24) basisZ=(0.00,-0.24,0.97)
+[ik3] === JUMP ===
+[ik3] jump before: handR=(-0.08,1.26,0.41) headY=1.49 shoulderR=(-0.27,1.36,-0.09) shoulderL=(0.11,1.44,-0.09)
+[ik3] jump BLADE: headZ before=(-0.07,-0.64,0.76) after=(0.00,-0.54,0.84) shoulderR=(-0.24,1.36,-0.22) shoulderL=(0.09,1.44,-0.03)
+[ik3] jump RIGHT: target=(-0.24,1.22,0.24) reach=0.474 (87%) err=0.0040 elbow=122 deg wrist=(-0.24,1.22,0.24) basisY=(0.00,-1.00,-0.00) basisZ=(0.00,-0.00,1.00)
+[ik3] jump LEFT-REAR: fore=(-0.24,1.42,0.38) target=(-0.24,1.37,0.38) reach=0.527 (96%) err=0.0048 elbow=145 deg wrist=(-0.23,1.37,0.38) basisY=(-0.00,0.97,0.24) basisZ=(0.00,-0.24,0.97)
+[ik3] jump FINAL (REAR): muzzle=0.0 deg L->fore=0.050 L-R=0.201
+[ik3] jump SOLVED QUATS (REAR):
+[ik3]   spine_01     (-0.0625, -0.2583, -0.0167, 0.9639)
+[ik3]   neck_01      (0.0343, 0.2874, -0.0123, 0.9571)
+[ik3]   upperarm_r   (0.6548, -0.3461, 0.5095, 0.4380)
+[ik3]   lowerarm_r   (0.3865, 0.3900, 0.2957, 0.7817)
+[ik3]   hand_r       (-0.6247, 0.2879, -0.0880, 0.7205)
+[ik3]   upperarm_l   (-0.5655, -0.2350, 0.6983, -0.3706)
+[ik3]   lowerarm_l   (0.2277, -0.3597, 0.1903, 0.8846)
+[ik3]   hand_l       (0.4311, -0.8134, -0.3904, -0.0052)
+[ik3] jump LEFT-MID: fore=(-0.24,1.42,0.49) target=(-0.24,1.37,0.49) reach=0.618 (113%) err=0.0706 elbow=179 deg wrist=(-0.20,1.38,0.43) basisY=(-0.00,0.97,0.24) basisZ=(0.00,-0.24,0.97)
+[ik3] DONE
