@@ -215,7 +215,7 @@ func _rebuild_menu() -> void:
 	# "still the same" report can be checked against the build number
 	# instead of guessed.
 	var version := Label.new()
-	version.text = "BUILD 12"
+	version.text = "BUILD 13"
 	version.add_theme_font_size_override("font_size", int(24 * scale))
 	version.add_theme_font_override("font", DISPLAY_FONT)
 	version.add_theme_color_override("font_color", COL_MUTE)
