@@ -816,8 +816,17 @@ func _add_gun_box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3
 	parent.add_child(mesh)
 
 func _set_owner_recursive(node: Node, owner_root: Node) -> void:
+	# BUILD 13 — rig-duplication fix: only nodes created in code have
+	# owner == null and need owner_root to pack. Nodes that belong to
+	# the instantiated rig sub-scene already have an owner (the rig
+	# root); overwriting it to the bot made pack() inline a SECOND
+	# copy of the whole rig alongside the instance reference, so the
+	# spawned bot had two Armatures / two AnimationPlayers, the tree
+	# drove the orphan set, the visible body stayed in the bind pose,
+	# and every bot leaked 7 nodes on free. Leave owned nodes alone.
 	for child in node.get_children():
-		child.owner = owner_root
+		if child.owner == null:
+			child.owner = owner_root
 		_set_owner_recursive(child, owner_root)
 
 func _build_bot_template() -> PackedScene:

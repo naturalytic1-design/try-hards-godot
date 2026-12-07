@@ -164,6 +164,14 @@ func init_bot(p_bot_pattern: int, pos: Vector3, p_yaw_deg: float) -> void:
 
 func _ready() -> void:
 	floor_snap_length = 0.5
+	# BUILD 13 — frozen-bot fix: PackedScene.pack() does not serialize
+	# the plain-var character_anim reference (assigned only on the
+	# pre-pack bot in Main._build_bot_template), so every spawned bot
+	# had character_anim == null, drive_bot() never ran and the bot
+	# glided in the bind pose. Re-bind it from our own child on spawn;
+	# children already exist when _ready runs.
+	if character_anim == null:
+		character_anim = get_node_or_null("CharacterAnimation")
 	# Stream E: the SEEK leg steers on the arena navmesh (baked by
 	# ArenaPvP). No avoidance — four bots do not need it, and it keeps
 	# the steering deterministic. With no nav map (headless test, or

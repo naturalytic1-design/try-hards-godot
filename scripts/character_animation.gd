@@ -346,6 +346,103 @@ const P_PRONE_BLEND := "parameters/Alive/ProneBlend/blend_amount"
 const P_PRONE_ENTRY_REQ := "parameters/Alive/ProneEntryShot/request"
 const P_PRONE_EXIT_REQ := "parameters/Alive/ProneExitShot/request"
 
+## BUILD 13 — packed-bot re-bind. PackedScene.pack() serializes the
+## child NODES (rig + AnimationTree) but not the plain-var references
+## (anim_tree, skeleton, anim_player, _rig, the _has_* flags, the
+## drivers, the rifle prop) — and it DROPS the code-added children of
+## the rig instance (TwistDriver, AdditiveDriver, RifleProp) entirely.
+## A fresh CharacterAnimation (player / PlayerSync) gets _ready() on
+## add_child BEFORE setup() runs, so there is nothing to re-bind yet —
+## the anim_tree == null branch returns and setup() builds everything.
+## An instantiated (packed) bot arrives with the tree already built
+## but all refs null: re-bind them from the children, re-derive the
+## profile + flags from the built tree, re-create the dropped runtime
+## children, then travel Alive. Re-travelling to the current state is
+## a safe no-op, so a tree that is already Alive is unaffected; and if
+## the tree's playback is not initialized yet at _ready time, the
+## travel is retried deferred on the next frame.
+func _ready() -> void:
+	if anim_tree != null:
+		_travel("Alive")
+		return
+	anim_tree = get_node_or_null("AnimationTree") as AnimationTree
+	if anim_tree == null:
+		return
+	for child in get_children():
+		if child != anim_tree:
+			_rig = child
+			break
+	skeleton = _find_skeleton(self)
+	anim_player = _find_anim_player(self)
+	if skeleton != null:
+		_detect_rig_profile()
+		_slide_start_clip = _prof_slide_start
+		_slide_exit_clip = _prof_slide_exit
+		if anim_player != null:
+			# Re-attach the runtime animation libraries pack() drops:
+			# the merged UAL library ("extra") carries the locomotion
+			# clips and LayToIdle — without it the tree blends to 4.8
+			# but no clip plays and the thigh never moves (BUILD 13
+			# probe: player libs were [""] only). Same wiring as setup().
+			if _rig_profile == RigProfile.UAL and ResourceLoader.exists(UAL_LIBRARY_PATH):
+				var ual_lib: AnimationLibrary = ResourceLoader.load(UAL_LIBRARY_PATH) as AnimationLibrary
+				if ual_lib != null:
+					if anim_player.has_animation_library("extra"):
+						anim_player.remove_animation_library("extra")
+					anim_player.add_animation_library("extra", ual_lib)
+			# Re-create the fixed clips (grip-pose slide/jump copies,
+			# prone entry/hold, muzzle-fixed aim/fire) — also runtime
+			# libraries pack() drops. Same order as setup().
+			_build_slide_fix_clips()
+			_build_prone_clips()
+			_build_jump_fix_clips()
+			_build_aim_fix_clips()
+			if anim_player.has_animation(_slide_start_clip):
+				_slide_start_len = anim_player.get_animation(_slide_start_clip).length
+			if anim_player.has_animation(_slide_exit_clip):
+				_slide_exit_len = anim_player.get_animation(_slide_exit_clip).length
+		if skeleton.get_node_or_null("TwistDriver") == null:
+			twist_driver = TwistDriver.new()
+			twist_driver.name = "TwistDriver"
+			skeleton.add_child(twist_driver)
+		if skeleton.get_node_or_null("AdditiveDriver") == null:
+			additive_driver = AdditiveDriver.new()
+			additive_driver.name = "AdditiveDriver"
+			skeleton.add_child(additive_driver)
+		if skeleton.get_node_or_null("RifleProp") == null:
+			_build_rifle_prop()
+	_derive_tree_flags()
+	_travel("Alive")
+	if anim_tree.get("parameters/playback") == null:
+		_travel.call_deferred("Alive")
+
+## The Life machine + Alive BlendTree already encode which branches
+## and OneShots exist (built pre-pack); read the flags back off the
+## built tree instead of re-deriving them from clips.
+func _derive_tree_flags() -> void:
+	var life: AnimationNodeStateMachine = anim_tree.tree_root as AnimationNodeStateMachine
+	if life == null:
+		return
+	_has_respawn = life.has_node("Respawn")
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	if alive == null:
+		return
+	_has_ads = alive.has_node("AdsBlend")
+	_has_crouch = alive.has_node("CrouchBlend")
+	_has_prone = alive.has_node("ProneBlend")
+	_has_fire = alive.has_node("FireShot")
+	_has_reload = alive.has_node("ReloadShot")
+	_has_reload_rifle = alive.has_node("ReloadRifleShot")
+	_has_swap = alive.has_node("SwapShot")
+	_has_knife = alive.has_node("KnifeShot")
+	_has_grenade = alive.has_node("GrenadeShot")
+	_has_mantle = alive.has_node("MantleShot")
+	_has_jump = alive.has_node("JumpShot")
+	_has_slide = alive.has_node("SlideShot")
+	_has_slide_start = alive.has_node("SlideStartShot")
+	_has_slide_exit = alive.has_node("SlideExitShot")
+	_has_dive = alive.has_node("DiveShot")
+
 func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapon_library: AnimationLibrary = null) -> void:
 	# Instantiate the rig (Skeleton3D + meshes + its own AnimationPlayer
 	# holding the GLB's clips) under this node.
