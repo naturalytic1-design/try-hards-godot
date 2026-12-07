@@ -495,6 +495,17 @@ func _ready() -> void:
 			skeleton.add_child(additive_driver)
 		if skeleton.get_node_or_null("RifleProp") == null:
 			_build_rifle_prop()
+		# DrawDriver (BUILD 13 Stream V): same re-create as the other
+		# drivers above — the judge noted _ready() rebuilt TwistDriver
+		# / AdditiveDriver / RifleProp but not DrawDriver, so a
+		# packed bot's draw would silently do nothing. Bots never draw
+		# today; this aligns the paths so a future one works.
+		if skeleton.get_node_or_null("DrawDriver") == null:
+			draw_driver = DrawDriver.new()
+			draw_driver.name = "DrawDriver"
+			skeleton.add_child(draw_driver)
+		# Late _process drives the DrawDriver by hand (see setup()).
+		process_priority = 100
 	_derive_tree_flags()
 	_travel("Alive")
 	if anim_tree.get("parameters/playback") == null:

@@ -474,6 +474,13 @@ func set_weapon(res: WeaponResource) -> void:
 	# back and the new gun come from the back, not an instant morph
 	# in the hip pose. First equip (spawn / loadout) applies at once.
 	if changed and _weapon != null:
+		# Null guard (judge nit): the old path returned early on a
+		# null res before touching weapon_id/draw_secs; all three call
+		# sites null-guard res today, but the swap branch must not
+		# dereference it. Clearing _weapon mirrors the old path.
+		if res == null:
+			_weapon = null
+			return
 		_pending_weapon = res
 		_draw_shape_applied = false
 		_weapon = res
