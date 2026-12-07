@@ -30,3 +30,24 @@
 - Status: OPEN, not a build blocker (Lead decision). Re-run needs a
   fix or a different harness (e.g. run the two tests in separate
   processes, or a scene probe instead of GUT for this flow).
+
+---
+
+# E2 re-run (Stream E2, 2026-12-07 01:27–01:37 UTC, commit ed732a9)
+
+- Command: Godot 4.7.2 headless, GUT 9.6.1, `-gdir=res://.gut-batch-e-int`
+  (clean dir, only `test_integration_main.gd` symlink), `-gtest=test_net_pvp_wiring`
+  with `timeout 600`. NOTE: `-gtest` did NOT filter — GUT logged
+  `[ERROR]: Could not find script: test_net_pvp_wiring` and ran BOTH tests
+  (test_full_pvp_flow first, then test_net_pvp_wiring), same as Stream E.
+- Killed by `timeout` (exit 124) after 600 s; no Godot process remained.
+- VM was quiet at start (load 1.37, 0 other Godot processes).
+- Log `out/b11-e2-gut-batch-int.log`: 208 lines, 0 `[Failed]`, last lines
+  `[Net] Hosting on port 7777 as 'YOU' (peer 1)` / `[Net] Match stopped`
+  — the SAME stall point as Stream A (82 min) and Stream E (17 min).
+  No junit file written (`out/b11-e2-junit-batch-int.xml` does not exist).
+- test_full_pvp_flow DID complete its run (orphan report "28 Orphans" at
+  line 117, then `* test_net_pvp_wiring` started at line 130); the stall
+  is inside test_net_pvp_wiring, after `net.stop_match()` in the client
+  phase — third reproduction at the same point.
+- Status: OPEN, not a build blocker (Lead decision, carried from Stream E).
