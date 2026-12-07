@@ -1,0 +1,8 @@
+== BROKEN: assets/characters/character-transitions.glb missing ==
+ERROR: [ImportCheck] MISSING animation file: res://assets/characters/character-transitions.glb
+BROKEN CASE: check failed (exit 1) with a named error (expected)
+== FIXED: assets/characters/character-transitions.glb restored ==
+[ImportCheck] PASS: all 8 animation files load, all 13 driver clips resolve
+FIXED CASE: check passed (expected)
+== git status (assets only) ==
+PLANTED CASE: PASS
