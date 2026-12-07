@@ -1,0 +1,22 @@
+APK: ./out/try-hards.apk
+size: 82406393 bytes
+md5: 3ab018b1aa8a268c6fed4500a3ba04eb
+== native libs ==
+  lib/arm64-v8a/libc++_shared.so
+  lib/arm64-v8a/libgodot_android.so
+== zipalign 4096 ==
+  4096 BAD entries: 0
+== stored .so 16K alignment ==
+  DEFLATED lib/arm64-v8a/libc++_shared.so (alignment N/A, extracted at install)
+  DEFLATED lib/arm64-v8a/libgodot_android.so (alignment N/A, extracted at install)
+STORED_BAD=0
+== apksigner ==
+Verifies
+== aapt ==
+package: name='com.tryhards.game' versionCode='1' versionName='0.1.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'24'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a'
+WARN: minSdk is 24, not 26 — KNOWN DEVIATION: prebuilt export template default; a Gradle build is needed to raise it to 26 (see .100x/STATE.md)
+  orientation: landscape (aapt implied feature; Godot enforces it at runtime from project.godot orientation=0 — the manifest activity itself is unspecified)
+APK VERIFY: PASS (with documented deviation above)
