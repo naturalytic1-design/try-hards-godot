@@ -762,13 +762,23 @@ func _on_stick_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed and _stick_touch == -1:
-			_begin_stick(touch.position, touch.index)
+			_begin_stick(_base_local_to_viewport(touch.position), touch.index)
 		elif not touch.pressed and touch.index == _stick_touch:
 			_end_stick()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == _stick_touch:
-			_update_stick(drag.position)
+			_update_stick(_base_local_to_viewport(drag.position))
+
+# gui_input positions are LOCAL to the receiving control, but
+# _begin_stick/_update_stick work in viewport space (the base's
+# centre is a viewport point). The AimArea handler is already
+# viewport space (full-rect at the origin); the base handler was fed
+# its local positions raw, so a thumb landing ON the base recentred
+# it to a clamped corner and every drag computed from the wrong
+# origin — the stick did not follow the drag direction (BUILD 13).
+func _base_local_to_viewport(base_local: Vector2) -> Vector2:
+	return _stick_base.get_global_rect().position + base_local
 
 func _update_stick(screen_pos: Vector2) -> void:
 	var centre: Vector2 = _stick_base.position + _stick_base.size / 2.0
