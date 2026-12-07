@@ -71,7 +71,9 @@ const BOT_SHOT_SPREAD_DEG := 3.0
 #           2. With sight inside 25 m it ENGAGES: faces the player,
 #              strafes at 6-25 m, backs off closer than 6 m.
 #           3. Past 28 m, or without sight, it SEEKS: navmesh toward
-#              the last-seen position (live position while sighted).
+#              the last-seen position (live position while sighted);
+#              arriving at the last-seen spot without sight spends
+#              the hypothesis — the bot then hunts the live position.
 #           4. ENGAGE enter 25 m / exit 28 m (hysteresis — no flicker).
 #           5. Damage (5) and fire interval (3-4 s) are UNCHANGED:
 #              the fight is made visible, not easier.
@@ -314,14 +316,25 @@ func _seek_move(delta: float, dir_to_player: Vector3, _dist: float) -> Vector3:
 	_seeking = true
 	# Last-known position (game-ai omniscience gotcha): sighted, hunt
 	# the live position; blind, hunt where the player was LAST SEEN.
-	# Arriving at the last-seen spot without sight falls through to
-	# direct steering below — to_seek is ~zero there, so seek_dir
-	# becomes the live-player direction: the re-acquire.
 	var seek_target: Vector3 = target_player.global_position
 	if not _los_cached and _has_last_seen:
 		seek_target = _last_seen_pos
 	var to_seek: Vector3 = seek_target - global_position
 	to_seek.y = 0.0
+	# Arriving at the last-seen spot without regaining sight spends
+	# the hypothesis: drop it and hunt the LIVE position. Without
+	# this the bot anchors on the empty spot — the 0.5 s nav retarget
+	# below keeps re-aiming the agent at it, and the direct-steering
+	# fallthrough's straight line stalls on the fort platform face.
+	# Emulator match 1: the bots sat at the death location ~4 min
+	# while the respawned player waited untouched at the far spawn.
+	# The 1.0 m arrival radius matches the nav agent's
+	# target_desired_distance, so both paths discard at the same spot.
+	if not _los_cached and _has_last_seen and to_seek.length() < 1.0:
+		_has_last_seen = false
+		seek_target = target_player.global_position
+		to_seek = seek_target - global_position
+		to_seek.y = 0.0
 	var seek_dir: Vector3 = to_seek.normalized() if to_seek.length() > 0.001 else dir_to_player
 	_last_seek_dir = seek_dir
 	_using_nav = false

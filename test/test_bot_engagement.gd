@@ -310,6 +310,56 @@ func test_bot_seeks_last_seen_position_after_losing_sight() -> void:
 	assert_true(bot.global_position.z > -10.0,
 		"a blind bot closes on the last-seen spot instead of standing still")
 
+# --- The last-seen hypothesis is SPENT on arrival (emulator match 1) ---
+# The bots killed the stationary player at the south spawn, the player
+# respawned at the far spawn, and for ~4 min no bot came into view:
+# each bot had hunted the last-seen death spot, arrived, and anchored
+# there — the 0.5 s nav retarget kept re-aiming the agent at the empty
+# spot, and the direct-steering fallthrough stalls on the fort. Once
+# a bot arrives at the last-seen spot without regaining sight it must
+# drop the hypothesis and hunt the LIVE position instead.
+# Geometry: open floor, no walls. The player is sighted at the origin
+# (15 m, inside the 28 m perception range), then teleports to (0, 0,
+# 30) — 45 m from the bot, past the exit range, so no LOS ray is ever
+# paid and the bot stays blind while it hunts the origin. The path
+# from the origin to the live spot is open, so the only thing that can
+# strand the bot is the anchor itself. The discard is checked
+# frame-by-frame: the bot is evaluated on its pre-move position, so
+# the flag only clears on the frame AFTER it first lands inside the
+# 1.0 m arrival radius — the assertion waits for the second frame
+# inside the radius. (Horizontal distance: the bot's capsule centre
+# rides 0.9 m above the floor, so the 3D distance to the origin
+# never drops below 0.9 m.)
+func test_last_seen_spent_then_hunts_live_position() -> void:
+	_make_floor()
+	var m := _make_movement()
+	m.global_position = Vector3.ZERO
+	var bot := _make_bot(Vector3(0.0, 0.9, -15.0))
+	bot.target_player = m
+	await get_tree().physics_frame
+	_step_bot(bot, 6) # ~0.1 s: the bot sees the player at the origin.
+	assert_true(bot._has_last_seen, "the bot records the last-seen spot while sighted")
+	# The player slips 45 m away, past the perception range — the bot
+	# stays blind and must hunt the last-seen origin first.
+	m.global_position = Vector3(0.0, 0.0, 30.0)
+	var start_dist: float = bot.global_position.distance_to(m.global_position)
+	var saw_discard := false
+	var arrived_frames := 0
+	for i in range(660): # 11 s: ~3.1 s to the origin, then on north.
+		bot._physics_process(1.0 / 60.0)
+		var flat := Vector2(bot.global_position.x, bot.global_position.z)
+		if flat.distance_to(Vector2.ZERO) < 1.0:
+			arrived_frames += 1
+			if arrived_frames == 2:
+				saw_discard = true
+				assert_false(bot._has_last_seen,
+					"arriving at the last-seen spot without sight spends the hypothesis")
+	assert_true(saw_discard, "the bot reached the last-seen spot during the run")
+	assert_gt(bot.global_position.z, 2.0,
+		"after spending the last-seen spot the bot walks on toward the player's live position instead of anchoring at the origin")
+	assert_lt(bot.global_position.distance_to(m.global_position), start_dist - 10.0,
+		"the bot closes on the live position after spending the last-seen spot")
+
 # --- gamedev-gameplay-systems T-50: nav validation from every spawn ---
 # Every spawn slot must be able to reach the player — the skill's own
 # stuck check: fail if any agent makes less than 0.5 m of progress
