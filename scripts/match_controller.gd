@@ -584,8 +584,17 @@ func desired_bot_count() -> int:
 func _sync_bot_filler() -> void:
 	var want := desired_bot_count()
 	var have := bot_count()
-	if want == have:
-		return
+	# NO early return on want == have: the emit below must fire on
+	# EVERY start_match, not just when the roster changes. PLAY AGAIN
+	# keeps the roster (BOT-1..4 records survive _end_match — only
+	# quit_to_home clears _players), so want == have == 4 and the old
+	# early return skipped the emit — while _end_match had already
+	# reset the spawner to target 0. The rematch then ran with ZERO
+	# live bots (verified on the emulator: matches 3+4 after PLAY
+	# AGAIN never engaged, HEALTH stayed 100; a fresh PLAY from the
+	# menu filled 4 and took fire). Re-emitting the same count is a
+	# no-op for the spawner when it is already at target, so this is
+	# safe on join/leave too.
 	if want > have:
 		for i in range(have + 1, want + 1):
 			var bot_id := "bot-%d" % i

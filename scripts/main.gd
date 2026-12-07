@@ -177,6 +177,19 @@ func _on_play_started() -> void:
 	# combat and the viewmodel at match start — the loadout's primary is
 	# the starting weapon, and a tuned mag/reload/damage is what fires.
 	_apply_loadout()
+	# PLAY AGAIN must restart from the south spawn: _end_match resets
+	# the spawner but never moves the player, so a rematch opened
+	# wherever the last match ended (verified on the emulator: matches
+	# 3+4 opened mid-arena at the keep instead of the south spawn).
+	# This also runs on the first PLAY, where it is a no-op (the player
+	# is built at the spawn). Solo/demo path only — net spawns are
+	# placed by the net flow, which never emits play_started.
+	if _movement != null:
+		_movement.global_position = Vector3(0.0, 1.2, 27.0)
+		_movement.rotation = Vector3.ZERO
+		_movement.velocity = Vector3.ZERO
+		if _movement.view_rig != null:
+			_movement.view_rig.rotation = Vector3.ZERO
 	# The roster was cleared by quit_to_home; rebuild it for the new match.
 	if not _match_controller.has_player("local"):
 		_match_controller.add_local_player("YOU")
