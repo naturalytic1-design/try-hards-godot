@@ -192,7 +192,19 @@ const FLASH_VISIBLE_SECS := 0.05
 const RECOIL_BASE_SPEED := 7.0
 const RECOIL_TARGET_SPEED := 8.0
 const RECOIL_MAX_PITCH := 0.25
-const BOB_BASE_AMPLITUDE := 0.022 # was 0.008 (8 mm) — invisible on a phone; the gun barely moved when walking, so the game read as having no animation at all
+## STEP BOB — STRIDE-TIED (Stream A, 100x fpv-feel). PLACEHOLDER values
+## until Stream S (reference-video study) lands its measurement table:
+## the anchors below reproduce the current effective bob exactly
+## (probe-measured 2026-12-08, live path: walk 0.019 / run 0.022 /
+## sprint 0.028 m vertical), so behaviour is unchanged; Stream S
+## re-tunes them from the reference's measured bob amplitude/rhythm.
+## STEP_LENGTH_M (1.5 m/step) is the cadence-derived placeholder
+## (4.8 m/s -> ~3.2 steps/s, one vertical dip per footfall); the
+## study measures the real rhythm and may change it.
+const BOB_AMP_WALK := 0.019
+const BOB_AMP_RUN := 0.022
+const BOB_AMP_SPRINT := 0.028
+const STEP_LENGTH_M := 1.5
 ## Gun kick on fire: the gun itself jumps back toward the camera and
 ## pitches up, on top of the camera recoil. 1.0 on the shot, decays
 ## exponentially; the offsets are applied in _update_gun_transform().
@@ -250,6 +262,24 @@ var _gun_kick := 0.0
 var _bob_phase := 0.0
 var _bob_offset := Vector3.ZERO
 var _sway_rot := Vector3.ZERO
+## Movement-direction sway component (lateral velocity -> roll/yaw),
+## computed in _update_move_sway; tests read it via movement_sway().
+var _move_sway := Vector3.ZERO
+## Movement-sway gains (rad per m/s of lateral speed). PLACEHOLDER
+## 0.0 — Stream S sets them from the reference's measured strafe
+## sway; 0.0 keeps shipped behaviour unchanged until then. Vars, not
+## consts, so the GUT mechanism test can drive them and prove the
+## strafe -> sway direction wiring.
+var move_sway_roll_gain := 0.0
+var move_sway_yaw_gain := 0.0
+## Tac-sprint raise lift (m): pulls the gun back up into frame as the
+## raise pitches it. PLACEHOLDER 0.0 — Stream S sets it from the
+## reference's sprint-raise framing.
+var tac_raise_lift := 0.0
+## Fill light node (built in _build_fill_light, CAMERA_CHILD only);
+## its FILL_LIGHT_* constants are the tuning hooks Stream S will set
+## from the reference's hand-readability.
+var _fill_light: OmniLight3D
 var _look_vel := Vector2.ZERO
 var _prev_rig_rot := Vector3.ZERO
 var _flash_pool: Array[MeshInstance3D] = []
@@ -360,6 +390,7 @@ func _build_fill_light() -> void:
 	fill.light_color = Color(1.0, 0.95, 0.85)
 	fill.shadow_enabled = false
 	add_child(fill)
+	_fill_light = fill
 
 
 func _build_arms() -> void:
@@ -770,6 +801,7 @@ func _process(delta: float) -> void:
 	_update_fov(delta)
 	_update_recoil(delta)
 	_update_bob(delta)
+	_update_move_sway()
 	_update_sway(delta)
 	_update_flash(delta)
 	_update_smoke(delta)
@@ -905,17 +937,71 @@ func _update_recoil(delta: float) -> void:
 
 
 # --- Headbob: ground movement only, zero while ADS or airborne ---
+# STRIDE-TIED (Stream A): the phase advances with DISTANCE, not
+# wall-clock time — one step = PI rad of phase, so sin(2*phase) dips
+# once per footfall and cos(phase) sways side to side once per two
+# steps (left-right). The bob can never drift off the stride.
 
 func _update_bob(delta: float) -> void:
 	var moving := false
 	if _movement != null and _movement.is_on_floor() and not _ads_want:
 		moving = _movement.speed > 0.5
 	if moving:
-		_bob_phase += delta * _movement.speed * 1.4
-		var amp: float = BOB_BASE_AMPLITUDE * clampf(_movement.speed / GameConfig.RUN_SPEED, 0.0, 1.3)
+		_bob_phase += (_movement.speed * delta) / STEP_LENGTH_M * PI
+		var amp: float = _bob_amplitude_for_speed(_movement.speed)
 		_bob_offset = Vector3(cos(_bob_phase) * amp * 0.6, sin(_bob_phase * 2.0) * amp, 0.0)
 	else:
 		_bob_offset = _bob_offset.lerp(Vector3.ZERO, 1.0 - exp(-10.0 * delta))
+
+
+## Bob amplitude for a ground speed: piecewise-linear through the
+## per-state anchors (PLACEHOLDER values — Stream S re-tunes from the
+## reference's measured amplitudes). Below walk speed it ramps from 0
+## so the bob fades in instead of popping on at 0.5 m/s.
+func _bob_amplitude_for_speed(s: float) -> float:
+	if s <= GameConfig.WALK_SPEED:
+		return BOB_AMP_WALK * clampf(s / GameConfig.WALK_SPEED, 0.0, 1.0)
+	if s <= GameConfig.RUN_SPEED:
+		return lerpf(BOB_AMP_WALK, BOB_AMP_RUN,
+			(s - GameConfig.WALK_SPEED) / (GameConfig.RUN_SPEED - GameConfig.WALK_SPEED))
+	return lerpf(BOB_AMP_RUN, BOB_AMP_SPRINT,
+		clampf((s - GameConfig.RUN_SPEED) / (GameConfig.TAC_SPRINT_SPEED - GameConfig.RUN_SPEED), 0.0, 1.0))
+
+
+## Current movement-direction sway component (lateral velocity ->
+## roll/yaw), for tests and probes.
+func movement_sway() -> Vector3:
+	return _move_sway
+
+
+## Hand markers as viewport fractions (0..1 = inside the frame).
+## Markers: both hand bones, a palm-bottom point 7 cm below each hand
+## (the palm/wrist mass below the hand-bone origin), and the grip /
+## foregrip targets the hands are pinned to. The elbows/forearms are
+## deliberately NOT markers — forearms entering from the bottom edge
+## is normal FPS framing; the verdict and the Stream S study measure
+## HAND visibility. Returns [] when the arms rig is not loaded.
+func hand_screen_fracs(camera: Camera3D) -> Array[Vector2]:
+	var fracs: Array[Vector2] = []
+	if camera == null or _gun_root == null:
+		return fracs
+	var size: Vector2 = camera.get_viewport().get_visible_rect().size
+	if size.x <= 0.0 or size.y <= 0.0:
+		return fracs
+	var pts: Array[Vector3] = []
+	if _arms != null and _arms.skeleton != null:
+		for bone in ["mixamorig_RightHand", "mixamorig_LeftHand"]:
+			var gp: Vector3 = _arms.get_bone_gun_position(bone)
+			pts.append(gp)
+			pts.append(gp + Vector3(0.0, -0.07, 0.0))
+	if _grip != null:
+		pts.append(_grip.position)
+	if _foregrip != null:
+		pts.append(_foregrip.position)
+	var gun_xf: Transform3D = _gun_root.global_transform
+	for p in pts:
+		fracs.append(camera.unproject_position(gun_xf * p) / size)
+	return fracs
 
 
 # --- Sway: gun lags behind look input (gdquest angular-velocity pattern) ---
@@ -948,8 +1034,24 @@ func _update_sway(delta: float) -> void:
 		clampf(_look_vel.y * 0.02, -0.05, 0.05) * sway_scale,
 		clampf(-_look_vel.x * 0.02, -0.05, 0.05) * sway_scale,
 		0.0
-	)
+	) + _move_sway
 	_sway_rot = _sway_rot.lerp(target, 1.0 - exp(-10.0 * delta))
+
+
+## MOVEMENT SWAY (Stream A): the gun lags the body's lateral
+## velocity — strafing rolls/yaws it against the move direction.
+## Convention: strafing right (lateral +X) yaws the muzzle toward -X
+## (it trails the move) and rolls the top toward -X, so the gun leans
+## left while the body moves right. Uses the body's real velocity,
+## not input, so it also reads on slides and momentum. Gains are
+## PLACEHOLDER 0.0 until Stream S measures the reference.
+func _update_move_sway() -> void:
+	_move_sway = Vector3.ZERO
+	if _movement == null:
+		return
+	var local_vel: Vector3 = _movement.global_transform.basis.inverse() * _movement.velocity
+	var lateral: float = local_vel.x
+	_move_sway = Vector3(0.0, lateral * move_sway_yaw_gain, -lateral * move_sway_roll_gain)
 
 
 # --- Reload / draw state machines (timers only; poses in _update_gun_transform) ---
@@ -1159,7 +1261,7 @@ func _update_gun_transform() -> void:
 	if current_state == WeaponState.IDLE and still:
 		breath_y = sin(_idle_t * 1.7) * 0.004
 	_gun_root.position = HIP_POS.lerp(ADS_POS, clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
-		+ Vector3(0.0, -dip + breath_y, _gun_kick * KICK_BACK_M) \
+		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * _tac_blend, _gun_kick * KICK_BACK_M) \
 		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0))
 	# Hip yaw: the barrel points through the crosshair at hip (see
 	# HIP_YAW) and blends out as ADS centres the gun.
