@@ -1,0 +1,45 @@
+name: Bug report
+description: Report an error in the Skill workflow, guidance, metadata, or examples.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: Do not include credentials, private scene data, or unreviewed scripts.
+  - type: input
+    id: commit
+    attributes:
+      label: Skill commit or release
+      placeholder: v1.0.0 or a commit SHA
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Blender version, Codex version, and BlenderMCP version.
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: Modeling request
+      description: Provide a minimal safe prompt that reproduces the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Include sanitized logs, screenshots, or structural checks.

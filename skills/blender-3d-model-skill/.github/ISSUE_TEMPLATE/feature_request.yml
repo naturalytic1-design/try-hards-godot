@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest a modeling, compatibility, safety, or validation improvement.
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What Blender task or failure mode is not covered?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed guidance or workflow
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Validation approach
+      description: Explain how the change can be structurally and visually tested.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - Core Skill workflow
+        - Modeling patterns
+        - Visual validation
+        - Blender compatibility
+        - Documentation
+        - Example
+    validations:
+      required: true

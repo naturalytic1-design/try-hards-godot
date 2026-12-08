@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: BlenderMCP issues
+    url: https://github.com/ahujasid/blender-mcp/issues
+    about: Report MCP server, socket, add-on, or upstream tool failures here.
