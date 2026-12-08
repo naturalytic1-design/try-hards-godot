@@ -11,7 +11,19 @@ extends GutTest
 
 const STEP := 1.0 / 60.0
 const GRIP := Vector3(0.0, -0.09, 0.12)
-const FOREGRIP := Vector3(0.0, -0.07, -0.24)
+## AK foregrip (handguard bottom) in gun-root space — the MEGA AK's
+## (A2b, 2026-12-08): the Mega handguard sits 7 cm closer than the
+## procedural gun's foregrip (old value (0, -0.07, -0.24)), and the
+## live path reads the same position off the _mega_foregrip marker
+## node; the Blender FPV preview verifies the left hand grips the
+## Mega handguard at this position. The MP5/Glock keep their own
+## procedural targets below.
+const FOREGRIP := Vector3(0.0, -0.051, -0.168)
+## MP5 foregrip: the MP5 is still the PROCEDURAL gun, so its
+## handguard bottom stays at the old value (0, -0.07, -0.24) — the
+## shared LEFT_WRIST above is the Mega AK's, not the MP5's.
+const MP5_FOREGRIP := Vector3(0.0, -0.07, -0.24)
+const MP5_LEFT_WRIST := MP5_FOREGRIP + TryHardsViewmodelArms.LEFT_WRIST_OFFSET
 ## The wrist sits below the grip (LEFT_WRIST_OFFSET in the arms) so
 ## the palm lies on the grip — the hand bone is at the grip + offset,
 ## not at the grip itself.
@@ -129,7 +141,12 @@ func test_reload_hands() -> void:
 	assert_true(_vm.is_reloading_anim(), "mid-reload the reload is still running")
 	_assert_hand_near(RIGHT_HAND, GRIP, 0.02,
 		"right hand stays on the grip mid-reload")
-	var mag_pos: Vector3 = _vm._magazine_root.position
+	# Gun-root space, not the magazine node's LOCAL position: the
+	# Mega magazine pivot lives inside the rotated AK scene, so its
+	# local position is not a gun-root position — the viewmodel uses
+	# _gun_root.to_local(magazine.global_position) and so must the
+	# test, or it asserts against the wrong frame.
+	var mag_pos: Vector3 = _vm._gun_root.to_local(_vm._magazine_root.global_position)
 	_assert_hand_near(LEFT_HAND, mag_pos + TryHardsViewmodelArms.LEFT_WRIST_OFFSET, 0.02,
 		"left hand is on the dropped magazine mid-reload")
 	_step(_vm, 69 + 30) # past 2.3 s total: reload done
@@ -146,7 +163,7 @@ func test_reload_full_hands() -> void:
 	_step(_vm, 87) # 1.45 s in: mid full-reload, magazine out
 	_assert_hand_near(RIGHT_HAND, GRIP, 0.02,
 		"right hand stays on the grip mid full-reload")
-	_assert_hand_near(LEFT_HAND, _vm._magazine_root.position + TryHardsViewmodelArms.LEFT_WRIST_OFFSET, 0.02,
+	_assert_hand_near(LEFT_HAND, _vm._gun_root.to_local(_vm._magazine_root.global_position) + TryHardsViewmodelArms.LEFT_WRIST_OFFSET, 0.02,
 		"left hand is on the magazine mid full-reload")
 	_step(_vm, 120) # past 2.9 s total
 	assert_false(_vm.is_reload_full_anim(), "the full reload ends on time")
@@ -160,7 +177,7 @@ func test_mp5_hands_on_gun() -> void:
 	_vm.set_weapon(load("res://resources/weapons/mp5.tres") as WeaponResource)
 	_step(_vm, 40)
 	_assert_hand_near(RIGHT_HAND, GRIP, 0.02, "MP5 right hand on the grip")
-	_assert_hand_near(LEFT_HAND, LEFT_WRIST, 0.02, "MP5 left hand on the foregrip")
+	_assert_hand_near(LEFT_HAND, MP5_LEFT_WRIST, 0.02, "MP5 left hand on the foregrip")
 
 
 # --- Glock: right hand on the grip, left hand is the support hand ---

@@ -2,9 +2,33 @@
 
 ## Art / models
 
-- **First-person gun (viewmodel): procedural, no external art.**
-  `scripts/viewmodel.gd` builds the AK / MP5 / Glock from tapered prisms
-  and cylinders in code. No model file, texture, or copied mesh is used.
+- **First-person gun (viewmodel, AK): the real 3dassets.dev Mega Weapon
+  Pack model (CC0).** `assets/weapons/mega-ak-wood-stock-rifle.glb`
+  (44,564 tris, PBR, no image textures, named pivots charge / magazine),
+  integrated 2026-12-08 by Stream A (100x fpv-feel) — see
+  `scripts/viewmodel.gd` MEGA_AK_* constants. Source file:
+  `references/gun-assets/3dassets-mega-wood-stock-rifle/model.glb`
+  (3dassets.dev Mega Weapon Pack, CC0). The original GLB is
+  KHR_mesh_quantization, which Godot's GLTFDocument refuses, so the
+  integrated file is a Blender 5.3 re-export (plain float accessors);
+  the original stays in `references/gun-assets/` as the source. The
+  hands (Cinevva viewmodel arms, Blender-cleaned in
+  `out/fpv-blender/ak-arms-cooper.blend`, Cooper unified rig) grip this
+  gun: right hand on its pistol grip, left hand on its foregrip.
+  The other Mega models (service pistol, classic SMG, pump shotgun,
+  wood sniper — same pack, same folder) are NOT integrated yet; the
+  MP5 / Glock viewmodel guns stay procedural until their Mega models
+  prove out after the AK. The 6-gun FPS Guns pack in the same folder
+  is the FALLBACK ONLY (toy-like); do not silently swap to it.
+  MOBILE BUDGET: the Mega AK is 44,564 tris, over the ~20k target for
+  the 2019 phone. The MP4 / emulator capture uses the full-detail
+  model; Blender decimation is the fallback if the S9+ struggles —
+  not decimated in this run, and the decimation decision is recorded
+  in the Stream A report.
+- **First-person gun (viewmodel, MP5 / Glock): procedural, no external
+  art.** `scripts/viewmodel.gd` builds the MP5 / Glock from tapered
+  prisms and cylinders in code (under `_procedural_root`). No model
+  file, texture, or copied mesh is used.
 - **First-person arms (viewmodel, BUILD 11 Stream D): OUR OWN 72-joint
   Cinevva rig.** `scripts/viewmodel_arms.gd` instances
   `assets/characters/character-cinevva-wz-adjusted.glb` (the game rig,

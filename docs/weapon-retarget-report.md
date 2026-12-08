@@ -11,7 +11,7 @@ The weapon GLB holds TWO skeletons: `GAME_RIG_Body/Skeleton3D` (34 Blender
 .L/.R bones — the source rig) and `SmartRigArmature/Skeleton3D` (66 Mixamo
 bones — the retargeted rig). All 216 clip tracks already target the
 SmartRig skeleton and name Mixamo bones, and its rest pose is identical
-to the main rig's (max origin diff 0.000000 m, max basis diff 0.0396 deg over 66 shared bones).
+to the main rig's (max origin diff 0.000001 m, max basis diff 0.0396 deg over 66 shared bones).
 The retarget to Mixamo space already happened upstream in Blender.
 Godot 4.7.2's BoneMap also cannot do this step at runtime: it exposes
 only get/set_profile and get/set_skeleton_bone_name — no method to apply
@@ -19,23 +19,23 @@ a BoneMap to an Animation or AnimationPlayer (verified by method
 introspection). BoneMap retargeting lives in the GLTF importer/editor.
 
 Weapon SmartRig bones absent from the main rig (none of them are clip
-targets, so nothing was dropped): []
+targets, so nothing was dropped): ["magazine", "body", "charge"]
 
 ## Clips
 
 | Clip | Duration (s) | Tracks | Keys | Moving rotation tracks | Dropped tracks |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ads_idle | 2.00 | 24 | 362 | 6 | 0 |
-| ads_strafe | 2.00 | 24 | 601 | 16 | 0 |
-| ads_walk | 2.00 | 24 | 772 | 16 | 0 |
-| grenade_throw | 2.00 | 24 | 643 | 13 | 0 |
-| hipfire | 2.00 | 24 | 595 | 13 | 0 |
-| knife_swing | 2.00 | 24 | 319 | 7 | 0 |
-| reload | 2.00 | 24 | 453 | 10 | 0 |
-| tac_sprint | 2.00 | 24 | 936 | 17 | 0 |
-| weapon_swap | 2.00 | 24 | 556 | 11 | 0 |
+| ads_idle | 2.00 | 55 | 3355 | 9 | 0 |
+| ads_strafe | 2.00 | 55 | 3355 | 16 | 0 |
+| ads_walk | 2.00 | 55 | 3355 | 16 | 0 |
+| grenade_throw | 2.00 | 24 | 1464 | 13 | 0 |
+| hipfire | 2.00 | 54 | 3294 | 13 | 0 |
+| knife_swing | 2.00 | 23 | 1403 | 7 | 0 |
+| reload | 2.00 | 23 | 1403 | 10 | 0 |
+| tac_sprint | 2.00 | 24 | 1464 | 17 | 0 |
+| weapon_swap | 2.00 | 24 | 1464 | 11 | 0 |
 
-Totals: 9 clips, 216 tracks, 5237 keys, 0 dropped tracks.
+Totals: 9 clips, 337 tracks, 20557 keys, 0 dropped tracks.
 All clips are partial (24 tracks: hips/legs/spine/shoulders/arms/hands/
 neck/head — no fingers, no twist/weapon bones). They must be played
 through the driver's FILTERED upper-body OneShots, never unfiltered

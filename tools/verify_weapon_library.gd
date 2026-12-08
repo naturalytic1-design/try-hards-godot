@@ -79,8 +79,16 @@ func _run() -> int:
 				print("[verify-weapon] BAD PATH: '%s' track %d path '%s' (want node '%s')" % [clip_name, t, str(path), str(main_skel_path)])
 				bad_tracks += 1
 	print("[verify-weapon] Tracks checked: %d, bad bone tracks: %d" % [total_tracks, bad_tracks])
-	if bad_tracks > 0 or total_tracks != 216:
-		push_error("[verify-weapon] FAIL: expected 216 tracks (9x24) with 0 bad, got %d tracks / %d bad" % [total_tracks, bad_tracks])
+	# 337 tracks, not the old 216 (9x24): the 2026-12-08 Blender cleaning
+	# legitimately adds tracks — finger-curl rotations on 30 finger joints
+	# + shoulder-shift location tracks in the 4 cleaned aim actions
+	# (ads_idle/ads_strafe/ads_walk 55 each, hipfire 54), and the
+	# knife_swing/reload clips lose one constant track each in the
+	# importer's immutable-track removal (23 each; their Blender
+	# F-curves are unchanged, poses identical). The substantive check
+	# is still 0 bad tracks; the total is a tripwire for silent drops.
+	if bad_tracks > 0 or total_tracks != 337:
+		push_error("[verify-weapon] FAIL: expected 337 tracks with 0 bad, got %d tracks / %d bad" % [total_tracks, bad_tracks])
 		return 1
 
 	# 2. Play test on the main rig + fidelity vs the weapon SmartRig.
@@ -147,7 +155,7 @@ func _run() -> int:
 	if failures > 0:
 		push_error("[verify-weapon] FAIL: %d play/fidelity failure(s)" % failures)
 		return 1
-	print("[verify-weapon] ALL CHECKS PASSED: 9 clips, 216 tracks, 0 bad, all play and match the source pose")
+	print("[verify-weapon] ALL CHECKS PASSED: 9 clips, 337 tracks, 0 bad, all play and match the source pose")
 	return 0
 
 func _track_bones(anim: Animation) -> Array[String]:

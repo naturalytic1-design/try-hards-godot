@@ -1,19 +1,21 @@
-## FPV feel regression tests — Stream A, 100x fpv-feel.
+## FPV feel regression tests — Stream A, 100x fpv-feel; TUNED by Stream
+## A2b (2026-12-08) from the Jeh3no study (out/jeh3no-study.md).
 ## Covers the three parts of the fix, against the LIVE path (a real
 ## PlayerMovement walking on a floor, the viewmodel stepping in the
 ## tree — not a hand-driven fake):
 ##   1. Step bob tied to the stride: phase advances with DISTANCE, and
-##      the amplitude scales walk < run < sprint.
-##   2. Movement sway follows the strafe direction (mechanism test —
-##      the gains are PLACEHOLDER 0.0 until Stream S sets them, so the
-##      test drives the gains to prove the direction wiring).
+##      the amplitude scales walk < run < sprint, with the walk bob
+##      visible on a 720p frame (>= 8 px of grip-marker travel).
+##   2. Movement sway follows the strafe direction at the SHIPPED
+##      Jeh3no gains (roll 0.025, yaw 0.012 rad per m/s; max ~7 deg
+##      roll at full lateral speed), and snaps back to exactly 0 at rest.
 ##   3. Framing: both hand markers project inside the viewport in
-##      walk, run, tac sprint and strafe, plus the fill light exists.
-## PLACEHOLDER BOUNDS — Stream S (reference-video study) sets the
-## final numbers: the amplitude floor (0.015) and the framing bounds
-## (0.04..0.96) below reproduce current behaviour with margin; they
-## are NOT the tuned targets. When the study's measurement table
-## lands, update the constants here and the anchors in viewmodel.gd.
+##      walk, run, tac sprint, strafe, slide, crouch and prone, plus
+##      the fill light exists.
+## TUNED BOUNDS — the amplitude floor (0.015 m), the 8 px visibility
+## floor and the framing bounds (0.04..0.96) are the A2b tuning
+## targets, measured against the live path (see scripts/viewmodel.gd
+## STEP BOB note for the pixel derivation).
 ## Run headless:
 ##   godot --headless -d -s addons/gut/gut_cmdln.gd -gdir=res://test \
 ##     -gtest=res://test/test_viewmodel_fpv_feel.gd \
@@ -22,8 +24,8 @@ extends GutTest
 
 const STEP := 1.0 / 60.0
 
-## PLACEHOLDER — Stream S sets the final targets (see header).
 const AMP_FLOOR_WALK := 0.015
+const BOB_PX_FLOOR := 8.0
 const FRAME_MIN := 0.04
 const FRAME_MAX := 0.96
 
@@ -94,6 +96,21 @@ func _drive(input: Vector2, sprint: bool, frames: int) -> void:
 	await _await_frames(frames)
 
 
+## Sample the grip marker's (index 4) screen-Y range in PIXELS over
+## `frames` physics frames: the visible bob on a 720p frame.
+func _sample_bob_px(frames: int) -> float:
+	var h: float = _camera.get_viewport().get_visible_rect().size.y
+	var lo := INF
+	var hi := -INF
+	for i in range(frames):
+		var fracs: Array[Vector2] = _vm.hand_screen_fracs(_camera)
+		if fracs.size() > 4:
+			lo = minf(lo, fracs[4].y)
+			hi = maxf(hi, fracs[4].y)
+		await get_tree().physics_frame
+	return (hi - lo) * h
+
+
 ## Sample the vertical bob amplitude over `frames` physics frames.
 func _sample_bob_amp_y(frames: int) -> float:
 	var lo := INF
@@ -155,22 +172,33 @@ func test_bob_amplitude_scales_with_speed() -> void:
 	await _drive(Vector2(0.0, 1.0), true, 30)
 	var amp_tac: float = await _sample_bob_amp_y(90)
 	assert_true(amp_walk >= AMP_FLOOR_WALK,
-		"walk bob reads (amp %.4f >= placeholder floor %.3f)" % [amp_walk, AMP_FLOOR_WALK])
+		"walk bob reads (amp %.4f >= floor %.3f)" % [amp_walk, AMP_FLOOR_WALK])
 	assert_true(amp_run > amp_walk + 0.001,
 		"run bobs harder than walk (%.4f > %.4f)" % [amp_run, amp_walk])
 	assert_true(amp_tac > amp_run + 0.001,
 		"sprint bobs hardest (%.4f > %.4f)" % [amp_tac, amp_run])
 
 
+# --- 1c. Walk bob is VISIBLE on a 720p frame (pixel floor) ---
+
+func test_bob_visible_in_pixels() -> void:
+	await _drive(Vector2(0.0, 0.87), false, 60)
+	var px: float = await _sample_bob_px(120)
+	assert_true(px >= BOB_PX_FLOOR,
+		"walk bob reads on screen (grip travel %.1f px >= floor %.1f px)" % [px, BOB_PX_FLOOR])
+
+
 # --- 2. Movement sway follows the strafe direction ---
 
 func test_move_sway_follows_strafe_direction() -> void:
-	# The shipped gains are PLACEHOLDER 0.0 (Stream S sets them), so
-	# drive the mechanism with test gains and prove the DIRECTION
-	# wiring: strafe right leans the gun left (muzzle trails), strafe
-	# left mirrors it.
-	_vm.move_sway_roll_gain = 0.02
-	_vm.move_sway_yaw_gain = 0.01
+	# The SHIPPED gains are the tuned Jeh3no values (roll 0.025, yaw
+	# 0.012 rad per m/s); assert on them directly — no test override.
+	# Direction wiring: strafe right leans the gun left (muzzle
+	# trails), strafe left mirrors it.
+	assert_true(_vm.move_sway_roll_gain > 0.0,
+		"shipped roll gain is positive (%.4f)" % _vm.move_sway_roll_gain)
+	assert_true(_vm.move_sway_yaw_gain > 0.0,
+		"shipped yaw gain is positive (%.4f)" % _vm.move_sway_yaw_gain)
 	await _drive(Vector2(1.0, 0.0), false, 90)
 	var sway_right: Vector3 = _vm.movement_sway()
 	assert_true(sway_right.y > 0.005,
@@ -183,8 +211,21 @@ func test_move_sway_follows_strafe_direction() -> void:
 		"strafing left mirrors the yaw (sway.y %.4f)" % sway_left.y)
 	assert_true(sway_left.z > 0.005,
 		"strafing left mirrors the roll (sway.z %.4f)" % sway_left.z)
-	_vm.move_sway_roll_gain = 0.0
-	_vm.move_sway_yaw_gain = 0.0
+
+
+# --- 2b. Sway and bob snap back to EXACTLY 0 at rest ---
+
+func test_sway_and_bob_snap_back_to_zero_at_rest() -> void:
+	await _drive(Vector2(1.0, 0.0), false, 90)
+	assert_true(_vm.movement_sway() != Vector3.ZERO,
+		"sway is live while strafing (precondition)")
+	await _drive(Vector2.ZERO, false, 120)
+	assert_eq(_vm.movement_sway(), Vector3.ZERO,
+		"movement sway is exactly 0 at rest (no lerp hover)")
+	assert_eq(_vm._bob_offset, Vector3.ZERO,
+		"bob offset is exactly 0 at rest (no phantom bob)")
+	assert_eq(_vm._sway_rot, Vector3.ZERO,
+		"sway rotation is exactly 0 at rest")
 
 
 # --- 3. Framing: both hands project inside the viewport ---
@@ -223,10 +264,41 @@ func test_hands_in_frame_strafe() -> void:
 	await _assert_hands_in_frame("strafe right", 60)
 
 
+func test_hands_in_frame_slide() -> void:
+	# Sprint up to speed, then the crouch edge starts the slide.
+	await _drive(Vector2(0.0, 1.0), true, 60)
+	_movement.crouch_pressed = true
+	await _await_frames(5)
+	assert_true(_movement.is_sliding, "the slide started before measuring framing")
+	await _assert_hands_in_frame("slide", 40)
+
+
+func test_hands_in_frame_crouch() -> void:
+	# Hold crouch from a standstill (no sprint, so no slide): the
+	# player drops straight to crouch. The crouch window is SHORT by
+	# design — holding Crouch for 0.25 s drops to prone — so sample
+	# only 10 frames (frames 5-15 after the hold starts) while the
+	# pose is still CROUCH.
+	_movement.crouch_held = true
+	await _await_frames(5)
+	assert_true(_movement.current_pose == PlayerMovement.Pose.CROUCH,
+		"the player is crouched before measuring framing (pose %d)" % _movement.current_pose)
+	await _assert_hands_in_frame("crouch", 10)
+
+
+func test_hands_in_frame_prone() -> void:
+	# Hold crouch past 0.25 s while crouched to drop to prone.
+	_movement.crouch_held = true
+	await _await_frames(90)
+	assert_true(_movement.current_pose == PlayerMovement.Pose.PRONE,
+		"the player is prone before measuring framing (pose %d)" % _movement.current_pose)
+	await _assert_hands_in_frame("prone", 60)
+
+
 # --- 3b. Fill light exists (the hand-readability hook) ---
 
 func test_fill_light_present() -> void:
 	assert_not_null(_vm._fill_light, "the viewmodel fill light is built (CAMERA_CHILD mode)")
 	assert_almost_eq(_vm._fill_light.light_energy, TryHardsViewmodel.FILL_LIGHT_ENERGY, 0.001,
-		"fill light energy is the placeholder constant until Stream S re-tunes it")
+		"fill light energy is the tuned constant (0.55: hands read against the dark gunmetal)")
 	assert_false(_vm._fill_light.shadow_enabled, "fill light casts no shadows (perf)")

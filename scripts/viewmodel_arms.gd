@@ -118,9 +118,13 @@ const AIM_SEEK_SECS := 0.5
 
 ## Default hand targets in gun-root space (AK): pistol grip + foregrip.
 ## The viewmodel pushes live node positions via set_hand_targets();
-## these are the fallbacks for a standalone arms node.
+## these are the fallbacks for a standalone arms node. The AK targets
+## are the Mega AK's (Stream A, 100x fpv-feel, 2026-12-08): the grip
+## lands on (0, -0.09, 0.12) by construction and the foregrip
+## (handguard bottom) at (0, -0.051, -0.168) — 7 cm closer than the
+## procedural foregrip, so the left shoulder shift drops to ~0.15 m.
 const DEFAULT_RIGHT_TARGET := Vector3(0.0, -0.09, 0.12)
-const DEFAULT_LEFT_TARGET := Vector3(0.0, -0.07, -0.24)
+const DEFAULT_LEFT_TARGET := Vector3(0.0, -0.051, -0.168)
 ## Support-hand target for the Glock (no foregrip): under the trigger
 ## hand, wrapping the firing hand's fingers.
 const PISTOL_LEFT_TARGET := Vector3(0.0, -0.12, 0.06)

@@ -2,8 +2,12 @@
 ##
 ## The viewmodel node itself is placed under the FPS Camera3D by main.gd
 ## (PlayerMovement also holds it as @export viewmodel and lowers it on tac
-## sprint / slide). The procedural gun (tapered prisms / cylinders built
-## in code, NO copied art — see below) lives under _gun_root.
+## sprint / slide). The AK the player sees is the real 3dassets.dev Mega
+## Weapon Pack model (CC0, res://assets/weapons/mega-ak-wood-stock-rifle.glb
+## — see MEGA_AK_* constants and SOURCES.md); the MP5 / Glock are still
+## the procedural gun (tapered prisms / cylinders built in code, NO copied
+## art — see below) and live under _procedural_root. The arms (Cinevva
+## rig) live under _gun_root.
 ##
 ## RESEARCH CHECKLIST — which item feeds which part (for
 ## .100x/animation-checklist.md):
@@ -48,6 +52,17 @@
 ## and costs nothing to load — see SOURCES.md.
 ##
 ## RENDERING PATH — CHOSEN: camera-child (default), SubViewport optional.
+## A2b DECISION (2026-12-08, fpv-feel): pose offsets WIN over the
+## SubViewport second camera for this fix, on measurements: the GUT
+## framing tests + the headless probe put both hand markers inside the
+## frame in every measured state (walk, run, tac sprint, strafe L/R,
+## slide, crouch, prone) with HIP_POS + tac lift + slide cant alone, so
+## framing does not need a second camera. The SubViewport path costs an
+## extra render pass on the 2019 phone and needs its own lighting setup
+## (E19's dynamic-shadow caveat), while camera-child keeps the gun in
+## the world's light with zero extra wiring. The SubViewport
+## implementation stays in this file (_build_subviewport) as the named
+## fallback if a future weapon or pose breaks framing by pose alone.
 ## The gun is a normal child of the FPS camera (via this node) with the
 ## main camera's near plane pulled to 0.05 in setup(). Why not the
 ## SubViewport path by default: the project renders on gl_compatibility
@@ -192,15 +207,18 @@ const FLASH_VISIBLE_SECS := 0.05
 const RECOIL_BASE_SPEED := 7.0
 const RECOIL_TARGET_SPEED := 8.0
 const RECOIL_MAX_PITCH := 0.25
-## STEP BOB — STRIDE-TIED (Stream A, 100x fpv-feel). PLACEHOLDER values
-## until Stream S (reference-video study) lands its measurement table:
-## the anchors below reproduce the current effective bob exactly
-## (probe-measured 2026-12-08, live path: walk 0.019 / run 0.022 /
-## sprint 0.028 m vertical), so behaviour is unchanged; Stream S
-## re-tunes them from the reference's measured bob amplitude/rhythm.
-## STEP_LENGTH_M (1.5 m/step) is the cadence-derived placeholder
-## (4.8 m/s -> ~3.2 steps/s, one vertical dip per footfall); the
-## study measures the real rhythm and may change it.
+## STEP BOB — STRIDE-TIED (Stream A, 100x fpv-feel). TUNED anchors
+## (A2b, 2026-12-08): the values below are the probe-measured live-path
+## amplitudes (walk 0.019 / run 0.022 / sprint 0.028 m vertical), kept
+## because the headless pixel probe proves them VISIBLE at 720p: the
+## grip marker's screen-Y travel projects to ~24 px (walk) peak-to-peak
+## at the grip's ~0.68 m depth (720p, 80 deg vertical FOV: 0.038 m of
+## vertical travel x 631 px/m) — well above the 8 px visibility floor
+## the GUT test asserts on the live path; run and sprint scale up from
+## there (0.022 / 0.028 m anchors). Shape per Jeh3no (out/jeh3no-study.md §2-3): vertical at
+## 2x the lateral frequency, velocity-scaled, snap-back to exactly 0.
+## STEP_LENGTH_M (1.5 m/step) is the cadence-derived value (4.8 m/s ->
+## ~3.2 steps/s, one vertical dip per footfall).
 const BOB_AMP_WALK := 0.019
 const BOB_AMP_RUN := 0.022
 const BOB_AMP_SPRINT := 0.028
@@ -211,6 +229,27 @@ const STEP_LENGTH_M := 1.5
 const KICK_BACK_M := 0.045
 const KICK_PITCH_RAD := 0.06
 const KICK_DECAY := 9.0
+## MEGA AK VIEWMODEL GUN (Stream A, 100x fpv-feel, 2026-12-08) — the
+## AK the player sees is the real 3dassets.dev Mega Weapon Pack model
+## (CC0), not the procedural rifle. Source:
+## res://assets/weapons/mega-ak-wood-stock-rifle.glb (Blender
+## re-export of references/gun-assets/3dassets-mega-wood-stock-rifle/
+## model.glb — the original is KHR_mesh_quantization, which Godot's
+## GLTFDocument refuses; the re-export is plain floats). 44,564 tris,
+## PBR (no image textures), named pivots charge / magazine.
+## Placement under _gun_root (measured in Blender, verified by the
+## Godot GLTF probe): rotation.y = PI (muzzle -> -Z, forward) and
+## position (0, -0.166, 0.007) put the AK's pistol grip exactly on
+## the right-hand target (0, -0.09, 0.12) and the foregrip (handguard
+## bottom, the left-hand grip point) at (0, -0.051, -0.168). The
+## muzzle tip lands at (0, -0.059, -0.378) in gun-root space.
+## MP5 / Glock stay procedural for now (their Mega models follow
+## after the AK proves out in the MP4); _apply_weapon_shape toggles.
+const MEGA_AK_PATH := "res://assets/weapons/mega-ak-wood-stock-rifle.glb"
+const MEGA_AK_POS := Vector3(0.0, -0.166, 0.007)
+const MEGA_AK_MUZZLE := Vector3(0.0, -0.059, -0.378)
+const MEGA_GRIP_POS := Vector3(0.0, -0.09, 0.12)
+const MEGA_FOREGRIP_POS := Vector3(0.0, -0.051, -0.168)
 
 ## WeaponResource path per WeaponKind (WeaponDefs.WeaponKind).
 const WEAPON_RESOURCES := {
@@ -248,6 +287,25 @@ var _foregrip: MeshInstance3D
 var _grip: MeshInstance3D
 var _front_sight: Node3D
 var _rear_sight: Node3D
+## Mega AK viewmodel gun (see MEGA_AK_* constants): the instantiated
+## GLB scene, its grip/foregrip hand-target markers, and the named
+## pivots (charge / magazine) kept addressable for the reload piece
+## (later). _procedural_root holds every procedural gun part so
+## _apply_weapon_shape can hide/show the whole procedural gun at once.
+var _mega_ak: Node3D
+var _mega_grip: Node3D
+var _mega_foregrip: Node3D
+var _mega_magazine: Node3D
+var _mega_charge: Node3D
+var _mega_mag_base_pos := Vector3.ZERO
+var _procedural_root: Node3D
+## Procedural magazine root + base pos (the AK's _magazine_root is the
+## Mega pivot instead; _apply_weapon_shape swaps the active one).
+var _proc_magazine_root: Node3D
+var _proc_mag_base_pos := Vector3.ZERO
+## True while the equipped weapon is the Mega AK (AK kind, and the
+## GLB loaded — a load failure falls back to the procedural gun).
+var _using_mega_ak := false
 
 var _viewport: SubViewport
 var _vp_root: Node3D
@@ -265,16 +323,23 @@ var _sway_rot := Vector3.ZERO
 ## Movement-direction sway component (lateral velocity -> roll/yaw),
 ## computed in _update_move_sway; tests read it via movement_sway().
 var _move_sway := Vector3.ZERO
-## Movement-sway gains (rad per m/s of lateral speed). PLACEHOLDER
-## 0.0 — Stream S sets them from the reference's measured strafe
-## sway; 0.0 keeps shipped behaviour unchanged until then. Vars, not
-## consts, so the GUT mechanism test can drive them and prove the
-## strafe -> sway direction wiring.
-var move_sway_roll_gain := 0.0
-var move_sway_yaw_gain := 0.0
+## Movement-sway gains (rad per m/s of lateral speed). TUNED (A2b,
+## 100x fpv-feel, 2026-12-08) from the Jeh3no study: side tilt is a
+## continuous lerp toward a speed-scaled value, max ~7 deg roll at
+## ~10/s (out/jeh3no-study.md §4). Full lateral speed is ~4.8 m/s
+## (strafe at walk speed), so roll 0.025 rad per m/s peaks at 0.12 rad
+## (6.9 deg) and yaw 0.012 peaks at 0.058 rad (3.3 deg) — the muzzle
+## trails the move, the gun leans against it. Vars, not consts, so the
+## GUT test can still drive them to prove the strafe -> sway direction
+## wiring; the SHIPPED values are these, and the test now asserts on
+## them directly instead of overriding them.
+var move_sway_roll_gain := 0.025
+var move_sway_yaw_gain := 0.012
 ## Tac-sprint raise lift (m): pulls the gun back up into frame as the
-## raise pitches it. PLACEHOLDER 0.0 — Stream S sets it from the
-## reference's sprint-raise framing.
+## raise pitches it. TUNED 0.0 (A2b, 2026-12-08): the GUT tac-sprint
+## framing test (hands in frame at _tac_blend > 0.8) passes with the
+## 0.05 m TAC_RAISE_DIP alone, so no lift is needed; the hook stays
+## wired (see _update_gun_transform) for a future pose that needs it.
 var tac_raise_lift := 0.0
 ## Fill light node (built in _build_fill_light, CAMERA_CHILD only);
 ## its FILL_LIGHT_* constants are the tuning hooks Stream S will set
@@ -412,6 +477,25 @@ func advance_arms(delta: float) -> void:
 		_arms.advance(delta)
 
 
+## Active weapon's grip / foregrip positions (gun-root space): the
+## Mega AK markers when the AK is equipped, the procedural nodes
+## otherwise. The arms' set_hand_targets adds the wrist offset.
+func _current_grip_pos() -> Vector3:
+	if _using_mega_ak and _mega_grip != null:
+		return _mega_grip.position
+	if _grip != null:
+		return _grip.position
+	return TryHardsViewmodelArms.DEFAULT_RIGHT_TARGET
+
+
+func _current_foregrip_pos() -> Vector3:
+	if _using_mega_ak and _mega_foregrip != null:
+		return _mega_foregrip.position
+	if _foregrip != null:
+		return _foregrip.position
+	return TryHardsViewmodelArms.DEFAULT_LEFT_TARGET
+
+
 ## Push this frame's hand targets to the arms (BUILD 12 Stream A):
 ## right hand = pistol grip, left hand = foregrip — live node
 ## positions in gun-root space, so the targets follow the weapon
@@ -428,11 +512,11 @@ func advance_arms(delta: float) -> void:
 func _push_arm_targets(delta: float) -> void:
 	if _arms == null or _grip == null:
 		return
-	var right_target: Vector3 = _grip.position
+	var right_target: Vector3 = _current_grip_pos()
 	var left_target: Vector3
 	if _weapon != null and _weapon.weapon_id == WeaponDefs.WeaponKind.GLOCK:
 		# Support hand under the trigger hand (no foregrip on a pistol).
-		left_target = _grip.position + Vector3(0.0, -0.03, -0.06)
+		left_target = _current_grip_pos() + Vector3(0.0, -0.03, -0.06)
 	elif _foregrip != null and (_reloading or _reload_full):
 		var t := 0.0
 		if _reloading:
@@ -441,10 +525,13 @@ func _push_arm_targets(delta: float) -> void:
 			t = clampf(_reload_full_t / _reload_full_duration, 0.0, 1.0)
 		var mag_pos := Vector3(0.0, -0.03, -0.05)
 		if _magazine_root != null:
-			mag_pos = _magazine_root.position
-		left_target = _foregrip.position.lerp(mag_pos, _reload_hand_blend(t))
+			# Gun-root space, not the magazine node's local space:
+			# the Mega magazine pivot lives inside the rotated AK
+			# scene, so its local position is not a gun-root position.
+			mag_pos = _gun_root.to_local(_magazine_root.global_position)
+		left_target = _current_foregrip_pos().lerp(mag_pos, _reload_hand_blend(t))
 	elif _foregrip != null:
-		left_target = _foregrip.position
+		left_target = _current_foregrip_pos()
 	else:
 		left_target = TryHardsViewmodelArms.DEFAULT_LEFT_TARGET
 	_arms.set_hand_targets(right_target, left_target)
@@ -951,13 +1038,18 @@ func _update_bob(delta: float) -> void:
 		var amp: float = _bob_amplitude_for_speed(_movement.speed)
 		_bob_offset = Vector3(cos(_bob_phase) * amp * 0.6, sin(_bob_phase * 2.0) * amp, 0.0)
 	else:
+		# Snap-back to EXACTLY 0 at rest (Jeh3no move_toward rule):
+		# a lerp alone hovers near zero forever; once the offset is
+		# sub-millimetre, pin it, so idle has no phantom bob.
 		_bob_offset = _bob_offset.lerp(Vector3.ZERO, 1.0 - exp(-10.0 * delta))
+		if _bob_offset.length() < 0.0005:
+			_bob_offset = Vector3.ZERO
 
 
 ## Bob amplitude for a ground speed: piecewise-linear through the
-## per-state anchors (PLACEHOLDER values — Stream S re-tunes from the
-## reference's measured amplitudes). Below walk speed it ramps from 0
-## so the bob fades in instead of popping on at 0.5 m/s.
+## per-state anchors (TUNED — see the STEP BOB note above). Below walk
+## speed it ramps from 0 so the bob fades in instead of popping on at
+## 0.5 m/s.
 func _bob_amplitude_for_speed(s: float) -> float:
 	if s <= GameConfig.WALK_SPEED:
 		return BOB_AMP_WALK * clampf(s / GameConfig.WALK_SPEED, 0.0, 1.0)
@@ -994,10 +1086,8 @@ func hand_screen_fracs(camera: Camera3D) -> Array[Vector2]:
 			var gp: Vector3 = _arms.get_bone_gun_position(bone)
 			pts.append(gp)
 			pts.append(gp + Vector3(0.0, -0.07, 0.0))
-	if _grip != null:
-		pts.append(_grip.position)
-	if _foregrip != null:
-		pts.append(_foregrip.position)
+	pts.append(_current_grip_pos())
+	pts.append(_current_foregrip_pos())
 	var gun_xf: Transform3D = _gun_root.global_transform
 	for p in pts:
 		fracs.append(camera.unproject_position(gun_xf * p) / size)
@@ -1036,6 +1126,10 @@ func _update_sway(delta: float) -> void:
 		0.0
 	) + _move_sway
 	_sway_rot = _sway_rot.lerp(target, 1.0 - exp(-10.0 * delta))
+	# Snap-back to EXACTLY 0 at rest (same Jeh3no rule as the bob):
+	# when nothing drives the sway, pin it once it is sub-milliradian.
+	if target == Vector3.ZERO and _sway_rot.length() < 0.001:
+		_sway_rot = Vector3.ZERO
 
 
 ## MOVEMENT SWAY (Stream A): the gun lags the body's lateral
@@ -1043,8 +1137,9 @@ func _update_sway(delta: float) -> void:
 ## Convention: strafing right (lateral +X) yaws the muzzle toward -X
 ## (it trails the move) and rolls the top toward -X, so the gun leans
 ## left while the body moves right. Uses the body's real velocity,
-## not input, so it also reads on slides and momentum. Gains are
-## PLACEHOLDER 0.0 until Stream S measures the reference.
+## not input, so it also reads on slides and momentum. Gains are the
+## TUNED Jeh3no values (roll 0.025, yaw 0.012 rad per m/s — see the
+## move_sway_*_gain declarations).
 func _update_move_sway() -> void:
 	_move_sway = Vector3.ZERO
 	if _movement == null:
@@ -1566,25 +1661,28 @@ func _build_gun() -> void:
 	# Magazine: a ROOT so the reload animation can drop the whole mag
 	# as one piece. Two tapered segments — the lower one tilted further
 	# forward — so the mag reads as the AK's curved banana mag, not a
-	# straight slab. Plus a base plate.
-	_magazine_root = Node3D.new()
-	_magazine_root.name = "Magazine"
-	_magazine_root.position = Vector3(0.0, -0.03, -0.05)
-	_magazine_root.rotation.x = 0.12
-	_gun_root.add_child(_magazine_root)
-	_mag_base_pos = _magazine_root.position
+	# straight slab. Plus a base plate. (Procedural root: the AK's
+	# _magazine_root is the Mega pivot instead; see _apply_weapon_shape.)
+	_proc_magazine_root = Node3D.new()
+	_proc_magazine_root.name = "Magazine"
+	_proc_magazine_root.position = Vector3(0.0, -0.03, -0.05)
+	_proc_magazine_root.rotation.x = 0.12
+	_gun_root.add_child(_proc_magazine_root)
+	_proc_mag_base_pos = _proc_magazine_root.position
+	_magazine_root = _proc_magazine_root
+	_mag_base_pos = _proc_mag_base_pos
 	var mag_upper := _prism(0.045, 0.075, 0.05, 0.08, 0.09, dark_polymer)
 	mag_upper.name = "MagUpper"
 	mag_upper.position = Vector3(0.0, -0.045, 0.0)
-	_magazine_root.add_child(mag_upper)
+	_proc_magazine_root.add_child(mag_upper)
 	var mag_lower := _prism(0.05, 0.08, 0.042, 0.07, 0.09, dark_polymer)
 	mag_lower.name = "MagLower"
 	mag_lower.position = Vector3(0.0, -0.12, 0.008)
 	mag_lower.rotation.x = 0.18
-	_magazine_root.add_child(mag_lower)
+	_proc_magazine_root.add_child(mag_lower)
 	var mag_base := _box(Vector3(0.055, 0.015, 0.085), Vector3(0.0, -0.168, 0.016), dark_polymer)
 	mag_base.name = "MagBasePlate"
-	_magazine_root.add_child(mag_base)
+	_proc_magazine_root.add_child(mag_base)
 	# Stock: TAPERED prism laid along -Z (rotation.x = -PI/2 maps the
 	# prism's +Y "top" to -Z, so the top cross-section is the FRONT).
 	# Narrow + short at the receiver (0.055 x 0.07), wide + tall at
@@ -1631,9 +1729,78 @@ func _build_gun() -> void:
 	muzzle.name = "Muzzle"
 	muzzle.position = Vector3(0.0, 0.015, -0.46)
 	_gun_root.add_child(muzzle)
+	# Procedural gun -> its own root (identity under _gun_root) so the
+	# weapon shape can hide/show the whole procedural gun at once.
+	# Every part built above is a child of _gun_root at this point
+	# (the arms are added later by _build_arms); move them all except
+	# the muzzle (the flash/smoke anchor, shared by both guns).
+	_procedural_root = Node3D.new()
+	_procedural_root.name = "ProceduralGun"
+	_gun_root.add_child(_procedural_root)
+	for child in _gun_root.get_children():
+		if child == muzzle or child == _procedural_root:
+			continue
+		_gun_root.remove_child(child)
+		_procedural_root.add_child(child)
+	_build_mega_ak()
+
+
+## Load the Mega AK GLB as the viewmodel gun for the AK weapon.
+## The pivots (charge / magazine) are kept as node references for the
+## reload piece (later); the grip/foregrip markers are plain Node3Ds
+## at the measured hand-target positions (the GLB has no separate
+## grip nodes). Hidden until the AK is equipped (set_weapon ->
+## _apply_weapon_shape); a load failure leaves _mega_ak null and the
+## AK falls back to the procedural gun.
+func _build_mega_ak() -> void:
+	var ak_scene: PackedScene = load(MEGA_AK_PATH) as PackedScene
+	if ak_scene == null:
+		push_warning("[TryHards] Viewmodel: could not load Mega AK " + MEGA_AK_PATH)
+		return
+	_mega_ak = ak_scene.instantiate() as Node3D
+	if _mega_ak == null:
+		push_warning("[TryHards] Viewmodel: Mega AK did not instantiate as Node3D")
+		return
+	_mega_ak.name = "MegaAK"
+	_mega_ak.rotation.y = PI
+	_mega_ak.position = MEGA_AK_POS
+	_gun_root.add_child(_mega_ak)
+	# Named pivots (the Blender re-export keeps the GLB's node names).
+	_mega_charge = _mega_ak.get_node_or_null("wood-stock-rifle/charge") as Node3D
+	_mega_magazine = _mega_ak.get_node_or_null("wood-stock-rifle/magazine") as Node3D
+	if _mega_magazine != null:
+		_mega_mag_base_pos = _mega_magazine.position
+	# Hand-target markers (plain nodes — the GLB has no grip nodes).
+	_mega_grip = Node3D.new()
+	_mega_grip.name = "MegaGrip"
+	_mega_grip.position = MEGA_GRIP_POS
+	_gun_root.add_child(_mega_grip)
+	_mega_foregrip = Node3D.new()
+	_mega_foregrip.name = "MegaForegrip"
+	_mega_foregrip.position = MEGA_FOREGRIP_POS
+	_gun_root.add_child(_mega_foregrip)
+	_mega_ak.visible = false
 
 
 func _apply_weapon_shape(res: WeaponResource) -> void:
+	# Mega AK vs procedural: the AK shows the real Mega model, the
+	# MP5 / Glock keep the procedural gun (their Mega models follow
+	# after the AK proves out in the MP4). The magazine root and the
+	# muzzle switch to the active weapon's nodes with it. A Mega AK
+	# load failure falls back to the procedural gun for the AK too.
+	_using_mega_ak = res.weapon_id == WeaponDefs.WeaponKind.AK and _mega_ak != null
+	if _mega_ak != null:
+		_mega_ak.visible = _using_mega_ak
+	if _procedural_root != null:
+		_procedural_root.visible = not _using_mega_ak
+	if _using_mega_ak:
+		_magazine_root = _mega_magazine
+		_mag_base_pos = _mega_mag_base_pos
+		if muzzle != null:
+			muzzle.position = MEGA_AK_MUZZLE
+	else:
+		_magazine_root = _proc_magazine_root
+		_mag_base_pos = _proc_mag_base_pos
 	# Per-weapon proportions. AK: long barrel, curved mag, stock,
 	# gas tube. MP5: shorter barrel/mag, shorter handguard, no gas
 	# tube, stock kept. Glock: pistol — no stock/handguard/brake/
@@ -1691,7 +1858,7 @@ func _apply_weapon_shape(res: WeaponResource) -> void:
 	_magazine_root.scale = Vector3(1.0, mag_scale, 1.0)
 	_front_sight.position = Vector3(0.0, 0.0, front_sight_z)
 	_rear_sight.position = Vector3(0.0, 0.0, 0.12 * receiver_scale_z)
-	if muzzle != null:
+	if muzzle != null and not _using_mega_ak:
 		muzzle.position = Vector3(0.0, 0.015, -(0.21 + barrel_len) - 0.02)
 
 
