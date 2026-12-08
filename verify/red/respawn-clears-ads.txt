@@ -1,0 +1,13 @@
+FAIL respawn-clears-ads: seeded defect, check caught it (see GUT output below)
+Seeded defect: _respawn no longer clears is_ads, so the player respawns still aimed-down-sights
+[31m    [Failed]:  [0mrespawn clears ADS — no aimed-down-sights spawn
+      at line 327
+* test_die_clears_reload_no_corpse_refill
+--
+[31m    [Failed]:  [0mrespawn clears ADS — no aimed-down-sights spawn
+          at line 327
+
+Tests                50
+Passing Tests        49
+Failing Tests         1
+[31m---- 1 failing tests ----

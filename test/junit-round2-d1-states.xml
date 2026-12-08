@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="1" tests="15" >
+  <testsuite name="test/test_viewmodel_states.gd" tests="15" failures="1" skipped="0" time="13.580711" >
+      <testcase name="test_melee_swings_gun_and_returns" assertions="8" status="pass" classname="test/test_viewmodel_states.gd" time="0.893925" >
+      </testcase>
+      <testcase name="test_hide_sinks_gun_and_take_restores" assertions="6" status="pass" classname="test/test_viewmodel_states.gd" time="0.885697" >
+      </testcase>
+      <testcase name="test_reload_full_longer_and_racks" assertions="8" status="pass" classname="test/test_viewmodel_states.gd" time="0.893402" >
+      </testcase>
+      <testcase name="test_fire_state_transient_and_smoke" assertions="4" status="pass" classname="test/test_viewmodel_states.gd" time="0.868479" >
+      </testcase>
+      <testcase name="test_ads_spring_overshoots_and_settles" assertions="6" status="pass" classname="test/test_viewmodel_states.gd" time="0.869208" >
+      </testcase>
+      <testcase name="test_ads_spring_settles_at_large_step" assertions="12" status="pass" classname="test/test_viewmodel_states.gd" time="0.865497" >
+      </testcase>
+      <testcase name="test_subviewport_owns_its_world" assertions="3" status="pass" classname="test/test_viewmodel_states.gd" time="0.871652" >
+      </testcase>
+      <testcase name="test_arms_enabled_by_default" assertions="5" status="pass" classname="test/test_viewmodel_states.gd" time="0.841282" >
+      </testcase>
+      <testcase name="test_tac_raise_springs_gun_up" assertions="4" status="fail" classname="test/test_viewmodel_states.gd" time="0.876942" >
+      <failure message="failed"><![CDATA[the gun is pitched muzzle-up in the tac-sprint carry (0.55 rad target)
+            at line 222]]></failure></testcase>
+      <testcase name="test_slide_cant_rolls_gun" assertions="4" status="pass" classname="test/test_viewmodel_states.gd" time="1.030288" >
+      </testcase>
+      <testcase name="test_hold_breath_damps_sway_and_drains" assertions="6" status="pass" classname="test/test_viewmodel_states.gd" time="0.977421" >
+      </testcase>
+      <testcase name="test_hold_breath_damps_sway_vs_no_hold" assertions="1" status="pass" classname="test/test_viewmodel_states.gd" time="0.937347" >
+      </testcase>
+      <testcase name="test_arms_use_cinevva_rig" assertions="9" status="pass" classname="test/test_viewmodel_states.gd" time="1.000715" >
+      </testcase>
+      <testcase name="test_arms_follow_weapon_kind" assertions="3" status="pass" classname="test/test_viewmodel_states.gd" time="0.877431" >
+      </testcase>
+      <testcase name="test_play_state_dispatches_all_seven" assertions="17" status="pass" classname="test/test_viewmodel_states.gd" time="0.891425" >
+      </testcase>
+  </testsuite>
+</testsuites>

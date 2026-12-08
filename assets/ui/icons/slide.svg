@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- SLIDE: person sliding feet-first to the right — head up, torso low and
+       leaning back, front leg extended, back leg bent under, trailing arm,
+       ground line + motion dash. Custom-drawn for Try Hards. -->
+  <g fill="#ffffff">
+    <circle cx="92" cy="60" r="11"/>
+    <rect x="46" y="70" width="40" height="13" rx="6.5" transform="rotate(-18 66 76)"/>
+    <rect x="82" y="80" width="36" height="11" rx="5.5" transform="rotate(6 100 85)"/>
+    <rect x="114" y="84" width="11" height="18" rx="4" transform="rotate(6 119 93)"/>
+    <rect x="36" y="82" width="26" height="11" rx="5.5" transform="rotate(28 49 87)"/>
+    <rect x="30" y="90" width="11" height="18" rx="5.5" transform="rotate(-12 35 99)"/>
+    <rect x="38" y="64" width="28" height="9" rx="4.5" transform="rotate(-32 52 68)"/>
+    <rect x="8" y="96" width="16" height="5" rx="2.5"/>
+    <rect x="12" y="106" width="104" height="6" rx="3"/>
+  </g>
+</svg>

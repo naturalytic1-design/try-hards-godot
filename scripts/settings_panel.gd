@@ -1,0 +1,455 @@
+## SettingsPanel — Depth 2 + UI stream + Feel stream: the settings UI,
+## built in code like the menu. A full-screen overlay (same industrial
+## colours as the menu) with: look-sensitivity + hip-FOV + VOLUME
+## sliders, Graphics LOW/MED/HIGH buttons, Frame Rate 30/60 buttons,
+## and CLOSE (saves). The panel edits the TryHardsSettings object and
+## calls `on_changed` after every edit, so main.gd can apply + save
+## immediately — the player sees the change without leaving the menu.
+## Volume applies itself (TryHardsSettings.apply_volume) and persists
+## in user://settings.cfg, so it survives a restart. Layout is built
+## from the LIVE viewport size (scale = height / 1080) and rebuilt on
+## size_changed — the old fixed-pixel layout put CLOSE off-screen on
+## a 720p phone.
+## Feel stream (gap #8): tabbed pages. MAIN keeps the original
+## controls plus feel toggles (damage numbers, aim assist, adaptive
+## quality). SENS has the per-scope sensitivity sliders (Standard,
+## Red Dot, ADS, Tactical, Sniper, 3x/4x/6x/8x) + camera/firing.
+## GYRO has the gyro mode + global + per-scope gyro sensitivity.
+## GFX has shadow distance + animation rate. The panel only edits
+## data; the apply step in main/viewmodel/combat lands after the
+## prototype is verified.
+## CUT HINT: delete this file + scripts/settings.gd, the SETTINGS
+## button in menu_controller._build_menu, main._apply_settings() +
+## main._adaptive_quality(), and the look_sensitivity / hip_fov_override
+## hooks (their defaults preserve the old behaviour exactly).
+class_name SettingsPanel
+extends CanvasLayer
+
+const COL_BG := Color(0.05, 0.07, 0.09, 1.0) # Fully opaque — the menu ghosted through the panel and made it look like a translucent overlay, not a screen of its own.
+const COL_INK := Color(0.92, 0.93, 0.90)
+const COL_ACCENT := Color(1.0, 0.30, 0.0)
+const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
+
+const PAGE_MAIN := 0
+const PAGE_SENS := 1
+const PAGE_GYRO := 2
+const PAGE_GFX := 3
+const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX"]
+
+var settings: TryHardsSettings
+var on_changed: Callable
+
+var _page := PAGE_MAIN
+var _root: Control
+var _sens_slider: HSlider
+var _sens_label: Label
+var _fov_slider: HSlider
+var _fov_label: Label
+var _vol_slider: HSlider
+var _vol_label: Label
+var _gfx_buttons: Array[Button] = []
+var _fps_buttons: Array[Button] = []
+var _tab_buttons: Array[Button] = []
+var _toggle_buttons: Dictionary = {} # key -> Button (damage_numbers, aim_assist, adaptive_quality)
+var _scope_labels: Dictionary = {} # scope key -> Label
+var _scope_sliders: Dictionary = {} # scope key -> HSlider
+var _cam_label: Label
+var _cam_slider: HSlider
+var _fire_label: Label
+var _fire_slider: HSlider
+var _gyro_mode_buttons: Array[Button] = []
+var _gyro_slider: HSlider
+var _gyro_label: Label
+var _gyro_scope_labels: Dictionary = {}
+var _gyro_scope_sliders: Dictionary = {}
+var _shadow_slider: HSlider
+var _shadow_label: Label
+var _anim_slider: HSlider
+var _anim_label: Label
+var _assist_labels: Dictionary = {} # key -> Label (magnet/slowdown/snap)
+var _assist_sliders: Dictionary = {} # key -> HSlider
+
+func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
+	settings = p_settings
+	on_changed = p_on_changed
+	# The panel must work while the tree is paused (it opens from the
+	# pause menu mid-match), so it processes always.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 30
+	visible = false
+	_build()
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+
+func _on_viewport_size_changed() -> void:
+	if visible:
+		_build()
+
+func _build() -> void:
+	if _root != null:
+		_root.queue_free()
+		_root = null
+		_gfx_buttons.clear()
+		_fps_buttons.clear()
+		_tab_buttons.clear()
+		_toggle_buttons.clear()
+		_scope_labels.clear()
+		_scope_sliders.clear()
+		_gyro_mode_buttons.clear()
+		_gyro_scope_labels.clear()
+		_gyro_scope_sliders.clear()
+		_assist_labels.clear()
+		_assist_sliders.clear()
+	var vp := get_viewport()
+	var scale := TryHardsUiKit.scale_factor(vp)
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
+	var bg := ColorRect.new()
+	bg.color = COL_BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(bg)
+
+	_build_tabs(vp, scale)
+	match _page:
+		PAGE_MAIN:
+			_build_main(vp, scale)
+		PAGE_SENS:
+			_build_sens(vp, scale)
+		PAGE_GYRO:
+			_build_gyro(vp, scale)
+		PAGE_GFX:
+			_build_gfx(vp, scale)
+
+## Page tabs (top): MAIN / SENS / GYRO / GFX. The tab row is on every
+## page, so the player can always switch without closing the panel.
+func _build_tabs(vp: Viewport, scale: float) -> void:
+	for i in PAGE_NAMES.size():
+		var page := i
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-330 + i * 220, -460), Vector2(200, 56), 28, false)
+		b.pressed.connect(func() -> void: _set_page(page))
+		_tab_buttons.append(b)
+		_set_selected(b, _page == i)
+
+func _set_page(page: int) -> void:
+	_page = page
+	_build()
+
+## Compact slider row: label on the left, slider on the right, one
+## line high (48 ref px). Used by the SENS / GYRO pages, which have
+## too many sliders for the main page's label-above-slider layout.
+func _compact_row(vp: Viewport, scale: float, label_text: String, y: float, min_v: float, max_v: float, step: float, value: float) -> Dictionary:
+	var label := TryHardsUiKit.centred_label(_root, vp, scale, label_text, Vector2(-300, y), Vector2(380, 36), 28)
+	var slider := TryHardsUiKit.slider(_root, vp, scale, Vector2(200, y), Vector2(560, 36), min_v, max_v, step, value)
+	return {"label": label, "slider": slider}
+
+func _build_main(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "SETTINGS", Vector2(0, -330), Vector2(600, 56), 56)
+	_sens_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -262), Vector2(800, 40), 32)
+	_sens_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(800, 40), 0.5, 2.0, 0.1, settings.look_sensitivity)
+	_sens_slider.value_changed.connect(_on_sens_changed)
+	_fov_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -170), Vector2(800, 40), 32)
+	_fov_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), 70.0, 90.0, 1.0, settings.hip_fov)
+	_fov_slider.value_changed.connect(_on_fov_changed)
+	_vol_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -78), Vector2(800, 40), 32)
+	_vol_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -32), Vector2(800, 40), 0.0, 1.0, 0.05, settings.volume)
+	_vol_slider.value_changed.connect(_on_vol_changed)
+	_refresh_labels()
+
+	TryHardsUiKit.centred_label(_root, vp, scale, "GRAPHICS", Vector2(0, 14), Vector2(800, 40), 32)
+	var gfx_names := ["LOW", "MED", "HIGH"]
+	for i in 3:
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, gfx_names[i], Vector2(-240 + i * 240, 74), Vector2(210, 70), 32, false)
+		var level := i
+		b.pressed.connect(func() -> void: _on_graphics_pressed(level))
+		_gfx_buttons.append(b)
+	TryHardsUiKit.centred_label(_root, vp, scale, "FRAME RATE", Vector2(0, 134), Vector2(800, 40), 32)
+	for i in 2:
+		var fps := 30 if i == 0 else 60
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, "%d FPS" % fps, Vector2(-120 + i * 240, 194), Vector2(210, 70), 32, false)
+		b.pressed.connect(func() -> void: _on_fps_pressed(fps))
+		_fps_buttons.append(b)
+	_refresh_buttons()
+
+	# Feel toggles (gap #8): damage numbers, aim assist, adaptive
+	# quality — one row of three toggle buttons. The apply step lands
+	# after the prototype; the toggles only edit + persist the data.
+	_add_toggle(vp, scale, "damage_numbers", "DMG NUMBERS", Vector2(-240, 264))
+	_add_toggle(vp, scale, "aim_assist", "AIM ASSIST", Vector2(0, 264))
+	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(240, 264))
+	_refresh_toggles()
+
+	# Feel stream: HUD layout editing lives in TouchUI (drag to move,
+	# wheel to resize, DONE saves). This button closes the panel and
+	# hands the player to it; it does nothing in the menu, where the
+	# HUD is hidden. CLOSE moves down to make room.
+	var hud_btn := TryHardsUiKit.centred_button(_root, vp, scale, "EDIT HUD LAYOUT", Vector2(0, 320), Vector2(400, 56), 26, false)
+	hud_btn.pressed.connect(_on_edit_hud_pressed)
+
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 396), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _add_toggle(vp: Viewport, scale: float, key: String, text: String, ref_pos: Vector2) -> void:
+	var b := TryHardsUiKit.centred_button(_root, vp, scale, text, ref_pos, Vector2(210, 56), 26, false)
+	b.pressed.connect(func() -> void: _on_toggle_pressed(key))
+	_toggle_buttons[key] = b
+
+func _on_toggle_pressed(key: String) -> void:
+	match key:
+		"damage_numbers":
+			settings.damage_numbers = not settings.damage_numbers
+		"aim_assist":
+			settings.aim_assist = not settings.aim_assist
+		"adaptive_quality":
+			settings.adaptive_quality = not settings.adaptive_quality
+	_refresh_toggles()
+	_emit_changed()
+
+## HUD layout edit: the HUD lives in main's TouchUI (named
+## "TouchUI" there). Close the panel and hand the player to TouchUI's
+## edit mode (drag buttons to move, wheel to resize, DONE saves).
+## In the menu the HUD is hidden, so there is nothing to edit.
+func _on_edit_hud_pressed() -> void:
+	var touch := get_tree().root.find_child("TouchUI", true, false) as TouchUI
+	if touch == null or not touch.visible:
+		return
+	settings.save()
+	visible = false
+	touch.set_hud_edit_mode(true)
+
+func _refresh_toggles() -> void:
+	for key in _toggle_buttons:
+		var on := false
+		match key:
+			"damage_numbers":
+				on = settings.damage_numbers
+			"aim_assist":
+				on = settings.aim_assist
+			"adaptive_quality":
+				on = settings.adaptive_quality
+		_set_selected(_toggle_buttons[key], on)
+
+## SENS page: per-scope sensitivity (9 scopes) + camera / firing.
+## Compact rows, 48 ref px apart: 11 rows from -270 to +210.
+func _build_sens(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "SCOPE SENSITIVITY", Vector2(0, -330), Vector2(800, 56), 44)
+	var y := -270.0
+	for key in TryHardsSettings.SCOPE_KEYS:
+		var row := _compact_row(vp, scale, "", y, 0.1, 2.0, 0.05, FeelSensitivity.scope_value(settings, key))
+		_scope_labels[key] = row["label"]
+		_scope_sliders[key] = row["slider"]
+		var k := key
+		(row["slider"] as HSlider).value_changed.connect(func(v: float) -> void: _on_scope_sens_changed(k, v))
+		y += 48.0
+	var cam := _compact_row(vp, scale, "", y, 0.5, 2.0, 0.05, settings.camera_sensitivity)
+	_cam_label = cam["label"]
+	_cam_slider = cam["slider"]
+	_cam_slider.value_changed.connect(_on_camera_sens_changed)
+	y += 48.0
+	var fir := _compact_row(vp, scale, "", y, 0.5, 2.0, 0.05, settings.firing_sensitivity)
+	_fire_label = fir["label"]
+	_fire_slider = fir["slider"]
+	_fire_slider.value_changed.connect(_on_firing_sens_changed)
+	_refresh_sens_labels()
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _refresh_sens_labels() -> void:
+	for key in _scope_labels:
+		(_scope_labels[key] as Label).text = "%s  %.2fx" % [String(TryHardsSettings.SCOPE_LABELS.get(key, key)).to_upper(), FeelSensitivity.scope_value(settings, key)]
+	if _cam_label != null:
+		_cam_label.text = "CAMERA  %.2fx" % settings.camera_sensitivity
+	if _fire_label != null:
+		_fire_label.text = "FIRING  %.2fx" % settings.firing_sensitivity
+
+func _on_scope_sens_changed(key: String, value: float) -> void:
+	settings.scope_sens[key] = clampf(value, 0.1, 2.0)
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_camera_sens_changed(value: float) -> void:
+	settings.camera_sensitivity = value
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_firing_sens_changed(value: float) -> void:
+	settings.firing_sensitivity = value
+	_refresh_sens_labels()
+	_emit_changed()
+
+## GYRO page: mode buttons (OFF / ADS ONLY / ALL) + global gyro
+## sensitivity + per-scope gyro sensitivity (9 compact rows).
+func _build_gyro(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "GYROSCOPE AIM", Vector2(0, -330), Vector2(800, 56), 44)
+	var mode_names := ["OFF", "ADS ONLY", "ALL"]
+	for i in 3:
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, mode_names[i], Vector2(-240 + i * 240, -262), Vector2(210, 64), 28, false)
+		var m := i
+		b.pressed.connect(func() -> void: _on_gyro_mode_pressed(m))
+		_gyro_mode_buttons.append(b)
+	_refresh_gyro_mode_buttons()
+	var row := _compact_row(vp, scale, "", -192.0, 0.1, 3.0, 0.1, settings.gyro_sensitivity)
+	_gyro_label = row["label"]
+	_gyro_slider = row["slider"]
+	_gyro_slider.value_changed.connect(_on_gyro_sens_changed)
+	var y := -132.0
+	for key in TryHardsSettings.SCOPE_KEYS:
+		var r := _compact_row(vp, scale, "", y, 0.1, 2.0, 0.05, FeelSensitivity.gyro_scope_value(settings, key))
+		_gyro_scope_labels[key] = r["label"]
+		_gyro_scope_sliders[key] = r["slider"]
+		var k := key
+		(r["slider"] as HSlider).value_changed.connect(func(v: float) -> void: _on_gyro_scope_changed(k, v))
+		y += 48.0
+	_refresh_gyro_labels()
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _refresh_gyro_mode_buttons() -> void:
+	for i in _gyro_mode_buttons.size():
+		_set_selected(_gyro_mode_buttons[i], settings.gyro_mode == i)
+
+func _refresh_gyro_labels() -> void:
+	if _gyro_label != null:
+		_gyro_label.text = "GYRO SENS  %.1fx" % settings.gyro_sensitivity
+	for key in _gyro_scope_labels:
+		(_gyro_scope_labels[key] as Label).text = "%s  %.2fx" % [String(TryHardsSettings.SCOPE_LABELS.get(key, key)).to_upper(), FeelSensitivity.gyro_scope_value(settings, key)]
+
+func _on_gyro_mode_pressed(m: int) -> void:
+	settings.gyro_mode = m
+	_refresh_gyro_mode_buttons()
+	_emit_changed()
+
+func _on_gyro_sens_changed(value: float) -> void:
+	settings.gyro_sensitivity = value
+	_refresh_gyro_labels()
+	_emit_changed()
+
+func _on_gyro_scope_changed(key: String, value: float) -> void:
+	settings.gyro_scope_sens[key] = clampf(value, 0.1, 2.0)
+	_refresh_gyro_labels()
+	_emit_changed()
+
+## GFX page: shadow distance + animation rate (the adaptive scalers).
+## Graphics level / frame rate stay on MAIN (they are separate
+## controls there already); this page holds the per-level tunables.
+func _build_gfx(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "GRAPHICS DETAIL", Vector2(0, -330), Vector2(800, 56), 44)
+	_shadow_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -262), Vector2(800, 40), 32)
+	_shadow_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(800, 40), 40.0, 100.0, 5.0, settings.shadow_distance)
+	_shadow_slider.value_changed.connect(_on_shadow_changed)
+	_anim_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -170), Vector2(800, 40), 32)
+	_anim_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), 0.0, 2.0, 1.0, float(settings.animation_rate))
+	_anim_slider.value_changed.connect(_on_anim_changed)
+	_refresh_gfx_labels()
+	TryHardsUiKit.centred_label(_root, vp, scale, "ADAPTIVE: STEPS GRAPHICS DOWN WHEN FPS SAGS,", Vector2(0, -40), Vector2(900, 40), 26)
+	TryHardsUiKit.centred_label(_root, vp, scale, "BACK UP ONLY AFTER SUSTAINED GOOD FPS. SESSION-ONLY —", Vector2(0, 0), Vector2(900, 40), 26)
+	TryHardsUiKit.centred_label(_root, vp, scale, "YOUR SAVED LEVEL IS NEVER CHANGED.", Vector2(0, 40), Vector2(900, 40), 26)
+	# Feel stream: aim-assist tunables (our own values — CODM
+	# publishes none). Magnet window + slowdown + snap window, all
+	# ADS-only; the on/off toggle lives on MAIN.
+	var mag := _compact_row(vp, scale, "", 96.0, 2.0, 20.0, 0.5, settings.aim_assist_magnet_deg)
+	_assist_labels["magnet"] = mag["label"]
+	_assist_sliders["magnet"] = mag["slider"]
+	(mag["slider"] as HSlider).value_changed.connect(_on_assist_magnet_changed)
+	var slow := _compact_row(vp, scale, "", 144.0, 0.1, 1.0, 0.05, settings.aim_assist_slowdown)
+	_assist_labels["slowdown"] = slow["label"]
+	_assist_sliders["slowdown"] = slow["slider"]
+	(slow["slider"] as HSlider).value_changed.connect(_on_assist_slowdown_changed)
+	var snap := _compact_row(vp, scale, "", 192.0, 0.0, 10.0, 0.5, settings.aim_assist_snap_deg)
+	_assist_labels["snap"] = snap["label"]
+	_assist_sliders["snap"] = snap["slider"]
+	(snap["slider"] as HSlider).value_changed.connect(_on_assist_snap_changed)
+	_refresh_assist_labels()
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _refresh_gfx_labels() -> void:
+	if _shadow_label != null:
+		_shadow_label.text = "SHADOW DISTANCE  %d m" % int(settings.shadow_distance)
+	if _anim_label != null:
+		var names := ["FULL", "HALF", "QUARTER"]
+		_anim_label.text = "ANIMATION RATE  %s" % names[clampi(settings.animation_rate, 0, 2)]
+
+func _on_shadow_changed(value: float) -> void:
+	settings.shadow_distance = value
+	_refresh_gfx_labels()
+	_emit_changed()
+
+func _on_anim_changed(value: float) -> void:
+	settings.animation_rate = int(round(value))
+	_refresh_gfx_labels()
+	_emit_changed()
+
+func _refresh_assist_labels() -> void:
+	if _assist_labels.has("magnet"):
+		(_assist_labels["magnet"] as Label).text = "ASSIST MAGNET  %.1f°" % settings.aim_assist_magnet_deg
+	if _assist_labels.has("slowdown"):
+		(_assist_labels["slowdown"] as Label).text = "ASSIST SLOWDOWN  %.2fx" % settings.aim_assist_slowdown
+	if _assist_labels.has("snap"):
+		(_assist_labels["snap"] as Label).text = "ASSIST SNAP  %.1f°" % settings.aim_assist_snap_deg
+
+func _on_assist_magnet_changed(value: float) -> void:
+	settings.aim_assist_magnet_deg = value
+	_refresh_assist_labels()
+	_emit_changed()
+
+func _on_assist_slowdown_changed(value: float) -> void:
+	settings.aim_assist_slowdown = value
+	_refresh_assist_labels()
+	_emit_changed()
+
+func _on_assist_snap_changed(value: float) -> void:
+	settings.aim_assist_snap_deg = value
+	_refresh_assist_labels()
+	_emit_changed()
+
+func _refresh_labels() -> void:
+	_sens_label.text = "LOOK SENSITIVITY  %.1fx" % settings.look_sensitivity
+	_fov_label.text = "HIP FOV  %d" % int(settings.hip_fov)
+	_vol_label.text = "VOLUME  %d%%" % int(round(settings.volume * 100.0))
+
+func _refresh_buttons() -> void:
+	for i in _gfx_buttons.size():
+		_set_selected(_gfx_buttons[i], settings.graphics == i)
+	for i in _fps_buttons.size():
+		_set_selected(_fps_buttons[i], settings.frame_rate == (30 if i == 0 else 60))
+
+func _set_selected(b: Button, selected: bool) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(1.0, 0.30, 0.0, 0.95) if selected else Color(0.15, 0.18, 0.22, 0.9)
+	normal.set_corner_radius_all(10)
+	b.add_theme_stylebox_override("normal", normal)
+
+func _on_sens_changed(value: float) -> void:
+	settings.look_sensitivity = value
+	_refresh_labels()
+	_emit_changed()
+
+func _on_fov_changed(value: float) -> void:
+	settings.hip_fov = value
+	_refresh_labels()
+	_emit_changed()
+
+func _on_vol_changed(value: float) -> void:
+	settings.volume = value
+	settings.apply_volume()
+	_refresh_labels()
+	_emit_changed()
+
+func _on_graphics_pressed(level: int) -> void:
+	settings.graphics = level
+	_refresh_buttons()
+	_emit_changed()
+
+func _on_fps_pressed(fps: int) -> void:
+	settings.frame_rate = fps
+	_refresh_buttons()
+	_emit_changed()
+
+func _on_close_pressed() -> void:
+	settings.save()
+	visible = false
+
+func _emit_changed() -> void:
+	if on_changed.is_valid():
+		on_changed.call()

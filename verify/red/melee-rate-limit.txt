@@ -1,0 +1,17 @@
+FAIL melee-rate-limit: seeded defect, check caught it (see GUT output below)
+Seeded defect: knife_slash no longer checks _melee_timer, so mashing KNIFE deals damage every call
+[31m    [Failed]:  [0m[0.0] expected to equal [50.0]:  a second slash inside the cadence deals nothing
+      at line 256
+[31m    [Failed]:  [0m[0.0] expected to equal [50.0]:  a third mashed slash deals nothing either
+      at line 258
+* test_knife_stab_shares_the_melee_cooldown
+--
+[31m    [Failed]:  [0m[0.0] expected to equal [50.0]:  a second slash inside the cadence deals nothing
+          at line 256
+[31m    [Failed]:  [0m[0.0] expected to equal [50.0]:  a third mashed slash deals nothing either
+          at line 258
+
+Tests                50
+Passing Tests        49
+Failing Tests         1
+[31m---- 1 failing tests ----

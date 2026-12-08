@@ -1,0 +1,785 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+---  GUT  ---
+[1m[INFO]:  [0musing [/home/hatch/.local/share/godot/app_userdata/Try Hards] for temporary output.
+Godot version:  4.7.2
+GUT version:  9.6.1
+[31m[ERROR]:  [0mCould not find script:  test_combat_integration
+[4m
+
+res://test/test_anim.gd
+[0m* test_blendspace_has_fast_points_to_tac_sprint
+* test_blend_position_follows_real_speed
+* test_step_rate_near_one_at_game_speeds
+* test_crouch_branch_is_distinct_and_low
+* test_death_falls_and_holds
+* test_drive_remote_jump_slide_dive_fire
+* test_drive_bot_uses_remote_path
+[1m7/7 passed.
+[0m[4m
+
+res://test/test_arena_pvp.gd
+[0m* test_eight_spawns_exist
+* test_spawns_are_spread_out
+* test_spawns_inside_bounds_and_on_ground
+* test_no_spawn_inside_cover
+* test_spawn_facings_point_into_arena
+* test_no_long_open_sightline_between_spawns
+* test_perimeter_lanes_are_broken
+* test_ground_grid_has_no_holes
+* test_player_walks_end_to_end
+* test_player_climbs_ramp_onto_platform
+* test_arena_has_sun_and_navmesh
+* test_arena_node_count_stays_mobile_sane
+[1m12/12 passed.
+[0m[4m
+
+res://test/test_art_assets.gd
+[0m* test_every_model_exists_and_loads
+* test_kenney_prop_atlases_exist
+* test_rifle_embedded_texture_exists
+[1m3/3 passed.
+[0m[4m
+
+res://test/test_audio.gd
+[0m* test_every_sound_file_exists_and_loads
+* test_every_sound_file_is_small
+* test_no_audio_in_headless_or_editor
+* test_play_functions_are_noops_when_disabled
+* test_volume_setter_writes_master_bus
+* test_mute_setter_writes_master_bus
+* test_ambient_stream_loops
+* test_shot_and_footstep_pools_exist
+[1m8/8 passed.
+[0m[4m
+
+res://test/test_break_it.gd
+[0m* test_reload_then_swap_does_not_refill_swapped_weapon
+* test_reload_then_swap_back_gets_no_free_refill
+* test_rapid_swap_spam_keeps_mags_exact
+* test_die_mid_reload_respawns_with_no_reload_in_flight
+* test_double_reload_press_does_not_restart_timer
+* test_reload_on_full_mag_is_noop
+* test_grenade_throw_with_zero_grenades_is_noop
+* test_play_spam_starts_one_match
+* test_play_again_spam_restarts_one_match
+* test_pause_resume_quit_spam_ends_clean
+* test_knife_mash_is_rate_limited
+* test_knife_stab_shares_the_melee_cooldown
+* test_last_grenade_throw_mid_reload_keeps_reload
+* test_last_grenade_throw_swaps_when_not_reloading
+* test_ads_clears_on_respawn
+* test_die_clears_reload_no_corpse_refill
+* test_keyboard_w_drives_movement
+[1m17/17 passed.
+[0m[4m
+
+res://test/test_combat_integration.gd
+[0m* test_victim_id_for_bot_returns_roster_id
+* test_victim_id_for_player_sync_returns_peer_id
+* test_victim_id_for_other_returns_empty
+* test_respawn_delay_defaults_to_game_config
+* test_die_uses_respawn_delay_secs
+* test_spawn_protected_player_takes_no_damage
+* test_unprotected_player_takes_damage
+* test_spawn_protected_bot_takes_no_damage
+* test_spawner_positions_clear_of_fort_platform
+* test_spawner_yaws_face_into_arena
+* test_spawner_set_target_count_tops_up_one_per_frame
+* test_spawner_set_target_count_clamps
+* test_spawner_bots_get_roster_ids_and_new_map_positions
+* test_spawner_despawn_frees_slot_for_respawn
+* test_spawner_reset_clears_target_and_counts
+* test_grenade_hit_two_arg_call_still_works
+* test_grenade_hit_three_arg_call_attributes_kill
+* test_grenade_victim_id_for_bot_and_peer
+[1m18/18 passed.
+[0m[4m
+
+res://test/test_effects.gd
+[0m* test_no_gpu_particles_in_tree
+* test_particle_quads_render_from_both_sides
+* test_no_gpu_particles_in_source
+* test_particle_counts_under_cap
+* test_muzzle_flash_shows_and_hides
+* test_muzzle_flash_survives_vertical_direction
+* test_muzzle_flash_pool_round_robins
+* test_hit_spark_bursts_and_stops
+* test_hit_spark_survives_floor_normal
+* test_tracer_uses_internal_pool_without_shared_pool
+* test_tracer_forwards_to_shared_pool
+* test_tracer_ignores_point_blank_shot
+* test_death_burst_shows_burst_ring_and_smoke
+* test_kill_confirm_shows_gold_banner_and_hides
+* test_kill_confirm_restarts_on_second_kill
+* test_smoke_puff_shows_and_stops
+* test_rapid_fire_all_effects_clean_up
+[1m17/17 passed.
+[0m[4m
+
+res://test/test_feel_adaptive.gd
+[0m* test_step_down_below_45
+* test_no_change_in_the_good_band
+* test_step_up_needs_three_good_windows
+* test_a_bad_window_resets_the_good_counter
+* test_step_up_threshold_is_95_percent_of_target
+* test_shadow_distance_map
+* test_animation_rate_map
+* test_holds_target
+[1m8/8 passed.
+[0m[4m
+
+res://test/test_feel_assist.gd
+[0m* test_slowdown_is_one_outside_magnet_radius
+* test_slowdown_eases_to_the_floor_at_centre
+* test_slowdown_disabled_is_one
+* test_snap_zero_outside_window
+* test_snap_pulls_right_toward_target_on_the_right
+* test_snap_pulls_up_toward_target_above
+* test_snap_caps_at_the_window
+* test_snap_is_ads_only_by_default
+* test_apply_delta_slows_and_snaps
+* test_apply_delta_no_targets_is_identity
+* test_apply_delta_picks_nearest_target
+* test_angle_between
+[1m12/12 passed.
+[0m[4m
+
+res://test/test_feel_damage.gd
+[0m* test_spawn_shows_damage_value
+* test_zero_damage_dummy_hit_still_shows
+* test_kill_is_red_and_bigger
+* test_headshot_is_gold
+* test_numbers_fade_and_free_after_lifetime
+* test_numbers_rise_while_alive
+* test_pool_caps_at_eight_and_reuses_oldest
+* test_pulse_crosshair_scales_and_returns
+* test_pulse_null_target_never_crashes
+[1m9/9 passed.
+[0m[4m
+
+res://test/test_feel_gyro.gd
+[0m* test_off_mode_returns_zero
+* test_ads_only_gates_on_ads
+* test_all_mode_works_hipfire_and_ads
+* test_simulated_gyro_scales_with_sensitivity_and_scope
+* test_deadzone_ignores_sensor_noise
+* test_no_hardware_disables_after_zero_reads
+* test_real_gyro_reads_reset_the_zero_counter
+* test_reset_clears_the_disable
+[1m8/8 passed.
+[0m[4m
+
+res://test/test_feel_layout.gd
+[0m* test_defaults_match_touch_ui
+* test_set_button_override_wins
+* test_set_button_clamps
+* test_unknown_button_refused
+* test_reset_button_and_reset_all
+* test_to_dict_from_dict_round_trip
+* test_from_dict_drops_garbage
+* test_from_dict_empty_is_defaults
+[1m8/8 passed.
+[0m[4m
+
+res://test/test_feel_sensitivity.gd
+[0m* test_standard_scope_is_identity
+* test_ads_scope_uses_ads_value
+* test_ads_flag_wins_over_standard_key
+* test_high_zoom_is_slowest
+* test_firing_sensitivity_replaces_camera
+* test_unknown_scope_resolves_to_one
+* test_null_settings_resolves_to_one
+* test_gyro_scope_value
+[1m8/8 passed.
+[0m[4m
+
+res://test/test_feel_settings.gd
+[0m* test_defaults_preserve_old_behaviour
+* test_scope_defaults
+* test_round_trip_saves_and_loads_every_new_field
+* test_load_clamps_out_of_range_values
+* test_old_file_without_feel_keys_loads_defaults
+[1m5/5 passed.
+[0m[4m
+
+res://test/test_gun.gd
+[0m* test_recoil_kicks_gun_and_recovers
+* test_ads_blends_and_narrows_fov
+* test_reload_anim_dips_gun_and_drops_mag
+* test_weapon_switch_changes_shape
+* test_combat_weapon_changed_swaps_viewmodel_shape
+* test_flash_shows_and_hides
+* test_draw_anim_rises_into_frame
+* test_combat_reload_refills_ammo_after_duration
+[1m8/8 passed.
+[0m[4m
+
+res://test/test_gunsmith.gd
+[0m* test_stock_tuning_matches_weapon_defs
+* test_damage_bands_come_from_defs_falloff
+* test_tuning_tres_files_match_the_loader
+* test_stock_ads_spread_is_hip_times_point_three
+* test_long_barrel_changes_stats_by_documented_percent
+* test_extended_mag_adds_ten_rounds_and_slows_reload
+* test_attachment_stacking_is_multiplicative_not_additive
+* test_attachment_caps_stop_degenerate_stacks
+* test_with_attachments_does_not_mutate_the_base
+* test_attachment_data_is_valid
+* test_perks_have_clear_effects
+* test_quickdraw_and_toughness_effects
+* test_perks_compose_with_attachments
+* test_loadout_defaults_and_validation
+* test_loadout_perk_cap_replaces_oldest
+* test_loadout_dict_round_trip_and_bad_data
+* test_loadout_save_load_round_trip
+* test_loadout_missing_save_falls_back_to_defaults
+* test_loadout_corrupt_save_falls_back_to_defaults
+* test_loadout_bad_json_fields_fall_back_to_defaults
+ERROR: Parse JSON failed. Error at line 0: Expected key
+   at: parse_string (core/io/json.cpp:629)
+   GDScript backtrace (most recent call first):
+       [0] load (res://scripts/loadout_store.gd:37)
+       [1] test_loadout_bad_json_fields_fall_back_to_defaults (res://test/test_gunsmith.gd:245)
+       [2] _run_test (res://addons/gut/gut.gd:622)
+       [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "error != Error::OK" is true. Returning: Variant()
+      at line -1
+* test_loadout_ui_show_hide_and_close_signal
+[31m    [Failed]:  [0mhiding after showing emits closed
+      at line 268
+* test_loadout_ui_primary_pick_emits_signal
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  primary MP5 button exists
+      at line 279
+SCRIPT ERROR: Invalid access to property or key 'pressed' on a base object of type 'null instance'.
+          at: test_loadout_ui_primary_pick_emits_signal (res://test/test_gunsmith.gd:280)
+          GDScript backtrace (most recent call first):
+              [0] test_loadout_ui_primary_pick_emits_signal (res://test/test_gunsmith.gd:280)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key 'pressed' on a base object of type 'null instance'.
+      at line -1
+* test_loadout_ui_slot_cycles_attachments
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  barrel slot button exists
+      at line 288
+SCRIPT ERROR: Invalid access to property or key 'text' on a base object of type 'null instance'.
+          at: test_loadout_ui_slot_cycles_attachments (res://test/test_gunsmith.gd:289)
+          GDScript backtrace (most recent call first):
+              [0] test_loadout_ui_slot_cycles_attachments (res://test/test_gunsmith.gd:289)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key 'text' on a base object of type 'null instance'.
+      at line -1
+* test_loadout_ui_perk_toggle_and_stats_readout
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  stats readout exists
+      at line 303
+SCRIPT ERROR: Invalid access to property or key 'text' on a base object of type 'null instance'.
+          at: test_loadout_ui_perk_toggle_and_stats_readout (res://test/test_gunsmith.gd:304)
+          GDScript backtrace (most recent call first):
+              [0] test_loadout_ui_perk_toggle_and_stats_readout (res://test/test_gunsmith.gd:304)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key 'text' on a base object of type 'null instance'.
+      at line -1
+[1m19/24 passed.
+[0m[4m
+
+res://test/test_join_ip.gd
+[0m* test_ip_field_shows_while_searching
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+      at line 36
+* test_ip_field_shows_with_host_list
+[31m    [Failed]:  [0m[3] expected to equal [1]:  exactly one IP field
+      at line 49
+* test_ip_field_shows_when_empty
+[31m    [Failed]:  [0m[3] expected to equal [1]:  exactly one IP field
+      at line 63
+* test_join_with_address_emits_trimmed_ip
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+      at line 78
+[31m    [Failed]:  [0m[0] expected to equal [1]:  one join_ip_requested
+      at line 82
+[31m    [Failed]:  [0m[""] expected to equal ["192.168.1.5"]:  the address is trimmed
+      at line 83
+* test_join_with_empty_field_emits_nothing
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+      at line 91
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+      at line 94
+* test_typed_ip_survives_rebuild
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+      at line 102
+[31m    [Failed]:  [0m[3] expected to equal [1]:  exactly one IP field
+      at line 106
+* test_host_row_selection_still_works
+[1m1/7 passed.
+[0m[4m
+
+res://test/test_launch_renderer.gd
+[0m* test_rendering_method_is_a_valid_token
+* test_rendering_method_mobile_is_a_valid_token
+* test_rendering_method_is_gl_compatibility_for_low_end_phones
+[1m3/3 passed.
+[0m[4m
+
+res://test/test_logic.gd
+[0m* test_fire_lowers_ammo_by_exactly_one
+* test_fire_with_no_ammo_does_not_go_negative
+* test_reload_refills_mag
+* test_bot_hit_lowers_health_by_weapon_damage
+* test_bot_health_never_negative
+* test_dead_bot_stops_moving
+* test_player_health_never_negative
+* test_player_stays_in_arena_bounds
+* test_match_timer_never_below_zero
+WARNING: [TryHards] HITCH 400.0 ms in state 1
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _process (res://scripts/menu_controller.gd:601)
+         [1] test_match_timer_never_below_zero (res://test/test_logic.gd:159)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_movement_walk_speed
+* test_movement_sprint_speed
+* test_movement_tac_sprint_speed
+* test_menu_play_reaches_arena_in_one_tap
+* test_grenade_fuse_explodes_once
+* test_kill_increments_score
+* test_bot_without_target_never_shoots_player
+* test_bot_with_target_damages_player
+* test_settings_save_load_round_trip
+* test_progress_save_load_and_best
+* test_match_end_shows_results_and_records_best
+* test_damage_flash_and_kill_pop
+* test_combat_stats_and_results_row
+* test_match_initial_state_in_range
+* test_home_screen_has_four_buttons
+* test_can_fire_refuses_empty_mag
+* test_left_half_touch_routes_to_stick
+* test_swap_keeps_each_weapons_mag
+* test_glock_fires_only_on_press_edge
+* test_grenade_kill_counts
+* test_pause_resume_quit
+* test_nades_button_shows_count_and_dims_when_spent
+* test_weapon_label_names_the_weapon
+* test_ammo_label_shows_mag_count_only
+* test_mantle_clip_resolves_from_extra_library
+WARNING: [TryHards] CharacterAnimation: no fire clip on the rig — Fire OneShot skipped (viewmodel carries fire feedback)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] _build_tree (res://scripts/character_animation.gd:368)
+         [1] setup (res://scripts/character_animation.gd:214)
+         [2] test_mantle_clip_resolves_from_extra_library (res://test/test_logic.gd:609)
+         [3] _run_test (res://addons/gut/gut.gd:622)
+         [4] _test_the_scripts (res://addons/gut/gut.gd:835)
+* test_dummy_hit_shows_hitmarker_no_damage_no_score
+* test_bots_hold_until_player_advances
+* test_player_walks_past_ramp_foot_to_keep
+[1m37/37 passed.
+[0m[4m
+
+res://test/test_match_controller.gd
+[0m* test_starts_in_lobby
+* test_start_match_resets_scores_and_timer
+* test_kill_before_start_does_not_count
+* test_kill_increments_killer_score_and_victim_death
+* test_second_kill_on_dead_victim_is_ignored
+* test_death_triggers_respawn_after_delay
+* test_spawn_protection_after_respawn
+* test_record_damage_then_death_attributes_killer
+* test_death_with_no_attacker_is_world_kill
+* test_suicide_counts_death_not_kill
+* test_first_to_ten_kills_wins
+* test_timer_end_picks_most_kills
+* test_timer_end_tie_goes_to_fewest_deaths
+* test_timer_counts_down_and_emits_each_second
+* test_kill_feed_entry
+* test_kill_feed_keeps_only_last_five
+* test_solo_match_fills_four_bots
+* test_human_join_removes_one_bot
+* test_human_leave_refills_bots
+* test_five_humans_means_no_bots
+* test_standings_sorted_by_kills_then_deaths
+* test_play_again_restarts_match
+* test_quit_to_home_returns_to_lobby
+* test_spawn_point_is_spread_from_enemies
+* test_spawn_point_falls_back_without_map
+* test_snapshot_roundtrip
+[33m    1 Orphans[0m
+[33m        * [<Node#410857245842>(match_controller.gd)][0m
+[33m1 orphans[0m
+[1m26/26 passed.
+[0m[4m
+
+res://test/test_movement_gaps.gd
+[0m* test_prone_drop_shot_lowers_eye_height_and_profile
+* test_prone_moves_at_prone_speed
+* test_prone_entry_from_crouch_via_drop_shot
+* test_prone_entry_from_dive_landing
+* test_drop_shot_fires_while_shooting
+* test_mantle_onto_ledge_in_range
+* test_mantle_refuses_ledge_above_max
+* test_mantle_refuses_wall_above_jump
+* test_mantle_integration_jump_onto_ledge
+[31m    [Failed]:  [0m[0.0008118932019] expected to be > than [1.0]:  the player ends on top of the 1.3 m ledge, got y = 0.00
+      at line 221
+* test_mantle_integration_too_high_wall_blocks
+* test_slide_cancel_jump_keeps_momentum
+[31m    [Failed]:  [0m[0] expected to equal [1]:  jump mid-slide ends the slide into CROUCH (the cancel)
+      at line 245
+[31m    [Failed]:  [0mthe cancel is a bunny hop — the player is airborne
+      at line 246
+* test_slide_cancel_landing_keeps_sprint_speed_then_decays
+[31m    [Failed]:  [0m[0] expected to equal [1]:  but the pose is still CROUCH after landing — nothing stands the player up (gap, see pending tests)
+      at line 271
+[31m    [Failed]:  [0m[5.5] expected to be < than [3.0]:  30 frames later the player has decayed to the 5.50 m/s crouch-walk, not sprinting
+      at line 274
+* test_slide_cancel_into_ads
+* test_gap_stand_to_crouch_on_hold
+[33m    [Pending]:  [0mGAP (a): no STAND→CROUCH transition — holding CROUCH at low speed does nothing (player_movement.gd has no crouch_held path on the ground)
+[31m    [Failed]:  [0m[0] expected to equal [1]:  holding CROUCH at low speed crouches
+      at line 306
+[31m    [Failed]:  [0m[1.69999999999999995559] expected to equal [1.2] +/- [0.1]:  crouched eye height is 1.2 m
+      at line 307
+* test_gap_crouch_to_prone_on_hold
+[33m    [Pending]:  [0mGAP (a): no CROUCH→PRONE transition — the only prone entries are drop-shot and dive landing
+[31m    [Failed]:  [0m[1] expected to equal [3]:  holding CROUCH while crouched drops to prone
+      at line 316
+* test_gap_slide_cancel_to_sprint
+[33m    [Pending]:  [0mGAP (c): no slide→sprint cancel — the header promises 'sprint again cancels back to full sprint' but no code path ends a slide on sprint input; every exit lands in CROUCH
+[31m    [Failed]:  [0m[2] expected to equal [0]:  sprinting mid-slide cancels back to standing
+      at line 326
+[31m    [Failed]:  [0m[8.31343364715576171875] expected to equal [5.5] +/- [0.3]:  and the player is back at sprint speed
+      at line 327
+* test_gap_prone_stand_up_on_sprint
+[33m    [Pending]:  [0mGAP (a): no PRONE→STAND except jump — sprinting from prone should stand the player up
+[31m    [Failed]:  [0m[3] expected to equal [0]:  sprinting from prone stands the player up
+      at line 338
+[31m    [Failed]:  [0m[2.00000000000000000000] expected to equal [5.5] +/- [0.3]:  and the player is back at sprint speed
+      at line 339
+* test_gap_mantle_low_ledge
+[33m    [Pending]:  [0mGAP (b): mantle ray dead zone — the chest ray sits at feet + 1.2 m, so it passes over any ledge below 1.2 m; the documented 0.7–1.4 m window is really 1.2–1.4 m
+[31m    [Failed]:  [0m[-0.00037834263639524579] expected to equal [1.0] +/- [0.15]:  mantle works on a 1.0 m ledge (inside the documented 0.7–1.4 m window)
+      at line 348
+* test_gap_mantle_on_first_jump_press
+[33m    [Pending]:  [0mGAP (b): jump pre-empts the mantle trigger — the jump block fires first, so _try_mantle only runs in the 0.35 s post-landing window; holding jump at a ledge should mantle on the first press
+[31m    [Failed]:  [0m[0.16301617026329] expected to be > than [1.0]:  the first jump press at a ledge mantles onto it
+      at line 358
+[31m    [Failed]:  [0m[9.73429870605469] expected to be < than [0.5]:  a mantle teleports, it does not fire a jump impulse (velocity.y 9.73)
+      at line 359
+* test_gap_prone_ads_recoil_mult
+[33m    [Pending]:  [0mGAP (a/d): no prone_ads_recoil_mult — prone should be the steadiest ADS pose, but nothing exposes a prone recoil multiplier for combat/viewmodel to read (needs a player_combat.gd touch to apply — leave to the lead)
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  the prone ADS recoil multiplier exists on the movement
+      at line 367
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+          at: test_gap_prone_ads_recoil_mult (res://test/test_movement_gaps.gd:368)
+          GDScript backtrace (most recent call first):
+              [0] test_gap_prone_ads_recoil_mult (res://test/test_movement_gaps.gd:368)
+              [1] _run_test (res://addons/gut/gut.gd:622)
+              [2] _test_the_scripts (res://addons/gut/gut.gd:835)
+              [3] _run_test (res://addons/gut/gut.gd:650)
+              [4] test_gap_mantle_on_first_jump_press (res://test/test_movement_gaps.gd:359)
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent 'float' constructor.
+      at line -1
+[1m10/20 passed.
+[0m[4m
+
+res://test/test_net.gd
+[0m* test_discovery_request_round_trips
+* test_discovery_reply_round_trips
+* test_discovery_rejects_bad_magic
+* test_discovery_rejects_wrong_version
+* test_discovery_rejects_truncated_reply
+* test_discovery_rejects_unknown_type
+* test_discovery_rejects_empty_packet
+* test_host_match_starts_server
+[Net] Discovery responder listening on UDP 7778
+[Net] Hosting on port 7777 as 'HostPlayer' (peer 1)
+[Net] Match stopped
+* test_host_match_twice_fails_cleanly
+[Net] Discovery responder listening on UDP 7778
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+WARNING: [Net] host_match: already in a match (state 1)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] host_match (res://scripts/net_manager.gd:125)
+         [1] test_host_match_twice_fails_cleanly (res://test/test_net.gd:83)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [4] _run_test (res://addons/gut/gut.gd:650)
+         [5] test_gap_mantle_on_first_jump_press (res://test/test_movement_gaps.gd:359)
+[Net] Match stopped
+* test_stop_match_returns_to_offline
+[Net] Discovery responder listening on UDP 7778
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[Net] Match stopped
+* test_stop_match_when_offline_is_safe
+* test_join_match_creates_client
+[Net] Joining 127.0.0.1:7777 as 'Joiner'
+WARNING: Sending failed!
+     at: enet_socket_send (thirdparty/enet/enet_godot.cpp:617)
+     GDScript backtrace (most recent call first):
+         [0] stop_match (res://scripts/net_manager.gd:171)
+         [1] after_each (res://test/test_net.gd:20)
+         [2] _run_test (res://addons/gut/gut.gd:636)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [4] _run_test (res://addons/gut/gut.gd:650)
+         [5] test_gap_mantle_on_first_jump_press (res://test/test_movement_gaps.gd:359)
+[Net] Match stopped
+* test_join_match_twice_fails_cleanly
+[Net] Joining 127.0.0.1:7777 as 'Joiner'
+WARNING: [Net] join_match: already in a match (state 2)
+     at: push_warning (core/variant/variant_utility.cpp:1033)
+     GDScript backtrace (most recent call first):
+         [0] join_match (res://scripts/net_manager.gd:148)
+         [1] test_join_match_twice_fails_cleanly (res://test/test_net.gd:107)
+         [2] _run_test (res://addons/gut/gut.gd:622)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [4] _run_test (res://addons/gut/gut.gd:650)
+         [5] test_gap_mantle_on_first_jump_press (res://test/test_movement_gaps.gd:359)
+WARNING: Sending failed!
+     at: enet_socket_send (thirdparty/enet/enet_godot.cpp:617)
+     GDScript backtrace (most recent call first):
+         [0] stop_match (res://scripts/net_manager.gd:171)
+         [1] after_each (res://test/test_net.gd:20)
+         [2] _run_test (res://addons/gut/gut.gd:636)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [4] _run_test (res://addons/gut/gut.gd:650)
+         [5] test_gap_mantle_on_first_jump_press (res://test/test_movement_gaps.gd:359)
+[Net] Match stopped
+* test_discover_hosts_returns_empty_with_no_hosts
+[Net] Discovery scan started (broadcast port 7778)
+* test_remote_player_registry_add_remove
+[Net] Discovery responder listening on UDP 7778
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[Net] Peer 7 left, match continues (1 players left)
+[Net] Match stopped
+* test_disconnect_unknown_peer_is_noop
+[Net] Discovery responder listening on UDP 7778
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[Net] Match stopped
+* test_disconnect_while_offline_is_noop
+* test_server_damage_applies_and_kills
+[Net] Discovery responder listening on UDP 7778
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[Net] Match stopped
+* test_server_damage_to_unknown_peer_is_noop
+[Net] Discovery responder listening on UDP 7778
+[Net] Hosting on port 7777 as 'Host' (peer 1)
+[Net] Match stopped
+* test_player_sync_standalone_damage
+* test_player_sync_set_state_direct
+* test_player_sync_rpc_state_sets_target
+* test_player_sync_rpc_state_ignores_own_echo
+* test_player_sync_remote_health_hides_puppet
+* test_local_sync_is_not_hittable
+* test_remote_sync_is_hittable
+* test_client_damage_request_does_not_apply_locally
+[Net] Joining 127.0.0.1:7777 as 'Joiner'
+WARNING: Sending failed!
+     at: enet_socket_send (thirdparty/enet/enet_godot.cpp:617)
+     GDScript backtrace (most recent call first):
+         [0] stop_match (res://scripts/net_manager.gd:171)
+         [1] after_each (res://test/test_net.gd:20)
+         [2] _run_test (res://addons/gut/gut.gd:636)
+         [3] _test_the_scripts (res://addons/gut/gut.gd:835)
+         [4] _run_test (res://addons/gut/gut.gd:650)
+         [5] test_remote_player_registry_add_remove (res://test/test_net.gd:128)
+[Net] Match stopped
+[1m27/27 passed.
+[0m[4m
+
+res://test/test_net_adapter.gd
+[0m* test_start_host_emits_host_started_and_players_no_match_started
+* test_start_host_when_net_is_null_is_safe
+* test_join_host_calls_join_match_with_address_and_port
+* test_join_host_defaults_to_port_7777
+* test_join_ip_calls_join_match_with_given_address
+* test_join_with_null_net_is_safe
+* test_start_and_stop_discovery_forward_to_net
+* test_host_discovered_emits_translated_hosts
+* test_host_discovered_keeps_every_discovered_host
+* test_net_match_started_as_client_emits_joined_match
+* test_net_match_started_as_server_is_ignored
+* test_peer_joined_rebuilds_players_host_first
+* test_peer_left_rebuilds_players_without_the_leaver
+* test_connection_failed_emits_join_failed
+* test_start_match_emits_match_started
+* test_leave_match_stops_the_net_match
+[1m16/16 passed.
+[0m[4m
+
+res://test/test_round3.gd
+[0m* test_play_pause_quit_play_cycles_cleanly
+[1m1/1 passed.
+[0m[4m
+
+res://test/test_ui.gd
+[0m* test_host_opens_lobby_and_start_runs_solo_match
+* test_lobby_leave_returns_to_home
+* test_lobby_hides_start_for_guests
+* test_join_shows_searching_then_hosts
+* test_join_empty_list_shows_no_matches_found
+* test_join_back_returns_to_home
+* test_settings_volume_round_trip
+* test_settings_panel_has_volume_slider
+* test_kill_feed_adds_and_fades_entries
+* test_kill_feed_caps_at_five_entries
+* test_hud_score_shows_kills_and_deaths
+* test_hud_kill_goes_on_feed_but_dummy_hit_does_not
+* test_match_end_shows_winner_and_table
+* test_match_end_play_again_and_home_signals
+* test_match_end_no_kills_names_nobody
+[1m15/15 passed.
+[0m
+
+
+
+[33m==============================================[0m
+[33m= 1 Orphans[0m
+[33m==============================================[0m
+test_match_controller.gd
+    - test_snapshot_roundtrip
+[33m        * [<Node#410857245842>(match_controller.gd)][0m
+
+
+[33m==============================================
+[0m[33m= Run Summary
+[0m[33m==============================================
+[0m[4m
+res://test/test_gunsmith.gd
+[0m- test_loadout_bad_json_fields_fall_back_to_defaults
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-0>Condition "error != Error::OK" is true. Returning: Variant()
+          at line -1
+- test_loadout_ui_show_hide_and_close_signal
+[31m    [Failed]:  [0mhiding after showing emits closed
+          at line 268
+- test_loadout_ui_primary_pick_emits_signal
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  primary MP5 button exists
+          at line 279
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key 'pressed' on a base object of type 'null instance'.
+          at line -1
+- test_loadout_ui_slot_cycles_attachments
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  barrel slot button exists
+          at line 288
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key 'text' on a base object of type 'null instance'.
+          at line -1
+- test_loadout_ui_perk_toggle_and_stats_readout
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  stats readout exists
+          at line 303
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid access to property or key 'text' on a base object of type 'null instance'.
+          at line -1
+[4m
+res://test/test_join_ip.gd
+[0m- test_ip_field_shows_while_searching
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+          at line 36
+- test_ip_field_shows_with_host_list
+[31m    [Failed]:  [0m[3] expected to equal [1]:  exactly one IP field
+          at line 49
+- test_ip_field_shows_when_empty
+[31m    [Failed]:  [0m[3] expected to equal [1]:  exactly one IP field
+          at line 63
+- test_join_with_address_emits_trimmed_ip
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+          at line 78
+[31m    [Failed]:  [0m[0] expected to equal [1]:  one join_ip_requested
+          at line 82
+[31m    [Failed]:  [0m[""] expected to equal ["192.168.1.5"]:  the address is trimmed
+          at line 83
+- test_join_with_empty_field_emits_nothing
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+          at line 91
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+          at line 94
+- test_typed_ip_survives_rebuild
+[31m    [Failed]:  [0m[2] expected to equal [1]:  exactly one IP field
+          at line 102
+[31m    [Failed]:  [0m[3] expected to equal [1]:  exactly one IP field
+          at line 106
+[4m
+res://test/test_movement_gaps.gd
+[0m- test_mantle_integration_jump_onto_ledge
+[31m    [Failed]:  [0m[0.0008118932019] expected to be > than [1.0]:  the player ends on top of the 1.3 m ledge, got y = 0.00
+          at line 221
+- test_slide_cancel_jump_keeps_momentum
+[31m    [Failed]:  [0m[0] expected to equal [1]:  jump mid-slide ends the slide into CROUCH (the cancel)
+          at line 245
+[31m    [Failed]:  [0mthe cancel is a bunny hop — the player is airborne
+          at line 246
+- test_slide_cancel_landing_keeps_sprint_speed_then_decays
+[31m    [Failed]:  [0m[0] expected to equal [1]:  but the pose is still CROUCH after landing — nothing stands the player up (gap, see pending tests)
+          at line 271
+[31m    [Failed]:  [0m[5.5] expected to be < than [3.0]:  30 frames later the player has decayed to the 5.50 m/s crouch-walk, not sprinting
+          at line 274
+- test_gap_stand_to_crouch_on_hold
+[31m    [Failed]:  [0m[0] expected to equal [1]:  holding CROUCH at low speed crouches
+          at line 306
+[31m    [Failed]:  [0m[1.69999999999999995559] expected to equal [1.2] +/- [0.1]:  crouched eye height is 1.2 m
+          at line 307
+[33m    [Pending]:  [0mGAP (a): no STAND→CROUCH transition — holding CROUCH at low speed does nothing (player_movement.gd has no crouch_held path on the ground)
+- test_gap_crouch_to_prone_on_hold
+[31m    [Failed]:  [0m[1] expected to equal [3]:  holding CROUCH while crouched drops to prone
+          at line 316
+[33m    [Pending]:  [0mGAP (a): no CROUCH→PRONE transition — the only prone entries are drop-shot and dive landing
+- test_gap_slide_cancel_to_sprint
+[31m    [Failed]:  [0m[2] expected to equal [0]:  sprinting mid-slide cancels back to standing
+          at line 326
+[31m    [Failed]:  [0m[8.31343364715576171875] expected to equal [5.5] +/- [0.3]:  and the player is back at sprint speed
+          at line 327
+[33m    [Pending]:  [0mGAP (c): no slide→sprint cancel — the header promises 'sprint again cancels back to full sprint' but no code path ends a slide on sprint input; every exit lands in CROUCH
+- test_gap_prone_stand_up_on_sprint
+[31m    [Failed]:  [0m[3] expected to equal [0]:  sprinting from prone stands the player up
+          at line 338
+[31m    [Failed]:  [0m[2.00000000000000000000] expected to equal [5.5] +/- [0.3]:  and the player is back at sprint speed
+          at line 339
+[33m    [Pending]:  [0mGAP (a): no PRONE→STAND except jump — sprinting from prone should stand the player up
+- test_gap_mantle_low_ledge
+[31m    [Failed]:  [0m[-0.00037834263639524579] expected to equal [1.0] +/- [0.15]:  mantle works on a 1.0 m ledge (inside the documented 0.7–1.4 m window)
+          at line 348
+[33m    [Pending]:  [0mGAP (b): mantle ray dead zone — the chest ray sits at feet + 1.2 m, so it passes over any ledge below 1.2 m; the documented 0.7–1.4 m window is really 1.2–1.4 m
+- test_gap_mantle_on_first_jump_press
+[31m    [Failed]:  [0m[0.16301617026329] expected to be > than [1.0]:  the first jump press at a ledge mantles onto it
+          at line 358
+[31m    [Failed]:  [0m[9.73429870605469] expected to be < than [0.5]:  a mantle teleports, it does not fire a jump impulse (velocity.y 9.73)
+          at line 359
+[33m    [Pending]:  [0mGAP (b): jump pre-empts the mantle trigger — the jump block fires first, so _try_mantle only runs in the 0.35 s post-landing window; holding jump at a ledge should mantle on the first press
+- test_gap_prone_ads_recoil_mult
+[31m    [Failed]:  [0mExpected [<null>] to be anything but NULL:  the prone ADS recoil multiplier exists on the movement
+          at line 367
+[31m    [Failed]:  [0mUnexpected Errors:
+    [1] <engine-2>Invalid call. Nonexistent 'float' constructor.
+          at line -1
+[33m    [Pending]:  [0mGAP (a/d): no prone_ads_recoil_mult — prone should be the steadiest ADS pose, but nothing exposes a prone recoil multiplier for combat/viewmodel to read (needs a player_combat.gd touch to apply — leave to the lead)
+
+Totals
+------
+Errors                1
+
+Scripts              25
+Tests               324
+Passing Tests       303
+Failing Tests        21
+Risky/Pending         7
+Asserts           2465/2500
+Orphans               1
+Time              30.93s
+
+
+[31m---- 21 failing tests ----
+[0mGUT 9.7.1:  https://github.com/bitwes/Gut/releases/tag/v9.7.1 is now available!
+
+Results saved to test/junit-combat.xml
+WARNING: 3 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 1 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)

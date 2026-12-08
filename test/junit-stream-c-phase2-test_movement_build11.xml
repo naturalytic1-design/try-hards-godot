@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="22" >
+  <testsuite name="test/test_movement_build11.gd" tests="22" failures="0" skipped="0" time="0.936587" >
+      <testcase name="test_tac_stamina_drains_over_3_seconds" assertions="6" status="pass" classname="test/test_movement_build11.gd" time="0.132646" >
+      </testcase>
+      <testcase name="test_tac_stamina_forced_drop_to_sprint_at_zero" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.031019" >
+      </testcase>
+      <testcase name="test_tac_stamina_regens_when_not_tac_sprinting" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.063167" >
+      </testcase>
+      <testcase name="test_tac_stamina_does_not_drain_without_tac" assertions="4" status="pass" classname="test/test_movement_build11.gd" time="0.020193" >
+      </testcase>
+      <testcase name="test_tac_stamina_lockout_until_half_refill" assertions="5" status="pass" classname="test/test_movement_build11.gd" time="0.084839" >
+      </testcase>
+      <testcase name="test_knife_out_tac_is_unlimited" assertions="2" status="pass" classname="test/test_movement_build11.gd" time="0.019601" >
+      </testcase>
+      <testcase name="test_sprint_tilt_bounds_and_return_to_zero" assertions="5" status="pass" classname="test/test_movement_build11.gd" time="0.005662" >
+      </testcase>
+      <testcase name="test_tac_sprint_tilt_is_3_5_degrees" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.002997" >
+      </testcase>
+      <testcase name="test_tilt_zeroed_under_ads" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.073953" >
+      </testcase>
+      <testcase name="test_slide_roll_unchanged_at_8_degrees" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.011611" >
+      </testcase>
+      <testcase name="test_speed_caps_walk_sprint_tac" assertions="4" status="pass" classname="test/test_movement_build11.gd" time="0.099258" >
+      </testcase>
+      <testcase name="test_speed_caps_crouch_and_prone" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.011341" >
+      </testcase>
+      <testcase name="test_air_speed_clamped_at_bhop_max" assertions="4" status="pass" classname="test/test_movement_build11.gd" time="0.073409" >
+      </testcase>
+      <testcase name="test_speed_cap_holds_through_reversal" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.012498" >
+      </testcase>
+      <testcase name="test_release_stick_stops_the_player" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.016664" >
+      </testcase>
+      <testcase name="test_accel_reaches_walk_speed_fast" assertions="1" status="pass" classname="test/test_movement_build11.gd" time="0.002532" >
+      </testcase>
+      <testcase name="test_tac_sprint_works_strafing_left" assertions="5" status="pass" classname="test/test_movement_build11.gd" time="0.067118" >
+      </testcase>
+      <testcase name="test_tac_sprint_works_backwards" assertions="4" status="pass" classname="test/test_movement_build11.gd" time="0.010449" >
+      </testcase>
+      <testcase name="test_tac_sprint_works_strafing_right" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.006684" >
+      </testcase>
+      <testcase name="test_sprint_works_strafing_and_backwards" assertions="4" status="pass" classname="test/test_movement_build11.gd" time="0.011642" >
+      </testcase>
+      <testcase name="test_stamina_bar_tracks_movement_stamina" assertions="6" status="pass" classname="test/test_movement_build11.gd" time="0.103746" >
+      </testcase>
+      <testcase name="test_touch_ui_feeds_ads_state_to_movement" assertions="3" status="pass" classname="test/test_movement_build11.gd" time="0.075558" >
+      </testcase>
+  </testsuite>
+</testsuites>

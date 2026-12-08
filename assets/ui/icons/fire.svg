@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- FIRE: crosshair — ring, four outer ticks, centre dot. Custom-drawn for Try Hards. -->
+  <circle cx="64" cy="64" r="34" fill="none" stroke="#ffffff" stroke-width="8"/>
+  <g fill="#ffffff">
+    <circle cx="64" cy="64" r="7"/>
+    <rect x="60" y="10" width="8" height="22" rx="2"/>
+    <rect x="60" y="96" width="8" height="22" rx="2"/>
+    <rect x="10" y="60" width="22" height="8" rx="2"/>
+    <rect x="96" y="60" width="22" height="8" rx="2"/>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://d2jumpship01"]
+
+[ext_resource type="Script" path="res://tools/d2_jump_shipped_probe.gd" id="1"]
+
+[node name="D2JumpShippedProbe" type="Node3D"]
+script = ExtResource("1")

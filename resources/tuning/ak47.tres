@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="WeaponTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/weapon_tuning.gd" id="1_tuning"]
+
+[resource]
+script = ExtResource("1_tuning")
+weapon_name = "AK"
+weapon_id = 0
+damage_close = 34.0
+damage_mid = 32.3254
+damage_far = 31.0453
+range_close_m = 15.0
+range_far_m = 35.0
+head_mult = 4.0
+limb_mult = 1.0
+fire_rate = 0.1
+automatic = true
+mag_size = 30
+reload_secs = 2.3
+draw_secs = 0.5
+ads_time_secs = 0.28
+sprint_to_fire_secs = 0.18
+hip_spread_deg = 0.25
+ads_spread_deg = 0.075
+recoil_vertical = 0.05
+recoil_horizontal = 0.02
+bullet_velocity_mps = 650.0

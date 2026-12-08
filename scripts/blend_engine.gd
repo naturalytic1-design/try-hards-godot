@@ -1,0 +1,189 @@
+## BlendEngine — the animation blending engine (BUILD 10, Patrick 2026-12-06:
+## "just build the blending engine instead").
+##
+## What it owns (single source of truth; character_animation.gd is the thin
+## wiring layer that applies these decisions to the AnimationTree):
+##   1. The TRANSITION TABLE — every fade / lerp / damp / xfade time in the
+##      tree. No magic numbers in the driver; every time below is the one
+##      the tree is built with and the tests assert.
+##   2. The LOCOMOTION BLEND SPACE layout — a 2D BlendSpace2D (forward speed
+##      + strafe speed), points at the MEASURED clip natives
+##      (docs/clip-speeds.md). The old 1D space could not represent strafe
+##      direction at all; the strafe clips existed unused in the library.
+##   3. DAMPED BLEND PARAMETERS — the blend vector eases toward its target
+##      (move_toward at LOCOMOTION_DAMP_RATE) instead of jumping, so a
+##      speed step never pops the pose in one frame. Evidence (baseline
+##      probe, test_blend_engine.gd): undamped, sprint->idle rotated a leg
+##      63.6 deg in one frame (pop ratio 127); idle->walk moved the spine
+##      0.183 m in one frame (ratio 8.68).
+##   4. The EXIT POLICY — OneShot exits use FADE_OUT, never ABORT. Measured
+##      (diag4, Godot 4.7.2): ABORT cuts the clip in ONE frame (slide hips
+##      0.169 -> 1.022 m in a single frame); FADE_OUT blends back over the
+##      node's fadeout_time (hips 0.16 -> 1.03 m over ~19 frames). The old
+##      code's comment claimed ABORT "blends back over its fadeout_time" —
+##      false in this Godot version. Every transient exit (slide-cancel,
+##      jump landing, dive->prone, mantle end) goes through exit_request().
+##   5. The ADDITIVE LAYER's constants — the AdditiveDriver (a
+##      SkeletonModifier3D, same pattern as TwistDriver) applies recoil kick
+##      and sway on top of the animated pose; the times/gains live here.
+##
+## Out-of-hull positions are FINE (diag5): a blend position beyond the
+## outermost point (tac sprint (0, 7.0) vs top point 3.01; strafe bot
+## (4, 0) vs strafe point 1.06) holds the nearest clip — no NaN, no
+## inverted weights. The blend vector is deliberately NOT clamped to the
+## hull, so current_blend() keeps returning the true speed magnitude.
+## Backward: no standing backward locomotion clip exists (only Crouch
+## Backward 0.57), so the (0, -0.92) point reuses the forward Walk
+## clip — the same compromise as the old 1D space (forward-run-while-
+## moving-backward). A backward clip is a mocap follow-up, not this build.
+## Strafe L/R: NO UAL strafe clips exist — the points name the Stage 2
+## retarget targets ("extra/strafe_left/right"); until the retarget
+## lands the tree warns and skips them, and strafing blends the nearest
+## forward clip (the old 1D behaviour).
+## STRAFE (BUILD 11, Stream B — retarget LANDED 2026-12-06):
+## "extra/strafe_left/right" are retargeted from the Mixamo full16
+## strafe clips (tools/retarget_strafe_ual.gd, direct-track sampling —
+## the AnimationPlayer.seek() tight-loop approach does not advance the
+## pose, and the UAL "root" bone carries a -90 deg X rest rotation that
+## the retarget must remove from the pelvis local pose/rotation).
+## Measured natives on the UAL rig (foot-travel, 2026-12-06):
+## 1.39 m/s both sides (source measured 1.19-1.20; the UAL leg geometry
+## makes the step longer). The strafe points give the BlendSpace2D its
+## non-collinear spread — the temporary Walk triangulation anchors that
+## stood in for them (BUILD 11 Stage 1) are REMOVED with the retarget.
+## Backward still has no clip: forward Walk at (0, -0.92) is the
+## documented compromise — do NOT fake it with a reversed forward clip.
+class_name BlendEngine
+extends RefCounted
+
+const LOCOMOTION_POINTS_2D := [
+	["extra/Idle", Vector2(0.0, 0.0)],
+	["extra/Walk", Vector2(0.0, 0.92)],
+	["extra/Jog_Fwd", Vector2(0.0, 2.49)],
+	["extra/Sprint", Vector2(0.0, 3.01)],
+	["extra/strafe_left", Vector2(-1.39, 0.0)],
+	["extra/strafe_right", Vector2(1.39, 0.0)],
+	["extra/Walk", Vector2(0.0, -0.92)], # backward: no backward clip exists, forward walk is the documented compromise
+]
+
+## --- Transition table (seconds unless noted) ---
+## Responsive band (Blood Strike reference): 0.1-0.2 s feels responsive;
+## above 0.3 s the character feels drunk. All values below sit in band
+## (the transient fadeout is 0.25 s — the top of the band — because a
+## full-body slide/jump exit needs the extra frames to read as a landing,
+## not a cut; diag4 measured the 0.25 s fadeout completing in ~19 frames).
+const FADE_IN_ACTION := 0.08 # fire / swap / knife / grenade entries
+const FADE_IN_RELOAD := 0.10 # reload entries (slightly slower read than fire)
+const FADE_OUT_ACTION := 0.15 # upper-body action exits (natural end)
+const FADE_IN_TRANSIENT := 0.08 # jump / slide / dive entries
+const FADE_OUT_TRANSIENT := 0.25 # jump / slide / dive exits (slide-cancel, landing, dive->prone)
+const FADE_IN_MANTLE := 0.10 # mantle entry
+const FADE_OUT_MANTLE := 0.20 # mantle exit (climb end)
+const FADE_IN_HEAVY := 0.17 # knockback-class full-body displacement
+	# OneShots ONLY (Hit_Knockback). BUILD 11 Stream J: the 0.08 s
+	# action band is too short for a clip that whips the body from
+	# vertical to horizontal in 4 frames (reel peak 13.21, x100 vs
+	# local idle) — the fade only softens the first 1-2 frames. 0.17 s
+	# sits inside the 0.15-0.20 s band the diagnosis recommends. Do NOT
+	# apply it to the 0.08 s action band: fire/reload/aim are measured
+	# clean at 0.08 s and would only get duller. The game has no
+	# knockback OneShot yet (no hit reactions in CharacterAnimation) —
+	# the reel wires it; the game picks it up when one lands.
+const FADE_IN_PRONE_ENTRY := 0.35 # prone entry OneShot (reversed
+	# LayToIdle). BUILD 11 Stream J: the 0.08 s transient fade starts
+	# the lie-down from whatever mid-stride pose the sprint cycle was
+	# in and has 3 frames to morph it (reel peak 14.45, x72 vs idle).
+	# 0.35 s (7 frames at 20 fps) is the 0.35-0.50 s band the diagnosis
+	# recommends; the damped blend bleeds 6.0 -> ~1.8 m/s over the same
+	# window, so the morph starts from near-idle, not mid-sprint.
+	# Prone EXIT keeps FADE_IN_TRANSIENT: its clip starts lying and
+	# the hold it fades in from is lying too, so 0.08 s is clean there.
+const PRONE_BLEND_RATE := 0.65 # per second: the ProneBlend hold ramps
+	# 0 -> 1 over ~1.54 s, matching the 1.53 s prone entry/exit clips.
+	# BUILD 11 Stream J: the old CROUCH_LERP_RATE (10/s) slammed the
+	# hold from a mid-sprint pose to lying-flat in 0.1 s UNDER the
+	# entry OneShot, so the first 2 frames of every prone entry were
+	# a fast morph the fade-in could not mask. At 0.65/s the hold
+	# arrives exactly when the entry clip ends (and leaves exactly
+	# when the exit clip ends), so the clip — not the blend — does the
+	# visible work. Crouch keeps CROUCH_LERP_RATE (10/s): crouch is a
+	# 0.1 s lower, not a 1.5 s lie-down.
+const XFADE_DEATH := 0.25 # Alive -> Dead crossfade (was already 0.25, kept)
+# Lying <-> standing is NEVER crossfaded (BUILD 11 Stream J): a linear
+# xfade between poses ~1 m apart in pelvis height has no clean
+# intermediate — the midpoint is a collapsed body (reel: bbox height
+# 363 -> 40 px, mask area dipping to 434 mid-morph; longer fades only
+# show the melt for longer). The transitions below are clip-played:
+# Respawn plays LayToIdle (lying -> standing), so each crossfade joins
+# two poses that already match.
+const XFADE_LYING := 0.10 # Dead -> Respawn: lying-flat hold -> the
+	# get-up clip's lying-flat first frame. Both flat; the 0.10 s only
+	# covers the small limb-pose difference between the two lying poses.
+const XFADE_GETUP := 0.10 # Respawn -> Alive: get-up clip's standing
+	# end pose -> idle. Both standing; the 0.10 s covers the small
+	# pelvis-height difference (LayToIdle ends ~0.66 m, idle ~0.88 m).
+# XFADE_RESPAWN (0.25) is DELETED: the old Dead -> Alive crossfade was
+# the melt itself (lying-flat <-> standing). Respawn goes through the
+# Respawn state now; there is no direct Dead -> Alive transition.
+
+## Lerp rates (per second) for the Blend2 branches that were already
+## damped and measured clean in the baseline: ADS 8/s, crouch 10/s.
+const ADS_LERP_RATE := 8.0
+const CROUCH_LERP_RATE := 10.0
+
+## Damping rate for the locomotion blend vector (m/s per second).
+## At 60 fps a frame moves the blend at most 12/60 = 0.2 m/s — a small
+## pose delta, never a pop — while a 2 m/s step (walk<->sprint) arrives
+## in ~0.17 s and a full 0->7 m/s step in ~0.58 s. The local player's
+## speed is accel-limited anyway, so in normal play the damped blend
+## tracks within a frame or two; the rate exists for the abrupt steps
+## (respawn, teleport, net state changes).
+const LOCOMOTION_DAMP_RATE := 12.0
+
+## Natives for step matching: the first moving point (Walk 0.92) is
+## the floor (below it the rate would divide by ~0), the fastest point
+## (Sprint 3.01) is the ceiling (above it tac sprint plays at
+## 7.0 / 3.01 = 2.32x). Measured on UAL 2026-12-06 by the foot-travel
+## method (tools/measure_ual_clip_speeds.py, out/b11-stream-b/ual-clip-speeds.json):
+## Walk 0.917, Jog_Fwd 2.488, Sprint 3.013, Crouch_Fwd 0.579.
+const FIRST_MOVING_NATIVE := 0.92
+const MAX_NATIVE := 3.01
+
+## --- Additive layer (AdditiveDriver) ---
+const RECOIL_PITCH_MAX := 0.12 # rad (~7 deg) spine pitch-back at full kick
+const RECOIL_DECAY_SECS := 0.15 # kick decays to zero in ~0.15 s
+const SWAY_MAX := 0.10 # rad max spine yaw from sway
+const SWAY_DAMP_RATE := 8.0 # per second, sway eases toward its target
+const SWAY_TURN_GAIN := 0.05 # spine yaw per rad/s of turn rate (camera-driven sway)
+
+## Ease a blend vector toward its target at the damping rate.
+static func damp_vector(current: Vector2, target: Vector2, delta: float) -> Vector2:
+	return current.move_toward(target, LOCOMOTION_DAMP_RATE * delta)
+
+## Effective native speed of the clip the 2D space is playing at blend
+## position `v`: the magnitude of the blend vector, floored at the first
+## moving native and capped at the fastest point. On the forward axis
+## this reproduces the old 1D _blended_native exactly (native = speed
+## within [0.92, 3.01]); for strafe/diagonal it is the magnitude of the
+## mixed clip, so step matching (rate = speed / native) stays ~1.0.
+static func blended_native_2d(v: Vector2) -> float:
+	return clampf(v.length(), FIRST_MOVING_NATIVE, MAX_NATIVE)
+
+## The OneShot exit request the engine issues for every transient exit.
+## ABORT is never used: it cuts in one frame (diag4). FADE_OUT blends
+## back over the node's fadeout_time.
+static func exit_request() -> int:
+	return AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT
+
+## Make a clip loop. The imported locomotion clips all ship with
+## loop_mode == LOOP_NONE (diag11: every clip, 0) — so a BlendSpace
+## playing them holds the FINAL POSE after one playthrough (~0.5 s of
+## running) and the legs freeze mid-gait at 125.94 deg while the body
+## keeps moving on script velocity: a sliding mannequin. The tree calls
+## this for every clip in a CONTINUOUS blend space (locomotion, crouch,
+## ADS) at build time. OneShot clips (jump/slide/dive/mantle/fire/
+## reload) and Dead are deliberately NOT looped: a OneShot plays once
+## and fades out, and Dead must HOLD the fallen pose, not fall again.
+static func make_looping(anim: Animation) -> void:
+	if anim != null:
+		anim.loop_mode = Animation.LOOP_LINEAR

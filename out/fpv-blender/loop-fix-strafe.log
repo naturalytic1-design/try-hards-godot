@@ -1,0 +1,5 @@
+LOOP strafe_left            frames 0.8000000715255737..25.60000228881836 max_rot   2.23 deg max_pos 0.0215 m pop_bones 72 worst [('mixamorig:LeftToeBase', 2.227), ('mixamorig:LeftToe_End', 2.227), ('mixamorig:LeftFoot', 2.224)]
+  FIXED 35 curves (first-frame values keyed onto last frame)
+LOOP strafe_right           frames 0.8000000715255737..25.60000228881836 max_rot   2.23 deg max_pos 0.0225 m pop_bones 72 worst [('mixamorig:RightToeBase', 2.227), ('mixamorig:RightToe_End', 2.227), ('mixamorig:RightFoot', 2.224)]
+  FIXED 35 curves (first-frame values keyed onto last frame)
+SAVED out/fpv-blender/full16-strafe-fixed.blend

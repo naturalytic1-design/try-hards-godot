@@ -1,0 +1,20 @@
+FAIL match-invariants: seeded defect, check caught it (see GUT output below)
+Seeded defect: can_fire no longer refuses an empty mag, so firing a bare empty mag drives ammo to -1
+[31m    [Failed]:  [0m[-1] expected to equal [0]:  firing a bare empty mag never goes negative
+      at line 80
+* test_reload_refills_mag
+--
+[31m    [Failed]:  [0man empty mag cannot fire
+      at line 382
+* test_left_half_touch_routes_to_stick
+--
+[31m    [Failed]:  [0m[-1] expected to equal [0]:  firing a bare empty mag never goes negative
+          at line 80
+- test_can_fire_refuses_empty_mag
+[31m    [Failed]:  [0man empty mag cannot fire
+          at line 382
+
+Tests                50
+Passing Tests        48
+Failing Tests         2
+[31m---- 2 failing tests ----

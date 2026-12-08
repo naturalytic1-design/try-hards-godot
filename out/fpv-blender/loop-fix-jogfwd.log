@@ -1,0 +1,3 @@
+LOOP Jog_Fwd_Loop           frames 0.0..22.399999618530273 max_rot   3.47 deg max_pos 0.0304 m pop_bones 64 worst [('calf_r', 3.474), ('thigh_l', 1.506), ('calf_l', 1.113)]
+  FIXED 7 curves (first-frame values keyed onto last frame)
+SAVED out/fpv-blender/ual1-jogfwd-fixed.blend

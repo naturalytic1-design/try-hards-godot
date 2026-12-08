@@ -1,0 +1,152 @@
+## TryHardsSettings — Depth 2: the settings panel's data.
+## One small object: the values, load/save to user://settings.cfg
+## (so they survive restarts), and the defaults. main.gd applies them
+## to the viewport/sun/viewmodel/touch UI; the panel edits them.
+## CUT HINT: delete this file + scripts/settings_panel.gd, the SETTINGS
+## button in menu_controller._build_menu, main._apply_settings() +
+## main._adaptive_quality(), and the look_sensitivity / hip_fov_override
+## hooks (their defaults preserve the old behaviour exactly).
+class_name TryHardsSettings
+extends RefCounted
+
+const PATH := "user://settings.cfg"
+
+# 0 = Low, 1 = Medium, 2 = High. Default Medium: the target phone is a
+# 2019 low-end device, and High (MSAA 4x) is a guess until the phone test.
+const GRAPHICS_LOW := 0
+const GRAPHICS_MEDIUM := 1
+const GRAPHICS_HIGH := 2
+
+# --- Feel stream (gap #8): additive fields, all with defaults that
+# preserve the old behaviour exactly. The wiring that READS them
+# (viewmodel/combat/movement/main) lands after the prototype is
+# verified; this file only owns the data + persistence.
+const GYRO_OFF := 0
+const GYRO_ADS_ONLY := 1
+const GYRO_ALL := 2
+# Scope keys for per-scope sensitivity (CODM's scope list, §3 — our
+# own multiplier values, NOT CODM's; CODM publishes no numbers).
+const SCOPE_KEYS: Array[String] = ["standard", "red_dot", "ads", "tactical", "sniper", "x3", "x4", "x6", "x8"]
+const SCOPE_LABELS := {
+	"standard": "STANDARD", "red_dot": "RED DOT", "ads": "ADS",
+	"tactical": "TACTICAL SCOPE", "sniper": "SNIPER SCOPE",
+	"x3": "3x SCOPE", "x4": "4x SCOPE", "x6": "6x SCOPE", "x8": "8x SCOPE",
+}
+# Our own defaults: higher zoom = lower sensitivity (standard 1.0x
+# down to 0.35x at 8x). ADS 0.75x matches the existing COBRA/viewmodel
+# fallback, so the default ADS feel is unchanged.
+const DEFAULT_SCOPE_SENS := {
+	"standard": 1.0, "red_dot": 0.9, "ads": 0.75, "tactical": 0.6,
+	"sniper": 0.5, "x3": 0.55, "x4": 0.5, "x6": 0.4, "x8": 0.35,
+}
+# Gyro per-scope multipliers default to 1.0 (the global gyro slider
+# is the gain; per-scope is a fine tune, not a second gain stage).
+const DEFAULT_GYRO_SCOPE_SENS := {
+	"standard": 1.0, "red_dot": 1.0, "ads": 1.0, "tactical": 1.0,
+	"sniper": 1.0, "x3": 1.0, "x4": 1.0, "x6": 1.0, "x8": 1.0,
+}
+
+var look_sensitivity := 1.0 # 0.5–2.0, multiplies the aim gain
+var volume := 1.0 # 0.0–1.0, Master bus volume (UI stream: no sound is
+# played yet — no AudioStreamPlayers exist — but the slider persists
+# and drives the Master bus now, so sound lands at the right level
+# when the Gun/Play streams add it).
+var hip_fov := 80.0 # 70–90, hip field of view (ADS stays 60)
+var graphics := GRAPHICS_MEDIUM
+var frame_rate := 60 # 30 or 60
+
+# --- Feel stream fields (all new, additive) ---
+var damage_numbers := true # floating damage numbers on confirmed hits
+var aim_assist := true # ADS-only aim assist (magnet + snap)
+var aim_assist_magnet_deg := 8.0 # tracking-slowdown window, degrees
+var aim_assist_slowdown := 0.5 # look gain inside the magnet window
+var aim_assist_snap_deg := 3.0 # snap window, degrees
+var scope_sens: Dictionary = DEFAULT_SCOPE_SENS.duplicate() # per-scope look multiplier
+var camera_sensitivity := 1.0 # 0.5–2.0, look gain (camera)
+var firing_sensitivity := 1.0 # 0.5–2.0, look gain while firing
+var gyro_mode := GYRO_OFF # 0 off / 1 ADS-only / 2 all
+var gyro_sensitivity := 1.0 # 0.1–3.0, global gyro gain
+var gyro_scope_sens: Dictionary = DEFAULT_GYRO_SCOPE_SENS.duplicate()
+var hud_layout: Dictionary = {} # FeelHudLayout overrides; {} = defaults
+var shadow_distance := 80.0 # 40–100 m; adaptive scales 80 -> 50
+var animation_rate := 0 # 0 full / 1 half / 2 quarter (animation LOD)
+var adaptive_quality := true # step graphics down when fps sags
+
+static func load_settings(path: String = PATH) -> TryHardsSettings:
+	var s := TryHardsSettings.new()
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		return s # first run: defaults
+	s.look_sensitivity = clampf(float(cfg.get_value("controls", "look_sensitivity", 1.0)), 0.5, 2.0)
+	s.volume = clampf(float(cfg.get_value("audio", "volume", 1.0)), 0.0, 1.0)
+	s.hip_fov = clampf(float(cfg.get_value("controls", "hip_fov", 80.0)), 70.0, 90.0)
+	s.graphics = clampi(int(cfg.get_value("graphics", "level", GRAPHICS_MEDIUM)), GRAPHICS_LOW, GRAPHICS_HIGH)
+	s.frame_rate = 60 if int(cfg.get_value("graphics", "frame_rate", 60)) >= 60 else 30
+	s.damage_numbers = bool(cfg.get_value("feel", "damage_numbers", true))
+	s.aim_assist = bool(cfg.get_value("feel", "aim_assist", true))
+	s.aim_assist_magnet_deg = clampf(float(cfg.get_value("feel", "aim_assist_magnet_deg", 8.0)), 2.0, 20.0)
+	s.aim_assist_slowdown = clampf(float(cfg.get_value("feel", "aim_assist_slowdown", 0.5)), 0.1, 1.0)
+	s.aim_assist_snap_deg = clampf(float(cfg.get_value("feel", "aim_assist_snap_deg", 3.0)), 0.0, 10.0)
+	s.scope_sens = _load_scope_dict(cfg, "sensitivity", DEFAULT_SCOPE_SENS)
+	s.camera_sensitivity = clampf(float(cfg.get_value("sensitivity", "camera", 1.0)), 0.5, 2.0)
+	s.firing_sensitivity = clampf(float(cfg.get_value("sensitivity", "firing", 1.0)), 0.5, 2.0)
+	s.gyro_mode = clampi(int(cfg.get_value("gyro", "mode", GYRO_OFF)), GYRO_OFF, GYRO_ALL)
+	s.gyro_sensitivity = clampf(float(cfg.get_value("gyro", "sensitivity", 1.0)), 0.1, 3.0)
+	s.gyro_scope_sens = _load_scope_dict(cfg, "gyro", DEFAULT_GYRO_SCOPE_SENS)
+	s.hud_layout = _load_hud_layout(cfg)
+	s.shadow_distance = clampf(float(cfg.get_value("graphics", "shadow_distance", 80.0)), 40.0, 100.0)
+	s.animation_rate = clampi(int(cfg.get_value("graphics", "animation_rate", 0)), 0, 2)
+	s.adaptive_quality = bool(cfg.get_value("graphics", "adaptive_quality", true))
+	s.apply_volume()
+	return s
+
+## Per-scope dictionaries: only known keys are read, every value is
+## clamped to 0.1–2.0, missing keys fall back to the defaults — an old
+## settings file (or a hand-edited one) can never break the load.
+static func _load_scope_dict(cfg: ConfigFile, section: String, defaults: Dictionary) -> Dictionary:
+	var out: Dictionary = defaults.duplicate()
+	for key in SCOPE_KEYS:
+		if cfg.has_section_key(section, "scope_" + key):
+			out[key] = clampf(float(cfg.get_value(section, "scope_" + key, defaults[key])), 0.1, 2.0)
+	return out
+
+static func _load_hud_layout(cfg: ConfigFile) -> Dictionary:
+	var raw: Variant = cfg.get_value("hud_layout", "overrides", {})
+	if raw is Dictionary:
+		return FeelHudLayout.from_dict(raw).to_dict()
+	return {}
+
+## The Master bus follows the saved volume, so a restart restores the
+## level the player picked (and the panel's live edits apply at once).
+## Kept here, not in main._apply_settings, so the UI stream owns it
+## end to end and main.gd needs no change.
+func apply_volume() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		AudioServer.set_bus_volume_db(bus, -80.0 if volume <= 0.001 else linear_to_db(volume))
+
+func save(path: String = PATH) -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("controls", "look_sensitivity", look_sensitivity)
+	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("controls", "hip_fov", hip_fov)
+	cfg.set_value("graphics", "level", graphics)
+	cfg.set_value("graphics", "frame_rate", frame_rate)
+	cfg.set_value("feel", "damage_numbers", damage_numbers)
+	cfg.set_value("feel", "aim_assist", aim_assist)
+	cfg.set_value("feel", "aim_assist_magnet_deg", aim_assist_magnet_deg)
+	cfg.set_value("feel", "aim_assist_slowdown", aim_assist_slowdown)
+	cfg.set_value("feel", "aim_assist_snap_deg", aim_assist_snap_deg)
+	for key in SCOPE_KEYS:
+		cfg.set_value("sensitivity", "scope_" + key, float(scope_sens.get(key, DEFAULT_SCOPE_SENS[key])))
+	cfg.set_value("sensitivity", "camera", camera_sensitivity)
+	cfg.set_value("sensitivity", "firing", firing_sensitivity)
+	cfg.set_value("gyro", "mode", gyro_mode)
+	cfg.set_value("gyro", "sensitivity", gyro_sensitivity)
+	for key in SCOPE_KEYS:
+		cfg.set_value("gyro", "scope_" + key, float(gyro_scope_sens.get(key, DEFAULT_GYRO_SCOPE_SENS[key])))
+	cfg.set_value("hud_layout", "overrides", hud_layout)
+	cfg.set_value("graphics", "shadow_distance", shadow_distance)
+	cfg.set_value("graphics", "animation_rate", animation_rate)
+	cfg.set_value("graphics", "adaptive_quality", adaptive_quality)
+	cfg.save(path)

@@ -1,0 +1,144 @@
+## TryHardsUiKit — shared look + layout helpers for the UI stream's screens.
+## One place for the industrial-terminal look (bg #0A0A0A, panel #141414,
+## ink #EDEDED, mute #8A8A8A, accent #FF4D00, ok #39D98A) and the
+## 1920x1080 landscape reference space every screen lays out in:
+## scale = viewport height / 1080, positions centre-relative.
+## Every screen rebuilds from the LIVE viewport size on size_changed
+## (the BUILD 4/5 lesson: a phone's window size is still settling at
+## _ready, so a layout built once from the startup size lands off-screen).
+## No state here — only static builders, so GUT tests can use them too.
+class_name TryHardsUiKit
+extends RefCounted
+
+const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
+const COL_BG := Color(0.04, 0.04, 0.04, 0.20) # translucent: the arena shows through the menu
+const COL_PANEL := Color(0.08, 0.08, 0.08, 0.95)
+const COL_INK := Color(0.93, 0.93, 0.93)
+const COL_MUTE := Color(0.54, 0.54, 0.54)
+const COL_ACCENT := Color(1.0, 0.30, 0.0)
+const COL_ACCENT_LIGHT := Color(1.0, 0.55, 0.25)
+const COL_OK := Color(0.22, 0.85, 0.54)
+const COL_GHOST_BG := Color(0.15, 0.18, 0.22, 0.9)
+const COL_BORDER := Color(0.25, 0.28, 0.32)
+
+# Reference-space height every screen is laid out in (touch_ui.gd's rule).
+const REF_HEIGHT := 1080.0
+
+static func scale_factor(vp: Viewport) -> float:
+	if vp == null:
+		return 1.0
+	return maxf(vp.get_visible_rect().size.y / REF_HEIGHT, 0.25)
+
+static func to_screen(vp: Viewport, ref_pos: Vector2, scale: float) -> Vector2:
+	var size: Vector2 = vp.get_visible_rect().size
+	return Vector2(size.x / 2.0 + ref_pos.x * scale, size.y / 2.0 + ref_pos.y * scale)
+
+static func label(text: String, font_size: int, color: Color = COL_INK) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_font_override("font", DISPLAY_FONT)
+	l.add_theme_color_override("font_color", color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+## A centred label in reference space: ref_pos is the CENTRE of the
+## label (not its top-left), ref_size its size; both scaled by `scale`.
+static func centred_label(parent: Control, vp: Viewport, scale: float, text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int, color: Color = COL_INK) -> Label:
+	var l := label(text, int(font_size * scale), color)
+	l.set_anchors_preset(Control.PRESET_CENTER)
+	l.position = (ref_pos - ref_size / 2.0) * scale
+	l.size = ref_size * scale
+	parent.add_child(l)
+	return l
+
+static func button_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(12)
+	s.set_border_width_all(2)
+	s.border_color = border
+	return s
+
+## A thumb-friendly button in reference space: ref_pos is the CENTRE
+## of the button, ref_size its size (min 80 ref px tall — ~50 screen
+## px on a 720p phone, a real thumb target).
+static func centred_button(parent: Control, vp: Viewport, scale: float, text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int, primary: bool = true) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", int(font_size * scale))
+	b.add_theme_font_override("font", DISPLAY_FONT)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.set_anchors_preset(Control.PRESET_CENTER)
+	b.position = (ref_pos - ref_size / 2.0) * scale
+	b.size = ref_size * scale
+	if primary:
+		b.add_theme_stylebox_override("normal", button_style(Color(1.0, 0.30, 0.0, 0.85), COL_ACCENT_LIGHT))
+		b.add_theme_stylebox_override("hover", button_style(Color(1.0, 0.45, 0.10, 0.95), COL_ACCENT_LIGHT))
+		b.add_theme_stylebox_override("pressed", button_style(Color(0.85, 0.22, 0.0, 0.95), COL_ACCENT_LIGHT))
+	else:
+		b.add_theme_stylebox_override("normal", button_style(COL_GHOST_BG, Color(0.45, 0.48, 0.52)))
+		b.add_theme_stylebox_override("hover", button_style(Color(0.22, 0.26, 0.32, 0.95), Color(0.45, 0.48, 0.52)))
+		b.add_theme_stylebox_override("pressed", button_style(Color(0.10, 0.12, 0.15, 0.95), Color(0.45, 0.48, 0.52)))
+	parent.add_child(b)
+	return b
+
+static func panel(parent: Control, vp: Viewport, scale: float, ref_pos: Vector2, ref_size: Vector2) -> Panel:
+	var p := Panel.new()
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.position = (ref_pos - ref_size / 2.0) * scale
+	p.size = ref_size * scale
+	var style := StyleBoxFlat.new()
+	style.bg_color = COL_PANEL
+	style.set_corner_radius_all(20)
+	style.set_border_width_all(2)
+	style.border_color = COL_BORDER
+	p.add_theme_stylebox_override("panel", style)
+	parent.add_child(p)
+	return p
+
+static func full_rect_dim(parent: Control, alpha: float = 0.85) -> ColorRect:
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.07, 0.09, alpha)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(bg)
+	return bg
+
+## A solid disc texture (slider grabbers, joystick circles).
+static func circle_texture(color: Color, px: int) -> ImageTexture:
+	var img := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	for y in range(px):
+		for x in range(px):
+			var dx: float = (float(x) + 0.5) / px - 0.5
+			var dy: float = (float(y) + 0.5) / px - 0.5
+			var d: float = sqrt(dx * dx + dy * dy) * 2.0
+			var a: float = 0.0 if d >= 1.0 else clampf((1.0 - d) * 8.0, 0.0, 1.0)
+			var c := color
+			c.a *= a
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+## A thumb-friendly HSlider in reference space: ref_pos is the CENTRE
+## of the slider. Thick track + a large round grabber (the old 14 px
+## grabber was unusable with a thumb).
+static func slider(parent: Control, vp: Viewport, scale: float, ref_pos: Vector2, ref_size: Vector2, min_v: float, max_v: float, step: float, value: float) -> HSlider:
+	var s := HSlider.new()
+	s.min_value = min_v
+	s.max_value = max_v
+	s.step = step
+	s.value = value
+	s.set_anchors_preset(Control.PRESET_CENTER)
+	s.position = (ref_pos - ref_size / 2.0) * scale
+	s.size = ref_size * scale
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.35, 0.38, 0.42)
+	track.set_corner_radius_all(6)
+	track.content_margin_top = 6.0
+	track.content_margin_bottom = 6.0
+	s.add_theme_stylebox_override("slider", track)
+	var grabber := circle_texture(Color(1.0, 0.30, 0.0), 48)
+	s.add_theme_icon_override("grabber", grabber)
+	s.add_theme_icon_override("grabber_highlight", grabber)
+	parent.add_child(s)
+	return s

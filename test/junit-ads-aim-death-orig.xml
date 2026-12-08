@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="1" tests="9" >
+  <testsuite name=".gut-batch-k-death/test_anim.gd" tests="9" failures="1" skipped="0" time="38.850993" >
+      <testcase name="test_blendspace_has_fast_points_to_tac_sprint" assertions="5" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="2.815444" >
+      </testcase>
+      <testcase name="test_blend_position_follows_real_speed" assertions="6" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="5.410777" >
+      </testcase>
+      <testcase name="test_step_rate_near_one_at_game_speeds" assertions="4" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="4.886224" >
+      </testcase>
+      <testcase name="test_crouch_branch_is_distinct_and_low" assertions="7" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="3.683985" >
+      </testcase>
+      <testcase name="test_prone_branch_is_flat_not_crouch" assertions="16" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="6.700502" >
+      </testcase>
+      <testcase name="test_jump_holds_weapon_not_jumping_jack" assertions="8" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="3.08005" >
+      </testcase>
+      <testcase name="test_death_falls_and_holds" assertions="10" status="fail" classname=".gut-batch-k-death/test_anim.gd" time="5.719019" >
+      <failure message="failed"><![CDATA[["Respawn"] expected to equal ["Alive"]:  a live state after DEAD respawns
+            at line 206]]></failure></testcase>
+      <testcase name="test_drive_remote_jump_slide_dive_fire" assertions="8" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="2.953303" >
+      </testcase>
+      <testcase name="test_drive_bot_uses_remote_path" assertions="6" status="pass" classname=".gut-batch-k-death/test_anim.gd" time="3.601689" >
+      </testcase>
+  </testsuite>
+</testsuites>

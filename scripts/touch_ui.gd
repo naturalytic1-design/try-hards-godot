@@ -1,0 +1,1209 @@
+## TouchUI — port of Unity Assets/Scripts/UI/TouchUI.cs + HudBuilder.cs
+## (which ported the Bevy touch HUD, wz-rust/src/hud/ + platform.rs).
+## Mobile is the PRIMARY platform. One MoveInput feeds PlayerMovement;
+## PC keyboard/mouse is the same input through a different frontend.
+##
+## Controls (same as Unity):
+## - Left virtual joystick: OMNIDIRECTIONAL, follow-thumb (the base
+##   recentres where the thumb lands, clamped to the left half).
+##   Direction = movement direction, distance = speed. Outer ring = sprint
+##   (5.5). Past the edge (stick > 1.15) = tactical sprint (7.0), any
+##   direction. Pull DOWN = sprint backwards.
+## - Right thumb drag: aim (TOUCH_AIM_GAIN 2.0x mouse sensitivity).
+## - Buttons: FIRE (big, blood red — the one broken rule), JUMP (hold =
+##   bunny hop), SLIDE (tap while sprinting, goes in the joystick
+##   direction), CROUCH (hold in air = dive / G-slide), ADS (hold-zoom,
+##   works during slide), RLD, SWAP (tap = swap, rapid double-tap = YY),
+##   KNIFE, NADES (hold to charge).
+##
+## Layout: 1920x1080 landscape reference space, centre-relative positions
+## from HudBuilder.cs, scaled by (viewport height / 1080) so the HUD never
+## blows up on other screens. The Godot 4.7 built-in VirtualJoystick was
+## considered (research); this custom Control matches the Unity follow-thumb
+## spec exactly (recentre clamp + 1.15 past-edge tac), so it is used instead.
+## Input uses REAL touch events (InputEventScreenTouch/Drag); mouse is
+## emulated as touch for desktop testing (project setting).
+class_name TouchUI
+extends CanvasLayer
+
+signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause the match.
+
+# Round-3 F8: the brief's monospace display type — JetBrains Mono Bold
+# (OFL, bundled at fonts/JetBrainsMono-Bold.ttf with its licence).
+const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
+
+# BUILD 13 Stream I: the nine action buttons show a picture, not text —
+# Patrick: "real pictures on the buttons". Custom-drawn white SVG
+# silhouettes (assets/ui/icons/, sources in SOURCES.md); Godot imports
+# SVG as a texture. Pause "II" and the edit-mode DONE button keep text.
+const BUTTON_ICONS := {
+	"FIRE": preload("res://assets/ui/icons/fire.svg"),
+	"JUMP": preload("res://assets/ui/icons/jump.svg"),
+	"SLIDE": preload("res://assets/ui/icons/slide.svg"),
+	"ADS": preload("res://assets/ui/icons/ads.svg"),
+	"CROUCH": preload("res://assets/ui/icons/crouch.svg"),
+	"KNIFE": preload("res://assets/ui/icons/knife.svg"),
+	"RLD": preload("res://assets/ui/icons/reload.svg"),
+	"SWAP": preload("res://assets/ui/icons/swap.svg"),
+	"NADES": preload("res://assets/ui/icons/nades.svg"),
+}
+
+const JOYSTICK_RADIUS := 150.0 # px in the 1920x1080 reference space (was 110: the stick hit full deflection on ~73 screen px, so a small thumb move was full speed — twitchy / uncontrollable)
+const STICK_DEADZONE := 0.12 # ignore tiny thumb offsets so the player does not drift
+const STICK_TAC := 1.15 # past the edge = tac sprint
+const LOOK_SENS_RAD := 0.0012 # per px, mouse; touch multiplies by TOUCH_AIM_GAIN
+const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
+
+# HudBuilder.cs button layout (centre-relative, 1920x1080).
+const BTN_LAYOUT := {
+	"FIRE": [Vector2(770.0, -360.0), Vector2(200.0, 200.0), true],
+	"JUMP": [Vector2(540.0, -360.0), Vector2(150.0, 150.0), true],
+	"SLIDE": [Vector2(330.0, -360.0), Vector2(150.0, 150.0), false],
+	"ADS": [Vector2(770.0, -140.0), Vector2(150.0, 150.0), true],
+	"CROUCH": [Vector2(540.0, -140.0), Vector2(150.0, 150.0), true],
+	"KNIFE": [Vector2(330.0, -140.0), Vector2(150.0, 150.0), false],
+	"RLD": [Vector2(860.0, 80.0), Vector2(130.0, 130.0), false],
+	"SWAP": [Vector2(860.0, 250.0), Vector2(130.0, 130.0), false],
+	"NADES": [Vector2(860.0, 420.0), Vector2(130.0, 130.0), true],
+}
+
+var movement: PlayerMovement
+var combat: PlayerCombat
+var viewmodel: Node # TryHardsViewmodel (optional; ADS sensitivity)
+var look_sensitivity := 1.0 # Depth 2 settings: multiplies the aim gain
+
+# Feel stream (gap #8 wiring): the settings object main hands over
+# via apply_feel_settings, plus the live feel nodes. All four systems
+# read from `settings` and degrade to defaults when it is null, so
+# the HUD works before main applies settings (and in tests).
+var settings: TryHardsSettings = null
+var damage_numbers: FeelDamageNumbers = null # pooled floating numbers + crosshair pulse
+var gyro_aim: FeelGyroAim = null # gyroscope aim node (mode/gain from settings)
+var aim_assist := FeelAimAssist.new() # ADS-only magnet + snap (our own tunables)
+var hud_layout := FeelHudLayout.new() # custom HUD layout overrides (persisted in settings)
+var hud_edit_mode := false # drag-to-move HUD editing; input is swallowed while on
+var _hud_buttons: Dictionary = {} # layout key -> Button (FIRE/JUMP/.../NADES)
+var _edit_done_button: Button = null # "DONE — SAVE LAYOUT", only in edit mode
+var _edit_drag_name := "" # layout key being dragged, "" = none
+var _edit_drag_touch := -1 # touch index doing the drag (-2 = mouse)
+var _edit_drag_offset := Vector2.ZERO # touch point minus button top-left, screen px
+
+# Demo mode (headless verification): main.gd drives the stick directly.
+var demo_mode := false
+var demo_stick := Vector2.ZERO
+
+var _stick := Vector2.ZERO # -1..1.15, the single MoveInput
+var _jump_held := false
+var _crouch_held := false
+var _fire_held := false
+var _fire_edge := false # Review F5: the rising edge of the FIRE button — a semi-auto weapon fires only on it.
+var _prev_mouse_fire := false
+var _grenade_hold_start := -1.0
+var _stick_touch := -1
+var _aim_touch := -1
+var _aim_last := Vector2.ZERO
+var _prev_r := false
+var _prev_q := false
+var _stick_base_pos := Vector2(-780.0, 360.0) # centre-relative, reference space — BOTTOM-left (Review F1: -360 was the TOP row, under the KILLS label).
+var _scale := 1.0
+
+var _aim_area: Control
+var _stick_base: Control
+var _stick_knob: Control
+var _ammo_label: Label
+var _weapon_label: Label # Round-3 F6: the current weapon name ("AK • AUTO") above the ammo counter.
+var _nades_button: Button # Round-3 F5: the NADES button, so its count + spent state can be updated.
+var _nades_count_label: Label # BUILD 13 Stream I: the NADES button is an icon now, so its "x1"/"x0" count lives on a small badge label in its bottom-right corner (a Button cannot show icon + text side by side and stay readable at 130 px).
+var _pause_button: Button # Round-3 F2: the pause button ("II", top-right), emits pause_pressed.
+var _health_label: Label
+var _health_bar: ColorRect
+var _stamina_bar: ColorRect # BUILD 11 (Stream A): tac-sprint stamina fill, resized in _process from movement.stamina
+var _score_label: Label
+var _timer_label: Label
+var _crosshair: Label
+var _hitmarker: Label
+var _hitmarker_timer := 0.0
+var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MOVE..."), shown at match start and faded out after 4 s.
+var _match_hint_timer := 0.0
+var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed by the MatchController's kill_feed signal (via kill_feed_add) — the single feed source.
+var effects: EffectsManager = null # set by main.gd; kill-confirm banner on a confirmed kill.
+var _damage_flash: ColorRect
+var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
+var _hud_root: Control
+
+func _ready() -> void:
+	# Round-3 F2: the HUD must keep processing while the tree is
+	# paused, or the pause button (and the RESUME path through it)
+	# would be dead. Look input is guarded by get_tree().paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 10
+	_build_hud()
+	# Feel stream: the damage-numbers layer (above the HUD, below the
+	# settings panel) and the gyro node live on the TouchUI itself, not
+	# in _hud_root, so a HUD rebuild never destroys them.
+	damage_numbers = FeelDamageNumbers.new()
+	damage_numbers.name = "DamageNumbers"
+	add_child(damage_numbers)
+	gyro_aim = FeelGyroAim.new()
+	gyro_aim.name = "GyroAim"
+	add_child(gyro_aim)
+	# Phone fix (2026-12-04): the HUD is laid out from the viewport
+	# size at _ready time, and a phone's window size can still be
+	# settling then. If the size changes after startup, re-lay the
+	# HUD out from the live size instead of leaving it off-screen.
+	get_viewport().size_changed.connect(_on_viewport_size_changed)
+
+func rebuild_hud() -> void:
+	# Phone fix (2026-12-04): the HUD is laid out once in _ready,
+	# from the viewport size at that moment. On a phone the window
+	# size can still be settling then, so the layout can land
+	# off-screen and the controls never show — while the menu (centre
+	# anchors) still works. Rebuilding at PLAY lays it out from the
+	# live size. The stick state resets too, so a touch cannot get
+	# stuck across the rebuild.
+	if _hud_root != null:
+		_hud_root.free()
+		_hud_root = null
+	_stick = Vector2.ZERO
+	_stick_touch = -1
+	_aim_touch = -1
+	_aim_last = Vector2.ZERO
+	_build_hud()
+
+func _on_viewport_size_changed() -> void:
+	# Keep the layout honest if the window size settles or changes
+	# after startup (gesture bar, split-screen). Only while the HUD
+	# is up — rebuilding in the menu would fight the menu's layout.
+	if visible:
+		rebuild_hud()
+
+## Hitmarker (one-frame hit feedback, Ask 12): visible for 0.12 s after
+## a confirmed hit, red on a kill. Damage flash (Pass 3): fades out
+## over ~0.35 s after a hit on the player.
+func _process(delta: float) -> void:
+	if _hitmarker_timer > 0.0:
+		_hitmarker_timer -= delta
+		if _hitmarker_timer <= 0.0 and _hitmarker != null:
+			_hitmarker.visible = false
+			_hitmarker.scale = Vector2.ONE
+	if _match_hint_timer > 0.0:
+		_match_hint_timer -= delta
+		if _match_hint_timer <= 0.0 and _match_hint != null:
+			_match_hint.visible = false
+	if _damage_flash != null and _damage_flash.color.a > 0.0:
+		var c := _damage_flash.color
+		c.a = maxf(0.0, c.a - delta / 0.35 * 0.28)
+		_damage_flash.color = c
+	# Tac-sprint stamina bar (BUILD 11, Stream A): the fill tracks
+	# movement.stamina 0..1. Amber while tac sprint is available,
+	# red below the 0.5 lockout-release line — the pool must refill
+	# past half before tac sprint engages again.
+	if _stamina_bar != null and movement != null:
+		var frac: float = clampf(movement.stamina, 0.0, 1.0)
+		_stamina_bar.size.x = 220.0 * _scale * frac
+		_stamina_bar.color = Color(0.95, 0.75, 0.2) if frac >= GameConfig.TAC_STAMINA_LOCKOUT_RELEASE else Color(0.9, 0.25, 0.2)
+
+func _scale_factor() -> float:
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	return maxf(vp.y / 1080.0, 0.25)
+
+func _to_screen(ref_pos: Vector2) -> Vector2:
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	return Vector2(vp.x / 2.0 + ref_pos.x * _scale, vp.y / 2.0 + ref_pos.y * _scale)
+
+func _build_hud() -> void:
+	_scale = _scale_factor()
+	_hud_buttons.clear()
+	_nades_count_label = null
+	_edit_done_button = null
+	_hud_root = Control.new()
+	_hud_root.name = "HudRoot"
+	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hud_root)
+
+	# Aim area FIRST (bottom of the draw order): a transparent full-screen
+	# catcher. Joystick + buttons sit above it, so a touch on them hits the
+	# control and anywhere else aims.
+	_aim_area = Control.new()
+	_aim_area.name = "AimArea"
+	_aim_area.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_aim_area.gui_input.connect(_on_aim_gui_input)
+	_hud_root.add_child(_aim_area)
+
+	# Crosshair (centre dot). Round-3 F7: a dark outline (size 4) so the
+	# "+" reads on bright sky as well as on dark ground — a bare white
+	# glyph vanished against the pale horizon band.
+	_crosshair = Label.new()
+	_crosshair.name = "Crosshair"
+	_crosshair.text = "+"
+	_crosshair.add_theme_font_size_override("font_size", 36)
+	_crosshair.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	_crosshair.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_crosshair.add_theme_constant_override("outline_size", 4)
+	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	_crosshair.position = Vector2(-12, -24) * _scale
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_crosshair)
+
+	# Hitmarker (centre X, hidden until a hit confirms it).
+	_hitmarker = Label.new()
+	_hitmarker.name = "Hitmarker"
+	_hitmarker.text = "X"
+	_hitmarker.add_theme_font_size_override("font_size", 44)
+	_hitmarker.add_theme_color_override("font_color", Color(1, 1, 1, 0.95))
+	_hitmarker.set_anchors_preset(Control.PRESET_CENTER)
+	_hitmarker.position = Vector2(-14, -28) * _scale
+	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hitmarker.visible = false
+	_hud_root.add_child(_hitmarker)
+
+	# Damage flash (Pass 3, moment): a full-screen red vignette that
+	# fires when the player takes damage — bot fire must FEEL like
+	# something, not just move the health number. Alpha 0 normally;
+	# _on_health_changed sets it to 0.28 and _process fades it out.
+	_damage_flash = ColorRect.new()
+	_damage_flash.name = "DamageFlash"
+	_damage_flash.color = Color(0.8, 0.05, 0.05, 0.0)
+	_damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_damage_flash)
+
+	# Match-start hint (round-3 F3): the opening was a shooting gallery
+	# — all four bots 5-12 m ahead, so nothing asked the player to move
+	# and the demo proved it by ending KILLS 15 standing still. The
+	# hint names the move the opening wants (push the stick, sprint to
+	# the bots) and fades out after 4 s, so it never nags mid-match.
+	_match_hint = _make_label("PUSH THE LEFT STICK TO MOVE  •  SPRINT TO THE BOTS", Vector2(-400.0, 120.0), Vector2(800.0, 50.0), 28)
+	_match_hint.name = "MatchHint"
+	_match_hint.visible = false
+
+	# Score (top-left — the joystick owns the bottom-left, health the top-centre).
+	# UI stream: kills AND deaths ("KILLS 3  •  DEATHS 1") — deaths update
+	# on combat.died, kills on score_changed.
+	_score_label = _make_label("KILLS 0  •  DEATHS 0", Vector2(-820.0, -500.0), Vector2(340.0, 50.0), 36)
+	_score_label.name = "ScoreLabel"
+
+	# Kill feed (UI stream): top-left, directly under the score. The
+	# left column below the score is free — the joystick owns the
+	# bottom-left, and the top-right is taken by the timer + pause
+	# button + FIRE. Newest kill on top, fades after 4 s.
+	kill_feed = KillFeed.new()
+	kill_feed.name = "KillFeed"
+	kill_feed.position = _to_screen(Vector2(-820.0, -430.0))
+	kill_feed.size = Vector2(560.0, 260.0) * _scale
+	kill_feed.setup(_scale)
+	_hud_root.add_child(kill_feed)
+
+	# Match timer (top-right, M:SS — the menu owns the countdown).
+	# Ref x=700, not 820: at 820 the 220-wide label ran off the right
+	# edge (run13: "4:58" clipped). At 700 it spans 1660..1880 on a
+	# 1920-wide screen, fully visible.
+	_timer_label = _make_label("5:00", Vector2(660.0, -520.0), Vector2(220.0, 50.0), 36) # Pass 2 answer (minor 2): was (700,-500) — the timer sat on the FIRE button's top edge. Moved up + left for clearance.
+	_timer_label.name = "TimerLabel"
+
+	# Health (top-centre — the top-left corner belongs to the joystick)
+	# + weapon name + ammo (bottom-centre). Round-3 F11: the ammo label
+	# is just the mag count ("30") — there is no reserve-ammo system,
+	# so "30 / 30" displayed a second number that could never change.
+	# Round-3 F6: the weapon name sits above it ("AK • AUTO"), so a
+	# SWAP is readable at a glance.
+	_health_label = _make_label("HEALTH 100", Vector2(-110.0, -500.0), Vector2(220.0, 50.0), 36) # Round-5 F11: uppercase like every other HUD label ("Health 100" was the only title-case one).
+	# Round-1 judge nit: the bare green bar had no track, so its length
+	# was unreadable without reading the number. The track is a static
+	# dark bar 4 px larger on every side; the green bar shrinks inside
+	# it as health falls (_on_health_changed only resizes the bar).
+	var _health_track := ColorRect.new()
+	_health_track.name = "HealthTrack"
+	_health_track.color = Color(0.0, 0.0, 0.0, 0.45)
+	_health_track.position = _to_screen(Vector2(-114.0, -453.0))
+	_health_track.size = Vector2(228.0, 20.0) * _scale
+	_health_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_health_track)
+	_health_bar = ColorRect.new()
+	_health_bar.name = "HealthBar"
+	_health_bar.color = Color(0.22, 0.85, 0.54) # ok green
+	_health_bar.position = _to_screen(Vector2(-110.0, -450.0))
+	_health_bar.size = Vector2(220.0, 14.0) * _scale
+	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_health_bar)
+	# Tac-sprint stamina (BUILD 11, Stream A): the shared tac+slide
+	# pool (GameConfig.TAC_STAMINA_SECS = 3 s) as a bar under the
+	# health bar, same track/fill pattern as health. The COD
+	# reference shows its stamina the same way (TacSprintStaminaBar);
+	# ours is a thin amber bar with a STAMINA label, resized every
+	# frame in _process from movement.stamina. It rebuilds with the
+	# HUD (rebuild_hud), like the health bar.
+	var _stamina_track := ColorRect.new()
+	_stamina_track.name = "StaminaTrack"
+	_stamina_track.color = Color(0.0, 0.0, 0.0, 0.45)
+	_stamina_track.position = _to_screen(Vector2(-114.0, -428.0))
+	_stamina_track.size = Vector2(228.0, 16.0) * _scale
+	_stamina_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_stamina_track)
+	_stamina_bar = ColorRect.new()
+	_stamina_bar.name = "StaminaBar"
+	_stamina_bar.color = Color(0.95, 0.75, 0.2) # amber
+	_stamina_bar.position = _to_screen(Vector2(-110.0, -425.0))
+	_stamina_bar.size = Vector2(220.0, 10.0) * _scale
+	_stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_stamina_bar)
+	var _stamina_label := _make_label("STAMINA", Vector2(-270.0, -428.0), Vector2(140.0, 16.0), 20)
+	_stamina_label.name = "StaminaLabel"
+	# Round-1 judge minor: the weapon/ammo labels sat bare on the world,
+	# so a bot walking behind them put white text on moving mid-grey
+	# legs. One dark translucent panel behind both labels (added before
+	# them, so they draw on top).
+	var _ammo_panel := ColorRect.new()
+	_ammo_panel.name = "AmmoPanel"
+	_ammo_panel.color = Color(0.0, 0.0, 0.0, 0.45)
+	_ammo_panel.position = _to_screen(Vector2(-120.0, 370.0))
+	_ammo_panel.size = Vector2(240.0, 130.0) * _scale
+	_ammo_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_ammo_panel)
+	_weapon_label = _make_label("AK • AUTO", Vector2(-110.0, 380.0), Vector2(220.0, 40.0), 28)
+	_weapon_label.name = "WeaponLabel"
+	_ammo_label = _make_label("30", Vector2(-110.0, 430.0), Vector2(220.0, 60.0), 44)
+	_ammo_label.name = "AmmoLabel"
+
+	# Joystick, bottom-left. Base recentres on first touch (follow-thumb).
+	# Soft round sprites (Unity's MakeCircleSprite): a square Image looks
+	# unfinished, and the joystick must read as a thumb control.
+	# Feel stream: the saved layout override (if any) sets the joystick's
+	# home position/size/opacity; follow-thumb recentring still applies
+	# at runtime, from this home.
+	var joy_rect: Dictionary = hud_layout.button_rect("JOYSTICK")
+	_stick_base_pos = joy_rect["pos"]
+	var joy_size: Vector2 = joy_rect["size"]
+	_stick_base = Control.new()
+	_stick_base.name = "JoystickBase"
+	_stick_base.size = joy_size * _scale
+	_stick_base.position = _to_screen(_stick_base_pos) - _stick_base.size / 2.0
+	_stick_base.modulate = Color(1, 1, 1, float(joy_rect["opacity"]))
+	_stick_base.gui_input.connect(_on_stick_gui_input)
+	var base_bg := TextureRect.new()
+	base_bg.texture = _make_circle_texture(Color(1, 1, 1, 0.35))
+	base_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	base_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	base_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	base_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stick_base.add_child(base_bg)
+	_stick_knob = Control.new()
+	_stick_knob.name = "JoystickKnob"
+	_stick_knob.size = Vector2(120.0, 120.0) * _scale * (joy_size.x / 280.0)
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+	_stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var knob_bg := TextureRect.new()
+	knob_bg.texture = _make_circle_texture(Color(1, 1, 1, 0.6))
+	knob_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	knob_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	knob_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	knob_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stick_knob.add_child(knob_bg)
+	_stick_base.add_child(_stick_knob)
+	_hud_root.add_child(_stick_base)
+
+	# Buttons (HudBuilder.cs positions; FIRE stays blood red).
+	# Feel stream: a saved layout override replaces the default
+	# position/size/opacity for that button (see FeelHudLayout).
+	for label in BTN_LAYOUT:
+		var spec: Array = BTN_LAYOUT[label]
+		var hold: bool = spec[2]
+		var bg := Color(0.0, 0.0, 0.0, 0.45)
+		if label == "FIRE":
+			bg = Color(0.55, 0.08, 0.08, 0.6)
+		# The reload button reads RELOAD on screen; its layout key
+		# stays "RLD" (feel_hud_layout + saved layouts reference it).
+		var display: String = "RELOAD" if label == "RLD" else label
+		var rect: Dictionary = hud_layout.button_rect(label)
+		var btn := _make_button(label, rect["pos"], rect["size"], bg, hold, display)
+		btn.modulate = Color(1, 1, 1, float(rect["opacity"]))
+		_hud_buttons[label] = btn
+		if label == "NADES":
+			_nades_button = btn
+			_nades_count_label = _make_nades_badge(btn)
+			_update_nades_button()
+
+	# Pause button (round-3 F2): a small "II" top-right, clear of the
+	# timer (660..880) and the health bar (-110..110). The HUD had 9
+	# buttons and no way out of a match — no pause, no quit, no
+	# settings mid-match. Tapping it emits pause_pressed; main.gd
+	# connects that to the menu controller's pause_game().
+	_pause_button = _make_button("II", Vector2(470.0, -495.0), Vector2(90.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
+	_pause_button.pressed.connect(func() -> void:
+		# BUILD 13 Stream I: Patrick does not want click sounds on HUD
+		# buttons — no click here (or on any HUD button).
+		pause_pressed.emit())
+
+	# HUD edit mode: the DONE button (top-centre) exits edit mode and
+	# saves the layout. It is rebuilt with the HUD so a viewport
+	# change mid-edit does not strand it.
+	if hud_edit_mode:
+		_show_edit_done_button()
+
+func _show_edit_done_button() -> void:
+	if _hud_root == null:
+		return
+	_edit_done_button = _make_button("DONE", Vector2(0.0, -460.0), Vector2(380.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "DONE — SAVE")
+	_edit_done_button.pressed.connect(func() -> void: set_hud_edit_mode(false))
+
+func _make_circle_texture(color: Color) -> ImageTexture:
+	# Soft round sprite: 128 px, alpha falls off at the rim (same shape
+	# as Unity HudBuilder.MakeCircleSprite).
+	const PX := 128
+	var img := Image.create(PX, PX, false, Image.FORMAT_RGBA8)
+	for y in range(PX):
+		for x in range(PX):
+			var dx: float = (float(x) + 0.5) / PX - 0.5
+			var dy: float = (float(y) + 0.5) / PX - 0.5
+			var d: float = sqrt(dx * dx + dy * dy) * 2.0 # 0 centre, 1 edge
+			var a: float = 0.0 if d >= 1.0 else clampf((1.0 - d) * 8.0, 0.0, 1.0)
+			var c := color
+			c.a *= a
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", int(font_size * _scale))
+	# Round-3 F8: the HUD uses the same JetBrains Mono Bold display
+	# font as the menu, for the terminal look.
+	label.add_theme_font_override("font", DISPLAY_FONT)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.position = _to_screen(ref_pos)
+	label.size = ref_size * _scale
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(label)
+	return label
+
+func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color, hold: bool, display_text: String = "") -> Button:
+	var btn := Button.new()
+	btn.name = "Btn_" + label
+	# display_text is the on-screen label; it defaults to the layout
+	# key. The font size is chosen from the DISPLAYED text length, so
+	# a long display label (RELOAD) still fits its button.
+	# BUILD 13 Stream I: the nine action buttons show an SVG icon
+	# instead of text (BUTTON_ICONS); expand_icon scales the 128 px
+	# icon to the button. Pause "II" / DONE keep their text labels.
+	var shown := display_text if display_text != "" else label
+	if label in BUTTON_ICONS:
+		btn.icon = BUTTON_ICONS[label]
+		btn.expand_icon = true
+		btn.text = ""
+	else:
+		btn.text = shown
+		btn.add_theme_font_size_override("font_size", int(40 * _scale) if shown.length() <= 4 else int(30 * _scale)) # Pass 2 answer (minor 1): CROUCH (6 letters) overflowed its 150 px button at 40; 30 fits. Round-2 F5: NADES (5 letters) filled its 130 px button edge-to-edge at 40 (4 px margin) — 5-letter labels get 30 too. Every label <= 4 letters keeps 40.
+	btn.add_theme_font_override("font", DISPLAY_FONT) # Round-3 F8: mono display font on the HUD buttons too.
+	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
+	btn.size = ref_size * _scale
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = bg
+	normal.set_corner_radius_all(int(18 * _scale))
+	btn.add_theme_stylebox_override("normal", normal)
+	var pressed := StyleBoxFlat.new()
+	pressed.bg_color = Color(minf(bg.r + 0.25, 1.0), bg.g, bg.b, minf(bg.a + 0.25, 1.0))
+	pressed.set_corner_radius_all(int(18 * _scale))
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	_hud_root.add_child(btn)
+	match label:
+		"FIRE":
+			btn.button_down.connect(func() -> void:
+				_fire_held = true
+				_fire_edge = true) # Review F5: the press edge, for semi-auto weapons.
+			btn.button_up.connect(func() -> void: _fire_held = false)
+		"JUMP":
+			btn.button_down.connect(func() -> void: _jump_held = true)
+			btn.button_up.connect(func() -> void: _jump_held = false)
+		"SLIDE":
+			btn.pressed.connect(_on_slide_pressed)
+		"ADS":
+			btn.button_down.connect(func() -> void: _set_ads(true))
+			btn.button_up.connect(func() -> void: _set_ads(false))
+		"CROUCH":
+			btn.button_down.connect(func() -> void: _crouch_held = true)
+			btn.button_up.connect(func() -> void: _crouch_held = false)
+		"KNIFE":
+			# BUILD 13 Stream I: no click on HUD buttons.
+			btn.pressed.connect(func() -> void:
+				if combat != null: combat.knife_slash())
+		"RLD":
+			btn.pressed.connect(func() -> void:
+				if combat != null: combat.start_reload())
+		"SWAP":
+			btn.pressed.connect(func() -> void:
+				if combat != null: combat.swap_weapon())
+		"NADES":
+			btn.button_down.connect(func() -> void: _grenade_hold_start = Time.get_ticks_msec() / 1000.0)
+			btn.button_up.connect(_on_grenade_up)
+	return btn
+
+func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel: Node = null) -> void:
+	movement = p_movement
+	combat = p_combat
+	viewmodel = p_viewmodel
+	if combat != null:
+		combat.ammo_changed.connect(_on_ammo_changed)
+		combat.health_changed.connect(_on_health_changed)
+		combat.hit_confirmed.connect(_on_hit_confirmed)
+		combat.score_changed.connect(_on_score_changed)
+		# UI stream: deaths feed the score label + the kill feed.
+		combat.died.connect(_on_died)
+		# Round-3 F6: the weapon label also follows weapon_changed
+		# (emitted on every swap), so the name updates even when the
+		# ammo count does not (a swap between two full mags).
+		combat.weapon_changed.connect(_on_weapon_changed)
+		# Round-3 F5: the NADES button follows the grenade count via
+		# the grenades_changed signal (emitted on throw and on
+		# respawn) — the single source of truth for the count.
+		combat.grenades_changed.connect(_update_nades_button)
+
+## Feel stream apply (gap #8 wiring): main.gd calls this from
+## _apply_settings (startup + every settings-panel change) with the
+## one settings object, so the feel systems follow the saved values
+## live. Called with null it clears to defaults. The HUD rebuilds so
+## a changed layout is visible without restarting; the rebuild is
+## safe mid-match because the panel is open while the tree is paused.
+## INTEGRATE (main.gd _apply_settings, after the look_sensitivity line):
+##   _touch_ui.apply_feel_settings(_settings)
+func apply_feel_settings(s: TryHardsSettings) -> void:
+	settings = s
+	if s == null:
+		return
+	if gyro_aim != null:
+		gyro_aim.mode = s.gyro_mode
+		gyro_aim.sensitivity = s.gyro_sensitivity
+		gyro_aim.scope_sens = s.gyro_scope_sens.duplicate()
+		gyro_aim.reset()
+	if aim_assist != null:
+		aim_assist.enabled = s.aim_assist
+		aim_assist.magnet_radius_deg = s.aim_assist_magnet_deg
+		aim_assist.slowdown = s.aim_assist_slowdown
+		aim_assist.snap_window_deg = s.aim_assist_snap_deg
+	hud_layout = FeelHudLayout.from_dict(s.hud_layout)
+	if _hud_root != null:
+		rebuild_hud()
+
+## Current scope key for the per-scope sensitivity / gyro resolvers.
+## ADS wins (the "ads" slider); hipfire is "standard". The other
+## scope keys (red_dot, tactical, sniper, 3x/4x/6x/8x) are persisted
+## and resolvable today, and this is the ONE function to extend when
+## the gunsmith stream adds scope attachments (map the equipped
+## scope to a SCOPE_KEYS entry here).
+func current_scope_key() -> String:
+	if combat != null and combat.is_ads:
+		return "ads"
+	return "standard"
+
+## One-frame hit feedback (CODM §11): hitmarker + damage number +
+## crosshair pulse on the SAME frame as a confirmed hit. Local hits
+## (bot/dummy/grenade) arrive via combat.hit_confirmed; remote hits
+## (client shooting a remote player) via show_remote_hit_confirmed.
+## The combat signal carries no hit position, so the number pops at
+## the crosshair with a small sideways jitter — it is feedback on the
+## shot just fired, not a world-space label.
+func show_hit_feedback(damage: float, headshot: bool, killed: bool) -> void:
+	show_hitmarker(damage, headshot, killed)
+	if damage_numbers == null or _crosshair == null:
+		return
+	if settings != null and not settings.damage_numbers:
+		return
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var centre := vp / 2.0
+	var pos := centre + Vector2(randf_range(-48.0, 48.0), randf_range(-36.0, 12.0))
+	damage_numbers.show_damage_number(pos, damage, killed, headshot)
+	damage_numbers.pulse_crosshair(_crosshair)
+
+## Remote hit feedback: the server confirmation for a shot at a
+## remote player comes back async, so main.gd calls this from the Net
+## remote_hit_confirmed handler. Same one-frame feedback as a local
+## hit (hitmarker + number + pulse, kill confirm included).
+## INTEGRATE (main.gd _on_remote_hit_confirmed, after the
+## show_hitmarker line): _touch_ui.show_remote_hit_confirmed(damage, headshot, killed)
+## That line may replace the show_hitmarker call — this includes it.
+func show_remote_hit_confirmed(damage: float, headshot: bool, killed: bool) -> void:
+	show_hit_feedback(damage, headshot, killed)
+
+func _on_ammo_changed(ammo_in_mag: int, mag_size: int) -> void:
+	# Round-3 F11: just the mag count — there is no reserve, so the
+	# "/ mag" half could never change. Round-3 F6: the weapon name
+	# updates here too (swap emits ammo_changed), so a SWAP is
+	# readable at a glance ("AK • AUTO" / "MP5 • AUTO" / "Glock • SEMI").
+	if _ammo_label != null:
+		_ammo_label.text = "%d" % ammo_in_mag
+	_update_weapon_label()
+
+func _on_weapon_changed(_weapon_kind: int) -> void:
+	# Round-3 F6: the weapon label follows the swap signal directly.
+	_update_weapon_label()
+
+func _update_weapon_label() -> void:
+	if _weapon_label != null and combat != null:
+		var def: Dictionary = WeaponDefs.for_kind(combat.current_weapon)
+		_weapon_label.text = "%s • %s" % [str(def.get("name", "?")), "AUTO" if bool(def.get("automatic", true)) else "SEMI"]
+
+func show_match_hint() -> void:
+	# Round-3 F3: called on PLAY — shows the opening cue for 4 s,
+	# then _process hides it. It names the move the opening wants.
+	if _match_hint != null:
+		_match_hint.visible = true
+		_match_hint_timer = 4.0
+
+## BUILD 13 Stream I: the NADES button is an icon now, so its grenade
+## count ("x1"/"x0") lives on this small badge in the button's
+## bottom-right corner. The badge is a child of the button, so it
+## follows the button through layout moves and rebuilds.
+func _make_nades_badge(btn: Button) -> Label:
+	var badge := Label.new()
+	badge.name = "NadesCount"
+	badge.text = "x1"
+	badge.add_theme_font_override("font", DISPLAY_FONT)
+	badge.add_theme_font_size_override("font_size", int(26 * _scale))
+	badge.add_theme_color_override("font_color", Color.WHITE)
+	badge.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	badge.add_theme_constant_override("outline_size", 4)
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.anchor_left = 1.0
+	badge.anchor_right = 1.0
+	badge.anchor_top = 1.0
+	badge.anchor_bottom = 1.0
+	badge.offset_left = -56.0 * _scale
+	badge.offset_top = -36.0 * _scale
+	badge.offset_right = -6.0 * _scale
+	badge.offset_bottom = -4.0 * _scale
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(badge)
+	return badge
+
+func _update_nades_button(_grenades: int = -1) -> void:
+	# Round-3 F5: the NADES button shows its count ("x1") and dims
+	# when spent ("x0") — 1 grenade per life, and a tap after the
+	# throw used to do nothing with no feedback. Connected to
+	# combat.grenades_changed, which passes the new count; the default
+	# (-1) means "read it from combat" (the _build_hud call).
+	# BUILD 13 Stream I: the count is the badge label now — the button
+	# itself carries the grenade icon, not the "NADES\nx1" text.
+	if _nades_button == null:
+		return
+	var n: int = _grenades if _grenades >= 0 else (combat.grenades if combat != null else 1)
+	if _nades_count_label != null:
+		_nades_count_label.text = "x%d" % n
+	_nades_button.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.4)
+
+func _on_health_changed(health: float) -> void:
+	if _health_label != null:
+		_health_label.text = "HEALTH %d" % int(health)
+	if _health_bar != null:
+		_health_bar.size.x = 220.0 * _scale * clampf(health / GameConfig.MAX_HEALTH, 0.0, 1.0)
+	# Damage flash (Pass 3): fire only on a DECREASE (a respawn refills
+	# to 100, which is an increase and must not flash).
+	if _last_health >= 0.0 and health < _last_health and _damage_flash != null:
+		var c := _damage_flash.color
+		c.a = 0.28
+		_damage_flash.color = c
+	_last_health = health
+
+func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
+	# The kill feed is fed by the MatchController now (kill_feed signal
+	# -> kill_feed_add, real killer/victim names) — this handler only
+	# owns the one-frame hit feedback (hitmarker + damage number +
+	# crosshair pulse). Dummy hits never emit killed=true, so the
+	# kill confirm never fires for a practice target.
+	show_hit_feedback(_damage, _headshot, killed)
+
+## Flash the hitmarker (and the kill confirm on a kill). Public so the
+## lead can show a server-confirmed remote hit: a client shooting a
+## remote player gets no combat.hit_confirmed (the damage went to the
+## server and the confirmation comes back async), so main calls this
+## from the Net remote_hit_confirmed handler.
+func show_hitmarker(_damage: float, _headshot: bool, killed: bool) -> void:
+	if _hitmarker == null:
+		return
+	if killed and effects != null:
+		effects.kill_confirm()
+	_hitmarker.add_theme_color_override("font_color",
+		Color(1.0, 0.2, 0.2, 0.95) if killed else Color(1, 1, 1, 0.95))
+	# Kill pop (Pass 3): the hitmarker pops 1.5x on a kill (pivoted at
+	# its centre so it grows in place), back to 1.0 when the timer ends.
+	if killed:
+		_hitmarker.pivot_offset = _hitmarker.size / 2.0
+		_hitmarker.scale = Vector2(1.5, 1.5)
+	else:
+		_hitmarker.scale = Vector2.ONE
+	_hitmarker.visible = true
+	_hitmarker_timer = 0.12
+
+func _on_score_changed(kills: int) -> void:
+	_refresh_score_label()
+
+func _on_died() -> void:
+	# A death updates the score; the feed entry comes from the
+	# MatchController (kill_feed signal), which names the real killer.
+	_refresh_score_label()
+
+func _refresh_score_label() -> void:
+	if _score_label != null and combat != null:
+		_score_label.text = "KILLS %d  •  DEATHS %d" % [combat.kills, combat.deaths]
+
+## Kill-feed entry point (UI stream): the Play stream calls this with
+## the real killer/victim names for every kill in the match (gun, knife
+## and grenade). Solo mode feeds "YOU > BOT" / "BOT > YOU" from combat.
+func kill_feed_add(killer: String, victim: String, headshot: bool = false) -> void:
+	if kill_feed != null:
+		kill_feed.add_kill(killer, victim, headshot)
+
+## Called by the menu controller (it owns the countdown) when the
+## displayed second changes. M:SS, e.g. 4:37.
+func set_timer(secs_left: float) -> void:
+	if _timer_label == null:
+		return
+	var total: int = int(ceil(secs_left))
+	_timer_label.text = "%d:%02d" % [total / 60, total % 60]
+
+func _on_slide_pressed() -> void:
+	# Tap while sprinting: slide goes in the JOYSTICK direction.
+	if movement != null:
+		movement.crouch_pressed = true
+
+func _set_ads(on: bool) -> void:
+	if combat != null:
+		combat.toggle_ads(on)
+
+func _on_grenade_up() -> void:
+	if _grenade_hold_start < 0.0 or combat == null:
+		return
+	combat.throw_grenade(Time.get_ticks_msec() / 1000.0 - _grenade_hold_start)
+	_grenade_hold_start = -1.0
+	# The NADES button updates via the grenades_changed signal
+	# (emitted by throw_grenade) — no manual refresh here.
+
+func _ads_sensitivity_mult() -> float:
+	# Legacy: the viewmodel's ADS multiplier (0.75 fallback). The look
+	# path no longer uses this — per-scope sensitivity
+	# (FeelSensitivity, settings scope_sens["ads"]) is the single
+	# authority now, and with defaults it agrees with 0.75. Kept so
+	# anything still reading the viewmodel multiplier keeps working.
+	if viewmodel != null and viewmodel.has_method("get_ads_sensitivity_multiplier"):
+		return viewmodel.get_ads_sensitivity_multiplier()
+	return ADS_SENS_FALLBACK if (combat != null and combat.is_ads) else 1.0
+
+# --- Joystick: follow-thumb, base recentres on first touch ---
+## One place begins a stick touch (Review F1): the base control's
+## gui_input AND the AimArea both call this, so a thumb landing
+## anywhere in the left half moves the player — not only a tap on
+## the 280 px base. The base recentres where the thumb lands,
+## clamped to the left half so it never covers the buttons.
+func _begin_stick(screen_pos: Vector2, index: int) -> void:
+	if _stick_touch != -1:
+		return
+	_stick_touch = index
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var ref := Vector2((screen_pos.x - vp.x / 2.0) / _scale, (screen_pos.y - vp.y / 2.0) / _scale)
+	ref.x = clampf(ref.x, -820.0, -140.0)
+	ref.y = clampf(ref.y, -400.0, 400.0)
+	_stick_base_pos = ref
+	_stick_base.position = _to_screen(ref) - _stick_base.size / 2.0
+	_update_stick(screen_pos)
+
+func _end_stick() -> void:
+	_stick_touch = -1
+	_stick = Vector2.ZERO
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+
+func _on_stick_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed and _stick_touch == -1:
+			_begin_stick(_base_local_to_viewport(touch.position), touch.index)
+		elif not touch.pressed and touch.index == _stick_touch:
+			_end_stick()
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _stick_touch:
+			_update_stick(_base_local_to_viewport(drag.position))
+
+# gui_input positions are LOCAL to the receiving control, but
+# _begin_stick/_update_stick work in viewport space (the base's
+# centre is a viewport point). The AimArea handler is already
+# viewport space (full-rect at the origin); the base handler was fed
+# its local positions raw, so a thumb landing ON the base recentred
+# it to a clamped corner and every drag computed from the wrong
+# origin — the stick did not follow the drag direction (BUILD 13).
+func _base_local_to_viewport(base_local: Vector2) -> Vector2:
+	return _stick_base.get_global_rect().position + base_local
+
+func _update_stick(screen_pos: Vector2) -> void:
+	var centre: Vector2 = _stick_base.position + _stick_base.size / 2.0
+	var local: Vector2 = (screen_pos - centre) / (_scale * JOYSTICK_RADIUS)
+	var mag: float = local.length()
+	# Dead zone: tiny thumb offsets (resting thumb, jitter) do not move the player.
+	if mag < STICK_DEADZONE:
+		_stick = Vector2.ZERO
+		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+		return
+	if mag > STICK_TAC:
+		# Past the edge = tac sprint. Clamp a hair PAST the edge
+		# (not exactly on it): normalized() in float32 can land the
+		# clamped magnitude 1 ulp below 1.15, and the feed's >= then
+		# reads it as "not tac" — the Phase 1 bug, which a bare >=
+		# alone does not fix (verified: GUT still saw sprint_held
+		# false with >= only). 1.16 vs 1.15 is invisible downstream:
+		# wish_mag clamps to 1.0 in PlayerMovement either way.
+		local = local.normalized() * (STICK_TAC + 0.01)
+	# Screen y is down; stick up = forward (move_input.y = +1 forward).
+	_stick = Vector2(local.x, -local.y)
+	var knob_local: Vector2 = Vector2(local.x, local.y) * JOYSTICK_RADIUS * _scale
+	knob_local = knob_local.limit_length(JOYSTICK_RADIUS * _scale)
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0 + knob_local
+
+# --- Aim: right-thumb drag ---
+## A touch in the LEFT half is a stick touch, not aim (Review F1:
+## the AimArea is full-screen, so a bottom-left thumb used to aim
+## instead of moving — the stick was only grabbable on its base).
+## The stick base + buttons sit above the AimArea, so a touch on
+## them never reaches here; only free-area touches arrive.
+func _on_aim_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed and _aim_touch == -1:
+			var vp: Vector2 = get_viewport().get_visible_rect().size
+			if touch.position.x < vp.x / 2.0 and _stick_touch == -1:
+				_begin_stick(touch.position, touch.index)
+				return
+			_aim_touch = touch.index
+			_aim_last = touch.position
+		elif not touch.pressed and touch.index == _aim_touch:
+			_aim_touch = -1
+		elif not touch.pressed and touch.index == _stick_touch:
+			_end_stick()
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _stick_touch:
+			_update_stick(drag.position)
+		elif drag.index == _aim_touch:
+			_apply_aim_delta(drag.position - _aim_last)
+			_aim_last = drag.position
+
+func _apply_aim_delta(delta: Vector2) -> void:
+	# Touch path: TOUCH_AIM_GAIN (2.0x mouse sensitivity).
+	_apply_look_delta(delta, LOOK_SENS_RAD * GameConfig.TOUCH_AIM_GAIN)
+
+func _apply_mouse_delta(delta: Vector2) -> void:
+	# Desktop mouse path: no touch gain.
+	_apply_look_delta(delta, LOOK_SENS_RAD)
+
+func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
+	if movement == null or movement.view_rig == null:
+		return
+	# Round-3 F2: no look input while the tree is paused (the pause
+	# menu is up) — the player can tap RESUME, not spin the camera
+	# behind the pause panel. Same for HUD edit mode: dragging a
+	# button must not spin the camera.
+	if get_tree().paused or hud_edit_mode:
+		return
+	var is_ads := combat != null and combat.is_ads
+	# Per-scope sensitivity (CODM §3): scope value x camera/firing,
+	# NOT one global number. look_sensitivity stays the master
+	# multiplier on top. With defaults this matches the old behaviour
+	# exactly (ADS 0.75x, hipfire 1.0x, camera/firing 1.0x).
+	var gain: float = base_gain * FeelSensitivity.multiplier(settings, current_scope_key(), is_ads, _fire_held) * look_sensitivity
+	var look_rad: Vector2 = delta * gain
+	# Aim assist (ADS-only): slow the look near a target + snap inside
+	# the window. Target dirs come from combat when it exposes them;
+	# with none, the delta passes through unchanged (see
+	# _collect_target_dirs).
+	look_rad = _apply_aim_assist(look_rad, is_ads)
+	var rig := movement.view_rig
+	var euler: Vector3 = rig.rotation
+	euler.y -= look_rad.x
+	euler.x = clampf(euler.x - look_rad.y, deg_to_rad(-89.0), deg_to_rad(89.0))
+	# Keep the camera roll the movement code owns (slide roll on z).
+	rig.rotation = Vector3(euler.x, euler.y, euler.z)
+
+## Aim assist for one look delta: magnet slowdown + snap, ADS-only,
+## from the FeelAimAssist tunables in settings. Public so tests can
+## drive it with injected target directions.
+func assist_look_delta(aim_dir: Vector3, raw_delta: Vector2, target_dirs: Array, is_ads: bool) -> Vector2:
+	if aim_assist == null:
+		return raw_delta
+	return aim_assist.apply_delta(aim_dir, raw_delta, target_dirs, is_ads)
+
+func _apply_aim_assist(raw: Vector2, is_ads: bool) -> Vector2:
+	if aim_assist == null or not aim_assist.enabled:
+		return raw
+	if movement == null or movement.view_rig == null:
+		return raw
+	var dirs: Array = _collect_target_dirs()
+	if dirs.is_empty():
+		return raw
+	var aim_dir: Vector3 = -movement.view_rig.global_transform.basis.z
+	return aim_assist.apply_delta(aim_dir, raw, dirs, is_ads)
+
+## Target directions for aim assist (camera -> each live target).
+## INTEGRATE (player_combat.gd, new method): combat must expose
+##   func visible_target_dirs() -> Array:
+##     # Array of Vector3, each the normalised direction from
+##     # fps_camera to a live BotController / PlayerSync within
+##     # GameConfig.SHOT_RANGE (chest height, y + 1.2 m).
+## Until that method exists this returns [] and the assist is inert
+## (input passes through unchanged) — the math is wired and tested,
+## the target source is not.
+func _collect_target_dirs() -> Array:
+	if combat != null and combat.has_method("visible_target_dirs"):
+		var dirs: Variant = combat.call("visible_target_dirs")
+		if dirs is Array:
+			return dirs
+	return []
+
+## Gyroscope aim, one physics frame: the gyro delta (already scaled
+## by mode / global gain / per-scope multiplier) is added to the rig
+## rotation exactly like a touch delta. Thumb does the flicks, gyro
+## does micro-correction and recoil control (CODM §3).
+func _apply_gyro_delta(delta: float) -> void:
+	if gyro_aim == null or movement == null or movement.view_rig == null:
+		return
+	if get_tree().paused or hud_edit_mode:
+		return
+	var is_ads := combat != null and combat.is_ads
+	var g: Vector2 = gyro_aim.gyro_delta(delta, is_ads, current_scope_key())
+	if g == Vector2.ZERO:
+		return
+	var rig := movement.view_rig
+	var euler: Vector3 = rig.rotation
+	euler.y -= g.x
+	euler.x = clampf(euler.x - g.y, deg_to_rad(-89.0), deg_to_rad(89.0))
+	rig.rotation = Vector3(euler.x, euler.y, euler.z)
+
+# --- Custom HUD layout: drag-to-move / wheel-to-resize (edit mode) ---
+## Enter or leave HUD edit mode. Leaving saves the layout to
+## settings (persisted in user://settings.cfg). While editing, all
+## gameplay input is swallowed (see _input / _physics_process) and a
+## DONE button offers the way out.
+func set_hud_edit_mode(on: bool) -> void:
+	if on == hud_edit_mode:
+		return
+	hud_edit_mode = on
+	_edit_drag_name = ""
+	_edit_drag_touch = -1
+	if on:
+		_show_edit_done_button()
+	else:
+		if _edit_done_button != null and is_instance_valid(_edit_done_button):
+			_edit_done_button.queue_free()
+		_edit_done_button = null
+		save_hud_layout()
+
+## Persist the current layout overrides into settings.
+func save_hud_layout() -> void:
+	if settings != null:
+		settings.hud_layout = hud_layout.to_dict()
+		settings.save()
+
+## Drop all overrides (back to the TouchUI defaults) and save.
+func reset_hud_layout() -> void:
+	hud_layout.reset_all()
+	save_hud_layout()
+	if _hud_root != null:
+		rebuild_hud()
+
+## Move one button (reference space, centre-relative). Keeps its
+## scale/opacity. Returns false for unknown names. The control moves
+## live; the caller saves (edit mode saves on DONE).
+func move_hud_button(button_name: String, ref_pos: Vector2) -> bool:
+	if not hud_layout.move_button(button_name, ref_pos):
+		return false
+	_apply_hud_button_rect(button_name)
+	return true
+
+## Resize one button (scale 0.5–2.0 of its reference size). Keeps its
+## position/opacity. Returns false for unknown names.
+func resize_hud_button(button_name: String, p_scale: float) -> bool:
+	if not hud_layout.resize_button(button_name, p_scale):
+		return false
+	_apply_hud_button_rect(button_name)
+	return true
+
+func _apply_hud_button_rect(button_name: String) -> void:
+	var rect: Dictionary = hud_layout.button_rect(button_name)
+	var pos: Vector2 = rect["pos"]
+	var size: Vector2 = rect["size"]
+	var opacity: float = float(rect["opacity"])
+	if button_name == "JOYSTICK":
+		_stick_base_pos = pos
+		if _stick_base != null:
+			_stick_base.size = size * _scale
+			_stick_base.position = _to_screen(pos) - _stick_base.size / 2.0
+			_stick_base.modulate = Color(1, 1, 1, opacity)
+			if _stick_knob != null:
+				_stick_knob.size = Vector2(120.0, 120.0) * _scale * (size.x / 280.0)
+				_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+		return
+	var btn: Button = _hud_buttons.get(button_name)
+	if btn == null:
+		return
+	btn.position = _to_screen(pos) - size * _scale / 2.0
+	btn.size = size * _scale
+	btn.modulate = Color(1, 1, 1, opacity)
+
+## Button (or joystick) under a screen point, "" when none. The DONE
+## button is not editable, so it never matches here.
+func _hud_button_at(screen_pos: Vector2) -> String:
+	if _stick_base != null and _stick_base.get_global_rect().has_point(screen_pos):
+		return "JOYSTICK"
+	for key in _hud_buttons:
+		var btn: Button = _hud_buttons[key]
+		if btn != null and btn.get_global_rect().has_point(screen_pos):
+			return String(key)
+	return ""
+
+func _hud_control_rect(button_name: String) -> Rect2:
+	if button_name == "JOYSTICK":
+		return _stick_base.get_global_rect() if _stick_base != null else Rect2()
+	var btn: Button = _hud_buttons.get(button_name)
+	return btn.get_global_rect() if btn != null else Rect2()
+
+## Drag target: top-left screen px -> centre-relative reference pos.
+func _drag_hud_button_to(top_left: Vector2) -> void:
+	if _edit_drag_name == "":
+		return
+	var rect: Dictionary = hud_layout.button_rect(_edit_drag_name)
+	var size: Vector2 = (rect["size"] as Vector2) * _scale
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var centre := top_left + size / 2.0
+	var ref := Vector2((centre.x - vp.x / 2.0) / _scale, (centre.y - vp.y / 2.0) / _scale)
+	move_hud_button(_edit_drag_name, ref)
+
+func _input(event: InputEvent) -> void:
+	if not hud_edit_mode:
+		return
+	# Edit mode swallows gameplay input: a touch on a button drags
+	# the button, a touch anywhere else does nothing (it must not aim
+	# or move the stick), except the DONE button, which keeps working.
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			if _edit_done_button != null and _edit_done_button.get_global_rect().has_point(touch.position):
+				return # let the DONE button have it
+			var hit := _hud_button_at(touch.position)
+			if hit != "":
+				_edit_drag_name = hit
+				_edit_drag_touch = touch.index
+				_edit_drag_offset = touch.position - _hud_control_rect(hit).position
+			get_viewport().set_input_as_handled()
+		elif touch.index == _edit_drag_touch:
+			_edit_drag_name = ""
+			_edit_drag_touch = -1
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _edit_drag_touch and _edit_drag_name != "":
+			_drag_hud_button_to(drag.position - _edit_drag_offset)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if _edit_done_button != null and _edit_done_button.get_global_rect().has_point(mb.position):
+					return
+				var hit := _hud_button_at(mb.position)
+				if hit != "":
+					_edit_drag_name = hit
+					_edit_drag_touch = -2 # mouse drag
+					_edit_drag_offset = mb.position - _hud_control_rect(hit).position
+				get_viewport().set_input_as_handled()
+			elif _edit_drag_touch == -2:
+				_edit_drag_name = ""
+				_edit_drag_touch = -1
+				get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var hit := _hud_button_at(mb.position)
+			if hit != "":
+				var cur: Dictionary = hud_layout.button_rect(hit)
+				var base: Vector2 = FeelHudLayout.default_size(hit)
+				var cur_scale := 1.0
+				if base.x > 0.0:
+					cur_scale = float(cur["size"].x) / base.x
+				var step := 0.1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -0.1
+				resize_hud_button(hit, cur_scale + step)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if _edit_drag_touch == -2 and _edit_drag_name != "":
+			_drag_hud_button_to(mm.position - _edit_drag_offset)
+			get_viewport().set_input_as_handled()
+
+# --- Feed the single MoveInput every physics frame ---
+func _physics_process(_delta: float) -> void:
+	if movement == null or combat == null:
+		return
+	# HUD edit mode: freeze all gameplay input (stick, fire, keys) so
+	# dragging buttons cannot move, shoot, or swap mid-edit.
+	if hud_edit_mode:
+		movement.move_input = Vector2.ZERO
+		movement.jump_held = false
+		movement.crouch_held = false
+		movement.sprint_held = false
+		_fire_edge = false
+		return
+	var stick := _stick
+	if demo_mode:
+		stick = demo_stick
+	# Keyboard frontend (desktop testing): same fields as the stick.
+	var kb := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+		kb.y += 1.0
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+		kb.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+		kb.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+		kb.x += 1.0
+	if kb.length_squared() > 0.01:
+		stick = kb.normalized() * minf(kb.length(), 1.0)
+	movement.move_input = stick
+	movement.jump_held = _jump_held or Input.is_physical_key_pressed(KEY_SPACE)
+	movement.crouch_held = _crouch_held or Input.is_physical_key_pressed(KEY_C)
+	movement.sprint_held = stick.length() >= STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT)
+	# BUILD 11 (Stream A): the sprint/tac camera tilt reads this so
+	# ADS zeroes the tilt instead of fighting the ADS camera.
+	movement.ads_active = combat.is_ads
+	# Review F5: the FIRE press edge (button + mouse). A semi-auto
+	# weapon fires once per press; an automatic weapon fires while
+	# held. The edge is consumed here, one frame only.
+	var mouse_fire: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var mouse_edge: bool = mouse_fire and not _prev_mouse_fire
+	_prev_mouse_fire = mouse_fire
+	if _fire_held or mouse_fire:
+		combat.try_fire(true, _fire_edge or mouse_edge)
+	_fire_edge = false
+	# One-frame keyboard edges (rising edge only — holding Q must not
+	# swap every frame, holding R must not restart the reload).
+	var r_down: bool = Input.is_physical_key_pressed(KEY_R)
+	var q_down: bool = Input.is_physical_key_pressed(KEY_Q)
+	if r_down and not _prev_r:
+		combat.start_reload()
+	if q_down and not _prev_q:
+		combat.swap_weapon()
+	_prev_r = r_down
+	_prev_q = q_down
+	# Gyroscope aim: one frame of gyro delta, applied like a touch
+	# delta (mode / gain / per-scope values from settings).
+	_apply_gyro_delta(_delta)
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Desktop mouse look: click to capture, ESC releases. Phone uses touch.
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and movement != null:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		_apply_mouse_delta(mm.relative)
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		if k.keycode == KEY_ESCAPE and k.pressed:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

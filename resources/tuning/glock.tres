@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="WeaponTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/weapon_tuning.gd" id="1_tuning"]
+
+[resource]
+script = ExtResource("1_tuning")
+weapon_name = "Glock"
+weapon_id = 2
+damage_close = 22.0
+damage_mid = 15.9819
+damage_far = 12.3764
+range_close_m = 15.0
+range_far_m = 35.0
+head_mult = 3.2
+limb_mult = 1.0
+fire_rate = 0.13
+automatic = false
+mag_size = 20
+reload_secs = 1.6
+draw_secs = 0.3
+ads_time_secs = 0.2
+sprint_to_fire_secs = 0.12
+hip_spread_deg = 0.45
+ads_spread_deg = 0.135
+recoil_vertical = 0.025
+recoil_horizontal = 0.01
+bullet_velocity_mps = 360.0

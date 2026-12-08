@@ -1,0 +1,46 @@
+FAIL match-liveness: seeded defect, check caught it (see GUT output below)
+Seeded defect: _process never calls _respawn, so a dead player never comes back
+[31m    [Failed]:  [0mrespawned
+      at line 125
+[31m    [Failed]:  [0m[5] expected to equal [30]:  respawn refills the mag
+      at line 127
+[31m    [Failed]:  [0m[5] expected to equal [30]:  the abandoned reload never refills anything later
+      at line 129
+[31m    [Failed]:  [0mthe respawned player can fire
+      at line 130
+* test_double_reload_press_does_not_restart_timer
+--
+[31m    [Failed]:  [0mrespawned
+      at line 326
+[31m    [Failed]:  [0mrespawn clears ADS — no aimed-down-sights spawn
+      at line 327
+* test_die_clears_reload_no_corpse_refill
+[31m    [Failed]:  [0mrespawned
+      at line 344
+[31m    [Failed]:  [0m[5] expected to equal [30]:  the respawn refills the mag, not the abandoned reload
+      at line 345
+* test_keyboard_w_drives_movement
+--
+[31m    [Failed]:  [0mrespawned
+          at line 125
+[31m    [Failed]:  [0m[5] expected to equal [30]:  respawn refills the mag
+          at line 127
+[31m    [Failed]:  [0m[5] expected to equal [30]:  the abandoned reload never refills anything later
+          at line 129
+[31m    [Failed]:  [0mthe respawned player can fire
+          at line 130
+- test_ads_clears_on_respawn
+[31m    [Failed]:  [0mrespawned
+          at line 326
+[31m    [Failed]:  [0mrespawn clears ADS — no aimed-down-sights spawn
+          at line 327
+- test_die_clears_reload_no_corpse_refill
+[31m    [Failed]:  [0mrespawned
+          at line 344
+[31m    [Failed]:  [0m[5] expected to equal [30]:  the respawn refills the mag, not the abandoned reload
+          at line 345
+
+Tests                50
+Passing Tests        47
+Failing Tests         3
+[31m---- 3 failing tests ----

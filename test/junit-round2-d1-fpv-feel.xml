@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="13" >
+  <testsuite name="test/test_viewmodel_fpv_feel.gd" tests="13" failures="0" skipped="0" time="62.462837" >
+      <testcase name="test_bob_phase_advances_with_distance" assertions="4" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="4.996997" >
+      </testcase>
+      <testcase name="test_bob_amplitude_scales_with_speed" assertions="3" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="10.444392" >
+      </testcase>
+      <testcase name="test_bob_visible_in_pixels" assertions="1" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="5.328822" >
+      </testcase>
+      <testcase name="test_move_sway_follows_strafe_direction" assertions="6" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="5.020171" >
+      </testcase>
+      <testcase name="test_sway_and_bob_snap_back_to_zero_at_rest" assertions="4" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="5.498145" >
+      </testcase>
+      <testcase name="test_hands_in_frame_walk" assertions="3" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="4.017913" >
+      </testcase>
+      <testcase name="test_hands_in_frame_run" assertions="3" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="4.05241" >
+      </testcase>
+      <testcase name="test_hands_in_frame_tac_sprint" assertions="4" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="4.000271" >
+      </testcase>
+      <testcase name="test_hands_in_frame_strafe" assertions="6" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="6.098556" >
+      </testcase>
+      <testcase name="test_hands_in_frame_slide" assertions="4" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="4.112726" >
+      </testcase>
+      <testcase name="test_hands_in_frame_crouch" assertions="4" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="2.327905" >
+      </testcase>
+      <testcase name="test_hands_in_frame_prone" assertions="4" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="4.547113" >
+      </testcase>
+      <testcase name="test_fill_light_present" assertions="3" status="pass" classname="test/test_viewmodel_fpv_feel.gd" time="2.017416" >
+      </testcase>
+  </testsuite>
+</testsuites>

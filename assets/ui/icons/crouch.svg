@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- CROUCH: person crouching, facing right — head forward, torso hunched
+       down-forward, front thigh horizontal with shin to the foot, back leg
+       tucked behind, one arm hanging. Custom-drawn for Try Hards. -->
+  <g fill="#ffffff">
+    <circle cx="82" cy="44" r="11"/>
+    <rect x="56" y="46" width="13" height="36" rx="6.5" transform="rotate(48 62 64)"/>
+    <rect x="38" y="66" width="30" height="11" rx="5.5" transform="rotate(-12 53 71)"/>
+    <rect x="34" y="72" width="11" height="30" rx="5.5" transform="rotate(8 39 87)"/>
+    <rect x="30" y="100" width="24" height="9" rx="4.5"/>
+    <rect x="42" y="74" width="38" height="12" rx="6"/>
+    <rect x="74" y="80" width="12" height="26" rx="6"/>
+    <rect x="72" y="102" width="28" height="9" rx="4.5"/>
+    <rect x="66" y="58" width="9" height="30" rx="4.5" transform="rotate(18 70 73)"/>
+  </g>
+</svg>

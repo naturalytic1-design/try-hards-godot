@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="WeaponTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/weapon_tuning.gd" id="1_tuning"]
+
+[resource]
+script = ExtResource("1_tuning")
+weapon_name = "MP5"
+weapon_id = 1
+damage_close = 24.0
+damage_mid = 15.9867
+damage_far = 11.5504
+range_close_m = 15.0
+range_far_m = 35.0
+head_mult = 3.0
+limb_mult = 1.0
+fire_rate = 0.075
+automatic = true
+mag_size = 30
+reload_secs = 2.0
+draw_secs = 0.4
+ads_time_secs = 0.24
+sprint_to_fire_secs = 0.15
+hip_spread_deg = 0.45
+ads_spread_deg = 0.135
+recoil_vertical = 0.035
+recoil_horizontal = 0.015
+bullet_velocity_mps = 420.0

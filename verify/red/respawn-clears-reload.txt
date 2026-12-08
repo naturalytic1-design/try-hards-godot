@@ -1,0 +1,17 @@
+FAIL respawn-clears-reload: seeded defect, check caught it (see GUT output below)
+Seeded defect: _die no longer clears is_reloading, so the corpse keeps a reload in flight
+[31m    [Failed]:  [0mdeath clears the reload immediately
+      at line 338
+[31m    [Failed]:  [0m[30] expected to equal [5]:  no phantom refill fires on the corpse
+      at line 341
+* test_keyboard_w_drives_movement
+--
+[31m    [Failed]:  [0mdeath clears the reload immediately
+          at line 338
+[31m    [Failed]:  [0m[30] expected to equal [5]:  no phantom refill fires on the corpse
+          at line 341
+
+Tests                50
+Passing Tests        49
+Failing Tests         1
+[31m---- 1 failing tests ----

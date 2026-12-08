@@ -1,0 +1,80 @@
+CLIP ads_idle @f12
+  mixamorig:Spine              [0.0054, 0.0018, 1.1499]
+  mixamorig:Spine1             [0.0054, 0.0018, 1.2733]
+  mixamorig:Spine2             [0.0024, -0.0249, 1.394]
+  mixamorig:Neck               [-0.0021, -0.0605, 1.4814]
+  mixamorig:Head               [-0.0078, -0.0902, 1.5458]
+  mixamorig:LeftShoulder       [0.0363, -0.0667, 1.4625]
+  mixamorig:LeftArm            [0.1871, -0.1006, 1.4669]
+  mixamorig:LeftForeArm        [0.0232, -0.2812, 1.5188]
+  mixamorig:LeftHand           [-0.0846, -0.4926, 1.5529]
+  mixamorig:RightShoulder      [-0.0394, -0.0387, 1.4861]
+  mixamorig:RightArm           [-0.1703, 0.0622, 1.5319]
+  mixamorig:RightForeArm       [-0.0114, -0.1065, 1.503]
+  mixamorig:RightHand          [-0.0627, -0.3578, 1.5123]
+  mixamorig:Hips               [0.0054, 0.0018, 1.0264]
+  REACH R_GRIP         shoulder->target 0.3011 m (arm max 0.4051)
+  REACH L_FOREGRIP     shoulder->target 0.6388 m (arm max 0.4040)
+  REACH L_HANDGUARD    shoulder->target 0.1709 m (arm max 0.4040)
+  ELBOW Left  shoulder-arm 118.5 deg arm-fore  15.4 deg
+  ELBOW Right shoulder-arm 167.8 deg arm-fore  55.5 deg
+CLIP ads_strafe @f12
+  mixamorig:Spine              [0.0054, 0.0018, 1.127]
+  mixamorig:Spine1             [0.0054, 0.0018, 1.2504]
+  mixamorig:Spine2             [0.0055, -0.0259, 1.3708]
+  mixamorig:Neck               [0.0053, -0.0631, 1.4577]
+  mixamorig:Head               [0.0036, -0.0942, 1.5217]
+  mixamorig:LeftShoulder       [0.0429, -0.0686, 1.4369]
+  mixamorig:LeftArm            [0.1941, -0.1009, 1.4337]
+  mixamorig:LeftForeArm        [0.0217, -0.2748, 1.4806]
+  mixamorig:LeftHand           [-0.0968, -0.4809, 1.5129]
+  mixamorig:RightShoulder      [-0.0319, -0.0419, 1.4645]
+  mixamorig:RightArm           [-0.1615, 0.0567, 1.5183]
+  mixamorig:RightForeArm       [-0.0026, -0.112, 1.4894]
+  mixamorig:RightHand          [-0.0539, -0.3633, 1.4987]
+  mixamorig:Hips               [0.0054, 0.0018, 1.0035]
+  REACH R_GRIP         shoulder->target 0.3071 m (arm max 0.4051)
+  REACH L_FOREGRIP     shoulder->target 0.6445 m (arm max 0.4040)
+  REACH L_HANDGUARD    shoulder->target 0.1939 m (arm max 0.4040)
+  ELBOW Left  shoulder-arm 122.3 deg arm-fore  15.0 deg
+  ELBOW Right shoulder-arm 165.5 deg arm-fore  55.5 deg
+CLIP ads_walk @f12
+  mixamorig:Spine              [0.0054, 0.0018, 1.1356]
+  mixamorig:Spine1             [0.0054, 0.0018, 1.259]
+  mixamorig:Spine2             [0.0055, -0.0254, 1.3796]
+  mixamorig:Neck               [0.0057, -0.062, 1.4667]
+  mixamorig:Head               [0.004, -0.0927, 1.5308]
+  mixamorig:LeftShoulder       [0.0432, -0.0676, 1.4459]
+  mixamorig:LeftArm            [0.1944, -0.0998, 1.4426]
+  mixamorig:LeftForeArm        [0.0376, -0.2821, 1.5085]
+  mixamorig:LeftHand           [-0.0649, -0.4946, 1.5516]
+  mixamorig:RightShoulder      [-0.0316, -0.0407, 1.4734]
+  mixamorig:RightArm           [-0.1612, 0.0582, 1.5267]
+  mixamorig:RightForeArm       [-0.0023, -0.1105, 1.4978]
+  mixamorig:RightHand          [-0.0535, -0.3617, 1.5071]
+  mixamorig:Hips               [0.0054, 0.0018, 1.0121]
+  REACH R_GRIP         shoulder->target 0.3047 m (arm max 0.4051)
+  REACH L_FOREGRIP     shoulder->target 0.6431 m (arm max 0.4040)
+  REACH L_HANDGUARD    shoulder->target 0.1873 m (arm max 0.4040)
+  ELBOW Left  shoulder-arm 117.9 deg arm-fore  15.4 deg
+  ELBOW Right shoulder-arm 165.7 deg arm-fore  55.5 deg
+CLIP hipfire @f12
+  mixamorig:Spine              [0.0054, 0.0018, 1.1421]
+  mixamorig:Spine1             [0.0054, 0.0018, 1.2655]
+  mixamorig:Spine2             [0.0049, -0.0136, 1.3881]
+  mixamorig:Neck               [0.0053, -0.0328, 1.4807]
+  mixamorig:Head               [0.0015, -0.0553, 1.548]
+  mixamorig:LeftShoulder       [0.0428, -0.0423, 1.4612]
+  mixamorig:LeftArm            [0.1939, -0.0749, 1.4636]
+  mixamorig:LeftForeArm        [0.0162, -0.2363, 1.3963]
+  mixamorig:LeftHand           [-0.111, -0.4338, 1.3482]
+  mixamorig:RightShoulder      [-0.0318, -0.0105, 1.4833]
+  mixamorig:RightArm           [-0.1611, 0.0971, 1.517]
+  mixamorig:RightForeArm       [-0.0328, -0.0481, 1.3866]
+  mixamorig:RightHand          [-0.0541, -0.3034, 1.3722]
+  mixamorig:Hips               [0.0054, 0.0018, 1.0186]
+  REACH R_GRIP         shoulder->target 0.3292 m (arm max 0.4051)
+  REACH L_FOREGRIP     shoulder->target 0.6635 m (arm max 0.4040)
+  REACH L_HANDGUARD    shoulder->target 0.1846 m (arm max 0.4040)
+  ELBOW Left  shoulder-arm 124.4 deg arm-fore  15.1 deg
+  ELBOW Right shoulder-arm 156.0 deg arm-fore  52.8 deg

@@ -1,0 +1,17 @@
+FAIL grenade-keeps-reload: seeded defect, check caught it (see GUT output below)
+Seeded defect: throw_grenade auto-swaps even mid-reload, silently cancelling the reload
+[31m    [Failed]:  [0mthe throw did not cancel the reload
+      at line 298
+[31m    [Failed]:  [0m[1] expected to equal [0]:  no auto-swap mid-reload — the rifle stays
+      at line 299
+* test_last_grenade_throw_swaps_when_not_reloading
+--
+[31m    [Failed]:  [0mthe throw did not cancel the reload
+          at line 298
+[31m    [Failed]:  [0m[1] expected to equal [0]:  no auto-swap mid-reload — the rifle stays
+          at line 299
+
+Tests                50
+Passing Tests        49
+Failing Tests         1
+[31m---- 1 failing tests ----

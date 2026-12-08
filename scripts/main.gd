@@ -1,0 +1,885 @@
+## Main — the root script (main.tscn). Wires the whole game in code:
+## arena (built behind the menu) + player (movement + body rig + combat
+## + camera + viewmodel) + bot spawner + touch HUD + menu controller.
+## No scene files to keep in sync: everything is built here, so a missing
+## node is a loud error at startup, not a silent empty scene.
+##
+## (The old third-person demo harness scripts/demo_main.gd +
+## scenes/demo_main.tscn was deleted in Stage 6, round-1 F8.)
+##
+## Flags (after --): --demo (auto-play + auto-walk + screenshot),
+## --shot (save .100x/shots/core.png then quit), --quit-secs N (quit
+## after N seconds), --tick (print a status line every 2 s).
+## No sound is ever played while testing.
+extends Node3D
+
+## UAL rig (BUILD 11): single-skeleton switch to the 65-joint UAL rig.
+## The rig is UAL1 (locomotion base); the merged UAL1+UAL2 library
+## (85 clips) is the "extra" library. There is NO weapon library on UAL:
+## weapon_library.tres is Cinevva-skeleton clips and cannot play on the
+## UAL rig — rifle ADS/reload is a Stage 2 retarget; until then the
+## fire/reload/swap/knife/grenade OneShots are skipped and those actions
+## are viewmodel-only.
+const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const WEAPON_LIBRARY_PATH := ""
+const FEEL_PATH := "res://resources/feel_arcade.tres"
+const VIEWMODEL_SCRIPT_PATH := "res://scripts/viewmodel.gd"
+
+var _movement: PlayerMovement
+var _combat: PlayerCombat
+var _viewmodel: Node
+var _menu: MenuController
+var _touch_ui: TouchUI
+var _spawner: BotSpawner
+var _match_controller: MatchController # Play stream: match rules (timer, score, respawn, win, kill feed, bot filler).
+var _effects: EffectsManager # Effects stream: world-space muzzle flash, hit sparks, death bursts, smoke.
+var _net_manager: TryHardsNetManager # Net stream: ENet host/join, player sync, server-authoritative damage.
+var _net_adapter: TryHardsNetAdapter # NetUI stream: translates the NetManager API into the menu's contract.
+var _killed_by_sync: PlayerSync = null # the local sync whose killed_by is connected (re-created on every host/join, so track the instance, not a bool).
+var _bot_footsteps_connected: Dictionary = {} # instance id -> true; bots spawn dynamically, each connects once.
+var _settings: TryHardsSettings
+var _settings_panel: SettingsPanel
+var _adaptive_t := 0.0 # adaptive quality: seconds since the last check
+var _adaptive_fps_sum := 0.0
+var _adaptive_fps_n := 0
+var _adaptive_cooldown := 0.0
+var _demo := false
+var _demo_t := 0.0
+var _demo_shot := false
+var _demo_fire_t := 0.0
+var _demo_played := false # Auto-PLAY once only: without this the demo
+# re-PLAYs after every match end (state returns to MENU) and strands
+# the results screen over the game.
+var _tick_t := 0.0
+var _elapsed := 0.0
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	_demo = "--demo" in args
+	_build_environment()
+
+	# Arena first: built behind the menu so PLAY has nothing to load.
+	# ArenaPvP is the PvP map (Map stream): central fort, cover lanes,
+	# 8 spawns. The old ArenaBuilder courtyard is kept as fallback only.
+	ArenaPvP.build_arena(self)
+
+	# Player.
+	_movement = _build_player()
+	_combat = _movement.get_node("PlayerCombat") as PlayerCombat
+
+	# One shared tracer pool (player + all bots draw fake tracers from it).
+	var _tracer_pool := TracerPool.new()
+	_tracer_pool.name = "TracerPool"
+	add_child(_tracer_pool)
+	_combat.tracer_pool = _tracer_pool
+
+	# World-space effects (Effects stream): muzzle flash, hit sparks,
+	# death bursts, smoke. The local muzzle flash stays in the viewmodel.
+	_effects = EffectsManager.new()
+	_effects.name = "EffectsManager"
+	add_child(_effects)
+	_effects.tracer_pool = _tracer_pool
+	_combat.effects = _effects
+
+	# Match rules (Play stream): timer, score, death/respawn, win,
+	# kill feed, bot filler. The single source of truth for kills.
+	_match_controller = MatchController.new()
+	_match_controller.name = "MatchController"
+	add_child(_match_controller)
+	# Capture/debug flag: "--no-bots" empties the arena (no filler
+	# bots) so hands-only capture has no bot fire in frame. Check
+	# BOTH arg lists: export preset command_line/extra_args lands in
+	# get_cmdline_args() (no "--" separator), while a desktop launch
+	# after "--" lands in get_cmdline_user_args(). Round 2: the
+	# user-args-only check missed the baked-in flag on device (bots
+	# still spawned, health 100 -> 85).
+	_match_controller.no_bots = "--no-bots" in OS.get_cmdline_args() \
+		or "--no-bots" in args
+	print("[TryHards] cmdline args=", OS.get_cmdline_args(),
+		" user=", args, " no_bots=", _match_controller.no_bots)
+	_match_controller.spawn_points = ArenaPvP.get_spawn_points()
+	_match_controller.add_local_player("YOU")
+	_combat.match_controller = _match_controller
+	_combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
+
+	# Bots: one template PackedScene, spawned one per frame after PLAY.
+	_spawner = BotSpawner.new()
+	_spawner.name = "BotSpawner"
+	add_child(_spawner)
+	_spawner.bot_scene = _build_bot_template()
+	_spawner.target_player = _movement
+	_spawner.target_combat = _combat
+	_spawner.tracer_pool = _tracer_pool
+	_spawner.match_controller = _match_controller
+	_spawner.effects = _effects
+
+	# Touch HUD (hidden until PLAY) + menu (built in code, overlays all).
+	_touch_ui = TouchUI.new()
+	_touch_ui.name = "TouchUI"
+	_touch_ui.visible = false
+	add_child(_touch_ui)
+	_touch_ui.wire_player(_movement, _combat, _viewmodel)
+	_touch_ui.effects = _effects # kill-confirm banner on a confirmed kill.
+
+	_menu = MenuController.new()
+	_menu.name = "MenuController"
+	_menu.setup(_spawner, _touch_ui)
+	add_child(_menu)
+	# Round-3 F2: the HUD pause button ("II") asks the menu to pause.
+	_touch_ui.pause_pressed.connect(_menu.pause_game)
+
+	# Settings (Depth 2): loaded from user://settings.cfg, applied now,
+	# edited from the menu's SETTINGS button.
+	_settings = TryHardsSettings.load_settings()
+	_settings_panel = SettingsPanel.new()
+	_settings_panel.name = "SettingsPanel"
+	add_child(_settings_panel)
+	_settings_panel.setup(_settings, _apply_settings)
+	_menu.settings_panel = _settings_panel
+	_apply_settings()
+
+	# Progress (Depth 3): best kills + matches played, shown on the menu
+	# and the match-end screen.
+	_menu.progress = TryHardsProgress.load_progress()
+
+	# Integration wiring (after everything exists): the menu owns the
+	# match flow (PLAY / PLAY AGAIN / HOME / pause); the MatchController
+	# owns the rules; the combat reports kills/deaths into it.
+	_wire_match()
+	_wire_audio()
+	_wire_net()
+
+	if "--quit-secs" in args:
+		var i := args.find("--quit-secs")
+		var secs := float(args[i + 1]) if i + 1 < args.size() else 10.0
+		get_tree().create_timer(secs).timeout.connect(get_tree().quit)
+	# --match-secs N (Pass 3): shorten the match for testing/screenshots
+	# so the match-end screen can be reached in a short demo run.
+	if "--match-secs" in args:
+		var mi := args.find("--match-secs")
+		if mi + 1 < args.size():
+			_menu.match_length_secs = float(args[mi + 1])
+	if "--shot" in args:
+		_schedule_shot()
+
+	print("[TryHards] Main ready: arena built, player at %s, demo=%s" % [_movement.global_position, _demo])
+
+## Match wiring (integration): the menu owns the flow, the controller
+## owns the rules, the combat reports into it. The controller is the
+## single source of truth for kills — the HUD feed, the score and the
+## win condition all read from it, never from combat directly.
+func _wire_match() -> void:
+	_menu.play_started.connect(_on_play_started)
+	_menu.match_abandoned.connect(_on_match_abandoned)
+	_menu.match_controller_owns_match = true
+	_combat.kill_attributed.connect(_on_local_kill_attributed)
+	_combat.died.connect(_on_local_died)
+	_combat.respawned.connect(_on_local_respawned)
+	_match_controller.kill_feed.connect(_on_kill_feed)
+	_match_controller.time_changed.connect(_on_match_time_changed)
+	_match_controller.match_started.connect(_on_match_started)
+	_match_controller.match_ended.connect(_on_match_ended)
+	_match_controller.respawn_ready.connect(_on_respawn_ready)
+	_match_controller.bots_needed_changed.connect(_on_bots_needed_changed)
+
+func _on_play_started() -> void:
+	# Gunsmith (BUILD 10): the equipped loadout's tuned resources reach
+	# combat and the viewmodel at match start — the loadout's primary is
+	# the starting weapon, and a tuned mag/reload/damage is what fires.
+	_apply_loadout()
+	# PLAY AGAIN must restart from the south spawn: _end_match resets
+	# the spawner but never moves the player, so a rematch opened
+	# wherever the last match ended (verified on the emulator: matches
+	# 3+4 opened mid-arena at the keep instead of the south spawn).
+	# This also runs on the first PLAY, where it is a no-op (the player
+	# is built at the spawn). Solo/demo path only — net spawns are
+	# placed by the net flow, which never emits play_started.
+	if _movement != null:
+		_movement.global_position = Vector3(0.0, 1.2, 27.0)
+		_movement.rotation = Vector3.ZERO
+		_movement.velocity = Vector3.ZERO
+		if _movement.view_rig != null:
+			_movement.view_rig.rotation = Vector3.ZERO
+	# The roster was cleared by quit_to_home; rebuild it for the new match.
+	if not _match_controller.has_player("local"):
+		_match_controller.add_local_player("YOU")
+	_match_controller.start_match(_menu.match_length_secs)
+
+## Gunsmith (BUILD 10): hand the menu's current loadout to combat
+## (tuned stats + starting weapons) and to the viewmodel (tuned gun
+## shape/recoil, and tuned resources for later swaps). Match start
+## only — the loadout screen is menu-only, never mid-match.
+func _apply_loadout() -> void:
+	if _menu == null or _combat == null:
+		return
+	var loadout: Loadout = _menu.current_loadout()
+	if loadout == null:
+		return
+	_combat.apply_loadout(loadout)
+	if _viewmodel != null:
+		_viewmodel.tuned_resources = _combat.tuned_resources.duplicate()
+		var res: WeaponResource = _combat.tuned_resources.get(_combat.current_weapon, null)
+		if res != null:
+			_viewmodel.set_weapon(res)
+
+func _on_match_abandoned() -> void:
+	_match_controller.quit_to_home()
+	_bot_footsteps_connected.clear()
+	AudioManager.stop_ambient()
+	# Leave the Net match too (host or client): the ENet peer closes
+	# and the lobby state clears. Safe when offline (stop_match no-ops).
+	if _net_adapter != null:
+		_net_adapter.leave_match()
+
+func _on_local_kill_attributed(victim_id: String, weapon_kind: int) -> void:
+	_match_controller.record_kill("local", victim_id, weapon_kind)
+
+func _on_local_died() -> void:
+	_match_controller.record_death("local", WeaponDefs.WeaponKind.AK)
+
+func _on_local_respawned() -> void:
+	# Spread-out respawn: the controller picks the point farthest from
+	# live enemies. The combat's own _respawn already teleported to a
+	# random PvP spawn — this overrides it with the spread-out pick,
+	# facing the arena centre.
+	if _movement == null:
+		return
+	var pos := _match_controller.pick_spawn_point(_live_enemy_positions())
+	_movement.global_position = pos
+	_movement.rotation = Vector3.ZERO
+	if _movement.view_rig != null:
+		_movement.view_rig.rotation.y = atan2(pos.x, pos.z)
+
+func _on_kill_feed(killer_name: String, victim_name: String, _weapon_name: String, _killer_is_bot: bool, _victim_is_bot: bool) -> void:
+	if _touch_ui != null:
+		_touch_ui.kill_feed_add(killer_name, victim_name, false)
+
+func _on_match_time_changed(secs_left: float) -> void:
+	if _touch_ui != null:
+		_touch_ui.set_timer(secs_left)
+
+func _on_match_started() -> void:
+	AudioManager.play_match_start()
+
+func _on_match_ended(_winner_id: String, winner_name: String, _reason: String) -> void:
+	AudioManager.play_match_end()
+	# Host only: the clients' matches end from this broadcast, not
+	# from their own timers/kills — send the full snapshot (state
+	# ENDED + winner + standings) so every peer ends together and
+	# shows the same match-end screen.
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+	if _menu == null:
+		return
+	var rows: Array = []
+	for s in _match_controller.get_standings():
+		rows.append({"name": s["name"], "kills": s["kills"], "deaths": s["deaths"]})
+	_menu.show_pvp_match_end(winner_name, rows)
+
+func _on_respawn_ready(player_id: String, spawn_point: Vector3) -> void:
+	# Bots only — the local player is teleported by _on_local_respawned.
+	if player_id == "local":
+		return
+	var bot := _spawner.get_bot(player_id)
+	if bot != null:
+		bot.global_position = spawn_point
+
+func _on_bots_needed_changed(count: int) -> void:
+	_spawner.set_target_count(count)
+
+func _live_enemy_positions() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if _spawner != null:
+		for b in _spawner.spawned_bots:
+			if b != null and b.health > 0.0:
+				out.append(b.global_position)
+	return out
+
+## Audio wiring (Sound stream): hit sound on every confirmed hit,
+## footsteps (local 2D, bots 3D positional), ambience under the game.
+func _wire_audio() -> void:
+	_combat.hit_confirmed.connect(func(_dmg: float, _head: bool, killed: bool) -> void:
+		AudioManager.play_hit(killed))
+	_movement.stepped.connect(func() -> void: AudioManager.play_footstep_local())
+	AudioManager.start_ambient()
+
+## Net wiring (Slice 2): the NetManager owns the ENet connection, the
+## adapter translates it into the menu's contract, and this lead wires
+## the game consequences (roster, hit confirmation, kill attribution)
+## into the MatchController. The host is the authority for score; each
+## peer keeps a LOCAL controller for its own HUD/feed/timer.
+func _wire_net() -> void:
+	_net_manager = TryHardsNetManager.new()
+	_net_manager.name = "NetManager"
+	add_child(_net_manager)
+	_net_adapter = TryHardsNetAdapter.new(_net_manager)
+	_net_adapter.name = "NetAdapter"
+	add_child(_net_adapter)
+	_menu.set_net(_net_adapter)
+	_net_manager.register_local_player(_movement, _combat)
+	# The host's controller is the score/protection authority — the
+	# NetManager needs it for the server-side spawn-protection check.
+	_net_manager.match_controller = _match_controller
+	_net_manager.match_snapshot_received.connect(_on_net_match_snapshot)
+	_match_controller.score_changed.connect(_on_controller_score_changed)
+	# Direct-IP join (the JoinUI IP field + JOIN button) — the menu
+	# connects the discovered-host rows itself; this field needs the
+	# adapter, which only the lead has.
+	var join_ui := _menu.get_node_or_null("JoinUI")
+	if join_ui != null and join_ui.has_signal("join_ip_requested"):
+		join_ui.join_ip_requested.connect(_net_adapter.join_ip)
+	_net_manager.peer_joined.connect(_on_net_peer_joined)
+	_net_manager.peer_left.connect(_on_net_peer_left)
+	_net_manager.remote_hit_confirmed.connect(_on_remote_hit_confirmed)
+	_net_manager.pvp_kill.connect(_on_pvp_kill)
+	_net_manager.match_ended.connect(_on_net_match_ended)
+
+func _on_net_peer_joined(peer_id: int, player_name: String) -> void:
+	# A human joined (host or client, lobby or mid-match): roster them
+	# and shrink the bot filler. The controller id is str(peer_id);
+	# the local player stays "local".
+	_match_controller.on_human_joined(str(peer_id), player_name)
+	# Host only: the newcomer needs the full match state (scores,
+	# standings, timer) — the roster RPC names the players, this
+	# snapshot gives them the scores. Harmless for existing clients
+	# (applying the same state emits nothing).
+	if _net_manager != null and _net_manager.is_server():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+
+func _on_net_peer_left(peer_id: int) -> void:
+	_match_controller.on_human_left(str(peer_id))
+
+func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer_id: int) -> void:
+	# CLIENT ONLY. The host's kills come via kill_attributed, and the
+	# host's remote_hit_confirmed fires for its own shots too — handling
+	# it here as well would double-record every host kill. A client
+	# shooting a remote player gets no combat.hit_confirmed (the damage
+	# went to the server and the confirmation comes back async), so the
+	# hitmarker + kill mirror live here.
+	if _net_manager == null or _net_manager.is_server():
+		return
+	if _touch_ui != null:
+		_touch_ui.show_hitmarker(damage, headshot, killed)
+	if killed and _combat != null:
+		# The server names the victim in the confirmation — record
+		# from that id. (The old code used the combat's remembered
+		# last target, which misattributes fast successive shots at
+		# two targets; it survives only as a 0-id fallback.)
+		var victim_id := str(victim_peer_id) if victim_peer_id != 0 else _combat.last_hit_victim_id
+		if victim_id != "":
+			_match_controller.record_kill("local", victim_id, _combat.current_weapon)
+			_combat.kills += 1 # the HUD score reads combat.kills
+
+## Host only: any score change re-broadcasts the full snapshot, so
+## clients learn remote-vs-remote kills and the standings stay true.
+func _on_controller_score_changed(_player_id: String, _kills: int, _deaths: int) -> void:
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+
+## Client only: the host's snapshot arrived — remap identities, then
+## apply it. The remap keeps "local" = us (the host's snapshot calls
+## the host "local" and us str(peer_id); applying it raw would make
+## our own kills/deaths credit the host). The controller emits
+## match_started / match_ended on the transitions, so a mid-match
+## joiner starts and every peer ends together.
+func _on_net_match_snapshot(snapshot: Dictionary) -> void:
+	if _net_manager == null or _net_manager.is_server() or _match_controller == null:
+		return
+	var remapped := MatchController.remap_snapshot_for_client(
+		snapshot, _net_manager.local_peer_id(), _match_controller.get_player_name("local"))
+	_match_controller.apply_snapshot(remapped)
+
+func _on_pvp_kill(shooter_peer_id: int, victim_peer_id: int) -> void:
+	# HOST ONLY (only the server runs the damage authority). Records a
+	# remote player killing another remote player. Skips the two cases
+	# the local paths already cover, or the kill would double-record:
+	# shooter is us -> kill_attributed; victim is us -> killed_by + died.
+	if _net_manager == null:
+		return
+	var local_id := _net_manager.local_peer_id()
+	if shooter_peer_id == local_id or victim_peer_id == local_id:
+		return
+	# pvp_kill carries no weapon kind (the feed does not show weapons).
+	_match_controller.record_kill(str(shooter_peer_id), str(victim_peer_id), WeaponDefs.WeaponKind.AK)
+
+func _on_local_killed_by(shooter_peer_id: int) -> void:
+	# The server named our killer BEFORE driving our death flow, so
+	# record the damage now — died fires synchronously inside the
+	# death flow and record_death credits the last attacker.
+	if _match_controller == null or _net_manager == null:
+		return
+	var shooter_id := "local" if shooter_peer_id == _net_manager.local_peer_id() else str(shooter_peer_id)
+	_match_controller.record_damage("local", shooter_id, 0.0, WeaponDefs.WeaponKind.AK)
+
+func _on_net_match_ended(_reason: String) -> void:
+	# The server left (or we left): stop the local match too. The menu
+	# stays where it is — the player pauses out to home from there.
+	# Guarded: _on_match_abandoned calls leave_match, which would emit
+	# match_ended again, but stop_match early-returns once offline.
+	if _match_controller != null and _match_controller.state == MatchController.MatchState.PLAYING:
+		_on_match_abandoned()
+
+func _connect_local_sync() -> void:
+	# The local PlayerSync is created lazily by host/join, and
+	# re-created on every rejoin — connect killed_by to the live one.
+	if _net_manager == null:
+		return
+	var sync: PlayerSync = _net_manager._local_sync
+	if sync == null:
+		return
+	if is_instance_valid(_killed_by_sync) and _killed_by_sync == sync:
+		return
+	_killed_by_sync = sync
+	sync.killed_by.connect(_on_local_killed_by)
+
+func _connect_bot_footsteps() -> void:
+	# Bots spawn dynamically; connect each one's stepped signal once.
+	if _spawner == null:
+		return
+	for b in _spawner.spawned_bots:
+		if b == null:
+			continue
+		var id := b.get_instance_id()
+		if _bot_footsteps_connected.has(id):
+			continue
+		_bot_footsteps_connected[id] = true
+		b.stepped.connect(func(pos: Vector3) -> void: AudioManager.play_footstep(pos))
+
+## Settings apply (Depth 2): MSAA + sun shadows + frame cap + the
+## touch sensitivity + the viewmodel hip FOV. All runtime-safe (the
+## viewport MSAA and the light's shadow flag change live; the shadow
+## atlas size in ProjectSettings would need a restart, so it is not
+## touched here).
+func _apply_settings() -> void:
+	if _settings == null:
+		return
+	Engine.max_fps = _settings.frame_rate
+	var vp: Viewport = get_viewport()
+	match _settings.graphics:
+		TryHardsSettings.GRAPHICS_LOW:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			_set_sun_shadows(false)
+		TryHardsSettings.GRAPHICS_MEDIUM:
+			vp.msaa_3d = Viewport.MSAA_2X
+			_set_sun_shadows(true)
+		_:
+			vp.msaa_3d = Viewport.MSAA_4X
+			_set_sun_shadows(true)
+	if _touch_ui != null:
+		_touch_ui.look_sensitivity = _settings.look_sensitivity
+		# FeelWire (BUILD 10): damage numbers, per-scope sens, gyro,
+		# aim assist, HUD layout — applied here, not just stored.
+		_touch_ui.apply_feel_settings(_settings)
+	if _viewmodel != null and "hip_fov_override" in _viewmodel:
+		_viewmodel.hip_fov_override = _settings.hip_fov
+
+func _set_sun_shadows(enabled: bool) -> void:
+	var sun := find_child("Sun", true, false) as DirectionalLight3D
+	if sun != null:
+		sun.shadow_enabled = enabled
+
+func _process(delta: float) -> void:
+	_elapsed += delta
+	_connect_bot_footsteps()
+	_connect_local_sync()
+	if "--tick" in OS.get_cmdline_user_args():
+		_tick_t += delta
+		if _tick_t >= 2.0:
+			_tick_t = 0.0
+			var spd := 0.0
+			var tree_state := "no-anim"
+			var blend := -1.0
+			if _movement != null:
+				spd = _movement.speed
+				if _movement.character_anim != null:
+					tree_state = _movement.character_anim.current_tree_state()
+					blend = _movement.character_anim.current_blend()
+			print("TICK t=%.1f player=%s speed=%.2f tree=%s blend=%.2f fps=%d health=%.0f kills=%d ammo=%d" % [
+				_elapsed, _movement.global_position if _movement != null else Vector3.ZERO,
+				spd, tree_state, blend, Engine.get_frames_per_second(),
+				_combat.health if _combat != null else -1.0,
+				_combat.kills if _combat != null else -1,
+				_combat.ammo_in_mag if _combat != null else -1])
+			if _spawner != null and not _spawner.spawned_bots.is_empty():
+				var parts: Array[String] = []
+				for b in _spawner.spawned_bots:
+					parts.append("%s(%.1f,%.1f,%.1f)" % [b.name, b.global_position.x, b.global_position.y, b.global_position.z]) # Review F10: Y included, so the log proves bots stay on the ground.
+				print("  BOTS: " + " ".join(parts))
+	# Adaptive quality (Depth 2, CODM lesson): while PLAYING, if the 5 s
+	# average frame rate is under 45, step the graphics down one level
+	# (never below Low), then wait 10 s before stepping again.
+	# Round-2 F6: the step-down is SESSION-ONLY — it is NOT saved.
+	# Saving it made the ratchet permanent: one bad 5 s window (a
+	# loading hitch, a thermal dip) downgraded the game forever until
+	# the player found the Settings panel and re-raised it by hand.
+	# The saved level is the player's choice; the adaptive step-down
+	# only applies for this session and re-evaluates on the next launch.
+	if _menu != null and _menu.state == MenuController.GameState.PLAYING and _settings != null:
+		_adaptive_fps_sum += float(Engine.get_frames_per_second())
+		_adaptive_fps_n += 1
+		_adaptive_t += delta
+		_adaptive_cooldown = maxf(0.0, _adaptive_cooldown - delta)
+		if _adaptive_t >= 5.0:
+			var avg: float = _adaptive_fps_sum / maxf(1.0, float(_adaptive_fps_n))
+			_adaptive_t = 0.0
+			_adaptive_fps_sum = 0.0
+			_adaptive_fps_n = 0
+			if avg < 45.0 and _settings.graphics > TryHardsSettings.GRAPHICS_LOW and _adaptive_cooldown <= 0.0:
+				_settings.graphics -= 1
+				_apply_settings()
+				_adaptive_cooldown = 10.0
+				print("[TryHards] Adaptive quality: avg %.0f fps < 45, graphics stepped down to %d (session only, not saved)" % [avg, _settings.graphics])
+	# Pass 1 answer (menu backdrop): the viewmodel gun is hidden while
+	# the menu is up, so the arena shows through the translucent menu
+	# bg without the gun silhouette bleeding through (the Pass 1 fix
+	# that made the bg opaque). The gun returns on PLAY. Hiding the
+	# node only stops rendering — its _process (ADS FOV) keeps running.
+	if _viewmodel != null:
+		_viewmodel.visible = (_menu != null and _menu.state == MenuController.GameState.PLAYING)
+	# Round-5 F5: in MENU the camera pitches down further (-0.20 rad,
+	# was -0.12) — at 1280x720 the first screen was still ~35% empty
+	# sky and ~55% flat dark ground, with the arena a thin band at the
+	# horizon. The pitch only applies in MENU — in PLAYING the player's
+	# look input owns it, starting from wherever the menu left it.
+	if _menu != null and _menu.state == MenuController.GameState.MENU and _movement != null and _movement.view_rig != null:
+		var rig := _movement.view_rig
+		var e: Vector3 = rig.rotation
+		rig.rotation = Vector3(-0.20, e.y, e.z)
+	if not _demo:
+		return
+	_demo_t += delta
+	if _demo_t > 0.5 and not _demo_played and _menu != null and _menu.state == MenuController.GameState.MENU:
+		_demo_played = true
+		_menu.on_play_pressed()
+	if _menu != null and _menu.state == MenuController.GameState.PLAYING:
+		# No walk: the demo stands at the south spawn (0,1.2,27) and
+		# looks north at the bots + keep. Walking 1 s put the player
+		# 2 m behind the bots (z 21-22) and the screenshot was two bot
+		# backs filling the frame. Movement is proven by the GUT suite
+		# + the run1 walk-to-wall log, not by this screenshot.
+		if _touch_ui != null:
+			_touch_ui.demo_mode = true
+			_touch_ui.demo_stick = Vector2.ZERO
+		if _movement != null and _movement.view_rig != null:
+			# Review F6: aim at the nearest live bot, so the demo
+			# actually shoots one. The old sway (0.2*sin) fired at
+			# empty courtyard and every run ended KILLS 0 — the
+			# "shoot a bot" half of the must-not-break was proven
+			# only by a unit test, never by a run of the game.
+			var target: Node3D = _nearest_bot()
+			if target != null:
+				var d: Vector3 = target.global_position - _movement.global_position
+				_movement.view_rig.rotation.y = atan2(-d.x, -d.z)
+				_movement.view_rig.rotation.x = 0.0
+			else:
+				_movement.view_rig.rotation.y = 0.2 * sin(_demo_t * 0.6)
+		# Demo fires twice a second (was once): with 34 damage a bot
+		# needs 3 hits, and at 1/s the run ended before a kill landed.
+		_demo_fire_t += delta
+		if _demo_fire_t >= 0.5 and _combat != null:
+			_demo_fire_t = 0.0
+			_combat.try_fire(true, true)
+	if _demo_t > 2.0 and not _demo_shot:
+		_demo_shot = true
+		_save_screenshot()
+
+func _nearest_bot() -> Node3D:
+	# Review F6: the closest live bot to the player, or null.
+	if _spawner == null or _movement == null:
+		return null
+	var best: Node3D = null
+	var best_d := INF
+	for b in _spawner.spawned_bots:
+		if b.health <= 0.0:
+			continue
+		var d: float = _movement.global_position.distance_squared_to(b.global_position)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
+
+func _schedule_shot() -> void:
+	# --shot-at N (Pass 3): screenshot at N seconds instead of 3.0, so
+	# a late moment (the match-end screen) can be captured.
+	var delay := 3.0
+	var args := OS.get_cmdline_user_args()
+	if "--shot-at" in args:
+		var i := args.find("--shot-at")
+		if i + 1 < args.size():
+			delay = float(args[i + 1])
+	await get_tree().create_timer(delay).timeout
+	_save_screenshot()
+	get_tree().quit()
+
+func _save_screenshot() -> void:
+	# Q-01: the headless dummy renderer returns a null texture, so
+	# get_image() on it is null and save_png on null errors (and with -d
+	# the debugger breaks and the process hangs). Guard it.
+	var tex: Texture2D = get_viewport().get_texture()
+	if tex == null:
+		print("[TryHards] Screenshot skipped: no viewport texture (headless)")
+		return
+	var img: Image = tex.get_image()
+	if img == null:
+		print("[TryHards] Screenshot skipped: no viewport image (headless)")
+		return
+	var path := "res://out/screenshot.png"
+	var err: Error = img.save_png(path)
+	if err == OK:
+		print("[TryHards] Screenshot saved: %s (%dx%d)" % [path, img.get_width(), img.get_height()])
+	else:
+		push_error("[TryHards] Screenshot failed: %s" % err)
+
+func _build_environment() -> void:
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.35, 0.55, 0.75)
+	sky_mat.sky_horizon_color = Color(0.85, 0.75, 0.6)
+	sky_mat.ground_bottom_color = Color(0.2, 0.18, 0.15)
+	sky_mat.ground_horizon_color = Color(0.7, 0.65, 0.55)
+	sky_mat.sun_angle_max = 30.0
+	sky.sky_material = sky_mat
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.7
+	env.environment = e
+	add_child(env)
+
+func _extra_library() -> AnimationLibrary:
+	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
+		return load(EXTRA_LIBRARY_PATH) as AnimationLibrary
+	push_warning("[TryHards] No UAL animation library yet (build_ual_library tool has not run) — rig clips only.")
+	return null
+
+func _weapon_library() -> AnimationLibrary:
+	# No weapon library on the UAL rig (BUILD 11): the Cinevva-skeleton
+	# weapon clips cannot play on the 65-joint UAL skeleton. Rifle
+	# ADS/reload is a Stage 2 retarget; until then fire/reload/swap/
+	# knife/grenade are viewmodel-only.
+	return null
+
+func _build_player() -> PlayerMovement:
+	var player := PlayerMovement.new()
+	player.name = "Player"
+	player.collision_layer = 1
+	player.collision_mask = 1
+	add_child(player)
+
+	var shape := CollisionShape3D.new()
+	shape.name = "CollisionShape3D"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.4
+	capsule.height = 1.8
+	shape.shape = capsule
+	shape.position = Vector3(0.0, 0.9, 0.0)
+	player.add_child(shape)
+
+	# View rig (yaw/pitch) + FPS camera.
+	var view_rig := Node3D.new()
+	view_rig.name = "ViewRig"
+	player.add_child(view_rig)
+	var camera := Camera3D.new()
+	camera.name = "Camera3D"
+	camera.fov = GameConfig.DEFAULT_FOV
+	camera.near = 0.05
+	camera.far = 500.0
+	camera.current = true
+	view_rig.add_child(camera)
+	player.view_rig = view_rig
+
+	# Body rig + animation driver.
+	var anim := CharacterAnimation.new()
+	anim.name = "CharacterAnimation"
+	player.add_child(anim)
+	var rig_scene: PackedScene = load(RIG_PATH)
+	if rig_scene == null:
+		push_error("[TryHards] Main: could not load rig: %s" % RIG_PATH)
+	else:
+		anim.setup(rig_scene, _extra_library(), _weapon_library())
+		# UAL rigs face +Z (toes point +Z, verified 2026-12-06); the body
+		# faces -Z, so turn the mesh.
+		var rig: Node = anim.get_child(0)
+		if rig is Node3D:
+			(rig as Node3D).rotation.y = PI
+			# First-person camera sits INSIDE the rig's head (eye height
+			# 1.7 m) — the body's own meshes fill the frame: run4/run5
+			# showed the identical view (shoulders + head interior) from
+			# two positions 38 m apart. Hide the player's own body
+			# meshes; the animation tree still drives the skeleton, the
+			# capsule still collides, and the bots keep their visible
+			# rigs (their template is built separately).
+			for mesh_inst in rig.find_children("*", "MeshInstance3D", true, false):
+				(mesh_inst as MeshInstance3D).visible = false
+	player.character_anim = anim
+
+	# Combat (created BEFORE the viewmodel: the viewmodel's setup
+	# connects to combat's fired/weapon_changed signals and reads
+	# movement for bob/sway/FOV kick — both must exist at setup time.
+	# The old order built the viewmodel first, so setup got null
+	# combat AND null movement and every one of those systems was
+	# silently dead: no gun recoil/flash on fire, no gun swap visuals,
+	# no viewmodel bob, no FOV kick, no sway.
+	var combat := PlayerCombat.new()
+	combat.name = "PlayerCombat"
+	player.add_child(combat)
+	combat.movement = player
+	combat.character_anim = anim
+	combat.fps_camera = camera
+
+	# Viewmodel (first-person gun) under the camera.
+	_viewmodel = _build_viewmodel(camera, combat, player)
+	if _viewmodel != null:
+		player.viewmodel = _viewmodel
+	if _viewmodel != null and _viewmodel is TryHardsViewmodel:
+		combat.viewmodel = _viewmodel
+	if _viewmodel != null and _viewmodel.get("muzzle") != null:
+		combat.muzzle = _viewmodel.get("muzzle") as Node3D
+	else:
+		var muzzle := Node3D.new()
+		muzzle.name = "Muzzle"
+		muzzle.position = Vector3(0.0, -0.05, -0.6)
+		camera.add_child(muzzle)
+		combat.muzzle = muzzle
+
+	# Spawn facing the bots (south, +Z from the north spawn). The demo
+	# uses a FIXED spawn so its screenshot is deterministic, not a
+	# lottery over the 8 random spawns — and it uses the SOUTH spawn
+	# (0,1.2,27) facing north, so the bots are 5-14 m ahead and big in
+	# frame with the keep beyond. (Core pivot 1: the NW-corner shot made
+	# the bots dots at 30-50 m. The south spawn failed in run4 only
+	# because the player's own rig filled the frame — the rig is hidden
+	# now, so the south spawn works.)
+	if _demo:
+		player.global_position = Vector3(0.0, 1.2, 27.0)
+		player.rotation = Vector3(0.0, 0.0, 0.0) # facing north (-Z)
+		return player
+	# Round-2 F2: the MENU spawn is FIXED (south spawn (0,1.2,27) facing
+	# north), not random. The random spawn was a lottery: 3 of the 8
+	# SPAWNS sit on the north side with the keep behind the camera, so
+	# 3/8 launches showed a near-black void as the first screen (the
+	# exact round-1 F7 symptom). The south spawn frames the keep + the
+	# bots ahead through the menu backdrop, every time. (Respawns
+	# mid-match still use random_spawn() — the player is already in the
+	# game then, not looking at the menu.)
+	player.global_position = Vector3(0.0, 1.2, 27.0)
+	# Review F7: the menu camera is the player's camera, and facing
+	# south (PI) shows the blank south wall + the empty south yard.
+	# Face north (-Z) toward the keep, so the first screen is the
+	# arena, not a void.
+	player.rotation = Vector3(0.0, 0.0, 0.0)
+	return player
+
+func _build_viewmodel(camera: Camera3D, combat: PlayerCombat, movement: PlayerMovement) -> Node:
+	# The real viewmodel (COBRA/Jeh3no/BoomerShooter) if it exists; a
+	# procedural placeholder gun if it does not, so the prototype always
+	# has a gun + muzzle.
+	if ResourceLoader.exists(VIEWMODEL_SCRIPT_PATH):
+		var script: Script = load(VIEWMODEL_SCRIPT_PATH)
+		var vm: Node = script.new()
+		vm.name = "Viewmodel"
+		camera.add_child(vm)
+		var feel: Resource = null
+		if ResourceLoader.exists(FEEL_PATH):
+			feel = load(FEEL_PATH)
+		if vm.has_method("setup"):
+			vm.setup(combat, movement, feel, camera)
+		return vm
+	return _build_fallback_viewmodel(camera)
+
+func _build_fallback_viewmodel(camera: Camera3D) -> Node:
+	# Procedural gun from boxes (NO copied art): receiver, barrel, grip,
+	# magazine, sight. Replaced by the real viewmodel when it lands.
+	var vm := Node3D.new()
+	vm.name = "ViewmodelFallback"
+	vm.position = Vector3(0.25, -0.22, -0.5)
+	camera.add_child(vm)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.12, 0.12, 0.13)
+	dark.roughness = 0.6
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.25, 0.25, 0.27)
+	metal.roughness = 0.35
+	metal.metallic = 0.8
+	_add_gun_box(vm, "Receiver", Vector3(0, 0, 0), Vector3(0.07, 0.09, 0.45), dark)
+	_add_gun_box(vm, "Barrel", Vector3(0, 0.01, -0.32), Vector3(0.04, 0.04, 0.22), metal)
+	_add_gun_box(vm, "Grip", Vector3(0, -0.08, 0.12), Vector3(0.06, 0.12, 0.07), dark)
+	_add_gun_box(vm, "Magazine", Vector3(0, -0.1, -0.05), Vector3(0.05, 0.14, 0.08), dark)
+	_add_gun_box(vm, "Sight", Vector3(0, 0.06, -0.1), Vector3(0.03, 0.04, 0.1), metal)
+	var muzzle := Node3D.new()
+	muzzle.name = "Muzzle"
+	muzzle.position = Vector3(0, 0.01, -0.45)
+	vm.add_child(muzzle)
+	vm.set("muzzle", muzzle)
+	return vm
+
+func _add_gun_box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3, mat: Material) -> void:
+	var mesh := MeshInstance3D.new()
+	mesh.name = node_name
+	var box := BoxMesh.new()
+	box.size = size
+	mesh.mesh = box
+	mesh.material_override = mat
+	mesh.position = pos
+	parent.add_child(mesh)
+
+func _set_owner_recursive(node: Node, owner_root: Node) -> void:
+	# BUILD 13 — rig-duplication fix: only nodes created in code have
+	# owner == null and need owner_root to pack. Nodes that belong to
+	# the instantiated rig sub-scene already have an owner (the rig
+	# root); overwriting it to the bot made pack() inline a SECOND
+	# copy of the whole rig alongside the instance reference, so the
+	# spawned bot had two Armatures / two AnimationPlayers, the tree
+	# drove the orphan set, the visible body stayed in the bind pose,
+	# and every bot leaked 7 nodes on free. Leave owned nodes alone.
+	for child in node.get_children():
+		if child.owner == null:
+			child.owner = owner_root
+		_set_owner_recursive(child, owner_root)
+
+func _build_bot_template() -> PackedScene:
+	# The bot prefab: BotController + capsule + body rig + animation.
+	# Packed once here; the spawner instantiates it one per frame.
+	var bot := BotController.new()
+	bot.name = "Bot"
+	bot.collision_layer = 2
+	bot.collision_mask = 1
+	var shape := CollisionShape3D.new()
+	shape.name = "CollisionShape3D"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.4
+	capsule.height = 1.8
+	shape.shape = capsule
+	shape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(shape)
+	var anim := CharacterAnimation.new()
+	anim.name = "CharacterAnimation"
+	bot.add_child(anim)
+	var rig_scene: PackedScene = load(RIG_PATH)
+	if rig_scene != null:
+		anim.setup(rig_scene, _extra_library(), _weapon_library())
+		var rig: Node = anim.get_child(0)
+		if rig is Node3D:
+			(rig as Node3D).rotation.y = PI
+	bot.character_anim = anim
+	# PackedScene.pack() only keeps nodes whose owner is the packed root.
+	# Nodes built in code have owner == null, so without this the packed
+	# bot comes out as a bare root (probe proved it: no shape, no
+	# animation, no rig — the bots moved but were invisible). Set the
+	# owner on the whole subtree first.
+	_set_owner_recursive(bot, bot)
+	var packed := PackedScene.new()
+	var err: Error = packed.pack(bot)
+	if err != OK:
+		push_error("[TryHards] Main: could not pack bot template: %s" % err)
+		return null
+	# The bot was never added to the tree, so queue_free() (which needs
+	# the tree's deletion queue) never frees it — it leaked one Bot +
+	# rig per Main instantiation and GUT reported it as orphans.
+	# free() is immediate and correct for an out-of-tree node; the
+	# packed scene already holds its own serialised copy.
+	bot.free()
+	return packed

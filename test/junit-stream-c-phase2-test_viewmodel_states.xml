@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="15" >
+  <testsuite name="test/test_viewmodel_states.gd" tests="15" failures="0" skipped="0" time="37.12243" >
+      <testcase name="test_melee_swings_gun_and_returns" assertions="8" status="pass" classname="test/test_viewmodel_states.gd" time="3.483114" >
+      </testcase>
+      <testcase name="test_hide_sinks_gun_and_take_restores" assertions="6" status="pass" classname="test/test_viewmodel_states.gd" time="2.963778" >
+      </testcase>
+      <testcase name="test_reload_full_longer_and_racks" assertions="8" status="pass" classname="test/test_viewmodel_states.gd" time="1.818781" >
+      </testcase>
+      <testcase name="test_fire_state_transient_and_smoke" assertions="4" status="pass" classname="test/test_viewmodel_states.gd" time="1.989901" >
+      </testcase>
+      <testcase name="test_ads_spring_overshoots_and_settles" assertions="6" status="pass" classname="test/test_viewmodel_states.gd" time="1.988318" >
+      </testcase>
+      <testcase name="test_ads_spring_settles_at_large_step" assertions="12" status="pass" classname="test/test_viewmodel_states.gd" time="2.008699" >
+      </testcase>
+      <testcase name="test_subviewport_owns_its_world" assertions="3" status="pass" classname="test/test_viewmodel_states.gd" time="1.99068" >
+      </testcase>
+      <testcase name="test_arms_enabled_by_default" assertions="5" status="pass" classname="test/test_viewmodel_states.gd" time="3.29378" >
+      </testcase>
+      <testcase name="test_tac_raise_springs_gun_up" assertions="4" status="pass" classname="test/test_viewmodel_states.gd" time="2.309001" >
+      </testcase>
+      <testcase name="test_slide_cant_rolls_gun" assertions="4" status="pass" classname="test/test_viewmodel_states.gd" time="1.992543" >
+      </testcase>
+      <testcase name="test_hold_breath_damps_sway_and_drains" assertions="6" status="pass" classname="test/test_viewmodel_states.gd" time="2.103278" >
+      </testcase>
+      <testcase name="test_hold_breath_damps_sway_vs_no_hold" assertions="1" status="pass" classname="test/test_viewmodel_states.gd" time="2.612547" >
+      </testcase>
+      <testcase name="test_arms_use_cinevva_rig" assertions="9" status="pass" classname="test/test_viewmodel_states.gd" time="2.190027" >
+      </testcase>
+      <testcase name="test_arms_follow_weapon_kind" assertions="3" status="pass" classname="test/test_viewmodel_states.gd" time="2.613958" >
+      </testcase>
+      <testcase name="test_play_state_dispatches_all_seven" assertions="17" status="pass" classname="test/test_viewmodel_states.gd" time="3.764025" >
+      </testcase>
+  </testsuite>
+</testsuites>

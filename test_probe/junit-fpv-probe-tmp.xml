@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="1" >
+  <testsuite name="test_probe/test_fpv_feel_probe_tmp.gd" tests="1" failures="0" skipped="0" time="22.829207" >
+      <testcase name="test_probe_all_states" assertions="1" status="pass" classname="test_probe/test_fpv_feel_probe_tmp.gd" time="22.829207" >
+      </testcase>
+  </testsuite>
+</testsuites>

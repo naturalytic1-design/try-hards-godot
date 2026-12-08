@@ -1,0 +1,410 @@
+## PlayerSync — one networked player puppet.
+##
+## Every peer in a match has one PlayerSync node per player, all under
+## NetManager/Players/<peer_id>, so RPCs route by identical paths:
+##   - The LOCAL player's node (is_local=true) is logic-only: no body, no
+##     visual, collision layer 0 (it sits inside the real PlayerMovement
+##     and must never catch the local player's own hitscan). It is the
+##     endpoint that sends state to the server and receives health.
+##   - A REMOTE player's node is a visible hittable puppet: capsule body
+##     on collision layer 2 (same as bots, so player_combat.gd's hitscan
+##     hits it), the real Cinevva character rig + name label, and it
+##     interpolates toward the state the server relays. Its apply_damage()
+##     is the interface the local hitscan already calls — in a match it
+##     routes to the server instead of applying locally.
+##     The rig is driven from the interpolated movement: speed is derived
+##     from the position delta per frame (state packets carry pos/yaw/
+##     pitch only) and fed to CharacterAnimation.drive_remote(), the same
+##     drive path the bots use — so a remote player who is running LOOKS
+##     like they are running on your screen. The collision capsule is the
+##     HITBOX, not the visual: it stays, the capsule MESH is gone.
+##
+## Authority: the host (peer 1) owns all health/kills. State flows
+## client -> server -> all (the server relays _rpc_state); health/kills
+## flow server -> all via _rpc_health / _rpc_score. State packets never
+## carry health — a stale unreliable packet must never resurrect a player
+## after a reliable health update.
+class_name PlayerSync
+extends CharacterBody3D
+
+signal health_changed(health: float)
+signal died
+## The server says WE were killed by <shooter_peer_id>. Fires BEFORE the
+## local death flow (combat.apply_damage(0.0) -> died), so the lead can
+## record the attacker first and the MatchController credits the right
+## killer instead of "WORLD". Only fires on the local node.
+signal killed_by(shooter_peer_id: int)
+
+var peer_id := 0
+var player_name := "Player"
+var is_local := false
+var net_manager: TryHardsNetManager = null
+
+var health := GameConfig.MAX_HEALTH
+var kills := 0
+
+## Set while mirroring a server health update into the local combat, so
+## NetManager's health watcher does not echo it back to the server.
+var _applying_server_health := false
+
+var _target_position := Vector3.ZERO
+var _target_yaw := 0.0
+var _target_pitch := 0.0
+var _has_target := false
+var _shape: CollisionShape3D = null
+var _label: Label3D = null
+## The CharacterAnimation driver for this remote player's rig (null on
+## the local node, which is logic-only and has no visual).
+var character_anim: CharacterAnimation = null
+## The rig starts hidden and is revealed once its AnimationTree has
+## entered Alive (see _reveal_rig_when_ready): the tree's travel() only
+## takes effect on the next processed frame, so the first frames would
+## show the bind pose — the same Review F3 lesson the bots carry
+## (BotController._hide_frames).
+var _rig_revealed := false
+
+const INTERP_RATE := 12.0 # /s; snap instead when further than this
+const SNAP_DISTANCE := 6.0
+
+## Rig assets — the same paths main.gd uses for the player and the bots.
+## UAL (BUILD 11): no weapon library (Cinevva-skeleton clips cannot play
+## on the UAL rig; rifle ADS/reload is a Stage 2 retarget).
+const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const WEAPON_LIBRARY_PATH := ""
+
+## Shared rig assets, loaded ONCE and reused by every remote player:
+## main already loads RIG_PATH at startup (player + bot template), so by
+## the time a remote player spawns the resource is cached and load()
+## does zero asset I/O; this static holds it for the whole match so a
+## spawn is only an instantiate + setup, like the bots (Chimera lesson).
+static var _rig_scene: PackedScene = null
+static var _extra_library: AnimationLibrary = null
+static var _weapon_library: AnimationLibrary = null
+static var _assets_loaded := false
+
+static func _load_shared_assets() -> void:
+	if _assets_loaded:
+		return
+	_assets_loaded = true
+	_rig_scene = load(RIG_PATH) as PackedScene
+	if _rig_scene == null:
+		push_error("[TryHards] PlayerSync: could not load rig: %s" % RIG_PATH)
+	# ResourceLoader.exists — NEVER FileAccess.file_exists() on .tres
+	# paths in an export (BUILD 7: it returns FALSE in an APK and the
+	# load silently never happens).
+	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
+		_extra_library = load(EXTRA_LIBRARY_PATH) as AnimationLibrary
+	if ResourceLoader.exists(WEAPON_LIBRARY_PATH):
+		_weapon_library = load(WEAPON_LIBRARY_PATH) as AnimationLibrary
+
+## The cached rig scene shared by all remote players (null until the
+## first remote player loads it). Tests use this to prove the share.
+static func shared_rig_scene() -> PackedScene:
+	return _rig_scene
+
+func _ready() -> void:
+	collision_mask = 0
+	if is_local:
+		# Logic-only endpoint: never hittable, never visible.
+		collision_layer = 0
+		return
+	collision_layer = 2
+	_build_body()
+	_build_visual()
+
+func _process(delta: float) -> void:
+	if is_local:
+		return
+	_reveal_rig_when_ready()
+	if not _has_target:
+		return
+	var prev_pos: Vector3 = global_position
+	var did_snap := false
+	var dist: float = global_position.distance_to(_target_position)
+	if dist > SNAP_DISTANCE:
+		global_position = _target_position
+		did_snap = true
+	else:
+		global_position = global_position.lerp(_target_position, minf(1.0, delta * INTERP_RATE))
+	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * INTERP_RATE))
+	_drive_from_movement(prev_pos, delta, did_snap)
+
+## Reveal the rig once its AnimationTree has entered Alive. The tree
+## is still in Start on the first frames after setup (travel() applies
+## on the next processed frame), and a Start tree plays no animation —
+## the rig would stand in its bind pose. Hidden until Alive, like the
+## bots' two-frame hide, so the bind pose is never on screen. Runs
+## before the _has_target early return, so the reveal does not wait for
+## the first state packet.
+func _reveal_rig_when_ready() -> void:
+	if _rig_revealed or character_anim == null:
+		return
+	if character_anim.current_tree_state() == "Alive":
+		character_anim.visible = true
+		_rig_revealed = true
+
+## Drive the rig from the interpolated movement. State packets carry
+## pos/yaw/pitch only, so speed is derived from the horizontal position
+## delta this frame — no protocol change. A snap (teleport) is not
+## movement, so it drives speed 0 instead of a spike. Dead drives the
+## DEAD state so the tree is back in Alive on respawn (the node is
+## hidden while dead — apply_remote_health — so the fall itself is not
+## seen, but the state machine stays correct across death/respawn).
+func _drive_from_movement(prev_pos: Vector3, delta: float, did_snap: bool) -> void:
+	if character_anim == null:
+		return
+	if health <= 0.0:
+		character_anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
+		return
+	var speed := 0.0
+	if not did_snap and delta > 0.0:
+		var moved: Vector3 = global_position - prev_pos
+		moved.y = 0.0
+		speed = moved.length() / delta
+	var state: int = CharacterAnimation.RemoteState.IDLE if speed < 0.1 else CharacterAnimation.RemoteState.MOVE
+	character_anim.drive_remote(speed, state)
+
+func _build_body() -> void:
+	_shape = CollisionShape3D.new()
+	_shape.name = "CollisionShape3D"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.4
+	capsule.height = 1.8
+	_shape.shape = capsule
+	_shape.position = Vector3(0.0, 0.9, 0.0)
+	add_child(_shape)
+
+## The real UAL character rig (65 joints) + floating name label.
+## Mirrors the bot template in main.gd exactly: CharacterAnimation
+## setup with the shared rig scene + extra library (no weapon library
+## on UAL), rig rotated PI (UAL rigs face +Z, the body faces -Z), meshes
+## VISIBLE (unlike the local first-person player, whose meshes are
+## hidden). There is deliberately NO fallback visual here: if the rig
+## fails to load, the error above is loud and the puppet has no body —
+## Patrick's rule is never to ship a placeholder stand-in.
+## The collision capsule is the HITBOX and lives in _build_body(); it
+## is NOT a mesh and is untouched by this function.
+func _build_visual() -> void:
+	_load_shared_assets()
+	character_anim = CharacterAnimation.new()
+	character_anim.name = "CharacterAnimation"
+	add_child(character_anim)
+	if _rig_scene != null:
+		character_anim.setup(_rig_scene, _extra_library, _weapon_library)
+		# BUILD 13 Stream V: a remote player always carries a second
+		# weapon, so the stowed one is slung on the back. The local
+		# node never builds a visual, and bots never enable it.
+		character_anim.build_slung_prop()
+		character_anim.set_slung_weapon_visible(true)
+		var rig: Node = character_anim.get_child(0)
+		if rig is Node3D:
+			(rig as Node3D).rotation.y = PI
+		# Hidden until the tree enters Alive (see _reveal_rig_when_ready).
+		character_anim.visible = false
+	_label = Label3D.new()
+	_label.name = "NameLabel"
+	_label.text = player_name
+	_label.position = Vector3(0.0, 2.2, 0.0)
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.font_size = 64
+	_label.modulate = Color.WHITE
+	_label.outline_size = 12
+	_label.outline_modulate = Color.BLACK
+	add_child(_label)
+
+## Called by the owning peer every physics tick (throttled to 20 Hz by
+## NetManager). Clients send to the server; the server relays to all.
+func broadcast_state(pos: Vector3, yaw: float, pitch: float) -> void:
+	if net_manager == null or not net_manager.is_in_match():
+		return
+	if net_manager.is_server():
+		rpc("_rpc_state", peer_id, pos, yaw, pitch)
+	else:
+		rpc_id(1, "_rpc_state_to_server", pos, yaw, pitch)
+
+## Broadcast a weapon swap (BUILD 13 Stream V): the draw is a
+## transient event (~0.5 s), not continuous state, so it travels as a
+## reliable RPC event like health/score — not in the 20 Hz unreliable
+## state packets, where it could be dropped and the remote would show
+## the gun appearing in the hands. The server relays it to all peers;
+## each remote puppet applies it via apply_remote_swap().
+func broadcast_swap() -> void:
+	if net_manager == null or not net_manager.is_in_match():
+		return
+	if net_manager.is_server():
+		rpc("_rpc_swap", peer_id)
+	else:
+		rpc_id(1, "_rpc_swap_to_server")
+
+
+## Apply a swap that arrived over the network (or a direct test call):
+## the puppet plays the third-person draw — the arm reaches over the
+## shoulder and the gun travels from the back into the hands. The
+## slung prop stays visible: it is the other weapon, still on the back.
+func apply_remote_swap() -> void:
+	if character_anim != null:
+		character_anim.play_draw()
+
+## Snap to a state immediately (tests + first sighting of a remote player).
+func set_state_direct(pos: Vector3, yaw: float, pitch: float) -> void:
+	global_position = pos
+	rotation.y = yaw
+	_target_position = pos
+	_target_yaw = yaw
+	_target_pitch = pitch
+	_has_target = true
+
+## The hitscan interface (player_combat.gd calls collider.apply_damage).
+## In a match the damage goes to the server; standalone it applies here.
+func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
+	if net_manager != null and net_manager.is_in_match():
+		if net_manager.is_server():
+			return net_manager._apply_damage_authoritative(peer_id, amount, _headshot, net_manager.local_peer_id())
+		net_manager.report_hit(peer_id, amount, _headshot)
+		return false # kill (if any) is confirmed async via _rpc_health
+	health = maxf(health - amount, 0.0)
+	health_changed.emit(health)
+	if health <= 0.0:
+		died.emit()
+		return true
+	return false
+
+## Apply a server health update (mirror into the local combat when this
+## node is the local player; hide/disable dead remote puppets).
+func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int) -> void:
+	health = new_health
+	if is_local and net_manager != null and net_manager._combat != null:
+		var combat: PlayerCombat = net_manager._combat
+		_applying_server_health = true
+		combat.health = new_health
+		combat.health_changed.emit(new_health)
+		if killed and not combat.is_dead:
+			# Name the killer BEFORE driving the death flow: the
+			# MatchController credits the kill to the last attacker
+			# recorded via record_damage, and died fires synchronously
+			# inside apply_damage(0.0) below.
+			killed_by.emit(_shooter_peer_id)
+			# Drive the standard death/respawn flow (deaths+1, respawn timer).
+			combat.apply_damage(0.0, false, Vector3.ZERO)
+		_applying_server_health = false
+	visible = new_health > 0.0
+	if _shape != null:
+		_shape.disabled = new_health <= 0.0
+	if net_manager != null:
+		net_manager.player_health_updated.emit(peer_id, new_health)
+
+# ---------------------------------------------------------------- RPCs
+# Client -> server calls are "any_peer" (the caller is not the node's
+# authority); server -> all calls are "any_peer" too, and their handlers
+# only accept the server (sender id 1) — or 0 for direct test calls.
+
+## Client -> server: my new state. Server applies it locally and relays.
+@rpc("any_peer", "unreliable")
+func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		sender = peer_id
+	_target_position = pos
+	_target_yaw = yaw
+	_target_pitch = pitch
+	_has_target = true
+	net_manager._update_registry_state(sender, pos, yaw, pitch)
+	rpc("_rpc_state", sender, pos, yaw, pitch)
+
+## Server relay -> all: peer <peer_id> is at (pos, yaw, pitch).
+@rpc("any_peer", "unreliable")
+func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return # only the server relays state
+	if net_manager == null or relayed_peer_id == net_manager.local_peer_id():
+		return # our own echo; the local player is driven by input, not net
+	_target_position = pos
+	_target_yaw = yaw
+	_target_pitch = pitch
+	_has_target = true
+	net_manager._update_registry_state(relayed_peer_id, pos, yaw, pitch)
+
+## Client -> server: I swapped weapons. Server applies it locally
+## (its own puppet for this peer) and relays it to all.
+@rpc("any_peer", "reliable")
+func _rpc_swap_to_server() -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		sender = peer_id
+	apply_remote_swap()
+	rpc("_rpc_swap", sender)
+
+## Server relay -> all: peer <relayed_peer_id> swapped weapons — play
+## the draw on this puppet so the other phone sees the gun come from
+## the back instead of appearing in the hands.
+@rpc("any_peer", "reliable")
+func _rpc_swap(relayed_peer_id: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return # only the server relays swaps
+	if net_manager == null or relayed_peer_id == net_manager.local_peer_id():
+		return # our own echo; the local draw is driven by our own swap
+	apply_remote_swap()
+
+## Server -> all: peer <peer_id>'s health is now new_health.
+@rpc("any_peer", "reliable")
+func _rpc_health(new_health: float, killed: bool, shooter_peer_id: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	apply_remote_health(new_health, killed, shooter_peer_id)
+
+## Server -> all: peer <peer_id> has <new_kills> kills.
+@rpc("any_peer", "reliable")
+func _rpc_score(scored_peer_id: int, new_kills: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	kills = new_kills
+	if net_manager != null:
+		net_manager._update_registry_kills(scored_peer_id, new_kills)
+		net_manager.score_updated.emit(scored_peer_id, new_kills)
+
+## Any peer -> server: shooter hit target for <damage>.
+@rpc("any_peer", "reliable")
+func _rpc_damage_request(target_peer_id: int, damage: float, headshot: bool, shooter_peer_id: int) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	var shooter := sender if sender > 0 else shooter_peer_id
+	net_manager._apply_damage_authoritative(target_peer_id, damage, headshot, shooter)
+
+## Server -> shooter only: your shot landed (hitmarker + score feed).
+## victim_peer_id names the player the shot killed (0 when it did not
+## kill) — the client records the kill from this id.
+@rpc("any_peer", "reliable")
+func _rpc_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer_id: int) -> void:
+	if net_manager == null or peer_id != net_manager.local_peer_id():
+		return
+	net_manager.remote_hit_confirmed.emit(damage, headshot, killed, victim_peer_id)
+
+## Client -> server: my health changed locally (grenade self-damage).
+@rpc("any_peer", "reliable")
+func _rpc_report_health(new_health: float) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		sender = peer_id
+	net_manager._server_set_health(sender, new_health)
+
+## Client -> server: I respawned, reset my health.
+@rpc("any_peer", "reliable")
+func _rpc_respawned() -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		sender = peer_id
+	net_manager._server_set_health(sender, GameConfig.MAX_HEALTH)

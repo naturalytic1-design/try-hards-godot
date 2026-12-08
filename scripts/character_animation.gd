@@ -1,0 +1,2725 @@
+## CharacterAnimation — port of Unity Assets/Scripts/Animation/CharacterAnimation.cs
+## (which ported wz-rust/src/avatar/mixamo.rs + hardpoints.rs).
+##
+## Godot mapping (research, Dec 3 2026 — all of it, per Patrick 20:08 WAT):
+## - Narmo godot-animation skill: AnimationTree + StateMachine over a
+##   BlendSpace1D (idle -> walk -> run driven by real speed). NEVER call
+##   AnimationPlayer.play() while the tree is active; drive it with travel()
+##   and blend_position, guarded so a parameter is only set when it changes
+##   (cache invalidation stutters). Root motion avoided for locomotion —
+##   scripted velocity is the control; mantle is a scripted climb
+##   (Pose.MANTLE persists 0.5-0.65 s while the body interpolates up and
+##   over — PlayerMovement._update_mantle) with the MantleShot OneShot
+##   fired at the start and FADE_OUTed when the climb ends, like Jump/Slide
+##   (BlendEngine.exit_request — ABORT cuts in one frame, diag4).
+## - Finding 3 (layering): upper-body actions are OneShot nodes FILTERED to
+##   Spine1 and above, so the legs keep walking while the arms act. glTF
+##   pads every clip with every joint, so an unfiltered OneShot would snap
+##   unlisted bones to RESET — filters define the layers. BoomerShooter's
+##   player_arms_viewport.tscn is the proven wiring: OneShot input 0 = the
+##   layer below, input 1 = the action clip, `filters` = the bone paths,
+##   `request` = FIRE/FADE_OUT (ABORT cuts in one frame — BlendEngine).
+## - Death is a StateMachine state (nested machine — zalldd
+##   nested_state_machine.gd), NOT a OneShot: a OneShot blends back to
+##   locomotion, a dead bot must HOLD the dead pose. Alive -> Dead is a
+##   travel() transition; Dead -> Alive is NEVER travelled directly
+##   (BUILD 11, Stream J: the lying <-> standing crossfade melts the
+##   body) — respawn travels Dead -> Respawn (LayToIdle get-up clip)
+##   and Respawn -> Alive auto-advances when the clip ends.
+## - Clip selection by (weapon class, stance, direction, speed), same as Unity.
+## - Banking lean: the root rolls into turns (cap ~12.6 deg).
+## - Step matching: clip rate = ground speed / native speed, clamped 0.5-2.0.
+## - CODM playbook: layered controllers (LowerBody + UpperBody + Weapon),
+##   clips organised by moment x weapon x stance.
+##
+## BLEND ENGINE (BUILD 10): scripts/blend_engine.gd owns the transition
+## table (every fade/lerp/damp/xfade time), the 2D locomotion blend space
+## layout, the damped blend parameters and the OneShot exit policy
+## (FADE_OUT, never ABORT — diag4). This file is the wiring layer that
+## applies the engine's decisions to the AnimationTree; the public drive
+## API (setup / drive / drive_remote / drive_bot / play_fire / play_mantle
+## / set_ads / current_blend) is STABLE. The additive layer is
+## scripts/additive_driver.gd (SkeletonModifier3D: recoil kick + sway).
+##
+## Tree shape (root = StateMachine "Life"):
+##   Alive (BlendTree): Locomotion (BlendSpace2D: x = strafe, y = forward)
+##     -> TimeScale (step matching) -> AdsBlend (Blend2: hip <-> ADS
+##     locomotion) -> CrouchBlend (Blend2: hip/ADS <-> crouch locomotion,
+##     own TimeScale) -> ProneBlend (Blend2: hip/crouch <-> held lying
+##     pose, pronefix/ProneHold) -> FireShot (OneShot, upper-body filter) ->
+##     ReloadShot (OneShot, upper-body filter) -> ... Swap/Knife/Grenade
+##     (OneShot, upper-body) -> MantleShot (OneShot, FULL body) ->
+##     JumpShot -> SlideShot -> DiveShot -> ProneEntryShot / ProneExitShot
+##     (OneShots, FULL body, outermost so a prone transition overrides
+##     everything while it plays) -> output
+##   Dead (Animation "trimmed/DeadTrimmed" — the UAL "Death01" clip;
+##   no stand/rise preamble on UAL, so the trim is 0.0 and the fall
+##   starts at once) — full body, holds until travel("Respawn").
+##   Respawn (Animation "extra/LayToIdle" — the get-up clip, lying ->
+##   standing) — plays once on respawn, then auto-advances to Alive.
+##   There is NO direct Dead -> Alive transition: a lying <-> standing
+##   crossfade melts the body (BUILD 11, Stream J).
+##
+## READABILITY (Anim stream, Dec 2026 — the owner said the animations
+## were "meh" and he "didn't know if any were inserted"): the old
+## BlendSpace topped out at Sprint 2.72 m/s while the game runs at walk
+## 4.8 / sprint 5.5 / tac 7.0, so EVERY gait played a sprint clip at
+## 1.76-2.57x speed — legs blurred, walk and run were indistinguishable.
+## The UAL BlendSpace runs Idle 0 -> Walk 0.92 -> Jog_Fwd 2.49 ->
+## Sprint 3.01 (measured natives, docs/clip-speeds.md §UAL), so tac
+## sprint plays the Sprint clip at 2.33x — the 2.32x sprint read at PvP
+## distance is a Stage 3 check. Strafe is the retargeted Mixamo clips
+## at ±1.39 m/s (BUILD 11, Stage 2). Crouch has its own CrouchBlend
+## branch (Crouch_Idle / Crouch_Fwd, pelvis 0.47-0.52 m vs 0.87-0.92
+## standing), and prone has its own ProneBlend branch (held LayToIdle
+## first frame, pelvis 0.04 m — a real flat lie, not the crouch branch).
+## The space is 2D since BUILD 10 (BlendEngine): forward speed on y,
+## strafe speed on x.
+## Jump uses extra/Jump (the UAL airborne hold; the scripted jump provides
+## the height — UAL is in-place, so the clip holds the tucked pose while
+## the body rises). Slide uses the profile hold clip (Cinevva "Slide",
+## hips 0.15-0.18 m; UAL "Slide", pelvis 0.048 m — both true low holds;
+## extra/slide stands back up and is NOT used). The slide is 3-phase
+## (Start -> Hold -> Exit) with a grip-pose right arm and a rifle prop;
+## see _build_slide_fix_clips. The driver is rig-profiled (Cinevva
+## 72-joint vs UAL 65-joint) — _detect_rig_profile — so the slide
+## survives the rig swap. Prone has its own branch since Stage 3
+## (reversed LayToIdle entry + held lying pose — see
+## _build_prone_clips); it replaces the crouch branch for PRONE.
+##
+## REMOTE PLAYERS (Net stream): call drive_remote(speed_mps, state) every
+## frame with the replicated speed + state (see RemoteState below). It is
+## the single drive path — drive_bot() and the player drive() both feed
+## into the same _apply_locomotion(), so a remote player who is running
+## LOOKS like they are running on your screen.
+##
+## CLIP SOURCES (merged into one AnimationLibrary by tools/build_ual_library.gd):
+## - character-ual-standard.glb (UAL1, 43 clips): locomotion (Idle, Walk,
+##   Jog_Fwd, Sprint, Crouch_Fwd/Idle, Jump_Start/Loop/Land), Death01,
+##   Pistol_* (aim/reload/shoot). - character-ual2-standard.glb (UAL2,
+##   43 clips, same 65-joint skeleton): Slide_Start/Loop/Exit,
+##   ClimbUp_1m (mantle), LayToIdle (lying — a GET-UP clip: lying to
+##   standing; prone entry plays it reversed, Stage 3), NinjaJump_*.
+## Combined library: assets/characters/ual_library.tres (85 unique —
+## A_TPose is in both GLBs). The old Cinevva/Mixamo libraries
+## (extra_library.tres, weapon_library.tres) are RETIRED as the base:
+## their clips are on a different skeleton and cannot play on the UAL rig.
+## KNOWN GAPS (do not claim fixed): no rifle ADS/reload/grenade/knife
+## clips (pistol only); strafe L/R are retargeted Mixamo clips
+## (landed Stage 2, ±1.39 m/s); no standing backward clip; no dive clip
+## (nobody fakes a dive); no prone-crawl clip (no source in
+## Mixamo/Cinevva — hand-key or new source, Stage 2/3). Weapon actions
+## are procedural until the retargets land (viewmodel kick, muzzle
+## flash, HUD feedback). The Fire
+## OneShot is only built when a real fire clip exists on the rig — the
+## player is first person, so the body fire clip is invisible in the
+## prototype anyway. The UAL Jump loop held its arms WIDE (hands
+## ±0.67 m — the jumping-jack read); Stage 3 pulls both arms to the
+## pistol-aim weapon hold (see _build_jump_fix_clips — the grip-pose
+## overwrite, not a slerp: the aim hands sit 0.10 m apart, both
+## forward at chest height).
+class_name CharacterAnimation
+extends Node3D
+
+signal animation_ready
+
+var skeleton: Skeleton3D
+var anim_player: AnimationPlayer
+var anim_tree: AnimationTree
+var twist_driver: TwistDriver
+var additive_driver: AdditiveDriver # BlendEngine additive layer (recoil + sway)
+var _rig: Node # the instantiated rig scene root (its AnimationPlayer is a direct child)
+
+var _bank := 0.0
+var _prev_yaw := 0.0
+var _has_ads := false
+var _ads := false
+var _ads_blend := 0.0 # current AdsBlend amount (lerped toward the target)
+var _blend_vec := Vector2.ZERO # current Locomotion blend (damped toward the target by BlendEngine)
+var _last_blend_vec := Vector2(-999.0, -999.0) # last blend vector written to the tree (guarded set)
+var _has_fire := false
+var _has_reload := false
+var _has_reload_rifle := false
+var _has_swap := false
+var _has_knife := false
+var _has_grenade := false
+var _has_mantle := false
+var _has_crouch := false
+var _has_jump := false
+var _has_slide := false
+var _has_dive := false
+var _crouch_blend := 0.0 # current CrouchBlend amount (lerped toward the target)
+var _prone_blend := 0.0 # current ProneBlend amount (lerped toward the target)
+var _prone := false # latch: true while the pose is PRONE (entry/exit OneShots fire once per transition)
+var _has_prone := false # true when the pronefix clips exist on this rig
+var _prone_entry_len := 0.0 # LayToIdle length (the entry is the reversed clip, same length)
+var _has_respawn := false # true when the Respawn (get-up clip) state exists in the Life machine
+# Latches so a transient pose fires its OneShot exactly once per entry
+# (drive() runs every physics frame; re-firing would restart the clip).
+var _diving := false
+var _airborne := false
+var _mantling := false # MantleShot is fired by _try_mantle (it knows low/med); drive() only ABORTs it when the climb ends, so the clip never outlasts the 0.5-0.65 s climb
+# Slide phase machine (BUILD 11, Stream C): the slide is three clips
+# from one chain — Start (drop-in) -> Hold -> Exit (push-up cancel)
+# — not one frozen hold. Phases advance on _update_slide_phases();
+# the timer uses physics delta, or the manual step the showcase sets
+# (its tree advances 1/20 s per captured frame).
+enum SlidePhase { NONE, START, HOLD, EXIT }
+var _slide_phase: int = SlidePhase.NONE
+var _slide_phase_time := 0.0
+var _manual_step := -1.0
+# Slide clip names actually used (the "slidefix" copies when the arm
+# fix builds, else the authored clips). Lengths are read off the clips.
+var _slide_clip := "Slide"
+var _slide_start_clip := "Slide Start"
+var _slide_exit_clip := "Slide Exit"
+var _has_slide_start := false
+var _has_slide_exit := false
+var _slide_start_len := 0.0
+var _slide_exit_len := 0.0
+# Jump clip actually used (the "jumpfix" copy when the arm fix builds,
+# else the authored clip). The authored UAL Jump loop holds its arms
+# WIDE (hands ±0.67 m — the jumping-jack read); the fix pulls both
+# arms to the pistol-aim weapon hold (see _build_jump_fix_clips).
+var _jump_clip := "extra/Jump"
+# Rig profile (BUILD 11, Stream C): the driver runs on either the
+# retiring 72-joint Cinevva rig or the 65-joint UAL skeleton (Unreal-
+# style names, CC0). Detected from the skeleton at setup(); the slide
+# fix, the rifle prop and the upper-body filter all read the profile,
+# so the slide state machine is identical on both rigs and the slide
+# survives the rig swap without a rewrite. Stream B owns the swap;
+# this profile is the slide's half of it.
+enum RigProfile { CINEVVA, UAL }
+var _rig_profile: int = RigProfile.CINEVVA
+# Profile values (set by _detect_rig_profile): authored slide clip
+# names, the grip-source clip(s) tried in order, the right-arm chain
+# the fix overwrites, the prop bone, and the spine bone for filters.
+var _prof_slide_start := "Slide Start"
+var _prof_slide_hold := "Slide"
+var _prof_slide_exit := "Slide Exit"
+var _prof_grip_sources: Array = ["weapon/ads_idle"]
+var _prof_arm_bones: Array = ["mixamorig_RightShoulder", "mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"]
+var _prof_prop_bone := "mixamorig_RightWeapon"
+var _prof_spine_bone := "Spine1"
+# Profile prop rotation (see _build_rifle_prop). UAL: a 180 deg ROLL
+# about the barrel axis (0, 0, PI) — NOT a pitch. Measured 2026-12-07
+# (Stream H, out/probe_h_hand_orient.gd): the pistol-aim grip holds
+# the hand with the fingers pointing DOWN and the palm inward, so a
+# correctly-held gun has its barrel on the hand's -Y side (opposite
+# the fingers) — but the Quaternius model puts its barrel on the
+# hand's +Y side, 0.22 m BELOW the wrist: the rifle hung upside-down
+# in the hand (grip pointing up, magazine up, barrel below the hands).
+# The Z-roll puts the barrel/sights above the hand and the magazine
+# below, exactly like a pistol in the same grip. It does NOT move the
+# muzzle direction (a roll about +Z preserves +Z), so Stream G's
+# muzzle fix is unaffected. A PITCH rotation still cannot level the
+# muzzle (measured 2026-12-06, probe_prop_calc.gd: levelling needs a
+# ~114 deg rotation in the hand, which misaligns the grip) — the
+# muzzle is levelled by the hand-keyed wrist fix instead (Stream G,
+# apply_muzzle_fix — per-key hand rotations). A 0.5 rad pitch was
+# tried and reverted — it only moved the muzzle sideways (-0.43, 0.78,
+# -0.46) and perturbed the run rifle.
+# Cinevva: untuned (ZERO) — the retiring rig's prop was never
+# visually tuned.
+var _prof_prop_rotation := Vector3.ZERO
+# Third-person rifle prop (BUILD 11, Stream C): the CC0 Quaternius
+# rifle on the profile's prop bone, so the slide reads with a weapon
+# in hand at PvP distance. Persistent on the rig — operators always
+# hold their rifle; the slide fix makes the right hand grip it while
+# sliding. UAL has no weapon bone, so the prop rides hand_r there.
+var _rifle_prop: BoneAttachment3D = null
+const RIFLE_PROP_PATH := "res://assets/weapons/rifle-quaternius-zombie.glb"
+const RIFLE_PROP_SCALE := 0.5 # SOURCES.md: the viewmodel uses the same scale
+# UAL merged animation library (Stream B, tools/build_ual_library.gd):
+# 85 clips from UAL1 + UAL2 (A_TPose deduped). The driver adds it as
+# the "extra" library on the UAL rig — that is where the slide's grip
+# source (Pistol_Aim_Neutral, a UAL1 clip) lives, and where the
+# locomotion clips live. The rig's OWN (imported) library holds the
+# UAL2 slide clips under their imported names (Slide_Start / Slide /
+# Slide_Exit); the merged library keeps the raw GLTF names
+# (Slide_Loop), so the slide fix reads the plain names, not extra/.
+const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+# UAL right-hand finger bones, overwritten with the grip source along
+# with the arm chain: the authored UAL2 slide's right fingers are a
+# light 17-degree curl (too open for a rifle grip); the pistol-aim
+# source curls the middle/ring/pinky around the grip (73.7 deg) with
+# the index extended (trigger finger). Cinevva's slide fingers are
+# already curled in a grip, so its profile lists only the arm chain.
+const UAL_SLIDE_FINGER_BONES := ["index_01_r", "index_02_r", "index_03_r", "middle_01_r", "middle_02_r", "middle_03_r", "ring_01_r", "ring_02_r", "ring_03_r", "pinky_01_r", "pinky_02_r", "pinky_03_r", "thumb_01_r", "thumb_02_r", "thumb_03_r"]
+# UAL left-hand finger bones (mirror of the right): the jump fix grips
+# with BOTH hands, so both fingers lists are overwritten (see
+# _build_jump_fix_clips).
+const UAL_JUMP_FINGER_BONES_L := ["index_01_l", "index_02_l", "index_03_l", "middle_01_l", "middle_02_l", "middle_03_l", "ring_01_l", "ring_02_l", "ring_03_l", "pinky_01_l", "pinky_02_l", "pinky_03_l", "thumb_01_l", "thumb_02_l", "thumb_03_l"]
+# Remote-player drive state (drive_remote): the last state we were fed, so
+# one-shots fire once per entry and are ABORTed on exit.
+var _remote_state := RemoteState.IDLE
+
+## DrawDriver — BUILD 13 Stream V. A SkeletonModifier3D (the same
+## pattern as AdditiveDriver). It raises the right arm up and back over
+## the shoulder while
+## a weapon draw is in progress, so a remote player visibly draws the
+## gun from the back instead of the gun appearing in the hands. The
+## UAL library has no draw/equip/holster clip (checked both libraries),
+## so this is procedural, like the viewmodel's tac-raise. The reach
+## axes were measured by probe (out/b13v-axes.log): upperarm X- and
+## Y+ move the hand back+up, clavicle X- adds back, clavicle Z- is the
+## big lifter (up), lowerarm X+ adds back+up. Progress 0..1; the
+## envelope is sin(PI*p) — 0 at the ends, full reach at the grab. The
+## left arm is left alone: it holds the foregrip position in front of
+## the chest while the right hand goes back, and the gun returns to it.
+## NOTE: the engine does NOT reliably auto-invoke _process_modification
+## after the AnimationTree in this setup (measured: out/b13v-diag2.log
+## — the auto read showed no change while a manual call moved the hand
+## 0.20 m back). CharacterAnimation._process runs LATE (priority 100)
+## and drives the modifier by hand; the tree rewrites the poses every
+## frame, so the delta lands exactly once per frame.
+class DrawDriver extends SkeletonModifier3D:
+	var _draw := 0.0
+	var _upper_r := -1
+	var _clav_r := -1
+	var _lower_r := -1
+
+	func _ready() -> void:
+		var skel := get_skeleton()
+		if skel == null:
+			return
+		_upper_r = skel.find_bone("upperarm_r")
+		if _upper_r < 0:
+			_upper_r = skel.find_bone("mixamorig_RightArm")
+		_clav_r = skel.find_bone("clavicle_r")
+		if _clav_r < 0:
+			_clav_r = skel.find_bone("mixamorig_RightShoulder")
+		_lower_r = skel.find_bone("lowerarm_r")
+		if _lower_r < 0:
+			_lower_r = skel.find_bone("mixamorig_RightForeArm")
+
+	func set_draw(p: float) -> void:
+		_draw = clampf(p, 0.0, 1.0)
+
+	func draw_progress() -> float:
+		return _draw
+
+	func _process_modification() -> void:
+		if _draw <= 0.0:
+			return
+		var skel := get_skeleton()
+		if skel == null:
+			return
+		var k := sin(PI * _draw)
+		_add(skel, _upper_r, Quaternion(Vector3.RIGHT, -0.80 * k))
+		_add(skel, _upper_r, Quaternion(Vector3.UP, 0.35 * k))
+		_add(skel, _clav_r, Quaternion(Vector3.RIGHT, -0.20 * k))
+		_add(skel, _clav_r, Quaternion(Vector3.BACK, -0.35 * k))
+		_add(skel, _lower_r, Quaternion(Vector3.RIGHT, 0.40 * k))
+
+	func _add(skel: Skeleton3D, idx: int, q: Quaternion) -> void:
+		if idx < 0:
+			return
+		var cur: Quaternion = skel.get_bone_pose_rotation(idx)
+		skel.set_bone_pose_rotation(idx, (q * cur).normalized())
+
+## Weapon-draw state (BUILD 13 Stream V, third person): the procedural
+## draw started by play_draw() (remote path) or play_swap() (local
+## path). The hand prop hides while the hand is behind the shoulder
+## (DRAW_HIDE_START..DRAW_HIDE_END of the draw) — the stowed weapon
+## is on the back and the drawn weapon appears as the hand clears the
+## shoulder, so the swap of which rifle is in hand is hidden behind
+## the body. The slung prop (build_slung_prop) is the weapon on the
+## back: it stays visible through the draw — it IS the other weapon.
+var draw_driver: DrawDriver = null
+var _drawing := false
+var _draw_procedural := false
+var _draw_t := 0.0
+var _draw_duration := 0.5
+const DRAW_DEFAULT_SECS := 0.5
+const DRAW_HIDE_START := 0.42
+const DRAW_HIDE_END := 0.58
+## Slung (stowed) weapon prop on the back (BUILD 13 Stream V).
+var _slung_prop: BoneAttachment3D = null
+var _slung_visible := false
+
+## Remote-player state, fed by the Net stream once per frame. This is the
+## contract: Net replicates (speed_mps, state) and calls
+##   character_anim.drive_remote(speed_mps, RemoteState.MOVE)
+## IDLE/MOVE differ only in speed (0 vs >0) — both are plain locomotion.
+## JUMP/SLIDE/DIVE fire their OneShot once on entry and fade out on exit
+## (BlendEngine.exit_request — FADE_OUT blends back over fadeout_time), so
+## a remote jumper shows the jump for exactly as long as they are airborne.
+## CROUCH uses the crouch branch (deep crouch, pelvis 0.47-0.52 m on UAL);
+## PRONE uses the prone branch (held lying pose, pelvis 0.04 m — see
+## _build_prone_clips). The two branches do not stack.
+## DEAD travels to the Dead state (fall + hold); any other state after
+## DEAD travels to Respawn (get-up clip) and auto-advances to Alive.
+enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD }
+
+# Crouch walk native (UAL "Crouch_Fwd", pelvis 0.47-0.52 m —
+# docs/clip-speeds.md §UAL; native 0.50 assigned from the Cinevva
+# Crouch Forward measured on UAL 2026-12-06 by the foot-travel method
+# (tools/measure_ual_clip_speeds.py): 0.579 m/s. The crouch TimeScale is
+# capped at 2.0, NOT step-matched to 5.0: a 2.5 m/s crouch at rate 5 would
+# scramble the legs at 5 steps/s. At rate 2.0 the feet slide a little
+# against the ground, but the LOW BODY (hips 0.47-0.52 m) is what reads
+# "crouching" at 15 m, and that stays unmistakable.
+const CROUCH_WALK_NATIVE := 0.58
+const CROUCH_RATE_MAX := 2.0
+# Dead-clip trim (seconds): the Cinevva "Dead" clip spends its first
+# ~1.25 s rising from a crouch to standing and only starts falling at
+# ~1.35 s — the trim cut that preamble. UAL "Death01" has NO preamble:
+# pelvis 0.88 m at t=0, falling at once to 0.06 m by ~1.0 s (measured
+# 2026-12-06, out/b11_ual_landmarks.gd), so the UAL trim is 0.0.
+const DEAD_TRIM_SECS := 0.0
+
+# Locomotion blend points live in BlendEngine.LOCOMOTION_POINTS_2D (2D:
+# x = strafe, y = forward, at the MEASURED clip natives —
+# docs/clip-speeds.md). Blend position = the damped blend vector; the
+# TimeScale rate uses the native at that vector (BlendEngine.
+# blended_native_2d), so the planted foot never slides.
+# READABILITY: the points MUST cover the real game speeds (walk 4.8 /
+# sprint 5.5 / tac 7.0 m/s). The old list topped out at Sprint 2.72, so
+# walk played a sprint clip at rate 1.76 and tac sprint at 2.57 — a leg
+# blur, not a gait. The UAL ladder (Walk 0.92, Jog_Fwd 2.49, Sprint 3.01,
+# strafe ±1.39) covers the range: walk 4.8 plays the Sprint clip at
+# ~1.59x, sprint 5.5 at ~1.83x, tac 7.0 at ~2.33x. Walk vs sprint differ
+# by cadence (same clip, 15% apart in speed) — that is the game speeds
+# being close, not a blend bug; tac sprint is clearly faster than both.
+
+# ADS locomotion (Depth 1): the aim clips as a second 1D blend — the
+# hold at 0, the aim-walk at its measured native 0.79 m/s (the Cinevva
+# "Walk Forward (ADS)" clip measured 0.79; the weapon ads_walk is the
+# same action). ads_strafe is NOT here: it needs a 2D blend (strafe
+# direction), and the extra library's ads_walk_fl/fr diagonals overlap
+# it — pick one set before building that branch. weapon/tac_sprint is
+# also NOT here: its ground speed was never measured (the clip-speeds
+# tool measured the Cinevva/full16 clips).
+# The points are profile-dependent (_ads_points, Stream K): Cinevva
+# plays the weapon library's ads_idle/ads_walk; UAL plays the aimfix
+# library's AimFixed at BOTH points — no UAL aim-walk clip exists
+# anywhere in the merged UAL library (no Pistol_Walk / aim-walk in
+# UAL1+UAL2), so the fixed hold is the only honest feed for the 0.79
+# point. Blending extra/Walk in instead would drop the aim arms to a
+# carry mid-stride. Honest cost: the legs stay in the idle-aim stance
+# while ADS-walking, so the feet slide at ADS walk speed until a real
+# aim-walk clip is authored/retargeted (BUILD 12 follow-up).
+const ADS_WALK_NATIVE := 0.79
+const ADS_POINTS := [
+	["weapon/ads_idle", 0.0],
+	["weapon/ads_walk", ADS_WALK_NATIVE],
+]
+
+# Parameter paths inside the nested BlendTree (root StateMachine -> Alive state).
+const P_BLEND := "parameters/Alive/Locomotion/blend_position"
+const P_ADS_BLEND := "parameters/Alive/AdsBlend/blend_amount"
+const P_ADS_BLEND_POS := "parameters/Alive/AdsLocomotion/blend_position"
+const P_TIMESCALE := "parameters/Alive/TimeScale/scale"
+const P_CROUCH_BLEND := "parameters/Alive/CrouchBlend/blend_amount"
+const P_CROUCH_POS := "parameters/Alive/CrouchLocomotion/blend_position"
+const P_CROUCH_TIMESCALE := "parameters/Alive/CrouchTimeScale/scale"
+const P_FIRE_REQ := "parameters/Alive/FireShot/request"
+const P_RELOAD_REQ := "parameters/Alive/ReloadShot/request"
+const P_RELOAD_RIFLE_REQ := "parameters/Alive/ReloadRifleShot/request"
+const P_SWAP_REQ := "parameters/Alive/SwapShot/request"
+const P_KNIFE_REQ := "parameters/Alive/KnifeShot/request"
+const P_GRENADE_REQ := "parameters/Alive/GrenadeShot/request"
+const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
+const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
+const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
+const P_SLIDE_START_REQ := "parameters/Alive/SlideStartShot/request"
+const P_SLIDE_EXIT_REQ := "parameters/Alive/SlideExitShot/request"
+const P_DIVE_REQ := "parameters/Alive/DiveShot/request"
+const P_PRONE_BLEND := "parameters/Alive/ProneBlend/blend_amount"
+const P_PRONE_ENTRY_REQ := "parameters/Alive/ProneEntryShot/request"
+const P_PRONE_EXIT_REQ := "parameters/Alive/ProneExitShot/request"
+
+## BUILD 13 — packed-bot re-bind. PackedScene.pack() serializes the
+## child NODES (rig + AnimationTree) but not the plain-var references
+## (anim_tree, skeleton, anim_player, _rig, the _has_* flags, the
+## drivers, the rifle prop) — and it DROPS the code-added children of
+## the rig instance (TwistDriver, AdditiveDriver, RifleProp) entirely.
+## A fresh CharacterAnimation (player / PlayerSync) gets _ready() on
+## add_child BEFORE setup() runs, so there is nothing to re-bind yet —
+## the anim_tree == null branch returns and setup() builds everything.
+## An instantiated (packed) bot arrives with the tree already built
+## but all refs null: re-bind them from the children, re-derive the
+## profile + flags from the built tree, re-create the dropped runtime
+## children, then travel Alive. Re-travelling to the current state is
+## a safe no-op, so a tree that is already Alive is unaffected; and if
+## the tree's playback is not initialized yet at _ready time, the
+## travel is retried deferred on the next frame.
+func _ready() -> void:
+	if anim_tree != null:
+		_travel("Alive")
+		return
+	anim_tree = get_node_or_null("AnimationTree") as AnimationTree
+	if anim_tree == null:
+		return
+	for child in get_children():
+		if child != anim_tree:
+			_rig = child
+			break
+	skeleton = _find_skeleton(self)
+	anim_player = _find_anim_player(self)
+	if skeleton != null:
+		_detect_rig_profile()
+		_slide_start_clip = _prof_slide_start
+		_slide_exit_clip = _prof_slide_exit
+		if anim_player != null:
+			# Re-attach the runtime animation libraries pack() drops:
+			# the merged UAL library ("extra") carries the locomotion
+			# clips and LayToIdle — without it the tree blends to 4.8
+			# but no clip plays and the thigh never moves (BUILD 13
+			# probe: player libs were [""] only). Same wiring as setup().
+			if _rig_profile == RigProfile.UAL and ResourceLoader.exists(UAL_LIBRARY_PATH):
+				var ual_lib: AnimationLibrary = ResourceLoader.load(UAL_LIBRARY_PATH) as AnimationLibrary
+				if ual_lib != null:
+					if anim_player.has_animation_library("extra"):
+						anim_player.remove_animation_library("extra")
+					anim_player.add_animation_library("extra", ual_lib)
+			# Re-create the fixed clips (grip-pose slide/jump copies,
+			# prone entry/hold, muzzle-fixed aim/fire) — also runtime
+			# libraries pack() drops. Same order as setup().
+			_build_slide_fix_clips()
+			_build_prone_clips()
+			_build_jump_fix_clips()
+			_build_aim_fix_clips()
+			if anim_player.has_animation(_slide_start_clip):
+				_slide_start_len = anim_player.get_animation(_slide_start_clip).length
+			if anim_player.has_animation(_slide_exit_clip):
+				_slide_exit_len = anim_player.get_animation(_slide_exit_clip).length
+		if skeleton.get_node_or_null("TwistDriver") == null:
+			twist_driver = TwistDriver.new()
+			twist_driver.name = "TwistDriver"
+			skeleton.add_child(twist_driver)
+		if skeleton.get_node_or_null("AdditiveDriver") == null:
+			additive_driver = AdditiveDriver.new()
+			additive_driver.name = "AdditiveDriver"
+			skeleton.add_child(additive_driver)
+		if skeleton.get_node_or_null("RifleProp") == null:
+			_build_rifle_prop()
+		# DrawDriver (BUILD 13 Stream V): same re-create as the other
+		# drivers above — the judge noted _ready() rebuilt TwistDriver
+		# / AdditiveDriver / RifleProp but not DrawDriver, so a
+		# packed bot's draw would silently do nothing. Bots never draw
+		# today; this aligns the paths so a future one works.
+		if skeleton.get_node_or_null("DrawDriver") == null:
+			draw_driver = DrawDriver.new()
+			draw_driver.name = "DrawDriver"
+			skeleton.add_child(draw_driver)
+		# Late _process drives the DrawDriver by hand (see setup()).
+		process_priority = 100
+	_derive_tree_flags()
+	_travel("Alive")
+	if anim_tree.get("parameters/playback") == null:
+		_travel.call_deferred("Alive")
+
+## The Life machine + Alive BlendTree already encode which branches
+## and OneShots exist (built pre-pack); read the flags back off the
+## built tree instead of re-deriving them from clips.
+func _derive_tree_flags() -> void:
+	var life: AnimationNodeStateMachine = anim_tree.tree_root as AnimationNodeStateMachine
+	if life == null:
+		return
+	_has_respawn = life.has_node("Respawn")
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	if alive == null:
+		return
+	_has_ads = alive.has_node("AdsBlend")
+	_has_crouch = alive.has_node("CrouchBlend")
+	_has_prone = alive.has_node("ProneBlend")
+	_has_fire = alive.has_node("FireShot")
+	_has_reload = alive.has_node("ReloadShot")
+	_has_reload_rifle = alive.has_node("ReloadRifleShot")
+	_has_swap = alive.has_node("SwapShot")
+	_has_knife = alive.has_node("KnifeShot")
+	_has_grenade = alive.has_node("GrenadeShot")
+	_has_mantle = alive.has_node("MantleShot")
+	_has_jump = alive.has_node("JumpShot")
+	_has_slide = alive.has_node("SlideShot")
+	_has_slide_start = alive.has_node("SlideStartShot")
+	_has_slide_exit = alive.has_node("SlideExitShot")
+	_has_dive = alive.has_node("DiveShot")
+
+func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapon_library: AnimationLibrary = null) -> void:
+	# Instantiate the rig (Skeleton3D + meshes + its own AnimationPlayer
+	# holding the GLB's clips) under this node.
+	var rig: Node = rig_scene.instantiate()
+	add_child(rig)
+	_rig = rig
+	skeleton = _find_skeleton(rig)
+	if skeleton == null:
+		push_error("[TryHards] CharacterAnimation: no Skeleton3D in rig scene")
+		return
+	anim_player = _find_anim_player(rig)
+	if anim_player == null:
+		push_error("[TryHards] CharacterAnimation: no AnimationPlayer in rig scene")
+		return
+	if extra_library != null:
+		anim_player.add_animation_library("extra", extra_library)
+	if weapon_library != null:
+		anim_player.add_animation_library("weapon", weapon_library)
+	# Rig profile first (Cinevva vs UAL): the slide fix, the rifle
+	# prop and the upper-body filter all read it.
+	_detect_rig_profile()
+	# UAL rig: the merged UAL library (Stream B) becomes the "extra"
+	# library, replacing any passed extra_library — a Cinevva extra
+	# (Mixamo skeleton) is wrong on the UAL rig. The slide's grip
+	# source (Pistol_Aim_Neutral) lives here, as does UAL locomotion.
+	if _rig_profile == RigProfile.UAL:
+		if extra_library != null:
+			push_warning("[TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library")
+		if ResourceLoader.exists(UAL_LIBRARY_PATH):
+			var ual_lib: AnimationLibrary = ResourceLoader.load(UAL_LIBRARY_PATH) as AnimationLibrary
+			if ual_lib != null:
+				# The passed extra_library was already added as
+				# "extra" above — remove it first, or the add errors
+				# ("Can't add animation library twice with name:
+				# extra") and the UAL library never lands.
+				if anim_player.has_animation_library("extra"):
+					anim_player.remove_animation_library("extra")
+				anim_player.add_animation_library("extra", ual_lib)
+			else:
+				push_warning("[TryHards] CharacterAnimation: UAL library failed to load — grip source and UAL locomotion unavailable")
+		else:
+			push_warning("[TryHards] CharacterAnimation: UAL library missing at %s — grip source and UAL locomotion unavailable" % UAL_LIBRARY_PATH)
+	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
+	# chain + the rifle prop — must exist before _build_tree() wires
+	# the SlideStart/Slide/Exit OneShots to them.
+	_build_slide_fix_clips()
+	# Prone clips (BUILD 11, Stream B, Stage 3): reversed LayToIdle
+	# entry + held lying pose — must exist before _build_tree() wires
+	# the ProneBlend branch and the entry/exit OneShots to them.
+	_build_prone_clips()
+	# Jump fix (BUILD 11, Stream B, Stage 3): grip-pose copies of the
+	# jump chain — must exist before _build_tree() wires the Jump
+	# OneShot to the fixed clip.
+	_build_jump_fix_clips()
+	# Aim/fire fix (BUILD 11, Stream G): muzzle-fixed copies of the
+	# pistol aim + shoot clips — must exist before _build_tree() wires
+	# the Fire OneShot to its fallback.
+	_build_aim_fix_clips()
+	_build_rifle_prop()
+	# Twist driver runs after the animation, every frame.
+	twist_driver = TwistDriver.new()
+	twist_driver.name = "TwistDriver"
+	skeleton.add_child(twist_driver)
+	# Additive driver (BlendEngine layer: recoil kick + sway), same pattern.
+	additive_driver = AdditiveDriver.new()
+	additive_driver.name = "AdditiveDriver"
+	skeleton.add_child(additive_driver)
+	# Draw driver (BUILD 13 Stream V): the procedural over-the-shoulder
+	# reach for weapon draws, same SkeletonModifier3D pattern.
+	draw_driver = DrawDriver.new()
+	draw_driver.name = "DrawDriver"
+	skeleton.add_child(draw_driver)
+	# The driver must apply AFTER the AnimationTree has written the
+	# frame's pose: the engine does not reliably auto-invoke
+	# _process_modification after the tree in this setup (measured,
+	# out/b13v-diag2.log — the auto read showed no change while a
+	# manual call moved the hand 0.20 m back). So this node runs its
+	# _process LATE (priority 100, the viewmodel-arms pattern) and
+	# drives the modifier by hand. The tree rewrites the poses every
+	# frame, so the delta is applied exactly once per frame and can
+	# never accumulate.
+	process_priority = 100
+	_build_tree()
+	animation_ready.emit()
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for child in node.get_children():
+		var found: Skeleton3D = _find_skeleton(child)
+		if found != null:
+			return found
+	return null
+
+func _find_anim_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node as AnimationPlayer
+	for child in node.get_children():
+		var found: AnimationPlayer = _find_anim_player(child)
+		if found != null:
+			return found
+	return null
+
+## Rig profile detection (BUILD 11, Stream C). UAL's skeleton carries
+## "pelvis" / "spine_01" / "hand_r"; Cinevva's carries "mixamorig_Hips"
+## / "Spine1" / "mixamorig_RightHand". Sets every profile value the
+## slide fix, the rifle prop and the upper-body filter read, plus the
+## slide clip defaults (the imported UAL clip names lose the "_Loop"
+## suffix: Slide_Loop imports as "Slide", Pistol_Aim_Neutral keeps its
+## name). Unknown rigs keep the Cinevva profile and warn.
+func _detect_rig_profile() -> void:
+	if skeleton == null:
+		return
+	if skeleton.find_bone("pelvis") >= 0:
+		_rig_profile = RigProfile.UAL
+		# Slide clips live in the merged UAL library (added as "extra"),
+		# NOT on the rig's own player (the UAL1 rig has no Slide clips),
+		# so the profile names carry the "extra/" prefix — the slidefix
+		# source lookup resolves them there. (Stream B, BUILD 11.)
+		_prof_slide_start = "extra/Slide_Start"
+		_prof_slide_hold = "extra/Slide"
+		_prof_slide_exit = "extra/Slide_Exit"
+		# UAL has no rifle aim clip; the pistol aim (UAL1) is the grip
+		# source — forward-extended arm, hand at chest height 0.40 m
+		# forward, middle finger curled 73.7 deg around a grip, index
+		# extended (measured 2026-12-06, probe_ual1_aim.gd). Try the
+		# rig's own library first, then the extra library (B's merged
+		# UAL1+UAL2 layout decides where it lands).
+		_prof_grip_sources = ["Pistol_Aim_Neutral", "extra/Pistol_Aim_Neutral"]
+		_prof_arm_bones = ["clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] + UAL_SLIDE_FINGER_BONES
+		_prof_prop_bone = "hand_r"
+		_prof_spine_bone = "spine_01"
+		# Prop roll (Stream H): 180 deg about the barrel axis — the
+		# rifle's barrel/sights sit above the hand, magazine below
+		# (see the _prof_prop_rotation comment above).
+		_prof_prop_rotation = Vector3(0, 0, PI)
+	elif skeleton.find_bone("mixamorig_Hips") >= 0:
+		_rig_profile = RigProfile.CINEVVA
+		_prof_slide_start = "Slide Start"
+		_prof_slide_hold = "Slide"
+		_prof_slide_exit = "Slide Exit"
+		_prof_grip_sources = ["weapon/ads_idle"]
+		_prof_arm_bones = ["mixamorig_RightShoulder", "mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"]
+		_prof_prop_bone = "mixamorig_RightWeapon"
+		_prof_spine_bone = "Spine1"
+	else:
+		push_warning("[TryHards] CharacterAnimation: unknown skeleton (no pelvis / mixamorig_Hips) — keeping Cinevva slide profile")
+		return
+	# Authored clip defaults for the phase machine (the slidefix copies
+	# replace these when the arm fix builds).
+	_slide_start_clip = _prof_slide_start
+	_slide_clip = _prof_slide_hold
+	_slide_exit_clip = _prof_slide_exit
+
+## Public rig-profile read for tests and the reel (Stream F): 0 = Cinevva, 1 = UAL.
+func rig_profile() -> int:
+	return _rig_profile
+
+## Upper-body filter: every bone at-or-below the profile spine bone's
+## subtree (spine, neck, head, shoulders, arms, hands, fingers, weapon
+## + twist bones). Derived from the real hierarchy, not a hardcoded
+## name list, so it survives the 72-joint rig's extra bones and the
+## UAL skeleton's different names (spine_01 vs Spine1).
+func _upper_body_filters() -> PackedStringArray:
+	var paths := PackedStringArray()
+	if skeleton == null or anim_player == null or anim_player.owner == null:
+		return paths
+	var root_path: String = anim_player.owner.get_path_to(skeleton)
+	var spine := -1
+	for i in range(skeleton.get_bone_count()):
+		# Exact name on UAL ("spine_01"); the Mixamo name carries a
+		# prefix ("mixamorig_Spine1"), so match the suffix too.
+		if skeleton.get_bone_name(i) == _prof_spine_bone or skeleton.get_bone_name(i).ends_with(_prof_spine_bone):
+			spine = i
+			break
+	if spine == -1:
+		push_warning("[TryHards] CharacterAnimation: no %s bone — upper-body filter falls back to name matching" % _prof_spine_bone)
+		for i in range(skeleton.get_bone_count()):
+			var n: String = skeleton.get_bone_name(i)
+			if "spine" in n.to_lower() or "neck" in n.to_lower() or "head" in n.to_lower() or "clavicle" in n.to_lower() or "upperarm" in n.to_lower() or "lowerarm" in n.to_lower() or "hand" in n.to_lower() or "finger" in n.to_lower() or "thumb" in n.to_lower() or "weapon" in n.to_lower() or "Spine1" in n or "Spine2" in n or "Neck" in n or "Head" in n or "Shoulder" in n or "Arm" in n or "Hand" in n or "Finger" in n or "Thumb" in n or "Weapon" in n or "Twist" in n:
+				paths.append(root_path + ":" + n)
+		return paths
+	# All descendants of the spine bone (children, grandchildren, ...) are upper body.
+	for i in range(skeleton.get_bone_count()):
+		var p := i
+		while p != -1:
+			if p == spine:
+				paths.append(root_path + ":" + skeleton.get_bone_name(i))
+				break
+			p = skeleton.get_bone_parent(p)
+	return paths
+
+## --- Slide fix (BUILD 11, Stream C) ---
+## The authored slide chain is a feet-first slide whose right hand
+## does NOT hold a weapon, and no weapon rides the rig. Warzone's
+## slide is one hand down, weapon in the other hand. Measured
+## 2026-12-06 (probe_ual2_trk.gd, direct track sampling):
+##   Cinevva hold: BOTH hands on the floor (LHand 0.11 m, RHand
+##     0.12 m), hips 0.15-0.18 m.
+##   UAL2 hold ("Slide", 2.00 s looping): left hand ON the floor
+##     (0.009 m), right hand UP (0.44 m) but flung 0.50 m out to the
+##     character's right side, fingers in a light 17-degree curl —
+##     NOT a weapon carry. Pelvis 0.048 m, head 0.48 m, feet extended
+##     forward (RFoot Z 0.84). So the UAL2 base pose already gives
+##     "one hand down, body low"; the fix supplies the weapon hand.
+## The fix, built at setup time so _build_tree() can wire to it:
+##   1. Copies of the profile's Start / Hold / Exit clips with the
+##      right-arm chain (+ right fingers on UAL) overwritten by a
+##      grip pose — Cinevva: weapon/ads_idle (ADS rifle grip);
+##      UAL: Pistol_Aim_Neutral (forward-extended aim arm, hand at
+##      chest height 0.40 m forward, middle finger curled 73.7 deg
+##      around a grip, index extended). Constant quaternions, first
+##      == last key on every arm track. The left arm keeps its
+##      authored motion (it plants on the floor in the Start, stays
+##      down in the hold, lifts in the Exit). The copies live in a
+##      runtime "slidefix" library (the "trimmed" death pattern);
+##      the source clips are never modified. The hold copy is made
+##      looping, so a slide that outlasts the clip never freezes
+##      at its end pose.
+##   2. A rifle prop on the profile's prop bone (see
+##      _build_rifle_prop): the hand grips a real weapon, not air.
+## Fallbacks: if no grip source is found the arm fix is skipped
+## (the authored clips are used as-is) and setup still succeeds —
+## the slide stays weaponless rather than breaking the rig.
+## MUZZLE (fixed 2026-12-06, Stream G): the pistol-aim grip pointed
+## the rifle's muzzle UP-BACK (0.04, 0.92, -0.40), 113.5 deg off
+## forward — a prop rotation cannot fix it (levelling needs ~114 deg
+## in the hand, which misaligns the grip). The slidefix copies now get
+## the wrist-only per-key muzzle fix (apply_muzzle_fix): muzzle 0 deg
+## at the sample time, 0-11 deg across the hold (measured,
+## probe_muzzle_sweep.gd), hand position untouched.
+func _rotation_track(anim: Animation, bone: String) -> int:
+	for t in range(anim.get_track_count()):
+		if anim.track_get_type(t) != Animation.TYPE_ROTATION_3D:
+			continue
+		if str(anim.track_get_path(t)).ends_with(":" + bone):
+			return t
+	return -1
+
+func _find_grip_clip() -> Animation:
+	for candidate in _prof_grip_sources:
+		if anim_library_has(String(candidate)):
+			return anim_player.get_animation(String(candidate))
+	return null
+
+## --- Muzzle-direction fix (BUILD 11, Stream G) ---
+## The pistol-aim grip (the slide/jump grip source) points the rifle
+## prop's muzzle UP, not forward — measured 2026-12-06 by direct track
+## sampling (out/probe_muzzle_g.gd): slide hold (0.04, 0.92, -0.40),
+## 113.5 deg off forward; aim 100.5 deg; fire 109.6 deg; jump 85.7 deg.
+## In every grip pose the muzzle sits ~96 deg from the forearm: the
+## grip is authored for a pistol whose barrel aligns with a different
+## hand axis than the rifle prop's +Z (the prop is NOT rotated — a prop
+## rotation would misalign the grip, Stream C's 114-deg measurement).
+## The fix is wrist-only: per-key rotations of hand_r (and hand_l on
+## two-handed holds) that arc the muzzle onto the character's forward
+## (+Z in skeleton space). Sweep (out/probe_muzzle_sweep.gd): hand-only
+## lands the muzzle at 0.0 deg at the sample time and 0-11 deg across
+## each clip, with ZERO hand displacement and the hand ending aligned
+## with the forearm (aim 8.6 deg — a natural rifle grip). Distributing
+## the rotation across shoulder/elbow was measured and REJECTED: it
+## swings the hand up to 0.56 m off the authored stance and cocks the
+## wrist 36-79 deg. The deltas are PER KEY (not one constant): the
+## slide's torso reclines through Start/Exit, so one constant delta
+## leaves the start 59 deg off at t=0.2; per-key deltas track it.
+## The left hand gets the RIGHT hand's rotation, so it keeps its grip
+## on the weapon (both hands rotate with the rifle, positions unchanged).
+## UAL arm-chain bone names, for the grip-pose statics (the reel driver
+## builds its fixed clips from the same API).
+const UAL_ARM_BONES_R := ["clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"]
+const UAL_ARM_BONES_L := ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l"]
+
+static func _rotation_track_static(anim: Animation, bone: String) -> int:
+	for t in range(anim.get_track_count()):
+		if anim.track_get_type(t) != Animation.TYPE_ROTATION_3D:
+			continue
+		if str(anim.track_get_path(t)).ends_with(":" + bone):
+			return t
+	return -1
+
+static func _in_subtree_static(skel: Skeleton3D, idx: int, ancestor_name: String) -> bool:
+	var ancestor := skel.find_bone(ancestor_name)
+	var p := idx
+	while p != -1:
+		if p == ancestor:
+			return true
+		p = skel.get_bone_parent(p)
+	return false
+
+static func _bone_local_static(anim: Animation, skel: Skeleton3D, idx: int, t: float) -> Transform3D:
+	var rest: Transform3D = skel.get_bone_rest(idx)
+	var pos: Vector3 = rest.origin
+	var rot: Quaternion = rest.basis.get_rotation_quaternion()
+	var scl: Vector3 = rest.basis.get_scale()
+	var bone_name: String = skel.get_bone_name(idx)
+	if anim != null:
+		for ti in range(anim.get_track_count()):
+			if not str(anim.track_get_path(ti)).ends_with(":" + bone_name):
+				continue
+			var type: int = anim.track_get_type(ti)
+			if type == Animation.TYPE_POSITION_3D:
+				pos = anim.position_track_interpolate(ti, t)
+			elif type == Animation.TYPE_ROTATION_3D:
+				rot = anim.rotation_track_interpolate(ti, t)
+			elif type == Animation.TYPE_SCALE_3D:
+				scl = anim.scale_track_interpolate(ti, t)
+	return Transform3D(Basis(rot).scaled(scl), pos)
+
+## Bone-global sampler (direct track sampling — the probe pattern, not
+## the live tree). Bones at-or-below `spine_bone` come from `anim`;
+## everything above it comes from `base_anim` when given (the
+## upper-body-OneShot composition: aim/fire play over idle legs), else
+## from `anim`. Missing tracks fall back to the rest pose.
+static func sample_bone_global(anim: Animation, base_anim: Animation, skel: Skeleton3D, bone: String, t: float, spine_bone: String = "spine_01") -> Transform3D:
+	var idx := skel.find_bone(bone)
+	if idx < 0:
+		return Transform3D()
+	var use: Animation = anim
+	if base_anim != null and not _in_subtree_static(skel, idx, spine_bone):
+		use = base_anim
+	var local := _bone_local_static(use, skel, idx, t)
+	var parent := skel.get_bone_parent(idx)
+	if parent < 0:
+		return local
+	return sample_bone_global(anim, base_anim, skel, skel.get_bone_name(parent), t, spine_bone) * local
+
+## Angle (deg) between the rifle muzzle (hand_r global basis * +Z, prop
+## rotation zero) and the character's forward (+Z in skeleton space).
+static func muzzle_angle_deg(anim: Animation, base_anim: Animation, skel: Skeleton3D, t: float, spine_bone: String = "spine_01") -> float:
+	var hg := sample_bone_global(anim, base_anim, skel, "hand_r", t, spine_bone)
+	var m: Vector3 = (hg.basis * Vector3(0, 0, 1)).normalized()
+	return rad_to_deg(m.angle_to(Vector3(0, 0, 1)))
+
+## First-key rotation quats of the grip source for the given bones.
+static func grip_pose_quats(player: AnimationPlayer, grip_name: String, bones: Array) -> Dictionary:
+	var out := {}
+	if player == null or not player.has_animation(grip_name):
+		return out
+	var grip: Animation = player.get_animation(grip_name)
+	for bone in bones:
+		var track := _rotation_track_static(grip, String(bone))
+		if track >= 0 and grip.track_get_key_count(track) > 0:
+			out[String(bone)] = grip.track_get_key_value(track, 0)
+	return out
+
+## Overwrite every key of the given bones' rotation tracks with the
+## supplied quats (the slidefix/jumpfix grip overwrite, extracted).
+static func overwrite_arm_tracks(anim: Animation, quats: Dictionary) -> void:
+	for bone in quats:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		for k in range(anim.track_get_key_count(track)):
+			anim.track_set_key_value(track, k, quats[bone])
+
+## Per-key wrist fix (see the header above): for every key time of the
+## hand tracks, arc the sampled muzzle onto `target` and pre-multiply
+## the hand key by d = P^-1 * Q * P (P = the lowerarm's global basis),
+## which rotates the hand by Q in skeleton space without moving it.
+## Two-handed: hand_l gets hand_r's Q at each key time (keeps its grip
+## on the weapon). Only the hand keys change — positions, fingers and
+## the rest of the chain are untouched.
+static func apply_muzzle_fix(anim: Animation, skel: Skeleton3D, two_handed: bool, base_anim: Animation = null, spine_bone: String = "spine_01", target: Vector3 = Vector3(0, 0, 1)) -> void:
+	var hands: Array = ["hand_r"]
+	if two_handed:
+		hands.append("hand_l")
+	# Pass 1: the right hand's correction Q at every key time of either
+	# hand track, sampled from the UNMODIFIED clip.
+	var key_times: Array = []
+	for bone in hands:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		for k in range(anim.track_get_key_count(track)):
+			var t: float = anim.track_get_key_time(track, k)
+			if not key_times.has(t):
+				key_times.append(t)
+	if key_times.is_empty():
+		return
+	var q_by_time := {}
+	for t in key_times:
+		var hg := sample_bone_global(anim, base_anim, skel, "hand_r", float(t), spine_bone)
+		var m: Vector3 = (hg.basis * Vector3(0, 0, 1)).normalized()
+		if m.angle_to(target) > deg_to_rad(0.5):
+			q_by_time[float(t)] = Quaternion(m, target)
+		else:
+			q_by_time[float(t)] = Quaternion.IDENTITY
+	# Pass 2: pre-multiply each hand key by its per-key delta.
+	for bone in hands:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		var parent_bone := "lowerarm_r" if String(bone) == "hand_r" else "lowerarm_l"
+		for k in range(anim.track_get_key_count(track)):
+			var t: float = anim.track_get_key_time(track, k)
+			var q: Quaternion = q_by_time.get(t, Quaternion.IDENTITY)
+			if q == Quaternion.IDENTITY:
+				continue
+			var pg := sample_bone_global(anim, base_anim, skel, parent_bone, t, spine_bone)
+			var p_basis := Basis(pg.basis.get_rotation_quaternion())
+			var d: Quaternion = (p_basis.inverse() * Basis(q) * p_basis).get_rotation_quaternion()
+			var old_q: Quaternion = anim.track_get_key_value(track, k)
+			anim.track_set_key_value(track, k, d * old_q)
+
+## --- Rifle-grip pose (BUILD 11, Stream H) ---
+## The pistol-aim grip puts BOTH hands bunched at the pistol grip
+## (0.10 m apart) while the rifle's foregrip sits 0.32 m from the
+## left hand — and the left shoulder is 0.80 m from the foregrip
+## against a 0.547 m max arm reach, so no arm re-pose alone can reach
+## it (measured 2026-12-07, out/b11-stream-h-measure.log). The fix is
+## a designed rifle hold, baked per key into the fix clips with a
+## two-bone CCD solve (shoulder + elbow only — the clavicle is NOT a
+## free joint: letting the CCD spin it fakes the reach with a
+## dislocated shoulder, measured 2026-12-07, out/b11-stream-h-ik.log):
+##   1. Spine blade -30 deg about Y (left shoulder FORWARD, right
+##      shoulder back — a rifle stance) + neck counter-rotation +30
+##      deg so the head stays on target.
+##   2. Butt against the (bladed) right shoulder, barrel at EYE level
+##      (head Y - 0.05, a cheek weld). The rolled prop puts the barrel
+##      0.22 m above the wrist, so the right wrist target is
+##      (shoulder_R.x, barrel_Y - 0.22, shoulder_R.z + 0.455).
+##   3. Left hand on the handguard (MID first, REAR fallback if the
+##      CCD cannot converge — the jump's MID is unreachable at 113%
+##      of max reach, so the jump uses REAR).
+##   4. Hand orientations set to the grip bases (right: fingers down,
+##      palm inward, +Z forward; left: fingers up toward the barrel,
+##      +Z forward) — the muzzle ends forward, so the muzzle fix
+##      that runs after this is a no-op or a fine-tune.
+## Reads the starting pose from a pristine duplicate (the write-back
+## would otherwise contaminate the next key's interpolation), writes
+## the solved quats into the clip's rotation tracks at each key time.
+## Returns a stats dict (keys solved, fallback count, max CCD error,
+## max reach as a fraction of the arm) for the tests and the logs.
+## UAL only (spine_01 / neck_01 / Head bone names); the builders gate
+## the call on the UAL profile.
+const GRIP_BLADE_DEG := -30.0
+const GRIP_BARREL_ABOVE_WRIST := 0.22 # rolled prop: barrel above wrist
+const GRIP_BUTT_BEHIND_GRIP := 0.455 # grip 0.455 m forward of the butt
+const GRIP_ARM_MAX_REACH := 0.547 # UAL upperarm 0.274 + forearm 0.273
+const GRIP_FORE_REAR_LOCAL := Vector3(0, -0.199, 0.138) # handguard rear, mesh z=0.45 (rolled prop)
+const GRIP_FORE_MID_LOCAL := Vector3(0, -0.199, 0.250) # handguard mid, mesh z=0.65 (rolled prop)
+const GRIP_FORE_WRIST_DROP := 0.05 # wrist sits just under the handguard
+
+static func _grip_hand_basis_r() -> Basis:
+	# Right-hand rifle-grip basis: fingers down, palm inward, +Z
+	# forward (measured on aimfix/AimFixed).
+	return Basis(Vector3(-1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, 1))
+
+static func _grip_hand_basis_l() -> Basis:
+	# Left hand on the handguard from below: fingers UP toward the
+	# barrel, +Z forward.
+	var ly := Vector3(0, 1, 0.25).normalized()
+	var lz := Vector3(0, 0, 1)
+	var lx := ly.cross(lz).normalized()
+	lz = lx.cross(ly).normalized()
+	return Basis(lx, ly, lz)
+
+## FK with rotation overrides (sample_bone_global + an `ovr` dict of
+## bone name -> Quaternion; the override REPLACES the track value).
+## Track lookups go through `tcache` (bone -> {pos,rot,scale} track
+## indices, built once per clip by _build_track_cache_static): the
+## naive per-bone scan of every track made the union-of-keys bake
+## take minutes (measured 2026-12-07 — a 4-minute setup run).
+static func _build_track_cache_static(anim: Animation, skel: Skeleton3D) -> Dictionary:
+	var cache := {}
+	if skel != null:
+		for bi in range(skel.get_bone_count()):
+			cache[skel.get_bone_name(bi)] = {"pos": -1, "rot": -1, "scale": -1}
+	for ti in range(anim.get_track_count()):
+		var p: String = str(anim.track_get_path(ti))
+		var colon: int = p.rfind(":")
+		if colon < 0:
+			continue
+		var bone: String = p.substr(colon + 1)
+		if not cache.has(bone):
+			cache[bone] = {"pos": -1, "rot": -1, "scale": -1}
+		var entry: Dictionary = cache[bone]
+		match anim.track_get_type(ti):
+			Animation.TYPE_POSITION_3D:
+				entry["pos"] = ti
+			Animation.TYPE_ROTATION_3D:
+				entry["rot"] = ti
+			Animation.TYPE_SCALE_3D:
+				entry["scale"] = ti
+	return cache
+
+static func _bone_local_ovr_static(anim: Animation, skel: Skeleton3D, idx: int, t: float, ovr: Dictionary, tcache: Dictionary) -> Transform3D:
+	var rest: Transform3D = skel.get_bone_rest(idx)
+	var pos: Vector3 = rest.origin
+	var rot: Quaternion = rest.basis.get_rotation_quaternion()
+	var scl: Vector3 = rest.basis.get_scale()
+	var bone_name: String = skel.get_bone_name(idx)
+	if ovr.has(bone_name):
+		rot = ovr[bone_name]
+	elif anim != null:
+		var entry: Dictionary = tcache.get(bone_name, {})
+		var pos_tr: int = int(entry.get("pos", -1))
+		var rot_tr: int = int(entry.get("rot", -1))
+		var scl_tr: int = int(entry.get("scale", -1))
+		if pos_tr >= 0:
+			pos = anim.position_track_interpolate(pos_tr, t)
+		if rot_tr >= 0:
+			rot = anim.rotation_track_interpolate(rot_tr, t)
+		if scl_tr >= 0:
+			scl = anim.scale_track_interpolate(scl_tr, t)
+		if entry.is_empty():
+			# Cache miss (a track added after the cache was built):
+			# fall back to the full scan.
+			for ti in range(anim.get_track_count()):
+				if not str(anim.track_get_path(ti)).ends_with(":" + bone_name):
+					continue
+				var type: int = anim.track_get_type(ti)
+				if type == Animation.TYPE_POSITION_3D:
+					pos = anim.position_track_interpolate(ti, t)
+				elif type == Animation.TYPE_ROTATION_3D:
+					rot = anim.rotation_track_interpolate(ti, t)
+				elif type == Animation.TYPE_SCALE_3D:
+					scl = anim.scale_track_interpolate(ti, t)
+	return Transform3D(Basis(rot).scaled(scl), pos)
+
+static func sample_bone_global_ovr(anim: Animation, base_anim: Animation, skel: Skeleton3D, bone: String, t: float, spine_bone: String, ovr: Dictionary, tc_main: Dictionary, tc_base: Dictionary) -> Transform3D:
+	var idx := skel.find_bone(bone)
+	if idx < 0:
+		return Transform3D()
+	var use: Animation = anim
+	var tc: Dictionary = tc_main
+	if base_anim != null and not _in_subtree_static(skel, idx, spine_bone):
+		use = base_anim
+		tc = tc_base
+	var local := _bone_local_ovr_static(use, skel, idx, t, ovr, tc)
+	var parent := skel.get_bone_parent(idx)
+	if parent < 0:
+		return local
+	return sample_bone_global_ovr(anim, base_anim, skel, skel.get_bone_name(parent), t, spine_bone, ovr, tc_main, tc_base) * local
+
+## Set a hand bone's local quat so its GLOBAL basis equals `desired`
+## (orthonormalized quat composition — sampled globals carry the
+## import scale, and get_rotation_quaternion() on a scaled basis is
+## wrong; measured 2026-12-07, out/b11-stream-h-ik.log).
+static func _set_hand_orientation_static(anim: Animation, base_anim: Animation, skel: Skeleton3D, t: float, spine_bone: String, ovr: Dictionary, hand_bone: String, parent_bone: String, desired: Basis, tc_main: Dictionary, tc_base: Dictionary) -> void:
+	var pg: Basis = sample_bone_global_ovr(anim, base_anim, skel, parent_bone, t, spine_bone, ovr, tc_main, tc_base).basis.orthonormalized()
+	var q_parent: Quaternion = pg.get_rotation_quaternion()
+	var q_des: Quaternion = desired.orthonormalized().get_rotation_quaternion()
+	ovr[hand_bone] = q_parent.inverse() * q_des
+
+## CCD: rotate joints (distal -> proximal) to bring `end_bone` to
+## `target`. The delta is computed in the world frame and applied in
+## the joint's parent frame (the apply_muzzle_fix pattern:
+## d = P^-1 * Q * P). Returns the final wrist-to-target error.
+static func _ccd_arm_static(anim: Animation, base_anim: Animation, skel: Skeleton3D, t: float, spine_bone: String, ovr: Dictionary, joints: Array, end_bone: String, target: Vector3, tc_main: Dictionary, tc_base: Dictionary, iters: int = 30) -> float:
+	var err := 999.0
+	for it in range(iters):
+		var wrist: Vector3 = sample_bone_global_ovr(anim, base_anim, skel, end_bone, t, spine_bone, ovr, tc_main, tc_base).origin
+		err = wrist.distance_to(target)
+		if err < 0.005:
+			break
+		for j in range(joints.size() - 1, -1, -1):
+			var joint: String = joints[j]
+			var jg := sample_bone_global_ovr(anim, base_anim, skel, joint, t, spine_bone, ovr, tc_main, tc_base)
+			var w2: Vector3 = sample_bone_global_ovr(anim, base_anim, skel, end_bone, t, spine_bone, ovr, tc_main, tc_base).origin
+			var a: Vector3 = w2 - jg.origin
+			var b: Vector3 = target - jg.origin
+			if a.length() < 0.001 or b.length() < 0.001:
+				continue
+			a = a.normalized()
+			b = b.normalized()
+			if a.angle_to(b) < 0.001:
+				continue
+			var q_world := Quaternion(a, b)
+			var parent := skel.get_bone_parent(skel.find_bone(joint))
+			var pg: Basis = Basis.IDENTITY
+			if parent >= 0:
+				pg = sample_bone_global_ovr(anim, base_anim, skel, skel.get_bone_name(parent), t, spine_bone, ovr, tc_main, tc_base).basis.orthonormalized()
+			var d: Quaternion = (pg.inverse() * Basis(q_world) * pg).get_rotation_quaternion()
+			var old_q: Quaternion = _bone_local_ovr_static(anim, skel, skel.find_bone(joint), t, ovr, tc_main).basis.orthonormalized().get_rotation_quaternion()
+			ovr[joint] = d * old_q
+	return err
+
+## Rotation value of a bone's track at time t (interpolated), or the
+## rest quat when the clip has no rotation track for the bone.
+static func _rotation_at_static(anim: Animation, skel: Skeleton3D, bone: String, t: float, tc_main: Dictionary) -> Quaternion:
+	var entry: Dictionary = tc_main.get(bone, {})
+	var track: int = int(entry.get("rot", -1))
+	if track < 0:
+		track = _rotation_track_static(anim, bone)
+	if track >= 0 and anim.track_get_key_count(track) > 0:
+		return anim.rotation_track_interpolate(track, t)
+	var idx := skel.find_bone(bone)
+	if idx < 0:
+		return Quaternion.IDENTITY
+	return skel.get_bone_rest(idx).basis.get_rotation_quaternion()
+
+## Write a solved quat into a bone's rotation track at time t (insert
+## the key when the track has none at exactly t). Creates the track
+## when the clip has none for the bone (the UAL aim/jump clips do not
+## key spine_01 at all — its rotation is the rest pose — so the blade
+## needs a track to live on; the path is derived from a sibling
+## rotation track) and records it in the cache. Returns false only
+## when no track can be made.
+static func _set_rotation_key_static(anim: Animation, bone: String, t: float, quat: Quaternion, tc_main: Dictionary) -> bool:
+	var entry: Dictionary = tc_main.get(bone, {})
+	var track: int = int(entry.get("rot", -1))
+	if track < 0:
+		track = _rotation_track_static(anim, bone)
+	if track < 0:
+		var path := NodePath("")
+		for ti in range(anim.get_track_count()):
+			if anim.track_get_type(ti) == Animation.TYPE_ROTATION_3D:
+				var p: String = str(anim.track_get_path(ti))
+				var colon: int = p.rfind(":")
+				if colon >= 0:
+					path = NodePath(p.substr(0, colon + 1) + bone)
+					break
+		if path == NodePath(""):
+			return false
+		track = anim.add_track(Animation.TYPE_ROTATION_3D)
+		anim.track_set_path(track, path)
+		if not tc_main.has(bone):
+			tc_main[bone] = {"pos": -1, "rot": -1, "scale": -1}
+		(tc_main[bone] as Dictionary)["rot"] = track
+	for k in range(anim.track_get_key_count(track)):
+		if absf(anim.track_get_key_time(track, k) - t) < 0.000001:
+			anim.track_set_key_value(track, k, quat)
+			return true
+	anim.track_insert_key(track, t, quat)
+	return true
+
+## Per-key rifle-grip bake (see the header above). `foregrip_local`
+## is the first foregrip tried (MID for aim/fire, REAR for jump);
+## a failed CCD (> 0.01 m) falls back to REAR for that key.
+static func apply_rifle_grip_pose(anim: Animation, skel: Skeleton3D, foregrip_local: Vector3, base_anim: Animation = null, spine_bone: String = "spine_01", blade_deg: float = GRIP_BLADE_DEG) -> Dictionary:
+	var stats := {"keys": 0, "fallback_rear": 0, "max_err_r": 0.0, "max_err_l": 0.0, "max_reach_frac": 0.0, "solved": false}
+	if skel == null or skel.find_bone("spine_01") < 0 or skel.find_bone("neck_01") < 0 or skel.find_bone("Head") < 0:
+		return stats
+	# Key times: the UNION of the pose bones' rotation-track key
+	# times. The hand tracks alone are not enough: the arm tracks
+	# carry far denser keys (the jump's lowerarm has 66, its hands 1)
+	# and a solved quat written at one hand key is overridden by the
+	# grip constants at the arm tracks' other keys (measured
+	# 2026-12-07, out/b11-stream-h-diag.log). Solving at the union
+	# keeps every track's keys solved.
+	var pose_bones: Array = ["spine_01", "neck_01", "upperarm_r", "lowerarm_r", "hand_r", "upperarm_l", "lowerarm_l", "hand_l"]
+	var key_times: Array = []
+	for bone in pose_bones:
+		var track := _rotation_track_static(anim, String(bone))
+		if track < 0:
+			continue
+		for k in range(anim.track_get_key_count(track)):
+			var t: float = anim.track_get_key_time(track, k)
+			if not key_times.has(t):
+				key_times.append(t)
+	if key_times.is_empty():
+		return stats
+	# Pristine copy: reads come from here, writes go to `anim`.
+	# Two track caches: tc_read serves the source (never mutated —
+	# a track added to the working copy must NOT leak a track index
+	# the source does not have; that leaked index 56 into a 56-track
+	# source and failed all 70 GUT tests with out-of-bounds errors,
+	# 2026-12-07) and tc_write serves the working copy (mutated when
+	# a track is created). The working copy shares the source's track
+	# layout (add_track only appends), so tc_write starts as a deep
+	# copy of tc_read.
+	var src: Animation = anim.duplicate() as Animation
+	var tc_read: Dictionary = _build_track_cache_static(src, skel)
+	var tc_write: Dictionary = tc_read.duplicate(true)
+	var tc_base: Dictionary = _build_track_cache_static(base_anim, skel) if base_anim != null else {}
+	key_times.sort()
+	var blade := Quaternion(Vector3(0, 1, 0), deg_to_rad(blade_deg))
+	var unblade := Quaternion(Vector3(0, 1, 0), deg_to_rad(-blade_deg))
+	for t in key_times:
+		var ovr := {}
+		for bone in pose_bones:
+			ovr[String(bone)] = _rotation_at_static(src, skel, String(bone), float(t), tc_read)
+		ovr["spine_01"] = blade * (ovr["spine_01"] as Quaternion)
+		ovr["neck_01"] = unblade * (ovr["neck_01"] as Quaternion)
+		# RIGHT wrist target: butt at the bladed right shoulder,
+		# barrel at eye level (head Y - 0.05), wrist 0.22 below it.
+		var sh_r := sample_bone_global_ovr(src, base_anim, skel, "upperarm_r", float(t), spine_bone, ovr, tc_read, tc_base).origin
+		var head_y: float = sample_bone_global_ovr(src, base_anim, skel, "Head", float(t), spine_bone, ovr, tc_read, tc_base).origin.y
+		var target_r := Vector3(sh_r.x, head_y - 0.05 - GRIP_BARREL_ABOVE_WRIST, sh_r.z + GRIP_BUTT_BEHIND_GRIP)
+		var reach_r: float = sh_r.distance_to(target_r)
+		stats["max_reach_frac"] = maxf(float(stats["max_reach_frac"]), reach_r / GRIP_ARM_MAX_REACH)
+		var err_r: float = _ccd_arm_static(src, base_anim, skel, float(t), spine_bone, ovr, ["upperarm_r", "lowerarm_r"], "hand_r", target_r, tc_read, tc_base)
+		stats["max_err_r"] = maxf(float(stats["max_err_r"]), err_r)
+		_set_hand_orientation_static(src, base_anim, skel, float(t), spine_bone, ovr, "hand_r", "lowerarm_r", _grip_hand_basis_r(), tc_read, tc_base)
+		# LEFT wrist target: the foregrip off the solved right wrist.
+		var hr := sample_bone_global_ovr(src, base_anim, skel, "hand_r", float(t), spine_bone, ovr, tc_read, tc_base)
+		var tried: Array = [foregrip_local]
+		if foregrip_local != GRIP_FORE_REAR_LOCAL:
+			tried.append(GRIP_FORE_REAR_LOCAL)
+		var best_err := 999.0
+		var best_ovr: Dictionary = {}
+		var first_err := -1.0
+		for fore_local in tried:
+			var trial := ovr.duplicate()
+			var fore: Vector3 = hr * (fore_local as Vector3)
+			var target_l: Vector3 = fore + Vector3(0, -GRIP_FORE_WRIST_DROP, 0)
+			var sh_l := sample_bone_global_ovr(src, base_anim, skel, "upperarm_l", float(t), spine_bone, trial, tc_read, tc_base).origin
+			var reach_l: float = sh_l.distance_to(target_l)
+			stats["max_reach_frac"] = maxf(float(stats["max_reach_frac"]), reach_l / GRIP_ARM_MAX_REACH)
+			var err_l: float = _ccd_arm_static(src, base_anim, skel, float(t), spine_bone, trial, ["upperarm_l", "lowerarm_l"], "hand_l", target_l, tc_read, tc_base)
+			if first_err < 0.0:
+				first_err = err_l
+			if err_l < best_err:
+				best_err = err_l
+				best_ovr = trial
+				if err_l <= 0.01:
+					break
+		if best_ovr.is_empty():
+			continue
+		ovr = best_ovr
+		stats["max_err_l"] = maxf(float(stats["max_err_l"]), best_err)
+		if first_err > 0.01:
+			stats["fallback_rear"] = int(stats["fallback_rear"]) + 1
+		_set_hand_orientation_static(src, base_anim, skel, float(t), spine_bone, ovr, "hand_l", "lowerarm_l", _grip_hand_basis_l(), tc_read, tc_base)
+		for bone in ovr:
+			_set_rotation_key_static(anim, String(bone), float(t), ovr[bone], tc_write)
+		stats["keys"] = int(stats["keys"]) + 1
+	stats["solved"] = int(stats["keys"]) > 0
+	return stats
+
+func _build_slide_fix_clips() -> void:
+	var grip: Animation = _find_grip_clip()
+	if grip == null:
+		push_warning("[TryHards] CharacterAnimation: no grip source (%s) — slide keeps its authored right arm" % str(_prof_grip_sources))
+		return
+	var grip_quats := {}
+	for bone in _prof_arm_bones:
+		var track := _rotation_track(grip, String(bone))
+		if track >= 0 and grip.track_get_key_count(track) > 0:
+			grip_quats[String(bone)] = grip.track_get_key_value(track, 0)
+	if grip_quats.is_empty():
+		push_warning("[TryHards] CharacterAnimation: no arm tracks in grip source — slide arm fix skipped")
+		return
+	var lib := AnimationLibrary.new()
+	var built := {}
+	for spec in [[_prof_slide_start, "SlideStartFixed"], [_prof_slide_hold, "SlideHoldFixed"], [_prof_slide_exit, "SlideExitFixed"]]:
+		var src_name: String = spec[0]
+		if not anim_library_has(src_name):
+			push_warning("[TryHards] CharacterAnimation: no %s clip — slide phase skipped" % src_name)
+			continue
+		var fixed: Animation = (anim_player.get_animation(src_name) as Animation).duplicate()
+		for bone in grip_quats:
+			var track := _rotation_track(fixed, String(bone))
+			if track < 0:
+				continue
+			for k in range(fixed.track_get_key_count(track)):
+				fixed.track_set_key_value(track, k, grip_quats[bone])
+		# Muzzle fix (Stream G): the grip pose points the rifle up on
+		# the reclined torso — wrist-only per-key deltas level it to
+		# forward, right hand only (the left arm plants on the floor).
+		apply_muzzle_fix(fixed, skeleton, false)
+		if src_name == _prof_slide_hold:
+			BlendEngine.make_looping(fixed)
+		lib.add_animation(String(spec[1]), fixed)
+		built[src_name] = String(spec[1])
+	if built.is_empty():
+		return
+	anim_player.add_animation_library("slidefix", lib)
+	if built.has(_prof_slide_start):
+		_slide_start_clip = "slidefix/" + String(built[_prof_slide_start])
+		_has_slide_start = true
+		_slide_start_len = anim_player.get_animation(_slide_start_clip).length
+	if built.has(_prof_slide_hold):
+		_slide_clip = "slidefix/" + String(built[_prof_slide_hold])
+	if built.has(_prof_slide_exit):
+		_slide_exit_clip = "slidefix/" + String(built[_prof_slide_exit])
+		_has_slide_exit = true
+		_slide_exit_len = anim_player.get_animation(_slide_exit_clip).length
+
+## Prone clips (BUILD 11, Stream B, Stage 3): UAL2 "LayToIdle" is a
+## GET-UP clip (lying -> standing, 1.53 s — measured 2026-12-06,
+## out/b11_ual_landmarks.gd: pelvis 0.04 at t=0, 0.88 at the end), so
+## prone entry is the clip REVERSED and the hold is its first frame
+## held. Both are built at setup from the authored clip (the source is
+## never modified) and registered in a runtime "pronefix" library (the
+## "slidefix"/"trimmed" pattern). Fallback: if LayToIdle is missing the
+## clips are skipped, _has_prone stays false, and PRONE falls back to
+## the crouch branch (the Stage 1 behaviour) rather than breaking the rig.
+func _reverse_clip(anim: Animation) -> Animation:
+	var out: Animation = anim.duplicate() as Animation
+	var length: float = anim.length
+	for t in range(out.get_track_count()):
+		var type: int = out.track_get_type(t)
+		if type != Animation.TYPE_POSITION_3D and type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_SCALE_3D:
+			continue
+		var reversed_keys: Array = []
+		# Iterate newest-first so the rebuilt key times ascend.
+		for k in range(out.track_get_key_count(t) - 1, -1, -1):
+			reversed_keys.append([length - out.track_get_key_time(t, k), out.track_get_key_value(t, k)])
+		for k in range(out.track_get_key_count(t) - 1, -1, -1):
+			out.track_remove_key(t, k)
+		for kv in reversed_keys:
+			out.track_insert_key(t, float(kv[0]), kv[1])
+	return out
+
+func _hold_first_frame(anim: Animation, hold_secs: float = 1.0) -> Animation:
+	var out: Animation = anim.duplicate() as Animation
+	out.length = hold_secs
+	for t in range(out.get_track_count()):
+		var type: int = out.track_get_type(t)
+		if type != Animation.TYPE_POSITION_3D and type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_SCALE_3D:
+			continue
+		if out.track_get_key_count(t) == 0:
+			continue
+		var first_value: Variant = out.track_get_key_value(t, 0)
+		for k in range(out.track_get_key_count(t) - 1, -1, -1):
+			out.track_remove_key(t, k)
+		out.track_insert_key(t, 0.0, first_value)
+		out.track_insert_key(t, hold_secs, first_value)
+	out.loop_mode = Animation.LOOP_LINEAR
+	return out
+
+func _build_prone_clips() -> void:
+	if not anim_library_has("extra/LayToIdle"):
+		push_warning("[TryHards] CharacterAnimation: no LayToIdle clip — prone falls back to the crouch branch")
+		return
+	var lay: Animation = anim_player.get_animation("extra/LayToIdle")
+	var lib := AnimationLibrary.new()
+	var entry: Animation = _reverse_clip(lay)
+	entry.loop_mode = Animation.LOOP_NONE
+	lib.add_animation("ProneEntry", entry)
+	lib.add_animation("ProneHold", _hold_first_frame(lay))
+	anim_player.add_animation_library("pronefix", lib)
+	_has_prone = true
+	_prone_entry_len = lay.length
+
+## Jump fix (BUILD 11, Stream B, Stage 3): the authored UAL Jump loop
+## holds its arms WIDE (hands ±0.67 m at shoulder height, spread 1.32 m
+## — the jumping-jack read, measured 2026-12-06, out/b11_ual_jump_grip).
+## The fix overwrites BOTH arm chains (+ both fingers) in copies of
+## Jump_Start / Jump / Jump_Land with the Pistol_Aim_Neutral grip
+## quaternions (the slidefix pattern): in the aim pose the hands are
+## 0.10 m apart, both forward (z +0.36-0.40) at chest height — a
+## two-handed weapon hold. The legs keep their authored tuck (knees-up).
+## The grip pose alone points the rifle up-forward ~65 deg in the air
+## (85.7 deg off forward, measured 2026-12-06) — the upright torso does
+## NOT save it — so the copies also get the wrist-only per-key muzzle
+## fix (apply_muzzle_fix, both hands): muzzle 0-5 deg across the loop.
+## The copies live in a runtime "jumpfix" library; the source clips
+## are never modified.
+## Fallback: if no grip source is found the fix is skipped and the tree
+## uses the authored Jump (wide arms) rather than breaking the rig.
+func _build_jump_fix_clips() -> void:
+	var grip: Animation = _find_grip_clip()
+	if grip == null:
+		push_warning("[TryHards] CharacterAnimation: no grip source (%s) — jump keeps its authored wide arms" % str(_prof_grip_sources))
+		return
+	var arm_bones: Array = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] + UAL_JUMP_FINGER_BONES_L + UAL_SLIDE_FINGER_BONES
+	var grip_quats := {}
+	for bone in arm_bones:
+		var track := _rotation_track(grip, String(bone))
+		if track >= 0 and grip.track_get_key_count(track) > 0:
+			grip_quats[String(bone)] = grip.track_get_key_value(track, 0)
+	if grip_quats.is_empty():
+		push_warning("[TryHards] CharacterAnimation: no arm tracks in grip source — jump arm fix skipped")
+		return
+	var lib := AnimationLibrary.new()
+	var built := {}
+	for spec in [["extra/Jump_Start", "JumpStartFixed"], ["extra/Jump", "JumpFixed"], ["extra/Jump_Land", "JumpLandFixed"]]:
+		var src_name: String = spec[0]
+		if not anim_library_has(src_name):
+			continue
+		var fixed: Animation = (anim_player.get_animation(src_name) as Animation).duplicate()
+		for bone in grip_quats:
+			var track := _rotation_track(fixed, String(bone))
+			if track < 0:
+				continue
+			for k in range(fixed.track_get_key_count(track)):
+				fixed.track_set_key_value(track, k, grip_quats[bone])
+		# Rifle-grip pose (Stream H): the jump's MID foregrip is
+		# unreachable (113% of max arm reach), so the jump uses the
+		# handguard REAR — blade + butt-at-shoulder + barrel at eye
+		# level, left hand on the foregrip. UAL only.
+		if _rig_profile == RigProfile.UAL:
+			var grip_stats: Dictionary = apply_rifle_grip_pose(fixed, skeleton, GRIP_FORE_REAR_LOCAL)
+			print("[TryHards] CharacterAnimation: jump grip pose %s: %s" % [String(spec[1]), str(grip_stats)])
+		# Muzzle fix (Stream G): the grip pose points the rifle
+		# up-forward ~65 deg in the air — wrist-only per-key deltas
+		# level it to forward, both hands (two-handed hold).
+		apply_muzzle_fix(fixed, skeleton, true)
+		lib.add_animation(String(spec[1]), fixed)
+		built[src_name] = String(spec[1])
+	if built.is_empty():
+		return
+	anim_player.add_animation_library("jumpfix", lib)
+	if built.has("extra/Jump"):
+		_jump_clip = "jumpfix/" + String(built["extra/Jump"])
+
+## First existing name for a clip that may live in the rig's default
+## library (UAL1) or the merged "extra" library (UAL2): "Name" then
+## "extra/Name". Returns "" when neither exists.
+func _resolve_clip_name(clip_name: String) -> String:
+	if anim_library_has(clip_name):
+		return clip_name
+	var extra_name := "extra/" + clip_name
+	if anim_library_has(extra_name):
+		return extra_name
+	return ""
+
+## Aim/fire fix clips (BUILD 11, Stream G): fixed copies of the UAL
+## pistol aim + shoot clips — no grip overwrite (they ARE the aim
+## pose), just the wrist-only muzzle fix, two-handed, composed over
+## the idle legs the way the upper-body OneShot plays them. The game
+## tree wires FireFixed as its fire fallback (no weapon library on
+## UAL) and AimFixed as the ADS hold (Stream K: AdsLocomotion plays
+## aimfix/AimFixed on the UAL rig). Fallback: if the clips are missing
+## the library is skipped and the game keeps its no-fire-clip behaviour. The sources resolve
+## through _resolve_clip_name: the UAL1 rig carries them in its default
+## library, the UAL2 rig only in "extra".
+func _build_aim_fix_clips() -> void:
+	if _rig_profile != RigProfile.UAL:
+		return
+	var idle: Animation = null
+	if anim_library_has("extra/Idle"):
+		idle = anim_player.get_animation("extra/Idle")
+	var lib := AnimationLibrary.new()
+	var built := false
+	for spec in [["Pistol_Aim_Neutral", "AimFixed"], ["Pistol_Shoot", "FireFixed"]]:
+		var src_name: String = _resolve_clip_name(String(spec[0]))
+		if src_name == "":
+			continue
+		var fixed: Animation = (anim_player.get_animation(src_name) as Animation).duplicate()
+		# Rifle-grip pose (Stream H): blade + butt-at-shoulder +
+		# barrel at eye level, left hand on the handguard MID (REAR
+		# fallback per key if the CCD cannot converge). Runs before
+		# the muzzle fix, which then fine-tunes the muzzle.
+		var grip_stats: Dictionary = apply_rifle_grip_pose(fixed, skeleton, GRIP_FORE_MID_LOCAL, idle)
+		print("[TryHards] CharacterAnimation: aim grip pose %s: %s" % [String(spec[1]), str(grip_stats)])
+		apply_muzzle_fix(fixed, skeleton, true, idle)
+		if String(spec[1]) == "AimFixed":
+			BlendEngine.make_looping(fixed)
+		lib.add_animation(String(spec[1]), fixed)
+		built = true
+	if built:
+		anim_player.add_animation_library("aimfix", lib)
+
+## Rifle prop on the profile's prop bone (BUILD 11, Stream C). The model
+## is the CC0 Quaternius rifle already in the repo (assets/weapons/
+## rifle-quaternius-zombie.glb, SOURCES.md) — our asset, not a
+## placeholder. It rides the hand bone, so it follows the grip through
+## the slide, the run, ADS and every other state; the slide fix is
+## what puts the hand on it while sliding. Scale 0.5 is the viewmodel's
+## scale for this model (SOURCES.md). The local rotation is the profile
+## rotation (UAL: a 180 deg roll about the barrel axis — Stream H —
+## so the barrel/sights sit above the hand and the magazine below;
+## see the _prof_prop_rotation comment).
+func _build_rifle_prop() -> void:
+	if skeleton == null:
+		return
+	var weapon_bone := skeleton.find_bone(_prof_prop_bone)
+	if weapon_bone < 0:
+		push_warning("[TryHards] CharacterAnimation: no %s bone — no rifle prop" % _prof_prop_bone)
+		return
+	if not ResourceLoader.exists(RIFLE_PROP_PATH):
+		push_warning("[TryHards] CharacterAnimation: rifle GLB missing — no rifle prop")
+		return
+	var rifle_scene: PackedScene = ResourceLoader.load(RIFLE_PROP_PATH) as PackedScene
+	if rifle_scene == null:
+		push_warning("[TryHards] CharacterAnimation: rifle GLB failed to load — no rifle prop")
+		return
+	var attach := BoneAttachment3D.new()
+	attach.name = "RifleProp"
+	attach.bone_idx = weapon_bone
+	skeleton.add_child(attach)
+	var rifle: Node = rifle_scene.instantiate()
+	rifle.name = "Rifle"
+	attach.add_child(rifle)
+	rifle.scale = Vector3.ONE * RIFLE_PROP_SCALE
+	# Barrel forward along the grip: the Quaternius model points its
+	# muzzle +Z with the grip below the receiver; the profile prop
+	# rotation pitches it (UAL: +0.5 rad about the hand's lateral axis
+	# levels the muzzle in the reclined slide — see _prof_prop_rotation).
+	# Tuned against the side-view slide probe (out/slide_probe_frames_ual/).
+	rifle.rotation = _prof_prop_rotation
+	_rifle_prop = attach
+
+## ADS blend points for this rig's profile (BUILD 11, Stream K).
+## Cinevva keeps the weapon library's ads_idle/ads_walk. UAL has no
+## weapon library and no aim-walk clip, so both points feed the
+## muzzle/grip-fixed aimfix/AimFixed hold (see the ADS_POINTS comment
+## for the honest cost: idle legs while ADS-walking). Called from
+## _build_tree, after _detect_rig_profile and _build_aim_fix_clips
+## have run in setup().
+func _ads_points() -> Array:
+	if _rig_profile == RigProfile.UAL:
+		return [["aimfix/AimFixed", 0.0], ["aimfix/AimFixed", ADS_WALK_NATIVE]]
+	return ADS_POINTS
+
+func _build_tree() -> void:
+	anim_tree = AnimationTree.new()
+	anim_tree.name = "AnimationTree"
+	add_child(anim_tree)
+	# The AnimationPlayer is a direct child of the rig root, so the path
+	# from the tree (a sibling of the rig) is stable whether this driver
+	# lives on the player (in the tree) or on a bot template (packed, not
+	# yet in the tree — get_path_to() fails there, this does not).
+	if _rig != null and anim_player != null and anim_player.get_parent() == _rig:
+		anim_tree.anim_player = NodePath("../" + _rig.name + "/AnimationPlayer")
+	elif is_inside_tree():
+		anim_tree.anim_player = anim_tree.get_path_to(anim_player)
+	else:
+		push_error("[TryHards] CharacterAnimation: cannot resolve AnimationPlayer path (rig structure unexpected)")
+
+	# --- Alive layer: BlendTree with the OneShot chain ---
+	var alive := AnimationNodeBlendTree.new()
+
+	# Locomotion is a 2D blend space (BlendEngine.LOCOMOTION_POINTS_2D:
+	# x = strafe, y = forward). INTERPOLATED (default): smooth gait
+	# blending between points; out-of-hull positions hold the nearest
+	# clip (diag5), so tac sprint (0, 7.0) and the strafe bot (4, 0)
+	# play the top / strafe clip, not garbage. Every point's clip is
+	# made LOOPING (BlendEngine.make_looping): the imports ship with
+	# loop_mode NONE, and a non-looping locomotion clip holds its final
+	# pose after one playthrough — frozen legs mid-run (diag11).
+	var locomotion := AnimationNodeBlendSpace2D.new()
+	for point in BlendEngine.LOCOMOTION_POINTS_2D:
+		var anim_name: String = point[0]
+		var pos: Vector2 = point[1]
+		if anim_library_has(anim_name):
+			# Review F4: pass the name as the 4th argument, or the
+			# engine warns "No name provided, using safe index as
+			# reference" on every tree build (setting it after the
+			# add is too late — the warning fires at add time).
+			# Point name: point[2] when present (the triangulation
+			# anchors), else the clip name; the same clip may appear
+			# at several points, so suffix the position to keep the
+			# name unique.
+			var point_name: String = anim_name
+			if point.size() > 2:
+				point_name = String(point[2])
+			elif locomotion.get_blend_point_count() > 0:
+				point_name = "%s@%s" % [anim_name, str(pos)]
+			_loop_clip(anim_name)
+			locomotion.add_blend_point(_anim_node(anim_name), pos, -1, point_name)
+		else:
+			push_warning("[TryHards] CharacterAnimation: missing locomotion clip: %s" % anim_name)
+	alive.add_node("Locomotion", locomotion)
+
+	var time_scale := AnimationNodeTimeScale.new()
+	alive.add_node("TimeScale", time_scale)
+	alive.connect_node("TimeScale", 0, "Locomotion")
+
+	# ADS branch (Depth 1): a Blend2 that swaps the hip locomotion for
+	# the aim locomotion. Input 0 = hip (TimeScale), input 1 = ADS.
+	# Built only when both ADS clips exist; otherwise the chain starts
+	# at TimeScale exactly as before (bots never ADS, so their trees
+	# carry the node but never leave blend 0).
+	var last_layer := "TimeScale"
+	var ads_points: Array = _ads_points()
+	var ads_ready := true
+	for point in ads_points:
+		if not anim_library_has(String(point[0])):
+			ads_ready = false
+	if ads_ready:
+		_has_ads = true
+		var ads_locomotion := AnimationNodeBlendSpace1D.new()
+		# The UAL points feed the SAME clip twice (AimFixed at 0 and
+		# at the walk native): point names must stay unique (Review
+		# F4, see the locomotion loop above), so suffix the position
+		# on the repeat.
+		var ads_names := {}
+		for point in ads_points:
+			_loop_clip(String(point[0]))
+			var ads_point_name := String(point[0])
+			if ads_names.has(ads_point_name):
+				ads_point_name = "%s@%s" % [ads_point_name, str(float(point[1]))]
+			ads_names[ads_point_name] = true
+			ads_locomotion.add_blend_point(_anim_node(String(point[0])), float(point[1]), -1, ads_point_name) # Review F4: name the point at add time (see above).
+		alive.add_node("AdsLocomotion", ads_locomotion)
+		var ads_blend := AnimationNodeBlend2.new()
+		alive.add_node("AdsBlend", ads_blend)
+		alive.connect_node("AdsBlend", 0, "TimeScale")
+		alive.connect_node("AdsBlend", 1, "AdsLocomotion")
+		last_layer = "AdsBlend"
+
+	var upper_filters: PackedStringArray = _upper_body_filters()
+	if upper_filters.is_empty():
+		push_warning("[TryHards] CharacterAnimation: upper-body filter empty — OneShots will be full-body (glTF padding trap)")
+
+	# Crouch branch: a Blend2 that swaps the hip/ADS locomotion for the
+	# crouch locomotion (Crouch_Idle 0, Crouch_Fwd at its native 0.50).
+	# It sits AFTER AdsBlend so crouch overrides ADS too (there is no
+	# crouch-ADS clip). The crouch clips live in the merged UAL library
+	# (added as "extra"), so the branch is built only when they resolve.
+	# Its own TimeScale node plays the crouch walk at the capped rate
+	# (see CROUCH_RATE_MAX).
+	var crouch_locomotion := AnimationNodeBlendSpace1D.new()
+	var crouch_ready := anim_library_has("extra/Crouch_Idle") and anim_library_has("extra/Crouch_Fwd")
+	if crouch_ready:
+		_loop_clip("extra/Crouch_Idle")
+		crouch_locomotion.add_blend_point(_anim_node("extra/Crouch_Idle"), 0.0, -1, "extra/Crouch_Idle")
+		_loop_clip("extra/Crouch_Fwd")
+		crouch_locomotion.add_blend_point(_anim_node("extra/Crouch_Fwd"), CROUCH_WALK_NATIVE, -1, "extra/Crouch_Fwd")
+		alive.add_node("CrouchLocomotion", crouch_locomotion)
+		var crouch_time_scale := AnimationNodeTimeScale.new()
+		alive.add_node("CrouchTimeScale", crouch_time_scale)
+		alive.connect_node("CrouchTimeScale", 0, "CrouchLocomotion")
+		var crouch_blend := AnimationNodeBlend2.new()
+		alive.add_node("CrouchBlend", crouch_blend)
+		alive.connect_node("CrouchBlend", 0, last_layer)
+		alive.connect_node("CrouchBlend", 1, "CrouchTimeScale")
+		last_layer = "CrouchBlend"
+		_has_crouch = true
+	else:
+		push_warning("[TryHards] CharacterAnimation: no crouch clips on the rig — CrouchBlend skipped")
+
+	# Prone branch (BUILD 11, Stream B, Stage 3): a Blend2 that swaps
+	# the hip/crouch locomotion for the held lying pose
+	# (pronefix/ProneHold — the first frame of LayToIdle, pelvis
+	# 0.04 m). The entry/exit transitions are the ProneEntry/ProneExit
+	# OneShots below; the blend lerps at the crouch rate (~10/s), so
+	# the body lowers over ~0.1 s like the eye height does. When prone
+	# the crouch blend is 0 — the prone branch replaces the crouch
+	# branch, it does not stack on it (see _apply_locomotion).
+	if _has_prone:
+		alive.add_node("Prone", _anim_node("pronefix/ProneHold"))
+		var prone_blend := AnimationNodeBlend2.new()
+		alive.add_node("ProneBlend", prone_blend)
+		alive.connect_node("ProneBlend", 0, last_layer)
+		alive.connect_node("ProneBlend", 1, "Prone")
+		last_layer = "ProneBlend"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no prone clips — PRONE falls back to the crouch branch")
+
+	# Fire OneShot — the rifle clip is "weapon/hipfire" (retargeted weapon
+	# library); "Pistol Fire" is in NO source GLB, kept only as a fallback.
+	# On UAL (no weapon library) the muzzle-fixed Pistol_Shoot copy is
+	# the fallback (Stream G) — the rifle finally has a fire clip.
+	var fire_clip := ""
+	if anim_library_has("weapon/hipfire"):
+		fire_clip = "weapon/hipfire"
+	elif anim_library_has("aimfix/FireFixed"):
+		fire_clip = "aimfix/FireFixed"
+	elif anim_library_has("Pistol Fire"):
+		fire_clip = "Pistol Fire"
+	if fire_clip != "":
+		_has_fire = true
+		alive.add_node("Fire", _anim_node(fire_clip))
+		var fire_shot := AnimationNodeOneShot.new()
+		fire_shot.fadein_time = BlendEngine.FADE_IN_ACTION
+		fire_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
+		fire_shot.filter_enabled = true
+		fire_shot.filters = upper_filters
+		alive.add_node("FireShot", fire_shot)
+		alive.connect_node("FireShot", 0, last_layer)
+		alive.connect_node("FireShot", 1, "Fire")
+		last_layer = "FireShot"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no fire clip on the rig — Fire OneShot skipped (viewmodel carries fire feedback)")
+
+	# Reload OneShot — UAL rig clip is "Pistol_Reload" (underscore).
+	if anim_library_has("Pistol_Reload"):
+		_has_reload = true
+		alive.add_node("Reload", _anim_node("Pistol_Reload"))
+		var reload_shot := AnimationNodeOneShot.new()
+		reload_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
+		reload_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
+		reload_shot.filter_enabled = true
+		reload_shot.filters = upper_filters
+		alive.add_node("ReloadShot", reload_shot)
+		alive.connect_node("ReloadShot", 0, last_layer)
+		alive.connect_node("ReloadShot", 1, "Reload")
+		last_layer = "ReloadShot"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no reload clip on the rig — Reload OneShot skipped")
+
+	# Rifle Reload OneShot — "weapon/reload" (AK/MP5). Same chain position
+	# as the pistol reload; play_reload(is_rifle) picks which one fires.
+	if anim_library_has("weapon/reload"):
+		_has_reload_rifle = true
+		alive.add_node("ReloadRifle", _anim_node("weapon/reload"))
+		var reload_rifle_shot := AnimationNodeOneShot.new()
+		reload_rifle_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
+		reload_rifle_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
+		reload_rifle_shot.filter_enabled = true
+		reload_rifle_shot.filters = upper_filters
+		alive.add_node("ReloadRifleShot", reload_rifle_shot)
+		alive.connect_node("ReloadRifleShot", 0, last_layer)
+		alive.connect_node("ReloadRifleShot", 1, "ReloadRifle")
+		last_layer = "ReloadRifleShot"
+
+	# Swap / Knife / Grenade OneShots — the weapon library's one-shot
+	# action clips, all upper-body filtered like fire/reload.
+	var action_clips := {
+		"Swap": "weapon/weapon_swap",
+		"Knife": "weapon/knife_swing",
+		"Grenade": "weapon/grenade_throw",
+	}
+	for action_name in action_clips:
+		var clip: String = action_clips[action_name]
+		if not anim_library_has(clip):
+			continue
+		match action_name:
+			"Swap":
+				_has_swap = true
+			"Knife":
+				_has_knife = true
+			"Grenade":
+				_has_grenade = true
+		alive.add_node(action_name, _anim_node(clip))
+		var action_shot := AnimationNodeOneShot.new()
+		action_shot.fadein_time = BlendEngine.FADE_IN_ACTION
+		action_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
+		action_shot.filter_enabled = true
+		action_shot.filters = upper_filters
+		var shot_name: String = str(action_name) + "Shot"
+		alive.add_node(shot_name, action_shot)
+		alive.connect_node(shot_name, 0, last_layer)
+		alive.connect_node(shot_name, 1, action_name)
+		last_layer = shot_name
+
+	# Mantle OneShot — FULL body (the whole body climbs), no filter.
+	# UAL (BUILD 11): the climb clip is UAL2 "ClimbUp_1m" in the merged
+	# library ("extra/ClimbUp_1m", 0.67 s — matches the 0.5-0.65 s
+	# scripted climb). The old Cinevva "extra/mantle" is retired.
+	if anim_library_has("extra/ClimbUp_1m"):
+		_has_mantle = true
+		alive.add_node("Mantle", _anim_node("extra/ClimbUp_1m"))
+		var mantle_shot := AnimationNodeOneShot.new()
+		mantle_shot.fadein_time = BlendEngine.FADE_IN_MANTLE
+		mantle_shot.fadeout_time = BlendEngine.FADE_OUT_MANTLE
+		alive.add_node("MantleShot", mantle_shot)
+		alive.connect_node("MantleShot", 0, last_layer)
+		alive.connect_node("MantleShot", 1, "Mantle")
+		last_layer = "MantleShot"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no mantle clip on the rig — Mantle OneShot skipped")
+
+	# Jump / Slide / Dive OneShots — FULL body, OUTERMOST in the chain
+	# (added last, after MantleShot) so a jump/slide/dive overrides
+	# everything below it while active, and blends back over fadeout
+	# when faded out on landing / slide end (see _fadeout_jump and friends).
+	# Clip picks are MEASURED (out/b11_ual_landmarks.gd, Dec 2026):
+	# - Jump: the jumpfix copy when the arm fix builds (both arms
+	#   pulled to the pistol-aim weapon hold — see
+	#   _build_jump_fix_clips), else the authored "extra/Jump" (the
+	#   UAL airborne hold, pelvis flat at 0.87 m — but arms WIDE, the
+	#   jumping-jack read). The bare "Jump" (UAL1 rig's own library)
+	#   is the same clip and stays as the fallback.
+	# - Slide: the profile hold clip (Cinevva "Slide", hips 0.15-0.18 m;
+	#   UAL "Slide", pelvis 0.048 m — both true low holds).
+	#   "extra/slide" stands back up (hips 1.01 at the end) and is
+	#   NOT used.
+	# - Dive: "extra/dive" only. No fallback to the slide clip (BUILD 11
+	#   omni update — nobody fakes a dive).
+	var jump_clip := ""
+	if anim_library_has(_jump_clip):
+		jump_clip = _jump_clip
+	elif anim_library_has("extra/Jump"):
+		jump_clip = "extra/Jump"
+	elif anim_library_has("Jump"):
+		jump_clip = "Jump"
+	if jump_clip != "":
+		_has_jump = true
+		alive.add_node("Jump", _anim_node(jump_clip))
+		var jump_shot := AnimationNodeOneShot.new()
+		jump_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		jump_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("JumpShot", jump_shot)
+		alive.connect_node("JumpShot", 0, last_layer)
+		alive.connect_node("JumpShot", 1, "Jump")
+		last_layer = "JumpShot"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no jump clip on the rig — Jump OneShot skipped")
+	if anim_library_has(_slide_clip):
+		_has_slide = true
+		alive.add_node("Slide", _anim_node(_slide_clip))
+		var slide_shot := AnimationNodeOneShot.new()
+		slide_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		slide_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("SlideShot", slide_shot)
+		alive.connect_node("SlideShot", 0, last_layer)
+		alive.connect_node("SlideShot", 1, "Slide")
+		last_layer = "SlideShot"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no slide clip on the rig — Slide OneShot skipped")
+
+	# Slide Start / Slide Exit OneShots — the 3-phase slide (BUILD 11,
+	# Stream C): the drop-in (0.83 s) and the push-up cancel (0.50 s)
+	# are FULL-body clips from the same chain as the hold, with the
+	# same grip-pose right arm (see _build_slide_fix_clips). They sit
+	# OUTSIDE the hold (after SlideShot) and INSIDE DiveShot, so a dive
+	# still wins over any slide phase. A jump or mantle fired during
+	# the exit fades the exit out (play_jump / play_mantle) instead of
+	# being masked by it.
+	if _has_slide_start:
+		alive.add_node("SlideStart", _anim_node(_slide_start_clip))
+		var start_shot := AnimationNodeOneShot.new()
+		start_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		start_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("SlideStartShot", start_shot)
+		alive.connect_node("SlideStartShot", 0, last_layer)
+		alive.connect_node("SlideStartShot", 1, "SlideStart")
+		last_layer = "SlideStartShot"
+	if _has_slide_exit:
+		alive.add_node("SlideExit", _anim_node(_slide_exit_clip))
+		var exit_shot := AnimationNodeOneShot.new()
+		exit_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		exit_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("SlideExitShot", exit_shot)
+		alive.connect_node("SlideExitShot", 0, last_layer)
+		alive.connect_node("SlideExitShot", 1, "SlideExit")
+		last_layer = "SlideExitShot"
+	if anim_library_has("extra/dive"):
+		_has_dive = true
+		alive.add_node("Dive", _anim_node("extra/dive"))
+		var dive_shot := AnimationNodeOneShot.new()
+		dive_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		dive_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("DiveShot", dive_shot)
+		alive.connect_node("DiveShot", 0, last_layer)
+		alive.connect_node("DiveShot", 1, "Dive")
+		last_layer = "DiveShot"
+	else:
+		push_warning("[TryHards] CharacterAnimation: no dive clip on the rig — Dive OneShot skipped (no fake dive)")
+
+	# Prone Entry / Exit OneShots (BUILD 11, Stream B, Stage 3) —
+	# FULL body, OUTERMOST in the chain (after DiveShot) so a prone
+	# transition overrides everything while it plays. Entry is the
+	# reversed LayToIdle (standing -> lying, 1.53 s); exit is the
+	# authored LayToIdle forward (lying -> standing). When the entry
+	# ends, the ProneBlend (already at 1) holds the lying pose; when
+	# the exit ends, the blend (back at 0) shows the hip chain.
+	if _has_prone:
+		alive.add_node("ProneEntry", _anim_node("pronefix/ProneEntry"))
+		var prone_entry_shot := AnimationNodeOneShot.new()
+		prone_entry_shot.fadein_time = BlendEngine.FADE_IN_PRONE_ENTRY
+		prone_entry_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("ProneEntryShot", prone_entry_shot)
+		alive.connect_node("ProneEntryShot", 0, last_layer)
+		alive.connect_node("ProneEntryShot", 1, "ProneEntry")
+		last_layer = "ProneEntryShot"
+		alive.add_node("ProneExit", _anim_node("extra/LayToIdle"))
+		var prone_exit_shot := AnimationNodeOneShot.new()
+		prone_exit_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		prone_exit_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("ProneExitShot", prone_exit_shot)
+		alive.connect_node("ProneExitShot", 0, last_layer)
+		alive.connect_node("ProneExitShot", 1, "ProneExit")
+		last_layer = "ProneExitShot"
+
+	alive.connect_node("output", 0, last_layer)
+
+	# --- Life: StateMachine root (Alive holds, Dead holds, Respawn plays the get-up clip once) ---
+	var life := AnimationNodeStateMachine.new()
+	life.add_node("Alive", alive)
+	if anim_library_has("extra/Death01"):
+		# Trim the stand/rise preamble off the death (see DEAD_TRIM_SECS —
+		# 0.0 on UAL: Death01 falls at once) and register the trimmed copy
+		# in its own "trimmed" library on this rig's AnimationPlayer —
+		# the source clip is never modified, and each rig instance gets
+		# its own library (the same pattern as the "extra" / "weapon"
+		# libraries in setup()).
+		var dead_anim: Animation = anim_player.get_animation("extra/Death01")
+		var trimmed: Animation = _trim_front(dead_anim, DEAD_TRIM_SECS)
+		var trimmed_lib := AnimationLibrary.new()
+		trimmed_lib.add_animation("DeadTrimmed", trimmed)
+		anim_player.add_animation_library("trimmed", trimmed_lib)
+		life.add_node("Dead", _anim_node("trimmed/DeadTrimmed"))
+	else:
+		push_warning("[TryHards] CharacterAnimation: no Death01 clip — death will fall back to Alive/Idle")
+		life.add_node("Dead", _anim_node("extra/Idle"))
+	var to_dead := AnimationNodeStateMachineTransition.new()
+	to_dead.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+	# IMMEDIATE, not AT_END: the old AT_END switch waited for the current
+	# locomotion loop to finish (up to a full clip length) before the
+	# fall even started — a shot bot kept walking for up to ~0.7 s.
+	# Death must read at once; the 0.25 s crossfade covers the cut.
+	to_dead.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+	to_dead.xfade_time = BlendEngine.XFADE_DEATH
+	life.add_transition("Alive", "Dead", to_dead)
+	# Respawn is a CLIP-PLAYED stand-up, not a crossfade (BUILD 11,
+	# Stream J): the old Dead -> Alive xfade (0.25 s) interpolated
+	# lying-flat <-> standing and its midpoint was a collapsed body
+	# (reel: bbox height 363 -> 40 px, mask area dipping to 434).
+	# Respawn plays LayToIdle (lying -> standing, 1.53 s); Dead ->
+	# Respawn joins two lying poses (xfade 0.10, XFADE_LYING) and
+	# Respawn -> Alive joins two standing poses (xfade 0.10,
+	# XFADE_GETUP) and fires automatically when the clip ends. A 0.0 s
+	# xfade Dead -> Alive would NOT fix it: that was the old 72.8 deg
+	# leg snap — lying -> standing with no clip at all.
+	if anim_library_has("extra/LayToIdle"):
+		life.add_node("Respawn", _anim_node("extra/LayToIdle"))
+		_has_respawn = true
+		var to_respawn := AnimationNodeStateMachineTransition.new()
+		to_respawn.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+		to_respawn.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+		to_respawn.xfade_time = BlendEngine.XFADE_LYING
+		life.add_transition("Dead", "Respawn", to_respawn)
+		var get_up := AnimationNodeStateMachineTransition.new()
+		get_up.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+		# SWITCH_MODE_AT_END, not IMMEDIATE: AUTO with no condition is
+		# ALWAYS true (Godot docs — "if there are no advance conditions
+		# / expressions"), so an IMMEDIATE auto transition fires the
+		# moment the state is entered (probe: Respawn lasted 6 frames).
+		# AT_END makes the switch wait for the get-up clip to finish.
+		get_up.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
+		get_up.xfade_time = BlendEngine.XFADE_GETUP
+		life.add_transition("Respawn", "Alive", get_up)
+		# Re-death mid-get-up keeps the graph connected: travel("Dead")
+		# from Respawn must have a path, or the death would silently fail.
+		var redeath := AnimationNodeStateMachineTransition.new()
+		redeath.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+		redeath.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+		redeath.xfade_time = BlendEngine.XFADE_DEATH
+		life.add_transition("Respawn", "Dead", redeath)
+	else:
+		# No get-up clip on this rig: keep the old direct crossfade
+		# respawn (the quarter-second cover) rather than breaking.
+		push_warning("[TryHards] CharacterAnimation: no LayToIdle clip — respawn falls back to a direct Dead -> Alive crossfade")
+		var to_alive := AnimationNodeStateMachineTransition.new()
+		to_alive.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+		to_alive.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE
+		to_alive.xfade_time = BlendEngine.XFADE_DEATH
+		life.add_transition("Dead", "Alive", to_alive)
+	# Entry: Godot 4 state machines have NO start_node property or
+	# set_start_node() method (verified against the 4.7.2 binary) — the
+	# built-in "Start" pseudo-state is the entry point, and an
+	# unconditional transition from Start SHOULD be taken on activation.
+	# It is not, in the real game: run6 proved tree=Start at t=2..8 with
+	# ADVANCE_MODE_AUTO (and ENABLED sat in Start too, per the earlier
+	# probe) — a Start pseudo-state plays no animation, so AUTO waits
+	# forever for an end that never comes. The Start transition is kept
+	# as documentation, but entry is by explicit travel("Alive") below,
+	# the same manual trigger Alive<->Dead already use.
+	var from_start := AnimationNodeStateMachineTransition.new()
+	from_start.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+	life.add_transition("Start", "Alive", from_start)
+
+	# OneShot clips must NOT loop (see _unloop_clip): the UAL importer
+	# marks Slide_Loop/Jump_Loop LOOP_LINEAR, and a looping OneShot
+	# never ends. Un-loop every OneShot clip that exists on this rig.
+	# EXEMPTION (Stream G): the slide HOLD (_slide_clip) is the one
+	# OneShot that is MEANT to sustain — it holds the low pose for the
+	# whole slide and is always ended by an explicit FADE_OUT
+	# (_fadeout_slide on every exit path), never by clip end. Stream C
+	# made it LOOP_LINEAR deliberately ("the hold loops, so a slide
+	# outlasting the clip never freezes") and test_slide asserts it;
+	# un-looping it here contradicted that and failed the test at HEAD.
+	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "extra/LayToIdle", "jumpfix/JumpFixed"]:
+		if one_shot_clip != "":
+			_unloop_clip(one_shot_clip)
+	# The trimmed death is a duplicate of Death01 — it inherits the
+	# source's loop mode, so un-loop it too if it was built.
+	_unloop_clip("trimmed/DeadTrimmed")
+
+	anim_tree.tree_root = life
+	anim_tree.active = true
+	# Manual entry: travel() always works, the Start transition does not.
+	_travel("Alive")
+
+func _anim_node(clip_name: String) -> AnimationNodeAnimation:
+	var node := AnimationNodeAnimation.new()
+	node.animation = clip_name
+	return node
+
+## Loop a clip used in a CONTINUOUS blend space (BlendEngine.
+## make_looping). Runtime-only: it mutates the loaded Animation
+## resource, not the file on disk.
+func _loop_clip(clip_name: String) -> void:
+	if anim_player == null:
+		return
+	var clip: Animation = anim_player.get_animation(clip_name)
+	BlendEngine.make_looping(clip)
+
+## Un-loop a clip used by a OneShot (jump/slide/mantle/death): the UAL
+## importer marks the "_Loop"-suffixed sources LOOP_LINEAR (Slide_Loop
+## -> "Slide", Jump_Loop -> "Jump"), but a OneShot must play once and
+## fade out — a looping OneShot clip never ends. The BUILD 10 invariant
+## (OneShot clips are LOOP_NONE) is restored here at build time.
+## Runtime-only: mutates the loaded Animation, not the file on disk.
+func _unloop_clip(clip_name: String) -> void:
+	if anim_player == null:
+		return
+	if not anim_player.has_animation(clip_name):
+		return
+	var clip: Animation = anim_player.get_animation(clip_name)
+	clip.loop_mode = Animation.LOOP_NONE
+
+## Return a copy of `anim` with its first `cut_secs` seconds removed
+## (all keys before the cut are dropped, later keys are re-timed to start
+## at 0). Only position/rotation/scale tracks are re-timed — any other
+## track type is copied unchanged. A track left with no keys after the
+## cut contributes nothing (that bone was not moving in the kept part).
+## Used for the death clip: its first ~1.25 s is a stand/rise, the fall
+## only starts after it.
+func _trim_front(anim: Animation, cut_secs: float) -> Animation:
+	var out: Animation = anim.duplicate() as Animation
+	out.length = maxf(0.1, anim.length - cut_secs)
+	for t in range(out.get_track_count()):
+		var type: int = out.track_get_type(t)
+		if type != Animation.TYPE_POSITION_3D and type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_SCALE_3D:
+			continue
+		var kept: Array = []
+		for k in range(out.track_get_key_count(t)):
+			var kt: float = out.track_get_key_time(t, k)
+			if kt >= cut_secs:
+				kept.append([kt - cut_secs, out.track_get_key_value(t, k)])
+		for k in range(out.track_get_key_count(t) - 1, -1, -1):
+			out.track_remove_key(t, k)
+		for kv in kept:
+			out.track_insert_key(t, float(kv[0]), kv[1])
+	return out
+
+func anim_library_has(clip_name: String) -> bool:
+	if anim_player == null:
+		return false
+	return anim_player.has_animation(clip_name)
+
+# (1D _blended_native removed in BUILD 10: the 2D native is
+# BlendEngine.blended_native_2d — the blend vector's magnitude, floored
+# at the first moving native and capped at the fastest point. On the
+# forward axis it reproduces the old interpolation exactly.)
+
+# --- Drive: called every physics frame from the owner (player or bot) ---
+# Shared locomotion core: damped blend vector = move direction x real
+# speed, TimeScale = step matching, crouch branch lerp. drive() (player,
+# reads its own PlayerMovement) and drive_remote() (Net, fed speed +
+# state + optional move direction) both call this, so local and remote
+# characters animate identically.
+func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false) -> void:
+	if anim_tree == null:
+		return
+	var dt: float = maxf(get_physics_process_delta_time(), 1.0 / 60.0)
+	# Damped blend vector (BlendEngine): the target is the body-local
+	# move direction scaled by the real speed — (strafe, forward) — and
+	# the vector eases toward it instead of jumping, so a speed step
+	# never pops the pose in one frame. A zero direction means "no
+	# steering info" (remote default): fall back to pure forward.
+	var dir: Vector2 = move_dir
+	if dir.length() < 0.01:
+		dir = Vector2(0.0, 1.0)
+	var target_vec: Vector2 = dir.normalized() * speed
+	_blend_vec = BlendEngine.damp_vector(_blend_vec, target_vec, dt)
+	if (_blend_vec - _last_blend_vec).length() > 0.01:
+		anim_tree.set(P_BLEND, _blend_vec)
+		_last_blend_vec = _blend_vec
+	# Step matching: rate = ground speed / native speed of the clip the
+	# BlendSpace is actually playing. The native is the damped blend
+	# vector's magnitude (BlendEngine.blended_native_2d): with the UAL
+	# ladder (Walk 0.92, Jog 2.49, Sprint 3.01) the native at 4.8 m/s is
+	# 3.01, so walk plays the Sprint clip at rate ~1.59 — below the 1.76x
+	# leg-blur threshold, and the planted foot never slides. (An older
+	# comment here claimed ~0.99 from a pre-remeasure ladder with
+	# Sprint 4.83; c08de96 re-measured the UAL natives.) The rate uses
+	# the TARGET speed over the DAMPED native, so the planted foot never
+	# slides even while the blend is still easing toward a step;
+	# STEP_RATE_MAX bounds the transient.
+	var native: float = BlendEngine.blended_native_2d(_blend_vec)
+	var hip_rate: float = clampf(speed / native, GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
+	var step_rate: float = hip_rate
+	if _has_ads:
+		# ADS blend lerps toward 1 (aiming) or 0 (hip) at ~8/s; the ADS
+		# blend position already encodes the speed (the ads_idle/ads_walk
+		# mix has ground speed = blend position), so the ADS rate is 1.0
+		# and the step rate blends between the hip rate and 1.0. The ADS
+		# branch is 1D (forward only): its position is the FORWARD
+		# component of the blend vector, clamped to the ads_walk native.
+		var target_blend := 1.0 if ads else 0.0
+		_ads_blend = move_toward(_ads_blend, target_blend, BlendEngine.ADS_LERP_RATE * dt)
+		_set_guarded(P_ADS_BLEND, _ads_blend)
+		_set_guarded(P_ADS_BLEND_POS, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE))
+		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
+	_set_guarded(P_TIMESCALE, step_rate)
+
+	# Crouch branch: lerp toward 1 (crouched / prone) or 0 at ~10/s, so
+	# the body lowers over ~0.1 s like the eye height does. The crouch
+	# blend position is the speed clamped to the crouch native (0.50) —
+	# above it the branch is fully on the crouch-walk clip — and the
+	# crouch TimeScale is capped at CROUCH_RATE_MAX (see the const).
+	if _has_crouch:
+		var crouch_target := 1.0 if crouched else 0.0
+		_crouch_blend = move_toward(_crouch_blend, crouch_target, BlendEngine.CROUCH_LERP_RATE * dt)
+		_set_guarded(P_CROUCH_BLEND, _crouch_blend)
+		_set_guarded(P_CROUCH_POS, clampf(speed, 0.0, CROUCH_WALK_NATIVE))
+		var crouch_rate := 1.0
+		if crouched:
+			crouch_rate = clampf(speed / CROUCH_WALK_NATIVE, GameConfig.STEP_RATE_MIN, CROUCH_RATE_MAX)
+		_set_guarded(P_CROUCH_TIMESCALE, crouch_rate)
+
+	# Prone branch (BUILD 11, Stream B, Stage 3): lerp toward 1
+	# (lying flat) or 0 at the prone rate (~0.65/s, BlendEngine.
+	# PRONE_BLEND_RATE) — the hold arrives over ~1.54 s, exactly when
+	# the 1.53 s entry/exit clip ends, so the CLIP does the visible
+	# lie-down/stand-up and the blend only takes over the hold. The
+	# old crouch rate (10/s) slammed the hold from a mid-sprint pose
+	# to lying-flat in 0.1 s UNDER the entry OneShot (Stream J) — the
+	# first frames of every prone entry were a fast morph the fade-in
+	# could not mask. When prone the crouch blend is 0 — the callers
+	# pass crouched=false for PRONE, so the prone branch replaces the
+	# crouch branch, it does not stack on it (a stacked blend would
+	# show a crouched body under the lying pose).
+	if _has_prone:
+		var prone_target := 1.0 if prone else 0.0
+		_prone_blend = move_toward(_prone_blend, prone_target, BlendEngine.PRONE_BLEND_RATE * dt)
+		_set_guarded(P_PRONE_BLEND, _prone_blend)
+
+	# Additive layer: recoil kick + sway, ticked every frame by the
+	# driver (deterministic decay/damping — see AdditiveDriver).
+	if additive_driver != null:
+		additive_driver.set_sway(sway_target)
+		additive_driver.tick(dt)
+	# Weapon draw (BUILD 13 Stream V): advanced here, in the shared
+	# drive core, so the local drive() and the remote drive_remote()
+	# both advance it on the same clock as the locomotion.
+	_update_draw(dt)
+
+func drive(movement: PlayerMovement) -> void:
+	if anim_tree == null:
+		return
+	var speed: float = movement.speed
+	var pose: int = movement.current_pose
+	# CROUCH uses the crouch branch; PRONE uses the prone branch
+	# (reversed LayToIdle entry + held lying pose, Stage 3) — the two
+	# branches do not stack (see _apply_locomotion).
+	var crouched: bool = pose == PlayerMovement.Pose.CROUCH
+	var prone: bool = pose == PlayerMovement.Pose.PRONE
+	# Body-local move direction for the 2D blend space (x = strafe,
+	# y = forward): the real horizontal velocity in body space, so the
+	# blend follows where the body actually goes — including slides and
+	# knockback, not just the stick.
+	var vel_local: Vector3 = movement.transform.basis.inverse() * Vector3(movement.velocity.x, 0.0, movement.velocity.z)
+	var move_dir := Vector2(vel_local.x, -vel_local.z)
+	# Turn rate + lateral velocity (banking lean + additive sway share
+	# these inputs; computed once, before the locomotion core).
+	var yaw: float = movement.rotation.y
+	var turn_rate: float = wrapf(yaw - _prev_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
+	_prev_yaw = yaw
+	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(movement.transform.basis.x)
+	var sway_target: float = clampf(-turn_rate * BlendEngine.SWAY_TURN_GAIN, -BlendEngine.SWAY_MAX, BlendEngine.SWAY_MAX)
+	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone)
+
+	# Transient poses fire their full-body OneShot once per entry and
+	# FADE OUT on exit, so the clip lasts exactly as long as the pose does
+	# (a jump clip is 1.93 s but airtime is ~0.7 s — without the fadeout
+	# the character would keep "jumping" a second after landing).
+	if pose == PlayerMovement.Pose.MANTLE:
+		_mantling = true # the OneShot was already fired by _try_mantle (low/med); just latch it
+	else:
+		if _mantling:
+			_fadeout_mantle()
+		_mantling = false
+	# The slide goes through the 3-phase machine (Start -> Hold ->
+	# Exit) instead of a bare fire/fadeout: the exit clip is the
+	# cancel read, and the drop-in is the entry read.
+	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE)
+	# Prone fires its entry/exit OneShots once per transition (the
+	# hold itself is the ProneBlend, driven by _apply_locomotion).
+	if pose == PlayerMovement.Pose.PRONE:
+		if not _prone:
+			play_prone_entry()
+		_prone = true
+	else:
+		if _prone:
+			play_prone_exit()
+		_prone = false
+	if pose == PlayerMovement.Pose.DIVE:
+		if not _diving:
+			play_dive()
+		_diving = true
+	else:
+		if _diving:
+			_fadeout_dive()
+		_diving = false
+	if movement.is_on_floor():
+		if _airborne:
+			_fadeout_jump()
+		_airborne = false
+	else:
+		if not _airborne and movement.velocity.y > 0.5:
+			play_jump()
+		_airborne = true
+
+	# Banking lean: roll into turns + strafes, capped, smoothed.
+	var target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN + lateral * GameConfig.BANK_STRAFE_GAIN, -GameConfig.BANK_MAX, GameConfig.BANK_MAX)
+	_bank = move_toward(_bank, target, GameConfig.BANK_SMOOTH * get_physics_process_delta_time())
+	rotation = Vector3(0.0, 0.0, _bank)
+
+## Remote-player drive — THE Net contract. Call once per frame with the
+## replicated speed (m/s, horizontal) and state (RemoteState). It is the
+## only function Net needs: it sets the blend, the step rate, the crouch
+## branch, the jump/slide/dive one-shots and death/respawn, through the
+## same _apply_locomotion() the local player uses — so what you see on
+## your screen is what the remote player is actually doing.
+##   drive_remote(0.0, RemoteState.IDLE)     — standing still
+##   drive_remote(4.8, RemoteState.MOVE)     — walking (Warzone walk)
+##   drive_remote(5.5, RemoteState.MOVE)     — sprinting
+##   drive_remote(7.0, RemoteState.MOVE)     — tac sprint
+##   drive_remote(2.5, RemoteState.CROUCH)   — crouch-walking
+##   drive_remote(6.6, RemoteState.SLIDE)    — sliding
+##   drive_remote(5.0, RemoteState.JUMP)     — airborne (call with MOVE on landing)
+##   drive_remote(0.0, RemoteState.DEAD)     — dead (fall + hold)
+##   drive_remote(0.0, RemoteState.IDLE)     — respawned (any non-DEAD state
+##                                             after DEAD travels to Respawn,
+##                                             the get-up clip, then Alive)
+## `ads` is optional: pass true while the remote player is aiming and the
+## ADS locomotion branch blends in like the local player's.
+## `move_dir` is optional (default pure forward): the remote player's
+## body-local move direction (x = strafe, y = forward), so a strafing
+## remote plays the strafe clip in the 2D space instead of a forward run.
+## The Net stream does not replicate direction yet (packets carry pos/yaw/
+## pitch only) — until it does, remotes default to forward. Sway is 0.0
+## for remotes for the same reason (no turn rate in the packet).
+func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0)) -> void:
+	if anim_tree == null:
+		return
+	if state == RemoteState.DEAD:
+		# Latch: travel once, then hold — re-travelling every frame
+		# would restart the fall.
+		if _remote_state != RemoteState.DEAD:
+			play_death()
+			_cancel_draw() # a dead player is not mid-draw
+		_remote_state = RemoteState.DEAD
+		return
+	if _remote_state == RemoteState.DEAD:
+		play_respawn()
+	# One-shot fadeouts on state exit (the matching fire is on entry, below).
+	# Slide exits go through the phase machine (Start -> Hold -> Exit),
+	# not a bare fadeout — the exit clip is the cancel read.
+	if _remote_state == RemoteState.JUMP and state != RemoteState.JUMP:
+		_fadeout_jump()
+	elif _remote_state == RemoteState.DIVE and state != RemoteState.DIVE:
+		_fadeout_dive()
+	var crouched: bool = state == RemoteState.CROUCH
+	var prone: bool = state == RemoteState.PRONE
+	_apply_locomotion(speed, crouched, ads, move_dir, 0.0, prone)
+	_update_slide_phases(state == RemoteState.SLIDE)
+	# One-shot fires on state entry only.
+	if state == RemoteState.JUMP and _remote_state != RemoteState.JUMP:
+		play_jump()
+	elif state == RemoteState.DIVE and _remote_state != RemoteState.DIVE:
+		play_dive()
+	if state == RemoteState.PRONE and _remote_state != RemoteState.PRONE:
+		play_prone_entry()
+	elif _remote_state == RemoteState.PRONE and state != RemoteState.PRONE:
+		play_prone_exit()
+	_remote_state = state
+
+func drive_bot(bot: BotController) -> void:
+	if anim_tree == null:
+		return
+	# Bots have no jump/slide in their fixed patterns; the crouch bot
+	# uses the crouch branch, every other live bot is plain locomotion.
+	# The STRAFE bot moves sideways (velocity along body x) — its
+	# body-local velocity feeds the 2D space, so it plays the strafe
+	# clip instead of a forward run while moving sideways.
+	var state: int = RemoteState.MOVE
+	if bot.health <= 0.0:
+		state = RemoteState.DEAD
+	elif bot.pattern == BotController.BotPattern.CROUCH:
+		state = RemoteState.CROUCH
+	var speed: float = bot.bot_speed if bot.health > 0.0 else 0.0
+	var vel_local: Vector3 = bot.global_transform.basis.inverse() * Vector3(bot.velocity.x, 0.0, bot.velocity.z)
+	drive_remote(speed, state, false, Vector2(vel_local.x, -vel_local.z))
+
+func _set_guarded(param: String, value: float) -> void:
+	var current: Variant = anim_tree.get(param)
+	if current == null or absf(float(current) - value) > 0.001:
+		anim_tree.set(param, value)
+
+# --- One-shot triggers (OneShot request = FIRE; BoomerShooter pattern) ---
+func play_fire() -> void:
+	if _has_fire:
+		anim_tree.set(P_FIRE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	# Additive recoil kick on the body (Spine1 pitch-back) — the FireShot
+	# clip animates the arms; this is the torso accent, and it is what a
+	# remote player's body shows when they fire (the viewmodel is local).
+	if additive_driver != null:
+		additive_driver.kick()
+
+func play_reload(is_rifle: bool = false) -> void:
+	# Rifle (AK/MP5) reloads play the weapon-library clip; the pistol
+	# (Glock) plays the UAL rig's "Pistol_Reload". Falls back to whichever
+	# reload exists if the other is missing.
+	if is_rifle and _has_reload_rifle:
+		anim_tree.set(P_RELOAD_RIFLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	elif _has_reload:
+		anim_tree.set(P_RELOAD_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	elif _has_reload_rifle:
+		anim_tree.set(P_RELOAD_RIFLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+## Weapon swap, third person (BUILD 13 Stream V): fires the Swap
+## OneShot when the rig has one (Cinevva weapon library), and starts
+## the procedural over-the-shoulder draw when it does not (UAL — the
+## library has no draw/equip clip, so the DrawDriver reaches the arm
+## back instead). Called by PlayerCombat on EVERY swap (not just YY —
+## a normal swap draws the weapon too) and by the remote path via
+## play_draw(). The two never stack: _start_draw resets the timer,
+## and the driver is only armed when there is no clip to fight.
+func play_swap() -> void:
+	if _has_swap:
+		anim_tree.set(P_SWAP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	_start_draw(DRAW_DEFAULT_SECS)
+
+
+## Weapon draw for the remote path (PlayerSync applies a networked
+## swap): same as play_swap but with the sender's draw duration, so
+## the remote puppet's draw lasts as long as the swapper's. Fires the
+## Swap OneShot when the rig has one; otherwise the procedural reach.
+func play_draw(duration_secs: float = DRAW_DEFAULT_SECS) -> void:
+	if _has_swap:
+		anim_tree.set(P_SWAP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	_start_draw(duration_secs)
+
+
+func is_drawing() -> bool:
+	return _drawing
+
+
+## Draw progress 0..1 (0 when no draw is running). Tests and probes
+## read this to sample the reach at the grab.
+func draw_progress() -> float:
+	if not _drawing:
+		return 0.0
+	return clampf(_draw_t / _draw_duration, 0.0, 1.0)
+
+
+func _start_draw(duration_secs: float) -> void:
+	_drawing = true
+	_draw_t = 0.0
+	_draw_duration = maxf(duration_secs, 0.05)
+	# Procedural reach only when there is no authored swap clip to
+	# fight (UAL). On Cinevva the clip owns the arm; the driver stays
+	# at 0 and the hand-prop hide below is skipped with it.
+	_draw_procedural = not _has_swap
+	if draw_driver != null:
+		draw_driver.set_draw(0.0)
+
+
+## Advance the draw by `delta` (called from _apply_locomotion, the
+## shared drive core, so both the local drive() and the remote
+## drive_remote() advance it on the locomotion clock). The hand prop
+## hides while the hand is behind the shoulder and returns as the hand
+## clears it; the slung prop is untouched (it is the other weapon,
+## still on the back).
+## Applies the draw driver AFTER the AnimationTree's write for this
+## frame (see setup() for why the engine's own invocation cannot be
+## relied on). Only runs while a draw is active; the tree rewrites
+## the poses every frame, so the delta lands exactly once per frame.
+func _process(_delta: float) -> void:
+	if _drawing and draw_driver != null:
+		draw_driver._process_modification()
+
+
+func _update_draw(delta: float) -> void:
+	if not _drawing:
+		return
+	_draw_t += delta
+	var p := clampf(_draw_t / _draw_duration, 0.0, 1.0)
+	if _draw_procedural and draw_driver != null:
+		draw_driver.set_draw(p)
+	if _draw_procedural and _rifle_prop != null:
+		_rifle_prop.visible = not (DRAW_HIDE_START <= p and p <= DRAW_HIDE_END)
+	if p >= 1.0:
+		_drawing = false
+		if draw_driver != null:
+			draw_driver.set_draw(0.0)
+		if _rifle_prop != null:
+			_rifle_prop.visible = true
+
+
+func _cancel_draw() -> void:
+	if not _drawing:
+		return
+	_drawing = false
+	_draw_t = 0.0
+	if draw_driver != null:
+		draw_driver.set_draw(0.0)
+	if _rifle_prop != null:
+		_rifle_prop.visible = true
+
+func play_knife() -> void:
+	if _has_knife:
+		anim_tree.set(P_KNIFE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_grenade() -> void:
+	if _has_grenade:
+		anim_tree.set(P_GRENADE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_death() -> void:
+	_travel("Dead")
+
+func play_respawn() -> void:
+	# A respawn must not inherit a half-finished slide: a remote who
+	# died mid-slide would otherwise push up out of a slide they are
+	# no longer in when the next live state arrives.
+	_reset_slide_phase()
+	# Same for prone: a remote who died prone must not keep the prone
+	# latch, or the next prone entry would never fire its OneShot.
+	_prone = false
+	# Clip-played stand-up (BUILD 11, Stream J): travel to Respawn,
+	# which plays LayToIdle (lying -> standing) and auto-advances to
+	# Alive when the clip ends — never a lying <-> standing crossfade
+	# (the old direct travel melted the body mid-morph). Falls back
+	# to Alive on rigs without the get-up clip.
+	_travel("Respawn" if _has_respawn else "Alive")
+
+func play_mantle(tall: bool) -> void:
+	# MantleShot sits below SlideExitShot in the chain: a mantle
+	# started during the slide exit would be masked for 0.5 s.
+	# Fade the exit out first so the climb reads at once.
+	if _slide_phase == SlidePhase.EXIT:
+		_cancel_slide_exit()
+	if _has_mantle:
+		anim_tree.set(P_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_jump() -> void:
+	# A jump fired during the slide exit (bunny hop out of a cancel)
+	# must not be masked by the exit clip — JumpShot sits below
+	# SlideExitShot in the chain. Fade the exit out first.
+	if _slide_phase == SlidePhase.EXIT:
+		_cancel_slide_exit()
+	if _has_jump:
+		anim_tree.set(P_JUMP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_prone_entry() -> void:
+	# Prone entry: the reversed LayToIdle (standing -> lying). The
+	# ProneBlend ramps to 1 in parallel (see _apply_locomotion), so
+	# when the 1.53 s entry ends the hold takes over seamlessly.
+	if _has_prone:
+		anim_tree.set(P_PRONE_ENTRY_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_prone_exit() -> void:
+	# Prone exit: the authored LayToIdle forward (lying -> standing).
+	# The ProneBlend ramps to 0 in parallel, so when the 1.53 s exit
+	# ends the hip chain takes over seamlessly.
+	if _has_prone:
+		anim_tree.set(P_PRONE_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_slide() -> void:
+	if _has_slide:
+		anim_tree.set(P_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_slide_start() -> void:
+	if _has_slide_start:
+		anim_tree.set(P_SLIDE_START_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	elif _has_slide:
+		# No start clip on this rig: the hold is the entry (old behaviour).
+		anim_tree.set(P_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_slide_exit() -> void:
+	if _has_slide_exit:
+		anim_tree.set(P_SLIDE_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+func play_dive() -> void:
+	# No dive clip on this rig: do NOT fake a dive with the slide
+	# clip (BUILD 11 omni update — "nobody fakes a dive"). The pose
+	# stays in locomotion until a real dive clip exists.
+	if _has_dive:
+		anim_tree.set(P_DIVE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+## --- Slide phase machine (BUILD 11, Stream C) ---
+## drive() and drive_remote() both call _update_slide_phases() once
+## per tick with the current sliding state; the machine fires the
+## right clip at the right moment and never leaves a stale slide pose
+## underneath a later state:
+##   NONE --slide entry--> START (drop-in, 0.83 s) --t--> HOLD
+##   START/HOLD --slide end--> EXIT (push-up cancel, 0.50 s) --t--> NONE
+## On EXIT entry the drop/hold shots are faded out from underneath, so
+## when the exit clip ends and fades, nothing stale returns (the hold
+## would otherwise come back while the player is running — its 2.0 s
+## clip outlasts the 1.2 s slide). A re-slide during the exit cuts it
+## short and starts a fresh drop (the 0.4 s slide cooldown is shorter
+## than the 0.5 s exit, so this can happen).
+func set_manual_advance_step(step: float) -> void:
+	# The showcase advances the tree manually (1/20 s per captured
+	# frame) instead of on physics ticks: the phase timer must use the
+	# same step or the phases run 3x slow there. The game never sets
+	# this — it uses the physics delta.
+	_manual_step = step
+
+func current_slide_phase() -> int:
+	return _slide_phase
+
+## Slung (stowed) weapon on the back (BUILD 13 Stream V). The same CC0
+## Quaternius rifle as the hand prop, on a BoneAttachment3D on the
+## chest spine bone, lying diagonally across the back (muzzle up over
+## the left shoulder, butt down at the right hip). Built on demand and
+## hidden by default: remote players show it (PlayerSync enables it —
+## a remote always carries a second weapon), bots do not (they carry
+## one weapon; a slung rifle on every bot would be a visual lie, and
+## building a second prop per bot costs nodes for nothing). The local
+## player's own rig is hidden in first person, so it is not built there.
+func build_slung_prop() -> void:
+	if skeleton == null or _slung_prop != null:
+		return
+	if not ResourceLoader.exists(RIFLE_PROP_PATH):
+		push_warning("[TryHards] CharacterAnimation: rifle GLB missing — no slung prop")
+		return
+	var rifle_scene: PackedScene = ResourceLoader.load(RIFLE_PROP_PATH) as PackedScene
+	if rifle_scene == null:
+		push_warning("[TryHards] CharacterAnimation: rifle GLB failed to load — no slung prop")
+		return
+	var spine_bone := skeleton.find_bone("spine_02")
+	if spine_bone < 0:
+		spine_bone = skeleton.find_bone("mixamorig_Spine2")
+	if spine_bone < 0:
+		spine_bone = skeleton.find_bone(_prof_spine_bone)
+	if spine_bone < 0:
+		push_warning("[TryHards] CharacterAnimation: no spine bone — no slung prop")
+		return
+	var attach := BoneAttachment3D.new()
+	attach.name = "SlungRifleProp"
+	attach.bone_idx = spine_bone
+	# Behind the torso, centred, slightly up: the rifle lies on the
+	# back, not inside the chest, and its barrel clears the arms.
+	attach.position = Vector3(0.0, 0.05, -0.19)
+	skeleton.add_child(attach)
+	var rifle: Node = rifle_scene.instantiate()
+	rifle.name = "SlungRifle"
+	attach.add_child(rifle)
+	rifle.scale = Vector3.ONE * RIFLE_PROP_SCALE
+	# Muzzle straight up over the head, butt down the centre of the
+	# back: a vertical sling. A diagonal sling (roll 0.6) crossed the
+	# hand prop — which lies diagonally up-right across the back at
+	# idle — in an X that read as two rifles strapped on. Vertical,
+	# the two form a narrow V, both stay visible, and the hand's
+	# reach (upper back, right of centre) lands on the rifle's upper
+	# receiver.
+	rifle.rotation = Vector3(-2.05, 0.0, 0.0)
+	attach.visible = _slung_visible
+	_slung_prop = attach
+
+
+## Show or hide the slung (stowed) weapon. Remote players show it;
+## everyone else leaves it hidden (see build_slung_prop).
+func set_slung_weapon_visible(visible: bool) -> void:
+	_slung_visible = visible
+	if _slung_prop != null:
+		_slung_prop.visible = visible
+
+
+func has_slung_prop() -> bool:
+	return _slung_prop != null
+
+
+func is_slung_weapon_visible() -> bool:
+	return _slung_prop != null and _slung_prop.visible
+
+
+func has_rifle_prop() -> bool:
+	return _rifle_prop != null
+
+func _phase_dt() -> float:
+	if _manual_step >= 0.0:
+		return _manual_step
+	return maxf(get_physics_process_delta_time(), 1.0 / 60.0)
+
+func _update_slide_phases(sliding_now: bool) -> void:
+	if anim_tree == null:
+		return
+	match _slide_phase:
+		SlidePhase.NONE:
+			if sliding_now:
+				play_slide_start()
+				_slide_phase = SlidePhase.START
+				_slide_phase_time = 0.0
+		SlidePhase.START:
+			if not sliding_now:
+				_begin_slide_exit()
+			else:
+				_slide_phase_time += _phase_dt()
+				if _slide_phase_time >= _slide_start_len:
+					_fadeout_slide_start()
+					play_slide()
+					_slide_phase = SlidePhase.HOLD
+					_slide_phase_time = 0.0
+		SlidePhase.HOLD:
+			if not sliding_now:
+				_begin_slide_exit()
+		SlidePhase.EXIT:
+			_slide_phase_time += _phase_dt()
+			if sliding_now:
+				_cancel_slide_exit()
+				play_slide_start()
+				_slide_phase = SlidePhase.START
+				_slide_phase_time = 0.0
+			elif _slide_phase_time >= _slide_exit_len + BlendEngine.FADE_OUT_TRANSIENT:
+				_slide_phase = SlidePhase.NONE
+				_slide_phase_time = 0.0
+
+func _begin_slide_exit() -> void:
+	_fadeout_slide_start()
+	_fadeout_slide()
+	play_slide_exit()
+	_slide_phase = SlidePhase.EXIT
+	_slide_phase_time = 0.0
+
+func _cancel_slide_exit() -> void:
+	if _has_slide_exit:
+		anim_tree.set(P_SLIDE_EXIT_REQ, BlendEngine.exit_request())
+	_slide_phase = SlidePhase.NONE
+	_slide_phase_time = 0.0
+
+func _reset_slide_phase() -> void:
+	_fadeout_slide_start()
+	_fadeout_slide()
+	_cancel_slide_exit()
+
+# FADE_OUT blends a OneShot back over its fadeout_time — without this
+# the 1.93 s jump clip would keep playing a second after a 0.7 s jump
+# lands, and the 2.0 s slide clip would outlast a 1.2 s slide. ABORT was
+# used here before BUILD 10, but it CUTS in one frame (diag4: slide hips
+# 0.169 -> 1.022 m in a single frame); FADE_OUT is the only request that
+# blends the exit. BlendEngine.exit_request() owns the choice.
+func _fadeout_mantle() -> void:
+	if _has_mantle:
+		anim_tree.set(P_MANTLE_REQ, BlendEngine.exit_request())
+
+func _fadeout_jump() -> void:
+	if _has_jump:
+		anim_tree.set(P_JUMP_REQ, BlendEngine.exit_request())
+
+func _fadeout_slide() -> void:
+	if _has_slide:
+		anim_tree.set(P_SLIDE_REQ, BlendEngine.exit_request())
+
+func _fadeout_slide_start() -> void:
+	if _has_slide_start:
+		anim_tree.set(P_SLIDE_START_REQ, BlendEngine.exit_request())
+
+func _fadeout_dive() -> void:
+	if _has_dive:
+		anim_tree.set(P_DIVE_REQ, BlendEngine.exit_request())
+
+func set_ads(on: bool) -> void:
+	_ads = on
+
+func _travel(state_name: String) -> void:
+	if anim_tree == null:
+		return
+	var playback: AnimationNodeStateMachinePlayback = anim_tree.get("parameters/playback")
+	if playback != null:
+		playback.travel(state_name)
+
+## Runtime state for verification (the demo TICK prints this): which Life
+## state the tree is in, and the locomotion blend position. Proves the
+## Start→Alive transition fired — a tree stuck in Start reads "Start".
+func current_tree_state() -> String:
+	if anim_tree == null:
+		return "no-tree"
+	var playback: AnimationNodeStateMachinePlayback = anim_tree.get("parameters/playback")
+	if playback == null:
+		return "no-playback"
+	return playback.get_current_node()
+
+func current_blend() -> float:
+	# Blend MAGNITUDE (m/s) — the damped blend vector's length, so
+	# existing callers/tests keep working (idle 0, walk 4.8, tac 7.0).
+	# Use current_blend_vector() for the 2D value (strafe + forward).
+	return _blend_vec.length()
+
+func current_blend_vector() -> Vector2:
+	return _blend_vec
+
+## Runtime state for verification: crouch branch amount (1 = fully
+## crouched), hip step rate (1.0 = the clip plays at its native speed),
+## and whether the Life machine is holding Dead.
+func current_crouch_blend() -> float:
+	return _tree_param_float(P_CROUCH_BLEND)
+
+func current_prone_blend() -> float:
+	return _tree_param_float(P_PRONE_BLEND)
+
+func current_step_rate() -> float:
+	return _tree_param_float(P_TIMESCALE)
+
+## Read a float AnimationTree parameter, or -1.0 when it does not exist.
+## D-02: the readers used to do float(anim_tree.get(...)) directly — once
+## the tree failed to build (D-01) the path returned null and float(null)
+## errored on EVERY tick that read it. A missing path now reads as the
+## same -1.0 sentinel the null-tree case already returned, so a broken
+## tree is observable (state "no-tree"/"no-playback", blend -1) instead
+## of a per-tick error storm.
+func _tree_param_float(param: String) -> float:
+	if anim_tree == null:
+		return -1.0
+	var value: Variant = anim_tree.get(param)
+	if value == null:
+		return -1.0
+	return float(value)
+
+func is_dead() -> bool:
+	return current_tree_state() == "Dead"

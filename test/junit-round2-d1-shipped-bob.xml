@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="5" >
+  <testsuite name="test/test_viewmodel_shipped_bob.gd" tests="5" failures="0" skipped="0" time="46.612515" >
+      <testcase name="test_shipped_viewmodel_wired_to_live_player" assertions="9" status="pass" classname="test/test_viewmodel_shipped_bob.gd" time="6.569716" >
+      </testcase>
+      <testcase name="test_shipped_walk_bob_visible_in_pixels" assertions="2" status="pass" classname="test/test_viewmodel_shipped_bob.gd" time="9.172931" >
+      </testcase>
+      <testcase name="test_shipped_walk_bob_amplitude" assertions="1" status="pass" classname="test/test_viewmodel_shipped_bob.gd" time="9.088401" >
+      </testcase>
+      <testcase name="test_shipped_run_bobs_harder_than_walk" assertions="1" status="pass" classname="test/test_viewmodel_shipped_bob.gd" time="12.001334" >
+      </testcase>
+      <testcase name="test_shipped_bob_snaps_back_to_zero_at_rest" assertions="2" status="pass" classname="test/test_viewmodel_shipped_bob.gd" time="9.780133" >
+      </testcase>
+  </testsuite>
+</testsuites>

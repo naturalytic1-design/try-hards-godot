@@ -1,0 +1,1 @@
+../test/test_ads_aim.gd
