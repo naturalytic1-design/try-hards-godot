@@ -18,7 +18,7 @@ const KNIFE_SPEED_SCALE := 1.1
 const CROUCH_WALK_SPEED := 2.5
 const JUMP_HEIGHT := 1.8
 const GRAVITY := 29.0
-const DEFAULT_FOV := 80.0
+const DEFAULT_FOV := 90.0 # 2026-12-11: raised 80 -> 90 as a measured step toward Blood Strike's 100-120 (BS-FPV-STUDY.md); the viewmodel renders at its own 77 via the E19 clip shader, so this is the WORLD hip FOV. Final FOV call needs a phone test.
 const KILL_HEIGHT := -15.0
 
 # --- FOV kick ---

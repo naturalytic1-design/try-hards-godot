@@ -19,7 +19,7 @@ extends Resource
 @export var jump_force := 4.5
 @export var mouse_sensitivity := 0.14
 @export var ads_sensitivity_multiplier := 0.75
-@export var hip_fov := 80.0
+@export var hip_fov := 90.0 # 2026-12-11: raised 80 -> 90, measured step toward Blood Strike's 100-120 (BS-FPV-STUDY.md); viewmodel renders at its own 77 via the E19 clip shader. Final FOV call needs a phone test.
 @export var ads_fov := 60.0
 @export var ads_fov_lerp_speed := 16.0
 @export var recoil_scale := 0.7

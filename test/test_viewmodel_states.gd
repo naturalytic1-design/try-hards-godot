@@ -159,7 +159,7 @@ func test_ads_spring_overshoots_and_settles() -> void:
 	_vm.set_ads(false)
 	_step(_vm, 30)
 	assert_almost_eq(_vm._ads_blend, 0.0, 0.02, "leaving ADS settles back to zero blend")
-	assert_almost_eq(_camera.fov, 80.0, 1.0, "hip FOV returns to 80")
+	assert_almost_eq(_camera.fov, 90.0, 1.0, "hip FOV returns to 90 (raised 80 -> 90, 2026-12-11, Blood Strike step)")
 
 
 # --- ADS spring at probe/hitch step size (dt 0.05): must settle,
@@ -212,19 +212,24 @@ func test_arms_enabled_by_default() -> void:
 	assert_true(_vm._arms.visible, "set_arms_enabled(true) shows them again")
 
 
-# --- Tac-raise: tac sprint springs the gun to its raised carry ---
+# --- Sprint-lower (Blood Strike gap #4, 2026-12-11): tac sprint
+# drops the gun BELOW the frame instead of the old tac-raise carry.
+# The tac-raise blend still computes (the old test read it) but its
+# visual effect is gated off while sprinting — sprint-lower replaces
+# it. So the assertions are on _sprint_blend and the gun's drop, not
+# on a muzzle-up pitch.
 
 func test_tac_raise_springs_gun_up() -> void:
 	_vm = _make_viewmodel_with_movement()
 	_movement.is_tac_sprinting = true
 	_step(_vm, 30) # 0.5 s in: spring has largely settled
-	assert_true(_vm._tac_blend > 0.8, "tac sprint drives the raise blend up")
-	assert_true(_vm._gun_root.rotation.x > 0.4,
-		"the gun is pitched muzzle-up in the tac-sprint carry (0.55 rad target)")
+	assert_true(_vm._sprint_blend > 0.8, "tac sprint drives the sprint-lower blend up")
+	assert_true(_vm._gun_root.position.y < -0.5,
+		"the gun has sunk below the frame on sprint (dip 0.45, hip -0.27)")
 	_movement.is_tac_sprinting = false
 	_step(_vm, 60)
-	assert_true(_vm._tac_blend < 0.1, "leaving tac sprint drops the raise blend")
-	assert_almost_eq(_vm._gun_root.rotation.x, 0.0, 0.05, "the gun returns to level")
+	assert_true(_vm._sprint_blend < 0.1, "leaving tac sprint drops the sprint-lower blend")
+	assert_almost_eq(_vm._gun_root.position.y, -0.27, 0.05, "the gun returns to hip height")
 
 
 # --- Slide-cant: sliding rolls the gun sideways ---

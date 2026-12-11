@@ -21,22 +21,22 @@
 ## Colt 1911 (pistol mesh — swap test)
 - Author: **hungdo** — https://sketchfab.com/hungdo
 - License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
-- Source model URL: **TBD**
-- File: `colt_1911.glb` (4,858,928 B)
+- Source model URL: **not recorded** — only the author profile (https://sketchfab.com/hungdo) is known; the GLB embeds a Sketchfab generator string but no model URL. Do NOT invent one.
+- File: `assets/weapons/colt-1911.glb` (4,858,928 B; source `colt_1911.glb`)
 - Static mesh only (no armature, no actions). 12,266 tris.
 
 ## Madson D9 (pistol mesh)
 - Author: **hungdo** — https://sketchfab.com/hungdo
 - License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
-- Source model URL: **TBD**
-- File: `madson_d9.glb` (4,101,468 B)
+- Source model URL: **not recorded** — only the author profile (https://sketchfab.com/hungdo) is known; the GLB embeds a Sketchfab generator string but no model URL. Do NOT invent one.
+- File: `assets/weapons/madson-d9.glb` (4,101,468 B; source `madson_d9.glb`)
 - Static meshes only (no armature, no actions). One copy 2,768 tris (base, mag, slide, trigger, bullet, shell); the file contains a second identical copy, use one.
 
 ## Delta CAR-15 (rifle mesh)
 - Author: **hungdo** — https://sketchfab.com/hungdo
 - License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
-- Source model URL: **TBD**
-- File: `delta_car-15_2_4wfd.glb` (14,943,888 B)
+- Source model URL: **not recorded** — only the author profile (https://sketchfab.com/hungdo) is known; the GLB embeds a Sketchfab generator string but no model URL. Do NOT invent one.
+- File: `assets/weapons/delta-car-15.glb` (14,943,888 B; source `delta_car-15_2_4wfd.glb`)
 - Static rifle mesh only (no armature, no actions). 72,754 tris — far over the 8,000-tri gun budget, heavy decimation required before use.
 
 ## SET ASIDE (do not use yet — Patrick's order)
@@ -46,11 +46,14 @@
 - AK (`fps_ak_animated.glb`) — Patrick: genuine rubbish. Do not use.
 - Quaternius gun pack — stays out of the repo until hip-v3 is approved (CC0 per its page; re-verify License.txt later, then add to SOURCES.md).
 
-## Masterpiece Arms 30 SST SMG (candidate detailed SMG gun mesh)
+## Masterpiece Arms 30 SST SMG (detailed SMG gun mesh — NOT in the game)
 - "Masterpiece Arms 30 SST SMG" (https://skfb.ly/6TzPJ) by eNse7en, CC-BY 4.0.
-- File: `masterpiece_arms_30_sst_smg_3_w8qq.glb` (24,143,984 B)
+- File: `assets/weapons/masterpiece-sst30-smg.glb` (24,143,984 B; source `masterpiece_arms_30_sst_smg_3_w8qq.glb`)
+- Olive-only re-export: `assets/weapons/sst30-smg.glb` (8,786,060 B, Khronos glTF Blender I/O v4.2.57) — the olive configuration only, extracted from the full file.
 - Cleared for use with attribution — no longer licence-blocked.
-- Static gun meshes only (no armature, no actions). Same gun as the SMG rig's gun (SST30), far more detailed: barrel, barrel extension, bottom frame, rails, cocking handle, extractor, front/rear sights, grip pads, hammer bolt, handguard, mag, mag ejector, safety lever, side-folder stock (MDCQB-G7), top frame, trigger. Three variants (Material #454 / #457 / #460 — likely three finishes); 39,309 tris for all three, one variant roughly 13,000 tris. Patrick: that is enough — DO NOT decimate the SST30; the 8,000-tri gun budget does not apply to it. Candidate only: evaluate one variant as-is (pick the best-looking finish), report the comparison against the SMG rig's own gun meshes — do NOT silently replace them.
+- Static gun meshes only (no armature, no actions). Same gun as the SMG rig's gun (SST30), far more detailed: barrel, barrel extension, bottom frame, rails, cocking handle, extractor, front/rear sights, grip pads, hammer bolt, handguard, mag, mag ejector, safety lever, side-folder stock (MDCQB-G7), top frame, trigger. Three variants (Material #454 / #457 / #460 — three finishes); 39,309 tris for all three, one variant roughly 13,000 tris. Patrick: that is enough — DO NOT decimate the SST30; the 8,000-tri gun budget does not apply to it.
+- CONFIGURATION CHOSEN: **olive** — Patrick chose the olive-green finish 2026-12-09 05:41 WAT (railed vented handguard, skeleton side-folder stock, no suppressor). Black and tan are NOT to be used.
+- STATUS: NOT in the game. Patrick reversed the arms-rig path 2026-12-10 — the SMG rig's OWN gun is the viewmodel gun now, and the olive SST30 is parked in the repo for a future gun. Do NOT silently replace the SMG gun with it.
 
 ## Neon PvP/PvE Map (played map — replaces ArenaPvP)
 - "FPS MAP PVP, PVE GAME NEON" (https://skfb.ly/pAKqt) by neosearch, CC-BY 4.0 (http://creativecommons.org/licenses/by/4.0/).

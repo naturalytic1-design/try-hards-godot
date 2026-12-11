@@ -56,6 +56,17 @@ var last_hit_victim_name: String = "" # display name of that victim ("BOT-N" / p
 
 var _fire_timer := 0.0
 var _reload_timer := 0.0
+## Reload notify timing (audit #8, 2026-12-11): the ammo refills at
+## the clip's MAG-SEAT frame, not at the timer end. The viewmodel's
+## mag trapezoid seats at t = 0.80 of the reload (mag_curve back to 0
+## at 0.80), so the refill lands there; is_reloading stays true until
+## the timer ends, so the player still cannot fire early. The refill
+## is a one-shot per reload (_reload_refilled); _finish_reload only
+## clears is_reloading (with a fallback refill if the seat point was
+## somehow missed).
+const RELOAD_MAG_SEAT_FRAC := 0.80
+var _reload_secs_total := 0.0
+var _reload_refilled := false
 var _draw_timer := 0.0
 var _melee_timer := 0.0 # Round-2 judge M1: the knife had no rate limit — mashing KNIFE was a melee machine gun (~400 DPS vs the intended 125). KNIFE_SLASH_SECS / KNIFE_STAB_SECS were defined and never enforced.
 var _yy_cooldown := 0.0
@@ -107,6 +118,13 @@ func _process(delta: float) -> void:
 	_yy_fire_delay -= delta
 	if is_reloading:
 		_reload_timer -= delta
+		# Reload notify (audit #8): refill at the mag-seat frame
+		# (0.80 of the reload), not at the timer end. is_reloading
+		# stays true until the timer ends, so no early fire.
+		if not _reload_refilled and _reload_timer <= (1.0 - RELOAD_MAG_SEAT_FRAC) * _reload_secs_total:
+			_reload_refilled = true
+			ammo_in_mag = _def()["mag"]
+			ammo_changed.emit(ammo_in_mag, _def()["mag"])
 		if _reload_timer <= 0.0:
 			_finish_reload()
 	if _draw_timer > 0.0:
@@ -258,6 +276,8 @@ func start_reload() -> void:
 		return
 	is_reloading = true
 	_reload_timer = def["reload_secs"]
+	_reload_secs_total = def["reload_secs"]
+	_reload_refilled = false
 	if character_anim != null and character_anim.has_method("play_reload"):
 		# Rifle (AK/MP5) reloads play the weapon-library clip; the Glock
 		# keeps Cinevva's "Pistol Reload".
@@ -265,8 +285,14 @@ func start_reload() -> void:
 
 func _finish_reload() -> void:
 	is_reloading = false
-	ammo_in_mag = _def()["mag"]
-	ammo_changed.emit(ammo_in_mag, _def()["mag"])
+	# The ammo normally refilled at the mag-seat frame (0.80); this
+	# is only a fallback if the seat point was missed (e.g. a reload
+	# shorter than one frame). It never double-refills: _reload_refilled
+	# is true once the seat refill fired.
+	if not _reload_refilled:
+		_reload_refilled = true
+		ammo_in_mag = _def()["mag"]
+		ammo_changed.emit(ammo_in_mag, _def()["mag"])
 
 ## Weapon swap. Single tap = normal swap. Rapid double-tap within 200 ms,
 ## before the draw animation ends = YY: 0.5 s cooldown, 0.25 s fire delay.

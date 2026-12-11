@@ -135,6 +135,9 @@ const TAC_RAISE_PITCH := 0.55
 const TAC_RAISE_YAW := -0.18
 const TAC_RAISE_ROLL := 0.10
 const TAC_RAISE_DIP := 0.05
+## Reload staging lift (audit #3): the gun rises this far while the
+## mag is out, so the mag + rounds stage at mid-frame height.
+const RELOAD_STAGE_LIFT := 0.20
 const TAC_SPRING_STIFFNESS := 120.0
 const TAC_SPRING_DAMPING := 14.0
 ## SLIDE-CANT: rolled -0.50 rad (~-29 deg), pitched up 0.15 rad, yawed
@@ -201,9 +204,14 @@ const HIP_POS := Vector3(0.24, -0.27, -0.80) # BUILD 13 Stream V: centred + leve
 ## the muzzle left by atan(x/depth) centres the barrel and flattens the
 ## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
 const HIP_YAW := 0.18
-const ADS_POS := Vector3(0.0, -0.08, -0.45)
+const ADS_POS := Vector3(0.236, 0.078, -0.60) # 2026-12-11: centred on the REAR SIGHT, not the gun root. Sight gun-root offset is (-0.236, -0.078, -0.197) (measured, verify_smg_fixes HIP), so ADS_POS = -offset puts the sight on the camera axis (screen centre). z -0.60 keeps the muzzle (gun-root +0.44 z) 0.16 m in front of the camera; the muzzle sits off-screen at ADS, as in Blood Strike (sight is the subject, gun low).
 const FLASH_POOL_SIZE := 4
 const FLASH_VISIBLE_SECS := 0.05
+## Muzzle-flash LIGHT blink (audit #5): the fill OmniLight3D flares
+## to this energy + warm orange-yellow for FLASH_VISIBLE_SECS on each
+## shot, matching the flash quad timing.
+const FLASH_LIGHT_ENERGY := 3.0
+const FLASH_LIGHT_COLOR := Color(1.0, 0.6, 0.25)
 const RECOIL_BASE_SPEED := 7.0
 const RECOIL_TARGET_SPEED := 8.0
 const RECOIL_MAX_PITCH := 0.25
@@ -300,11 +308,34 @@ const SMG_RIG_POS := Vector3(-0.311696, -0.17637, 0.133)
 const SMG_POSE_EULER := Vector3(0.30, -0.60, 0.0)
 const SMG_POSE_PIVOT := Vector3(-0.350371, -0.053766, 0.252743)
 const SMG_POSE_DEPTH := -0.20
+## Widen the gun (Blood Strike gap #1, 2026-12-11): a second pose
+## stage that rolls the rig 0.30 rad about the MUZZLE and pulls it
+## 5 cm closer. The muzzle pivot keeps the muzzle in band
+## (0.455, 0.403) while the gun widens 0.127 -> 0.234W; rolling about
+## the grip pivot swings the muzzle out of band. Measured by
+## tools/sweep_smg_profile.gd (5 rounds). 0.30W is NOT reachable with
+## the muzzle in band + hands near on this rig (max ~0.28 at droll
+## 0.50, hands far off) — reported, not faked.
+const SMG_POSE_DELTA_EULER := Vector3(0.0, 0.0, 0.30)
+const SMG_POSE_DELTA_PIVOT := Vector3(-0.36278, 0.315519, 0.390125)
+const SMG_POSE_DELTA_DEPTH := 0.05
 ## Spare-magazine mesh (Object_96): 100% weighted to the Pmag_2 bone,
 ## and NO clip animates Pmag_2 (tools/probe_smg_pmag2.gd) — it is a
 ## static spare that dangles below the gun at idle. Hidden at build;
 ## the reload swap uses Pmag, so no clip is affected.
 const SMG_SPARE_MAG_NODE := "Object_96"
+## E19 viewmodel FOV/depth separation (godot-fps-weapons §2, Solution B).
+## The SMG rig's meshes render through the clip shader at their own FOV
+## (VM_FOV) while the world camera uses its FOV, and their depth is
+## compressed toward the near plane so the gun cannot clip into walls.
+## The shader keeps each mesh's own albedo texture / roughness / metallic
+## (copied from the imported StandardMaterial3D); the shader meshes do
+## not cast shadows, so the E19 reversed-shadow issue cannot appear and
+## no dummy-shadow mesh is needed. Viewmodel points project with VM_FOV,
+## not the camera FOV — use vm_screen_frac(), not unproject_position().
+const VM_FOV := 77.0
+const VM_DEPTH_SCALE := 0.5
+const VM_FOV_SHADER_PATH := "res://shaders/viewmodel_fov.gdshader"
 # Muzzle tip in the SMG gun's rest geometry (skeleton space).
 const SMG_MUZZLE_REST := Vector3(-0.073556, 0.09811, 0.619737)
 
@@ -393,6 +424,16 @@ var _gun_kick := 0.0
 var _bob_phase := 0.0
 var _bob_offset := Vector3.ZERO
 var _sway_rot := Vector3.ZERO
+## AIM OFFSETS (MoCap §6, 2026-12-11): a small additive pitch on
+## _gun_root driven by the view rig's look pitch, so the gun follows
+## the aim while locomotion plays underneath. Gain 0.12, clamped to
+## ±0.08 rad, scaled to ~0 at full ADS (ADS must stay dead-on). At
+## neutral look the offset is 0, so it cannot break the barrel-line
+## target there. YAW is deliberately NOT applied: the viewmodel has
+## no body-relative yaw signal — view_rig's yaw is the absolute
+## facing sent to the network — so a yaw offset from it would add a
+## constant tilt after any turn.
+var _aim_offset := Vector3.ZERO
 ## Movement-direction sway component (lateral velocity -> roll/yaw),
 ## computed in _update_move_sway; tests read it via movement_sway().
 var _move_sway := Vector3.ZERO
@@ -424,6 +465,10 @@ var _flash_pool: Array[MeshInstance3D] = []
 var _flash_core_pool: Array[MeshInstance3D] = []
 var _flash_timers: Array[float] = []
 var _flash_next := 0
+## Muzzle-flash light blink timer (audit #5): counts down from
+## FLASH_VISIBLE_SECS after each shot; the fill light restores to
+## FILL_LIGHT_ENERGY / warm white when it hits 0.
+var _flash_light_timer := 0.0
 # Reload animation state: driven by play_reload(); _process() also
 # starts it when combat.is_reloading flips on, and cancels it when
 # combat drops the reload (swap / death cancels the reload in combat).
@@ -471,6 +516,18 @@ var _hide_vel := 0.0
 var _ads_vel := 0.0
 var _tac_blend := 0.0
 var _tac_vel := 0.0
+## SPRINT-LOWER (Blood Strike gap #4, 2026-12-11): while tac sprinting
+## the gun drops BELOW the frame (dip 0.45 + pitch 0.30, the HIDE
+## values) instead of the tac-raise carrying it up ~48 deg. Blood
+## Strike hides the gun entirely on sprint; ours sinks it. The
+## tac-raise terms in _update_gun_transform are gated by
+## (1 - _sprint_blend), so during a full sprint the raise never
+## applies — sprint-lower REPLACES tac-raise, it does not add to it
+## (the two would compose into a pitched-up gun sunk below frame).
+## _tac_blend still computes (the old test reads it) but its visual
+## effect is gated off while sprinting.
+var _sprint_blend := 0.0
+var _sprint_vel := 0.0
 var _cant_blend := 0.0
 var _cant_vel := 0.0
 ## Hold-breath while ADS: sway drops to 15% while held; the breath
@@ -540,6 +597,10 @@ func _build_smg_rig() -> void:
 	# 0.18 m from the camera (see constants).
 	var _smg_pose := Basis.from_euler(SMG_POSE_EULER)
 	_smg_rig.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0, SMG_POSE_DEPTH)) * Transform3D(Basis.IDENTITY, SMG_POSE_PIVOT) * Transform3D(_smg_pose, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -SMG_POSE_PIVOT) * Transform3D(SMG_RIG_BASIS, SMG_RIG_POS)
+	# Gun-widening stage (see constants): roll about the muzzle pivot
+	# and pull 5 cm closer, on top of the shipped hip pose.
+	var _smg_delta := Basis.from_euler(SMG_POSE_DELTA_EULER)
+	_smg_rig.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0, SMG_POSE_DELTA_DEPTH)) * Transform3D(Basis.IDENTITY, SMG_POSE_DELTA_PIVOT) * Transform3D(_smg_delta, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -SMG_POSE_DELTA_PIVOT) * _smg_rig.transform
 	_gun_root.add_child(_smg_rig)
 	_smg_skel = _smg_find(_smg_rig, "Skeleton3D") as Skeleton3D
 	_smg_player = _smg_find(_smg_rig, "AnimationPlayer") as AnimationPlayer
@@ -603,6 +664,51 @@ func _build_smg_rig() -> void:
 	_smg_player.animation_finished.connect(_on_smg_animation_finished)
 	_smg_active = true
 	_smg_play(SMG_CLIP_IDLE)
+	_apply_vm_fov_shader()
+
+
+## Apply the E19 clip shader to every mesh of the SMG rig: each surface
+## keeps its own imported material's albedo texture / color / roughness /
+## metallic (copied per surface, so multi-surface meshes keep their
+## variation), the shader renders it at VM_FOV with compressed depth,
+## and the mesh stops casting shadows (a viewmodel shadow on the world
+## would read as a bug, and the E19 reversed-shadow issue is avoided
+## entirely). No-op if the shader file is missing — the rig then shares
+## the camera FOV, and the render (not a silent fallback) shows it.
+func _apply_vm_fov_shader() -> void:
+	if _smg_rig == null:
+		return
+	var shader: Shader = load(VM_FOV_SHADER_PATH) as Shader
+	if shader == null:
+		push_warning("VM FOV shader missing, viewmodel shares the camera FOV")
+		return
+	var meshes: Array = []
+	_smg_collect(_smg_rig, "MeshInstance3D", meshes)
+	for m in meshes:
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var sm: StandardMaterial3D = mi.mesh.surface_get_material(s) as StandardMaterial3D
+			var shmat := ShaderMaterial.new()
+			shmat.shader = shader
+			shmat.set_shader_parameter("fov", VM_FOV)
+			shmat.set_shader_parameter("depth_scale", VM_DEPTH_SCALE)
+			if sm != null:
+				shmat.set_shader_parameter("albedo_color", sm.albedo_color)
+				if sm.albedo_texture != null:
+					shmat.set_shader_parameter("albedo_texture", sm.albedo_texture)
+				shmat.set_shader_parameter("roughness", sm.roughness)
+				shmat.set_shader_parameter("metallic", sm.metallic)
+			mi.set_surface_override_material(s, shmat)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func _smg_collect(n: Node, cls: String, out_arr: Array) -> void:
+	if n.get_class() == cls:
+		out_arr.append(n)
+	for c in n.get_children():
+		_smg_collect(c, cls, out_arr)
 
 
 static func _smg_find(n: Node, cls: String) -> Node:
@@ -1147,6 +1253,14 @@ func flash() -> void:
 	quad.scale = Vector3(s, s, 1.0)
 	core.scale = Vector3(randf_range(0.8, 1.2), randf_range(0.8, 1.2), 1.0)
 	_flash_timers[idx] = FLASH_VISIBLE_SECS
+	# Muzzle-flash LIGHT blink (audit #5): the fill OmniLight3D
+	# flares warm orange-yellow for the same 0.05 s the quad shows,
+	# so the gun and hands catch the flash instead of the quad
+	# glowing alone. Restored in _update_flash.
+	if _fill_light != null:
+		_fill_light.light_energy = FLASH_LIGHT_ENERGY
+		_fill_light.light_color = FLASH_LIGHT_COLOR
+		_flash_light_timer = FLASH_VISIBLE_SECS
 
 
 ## Viewport texture for the main scene to display (SUBVIEWPORT mode only):
@@ -1176,6 +1290,7 @@ func _process(delta: float) -> void:
 	_update_draw_state(delta)
 	_update_hide_blend(delta)
 	_update_tac_raise(delta)
+	_update_sprint_lower(delta)
 	_update_slide_cant(delta)
 	_update_fire_state(delta)
 	_update_gun_transform()
@@ -1373,6 +1488,28 @@ func hand_screen_fracs(camera: Camera3D) -> Array[Vector2]:
 	return fracs
 
 
+## Project a WORLD-space viewmodel point to screen fractions using the
+## viewmodel's own FOV (VM_FOV, the E19 shader) — NOT the camera FOV.
+## camera.unproject_position() uses the world camera's projection, so
+## it reads the wrong position for anything on the rig once the shader
+## is applied. All viewmodel measurements (muzzle, hands, gun width,
+## sight) go through here; world points still use unproject_position().
+func vm_screen_frac(camera: Camera3D, world_pos: Vector3) -> Vector2:
+	if camera == null:
+		return Vector2(-1, -1)
+	var size: Vector2 = camera.get_viewport().get_visible_rect().size
+	if size.x <= 0.0 or size.y <= 0.0:
+		return Vector2(-1, -1)
+	var view: Vector3 = camera.global_transform.affine_inverse() * world_pos
+	if view.z >= -0.001:
+		return Vector2(-1, -1)
+	var tan_half: float = tan(deg_to_rad(VM_FOV * 0.5))
+	var aspect: float = size.x / size.y
+	var ndc_x: float = (view.x / -view.z) / (tan_half * aspect)
+	var ndc_y: float = (view.y / -view.z) / tan_half
+	return Vector2(0.5 + ndc_x * 0.5, 0.5 - ndc_y * 0.5)
+
+
 # --- Sway: gun lags behind look input (gdquest angular-velocity pattern) ---
 
 func _update_sway(delta: float) -> void:
@@ -1409,6 +1546,14 @@ func _update_sway(delta: float) -> void:
 	# when nothing drives the sway, pin it once it is sub-milliradian.
 	if target == Vector3.ZERO and _sway_rot.length() < 0.001:
 		_sway_rot = Vector3.ZERO
+	# AIM OFFSETS (MoCap §6): additive look-pitch on the gun, scaled
+	# to ~0 at full ADS. See the _aim_offset declaration for why yaw
+	# is not applied. At neutral look this is exactly 0.
+	if have_rig:
+		var aim_scale := 1.0 - clampf(_ads_blend, 0.0, 1.0)
+		_aim_offset = Vector3(clampf(rig_rot.x * 0.12, -0.08, 0.08) * aim_scale, 0.0, 0.0)
+	else:
+		_aim_offset = Vector3.ZERO
 
 
 ## MOVEMENT SWAY (Stream A): the gun lags the body's lateral
@@ -1506,6 +1651,10 @@ func _update_hide_blend(delta: float) -> void:
 ## TAC-RAISE (Stream D, procedural-first): while tac sprinting (and
 ## not ADS) the gun springs to the raised carry. Reads ONLY
 ## _movement.is_tac_sprinting — the movement stream owns the flag.
+## NOTE (2026-12-11): the raise's VISUAL effect is gated by
+## (1 - _sprint_blend) in _update_gun_transform — during a sprint
+## the sprint-lower replaces it (Blood Strike hides the gun on
+## sprint). _tac_blend still computes so probes/tests can read it.
 func _update_tac_raise(delta: float) -> void:
 	var want := false
 	if _movement != null and not _ads_want:
@@ -1514,6 +1663,22 @@ func _update_tac_raise(delta: float) -> void:
 	var stepped := _spring_step(_tac_blend, _tac_vel, target, TAC_SPRING_STIFFNESS, TAC_SPRING_DAMPING, delta)
 	_tac_blend = clampf(stepped.x, -0.07, 1.07)
 	_tac_vel = stepped.y
+
+
+## SPRINT-LOWER (Blood Strike gap #4, 2026-12-11): while tac
+## sprinting (and not ADS, not reloading — the reload pose wins while
+## a reload is running) the gun springs DOWN below the frame. Same
+## driver as tac-raise (_movement.is_tac_sprinting), same spring
+## constants, opposite direction. The gun is out of the frame on a
+## sprint, like Blood Strike — it does not ride up at ~48 deg.
+func _update_sprint_lower(delta: float) -> void:
+	var want := false
+	if _movement != null and not _ads_want and not _reloading and not _reload_full:
+		want = _movement.is_tac_sprinting
+	var target := 1.0 if want else 0.0
+	var stepped := _spring_step(_sprint_blend, _sprint_vel, target, TAC_SPRING_STIFFNESS, TAC_SPRING_DAMPING, delta)
+	_sprint_blend = clampf(stepped.x, 0.0, 1.0)
+	_sprint_vel = stepped.y
 
 
 ## SLIDE-CANT (Stream D, procedural-first): while sliding (and not
@@ -1570,8 +1735,37 @@ func _update_gun_transform() -> void:
 			var rack := sin(PI * clampf((t - 0.78) / 0.22, 0.0, 1.0))
 			pitch += 0.20 * rack
 			dip += 0.03 * rack
-		# Magazine: out 0.25–0.40, held out, back in 0.60–0.80.
-		var mag_curve := _trapezoid(t, 0.25, 0.40, 0.60, 0.80)
+		# Magazine lift window — the fast and full reloads run
+		# DIFFERENT clips, so they get different windows.
+		# FAST reload (Reload_fast clip, the live combat path):
+		# measured by the seek-scan (tools/probe_smg_reload_mag.gd,
+		# 2026-12-11): the mag leaves the well at clip_t 0.25, the
+		# left hand is ON it (Hand_L->Pmag 0.144) from 0.40 to 3.00,
+		# excursion peaks 0.47 at 1.3 s and is still 0.33 at the
+		# 2.3 s reload end — the clip's seat (3.0-3.4 s) never plays,
+		# because the clip is 3.95 s but the reload is only 2.3 s
+		# and play_reload() does not rescale it. So the lift ramps
+		# as the hand grabs the mag (t 0.15-0.25), HOLDS through
+		# the whole mag-out window (0.25-0.85), and only falls as
+		# the reload ends (0.85-1.0). The old (0.25, 0.40, 0.60,
+		# 0.80) dropped the gun while the mag was still out.
+		# FULL reload (Reload_full clip): NOT scanned — it keeps
+		# the old window, whose fall by t=0.80 leaves the gun
+		# dipped late in the reload, before the rack phase (last
+		# 22%). The full reload is not driven by combat (nothing
+		# outside viewmodel.gd calls play_reload_full).
+		var mag_curve: float
+		if _reload_full:
+			mag_curve = _trapezoid(t, 0.25, 0.40, 0.60, 0.80)
+		else:
+			mag_curve = _trapezoid(t, 0.15, 0.25, 0.85, 1.0)
+		# RELOAD STAGING (audit #3, 2026-12-11): lift the gun while
+		# the mag is out so the mag + rounds sit at mid-frame height
+		# in the left hand, per the Warzone hands-study target — the
+		# old dip left it small and low. The lift fights the dip, so
+		# at mag-out the gun rides ~0.07 m above hip instead of
+		# dropping 0.13 m below it. Verified on a reload render.
+		dip -= RELOAD_STAGE_LIFT * mag_curve
 		if _magazine_root != null:
 			_magazine_root.position = _mag_base_pos + Vector3(0.0, -0.17 * mag_curve, 0.03 * mag_curve)
 	elif _magazine_root != null:
@@ -1614,11 +1808,19 @@ func _update_gun_transform() -> void:
 			dip += 0.22 * (1.0 - e)
 			pitch += 0.35 * (1.0 - e)
 	# TAC-RAISE (procedural-first): the gun springs to its raised
-	# carry while tac sprinting.
-	pitch += TAC_RAISE_PITCH * _tac_blend
-	yaw += TAC_RAISE_YAW * _tac_blend
-	roll += TAC_RAISE_ROLL * _tac_blend
-	dip += TAC_RAISE_DIP * _tac_blend
+	# carry while tac sprinting — GATED by (1 - _sprint_blend), so
+	# during a sprint the sprint-lower replaces it (Blood Strike
+	# gap #4, 2026-12-11). Without the gate the two compose into a
+	# pitched-up gun sunk below frame.
+	var tac_gate := 1.0 - clampf(_sprint_blend, 0.0, 1.0)
+	pitch += TAC_RAISE_PITCH * _tac_blend * tac_gate
+	yaw += TAC_RAISE_YAW * _tac_blend * tac_gate
+	roll += TAC_RAISE_ROLL * _tac_blend * tac_gate
+	dip += TAC_RAISE_DIP * _tac_blend * tac_gate
+	# SPRINT-LOWER (Blood Strike gap #4): the gun drops below the
+	# frame while sprinting (HIDE values), instead of riding up.
+	dip += 0.45 * _sprint_blend
+	pitch += 0.30 * _sprint_blend
 	# SLIDE-CANT (procedural-first): the gun springs to its canted
 	# roll while sliding.
 	roll += SLIDE_CANT_ROLL * _cant_blend
@@ -1635,11 +1837,11 @@ func _update_gun_transform() -> void:
 	if current_state == WeaponState.IDLE and still:
 		breath_y = sin(_idle_t * 1.7) * 0.004
 	_gun_root.position = HIP_POS.lerp(ADS_POS, clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
-		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * _tac_blend, _gun_kick * KICK_BACK_M) \
+		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * _tac_blend * (1.0 - clampf(_sprint_blend, 0.0, 1.0)), _gun_kick * KICK_BACK_M) \
 		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0))
 	# Hip yaw: the barrel points through the crosshair at hip (see
 	# HIP_YAW) and blends out as ADS centres the gun.
-	_gun_root.rotation = _sway_rot + Vector3(
+	_gun_root.rotation = _sway_rot + _aim_offset + Vector3(
 		pitch + _gun_kick * KICK_PITCH_RAD,
 		yaw + HIP_YAW * (1.0 - clampf(_ads_blend, 0.0, 1.0)),
 		roll)
@@ -1652,6 +1854,13 @@ func _update_flash(delta: float) -> void:
 			if _flash_timers[i] <= 0.0:
 				_flash_pool[i].visible = false
 				_flash_core_pool[i].visible = false
+	# Muzzle-flash light blink (audit #5): restore the fill light to
+	# its base warm-white energy when the 0.05 s blink ends.
+	if _flash_light_timer > 0.0:
+		_flash_light_timer -= delta
+		if _flash_light_timer <= 0.0 and _fill_light != null:
+			_fill_light.light_energy = FILL_LIGHT_ENERGY
+			_fill_light.light_color = Color(1.0, 0.95, 0.85)
 
 
 # --- Rendering paths ---

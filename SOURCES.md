@@ -2,6 +2,16 @@
 
 ## Art / models
 
+### Gun meshes — sourced (2026-12-09, Patrick's own downloads)
+
+- **SMG FPS Animations (the ACTIVE viewmodel rig — hands + own gun + 8 clips).** Author **Cransh**, licence **CC-BY-4.0**, source https://sketchfab.com/3d-models/smg-fps-animations-ca37ea9148dc4fcc9cc632175d311b23. File: `assets/viewmodel/smg-fps-animations.glb` (19,062,516 B; source `smg_fps_animations_0_ryvd.glb`). One armature, 83 bones, 8 actions (Idle 40f, Draw 16f, Inspect 175f, Reload fast 95f, Reload full 106f, Run 12f, Shot 8f, Walk 18f). Arms mesh 14,852 tris; own gun meshes 14,430 tris. Integrated direct 2026-12-10 by Patrick's order (no retargeting, no arms rig). Full credit + licence in `CREDITS.md`.
+- **Colt 1911 (pistol mesh).** Author **hungdo** (https://sketchfab.com/hungdo), licence **CC-BY**, confirmed by Patrick 2026-12-09. Source model URL not recorded (author profile only; the GLB embeds no model URL — do not invent one). File: `assets/weapons/colt-1911.glb` (4,858,928 B; source `colt_1911.glb`). Static mesh only, 12,266 tris, no armature/actions.
+- **Madson D9 (pistol mesh).** Author **hungdo**, licence **CC-BY**, confirmed by Patrick 2026-12-09. Source model URL not recorded (author profile only). File: `assets/weapons/madson-d9.glb` (4,101,468 B; source `madson_d9.glb`). Static meshes only, one copy 2,768 tris (base, mag, slide, trigger, bullet, shell); the file contains a second identical copy, use one.
+- **Delta CAR-15 (rifle mesh).** Author **hungdo**, licence **CC-BY**, confirmed by Patrick 2026-12-09. Source model URL not recorded (author profile only). File: `assets/weapons/delta-car-15.glb` (14,943,888 B; source `delta_car-15_2_4wfd.glb`). Static mesh only, 72,754 tris — far over the 8,000-tri gun budget, heavy decimation required before use.
+- **Masterpiece Arms 30 SST SMG (detailed SMG gun mesh — NOT in the game).** "Masterpiece Arms 30 SST SMG" (https://skfb.ly/6TzPJ) by **eNse7en**, licence **CC-BY-4.0**. File: `assets/weapons/masterpiece-sst30-smg.glb` (24,143,984 B; source `masterpiece_arms_30_sst_smg_3_w8qq.glb`); olive-only re-export `assets/weapons/sst30-smg.glb` (8,786,060 B, Khronos glTF Blender I/O v4.2.57). Static gun meshes only, 39,309 tris for all three finishes, one variant ~13,000 tris. Patrick chose **olive** 2026-12-09; do NOT decimate the SST30 (the 8,000-tri budget does not apply). Parked after the 2026-12-10 reversal — the SMG rig's own gun is the viewmodel gun now. Full credit in `CREDITS.md`.
+- **First Person Arms rig (DJMaesen, CC-BY-4.0)** — credit only, NOT in the game and NOT uploaded as a game asset. Source https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987, file `first_person_arms.glb` (3,958,804 B). Was the hands base 2026-12-09, set aside 2026-12-10 by the SMG-direct order. See `CREDITS.md` for the author-discrepancy flag (Patrick said Cransh; the file says DJMaesen — credit DJMaesen).
+- **NOT used:** `fps_ak_animated.glb` (AK) — Patrick called it rubbish, it stays out of the repo.
+
 - **First-person gun (viewmodel, AK): the real 3dassets.dev Mega Weapon
   Pack model (CC0).** `assets/weapons/mega-ak-wood-stock-rifle.glb`
   (44,564 tris, PBR, no image textures, named pivots charge / magazine),
