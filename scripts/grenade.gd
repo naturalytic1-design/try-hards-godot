@@ -45,10 +45,26 @@ func _explode() -> void:
 	query.shape = sphere
 	query.transform = Transform3D(Basis(), global_position)
 	var hits: Array[Dictionary] = space.intersect_shape(query, 32)
+	# One application per character: the movement capsule and the
+	# §6 hitboxes all answer apply_damage for the same person.
+	# Prefer the body collider over a hitbox for distance/id.
+	var by_root: Dictionary = {}
 	for hit in hits:
-		var collider: Object = hit["collider"]
-		if collider == null or not collider.has_method("apply_damage"):
+		var c0: Object = hit["collider"]
+		if c0 == null or not c0.has_method("apply_damage"):
 			continue
+		var root: Object = c0
+		if c0 is Hitbox and (c0 as Hitbox).damage_target != null:
+			root = (c0 as Hitbox).damage_target
+		if not by_root.has(root) or by_root[root] is Hitbox:
+			by_root[root] = c0
+	for root in by_root:
+		var collider: Object = by_root[root]
+		# The thrower's own body takes damage (hurts the thrower
+		# too) but is not a hit to credit — the movement capsule
+		# is the same person as the combat node, not a victim.
+		var is_thrower_body: bool = _thrower is PlayerCombat \
+			and root == (_thrower as PlayerCombat).movement
 		var dist: float = global_position.distance_to((collider as Node3D).global_position)
 		var dmg: float = GameConfig.GRENADE_DAMAGE * (1.0 - dist / GameConfig.GRENADE_RADIUS)
 		if dmg > 0.0:
@@ -58,7 +74,7 @@ func _explode() -> void:
 			# itself is not a kill for it (its own apply_damage
 			# handles its death).
 			var killed: bool = collider.apply_damage(dmg, false, global_position)
-			if _thrower != null and _thrower.has_method("register_grenade_hit") and collider != _thrower:
+			if _thrower != null and _thrower.has_method("register_grenade_hit") and collider != _thrower and not is_thrower_body:
 				_thrower.register_grenade_hit(dmg, killed, _victim_id_for(collider))
 	queue_free()
 

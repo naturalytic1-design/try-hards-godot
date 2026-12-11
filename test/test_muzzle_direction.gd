@@ -95,7 +95,7 @@ func test_aim_fire_muzzle_on_ual2_rig() -> void:
 	_assert_muzzle(anim, anim.anim_player.get_animation("aimfix/AimFixed"), idle, [0.08], "ual2-aim")
 	_assert_muzzle(anim, anim.anim_player.get_animation("aimfix/FireFixed"), idle, [0.0, 0.3, 0.6], "ual2-fire")
 
-# --- The game tree actually wires the fixed fire clip on UAL ---
+# --- The game tree wires a muzzle-forward fire clip on UAL ---
 func test_fire_oneshot_uses_fixed_clip() -> void:
 	var anim := _make_anim()
 	assert_true(anim._has_fire, "the driver has a fire clip on UAL (the fixed Pistol_Shoot copy)")
@@ -103,4 +103,12 @@ func test_fire_oneshot_uses_fixed_clip() -> void:
 	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
 	assert_true(alive.has_node("Fire"), "the Fire node is in the tree")
 	var fire_node: AnimationNodeAnimation = alive.get_node("Fire") as AnimationNodeAnimation
-	assert_eq(fire_node.animation, "aimfix/FireFixed", "the Fire node plays the muzzle-fixed copy")
+	# Step 2 retargeted rifle library: rifle/rifle_hipfire is the
+	# preferred fire clip when present, aimfix/FireFixed the
+	# fallback. Either is acceptable ONLY if its muzzle actually
+	# points forward — measure the wired clip, not the name.
+	assert_true(fire_node.animation in ["rifle/rifle_hipfire", "aimfix/FireFixed"],
+		"the Fire node plays a known fire clip (got %s)" % fire_node.animation)
+	var wired: Animation = anim.anim_player.get_animation(fire_node.animation)
+	var idle: Animation = _clip(anim, "extra/Idle")
+	_assert_muzzle(anim, wired, idle, [0.0, 0.15, 0.3], "wired-fire")

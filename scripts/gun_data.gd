@@ -90,6 +90,12 @@ static func load_path(path: String) -> GunData:
 @export var armor_mult := 0.85
 ## Metres of cover the shot can penetrate (0 = none).
 @export var penetration_depth_m := 0.0
+## Cumulative range multiplier from attachments/perks (1.0 stock).
+## Carried on the data so to_stats()/from_stats() compose passes
+## and the derived WeaponTuning bands can read it back — Step 3
+## stretched the falloff table but lost the multiplier, so the
+## gunsmith range bands never moved (flagged Step 4, fixed Step 5).
+@export var range_mult := 1.0
 @export var penetration_damage_mult := 0.6
 
 @export_group("Recoil")
@@ -217,7 +223,7 @@ func to_stats() -> Dictionary:
 		"damage": base_damage,
 		"damage_mid": damage_at(25.0),
 		"damage_far": damage_at(45.0),
-		"range": 1.0,
+		"range": range_mult,
 		"fire_rate": interval_secs(),
 		"mag_size": float(mag_size),
 		"reload_time": reload_tactical_secs,
@@ -237,12 +243,14 @@ func to_stats() -> Dictionary:
 static func from_stats(base: GunData, stats: Dictionary) -> GunData:
 	var g := base.duplicate() as GunData
 	g.base_damage = float(stats.get("damage", base.base_damage))
-	var range_mult: float = float(stats.get("range", 1.0))
-	if not is_equal_approx(range_mult, 1.0):
+	var total_range_mult: float = float(stats.get("range", base.range_mult))
+	var stretch: float = total_range_mult / base.range_mult if base.range_mult > 0.0 else 1.0
+	if not is_equal_approx(stretch, 1.0):
 		var table := PackedVector2Array()
 		for pt in base.falloff_table:
-			table.append(Vector2(pt.x * range_mult, pt.y))
+			table.append(Vector2(pt.x * stretch, pt.y))
 		g.falloff_table = table
+	g.range_mult = total_range_mult
 	var interval: float = float(stats.get("fire_rate", base.interval_secs()))
 	if interval > 0.0:
 		g.rpm = 60.0 / interval

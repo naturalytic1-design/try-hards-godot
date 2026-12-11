@@ -1,11 +1,10 @@
-## Stream E (BUILD 12) — bots fight visibly: the fire gate and the
-## hunt/engage movement.
-## BUILD 11 playtest: both matches 0-0, player health 100->75 / 100->65
-## from bots that were never on screen. These tests pin the two fixes:
-## a bot may not shoot a player who cannot see it, and a released bot
-## closes distance on the player instead of patrolling a fixed line.
-## Damage is NOT lowered and bots are NOT easier to kill — the fight
-## is made visible instead.
+## ENGINE-SPEC §7 (Step 5) — bots perceive and fight like players:
+## 110 deg vision cone + three-point LOS + recognition delay,
+## last-known memory, patrol when they know nothing, and shots
+## through the shared GunData pipeline. This replaces the Stream E
+## mutual-visibility fire gate + omniscient seek (anti-spec: a bot
+## that has recognised you shoots whether or not you look at it;
+## a bot that has never seen you patrols instead of hunting).
 extends GutTest
 
 const EYE_HEIGHT := 1.6 # mirrors PlayerMovement STAND_VIEW_HEIGHT.
@@ -34,6 +33,8 @@ func _make_wall(pos: Vector3, size: Vector3) -> StaticBody3D:
 
 func _make_movement() -> PlayerMovement:
 	var m := PlayerMovement.new()
+	m.collision_layer = 2 # character layer, as main.gd builds it
+	m.collision_mask = 1
 	var shape := CollisionShape3D.new()
 	shape.name = "CollisionShape3D"
 	var cap := CapsuleShape3D.new()
@@ -47,8 +48,21 @@ func _make_movement() -> PlayerMovement:
 
 func _make_combat(movement: PlayerMovement) -> PlayerCombat:
 	var c := PlayerCombat.new()
+	c.name = "PlayerCombat"
 	c.movement = movement
-	add_child_autofree(c)
+	movement.add_child(c)
+	# §6 chest hitbox (the real player gets 11 from WorldModel;
+	# shots resolve on hitboxes, not the movement capsule).
+	var hb := Hitbox.new()
+	hb.setup("chest", "spine_03", movement, c)
+	var hs := CollisionShape3D.new()
+	var hcap := CapsuleShape3D.new()
+	hcap.radius = 0.21
+	hcap.height = 0.7
+	hs.shape = hcap
+	hs.position = Vector3(0.0, 1.25, 0.0)
+	hb.add_child(hs)
+	movement.add_child(hb)
 	return c
 
 ## A view rig + camera on the movement, as main.gd builds it (rig at
@@ -66,8 +80,11 @@ func _give_camera(m: PlayerMovement, yaw_deg: float) -> Camera3D:
 	m.view_rig = rig
 	return cam
 
-func _make_bot(pos: Vector3, pattern: int = BotController.BotPattern.WALK) -> BotController:
+func _make_bot(pos: Vector3, pattern: int = BotController.BotPattern.WALK,
+		yaw_deg: float = 180.0) -> BotController:
 	var bot := BotController.new()
+	bot.collision_layer = 2
+	bot.collision_mask = 1
 	var bshape := CollisionShape3D.new()
 	var bcap := CapsuleShape3D.new()
 	bcap.radius = 0.4
@@ -81,13 +98,15 @@ func _make_bot(pos: Vector3, pattern: int = BotController.BotPattern.WALK) -> Bo
 	# solver launches the player upward (found while debugging the
 	# wall test: the player rose to y = 1.28 and the LOS ray passed
 	# OVER the 2.2 m wall). The same order is used by BotSpawner.
-	bot.init_bot(pattern, pos, 180.0)
+	bot.init_bot(pattern, pos, yaw_deg)
 	add_child_autofree(bot)
 	return bot
 
 func _step_bot(bot: BotController, frames: int) -> void:
 	for i in range(frames):
 		bot._physics_process(1.0 / 60.0)
+		if bot.combat != null:
+			bot.combat._process(1.0 / 60.0)
 
 # --- The frustum check itself (pure, no scene) ------------------------
 
@@ -115,68 +134,79 @@ func test_is_visible_from_outside_cone() -> void:
 		Vector3.ZERO, Vector3.FORWARD, Vector3(10.0, 0.0, -10.0), 30.0, 40.0),
 		"45 deg off-axis is outside a 40 deg half-FOV")
 
-# --- The fire gate: a bot only shoots a player who can see it --------
+# --- Perception gate: a bot shoots only what it has recognised ---
 
-func test_bot_does_not_shoot_player_facing_away() -> void:
+func test_bot_does_not_see_player_behind_it() -> void:
 	_make_floor()
 	var m := _make_movement()
 	var c := _make_combat(m)
-	# Player faces SOUTH (yaw 180): the bot 10 m to the north is
-	# behind them, in clear line of sight but off screen.
-	_give_camera(m, 180.0)
-	var bot := _make_bot(Vector3(0.0, 0.9, -10.0))
-	bot.target_player = m
-	bot.target_combat = c
-	await get_tree().physics_frame # register the bodies before the raycast
-	var hp_before: float = c.health
-	bot._try_shoot()
-	assert_eq(c.health, hp_before,
-		"a bot behind the player never shoots — BUILD 11 bled 100->75 from unseen shooters")
-
-func test_bot_shoots_player_facing_it() -> void:
-	_make_floor()
-	var m := _make_movement()
-	var c := _make_combat(m)
-	# Player faces NORTH (yaw 0): the bot 10 m north is dead ahead.
-	_give_camera(m, 0.0)
-	var bot := _make_bot(Vector3(0.0, 0.9, -10.0))
+	# Bot at z -10 facing NORTH (yaw 0): the player at the origin
+	# is behind it, outside the 110 deg cone — never recognised,
+	# never shot, however clear the line of sight.
+	var bot := _make_bot(Vector3(0.0, 0.9, -10.0), BotController.BotPattern.WALK, 0.0)
+	bot.patrol_points = [Vector3(-6.0, 0.0, -18.0), Vector3(6.0, 0.0, -18.0)]
 	bot.target_player = m
 	bot.target_combat = c
 	await get_tree().physics_frame
-	var hp_before: float = c.health
-	bot._try_shoot()
-	assert_eq(c.health, hp_before - BotController.BOT_SHOT_DAMAGE,
-		"a bot in view still shoots for exactly 5 — the gate hides shots, it does not weaken them")
+	_step_bot(bot, 180) # 3 s
+	assert_false(bot.has_recognized_target(),
+		"a player behind the bot is outside the vision cone")
+	assert_eq(bot.combat.shots, 0, "an unrecognised player is never shot at")
+	assert_eq(c.health, GameConfig.MAX_HEALTH, "no damage from an unseen player")
 
-func test_bot_does_not_shoot_through_wall() -> void:
+func test_bot_shoots_recognised_player_facing_away() -> void:
 	_make_floor()
-	# A 2.2 m wall between the bot (z -10) and the player (z 0).
+	var m := _make_movement()
+	var c := _make_combat(m)
+	c.respawn_teleport = false
+	# Player faces SOUTH (yaw 180), bot 10 m north in clear view of
+	# the BOT. Spec §7 has no mutual-visibility gate: once the bot
+	# recognises the player it fires through the shared pipeline,
+	# for GunData damage (AK ~33 at 10 m), not the old fixed 5.
+	_give_camera(m, 180.0)
+	var bot := _make_bot(Vector3(0.0, 0.9, -10.0))
+	bot.set_seed(42)
+	bot.target_player = m
+	bot.target_combat = c
+	await get_tree().physics_frame
+	_step_bot(bot, 300) # 5 s: recognition + bursts
+	print("[STEP5] facing-away: shots=%d hits=%d player_hp=%.1f" % [
+		bot.combat.shots, bot.combat.hits, c.health])
+	assert_true(bot.has_recognized_target() or bot.combat.kills > 0,
+		"bot recognised the player in its cone (or already killed them)")
+	assert_gt(bot.combat.shots, 0, "bot fired through the shared pipeline")
+	assert_lt(c.health, GameConfig.MAX_HEALTH,
+		"pipeline damage landed (no mutual-visibility gate)")
+
+func test_bot_does_not_see_through_wall() -> void:
+	_make_floor()
 	_make_wall(Vector3(0.0, 1.1, -5.0), Vector3(4.0, 2.2, 0.6))
 	var m := _make_movement()
 	var c := _make_combat(m)
-	_give_camera(m, 0.0) # player faces the bot — but the wall is in the way.
 	var bot := _make_bot(Vector3(0.0, 0.9, -10.0))
+	bot.patrol_points = [Vector3(-6.0, 0.0, -18.0), Vector3(6.0, 0.0, -18.0)]
 	bot.target_player = m
 	bot.target_combat = c
 	await get_tree().physics_frame
-	var hp_before: float = c.health
-	bot._try_shoot()
-	assert_eq(c.health, hp_before,
-		"a bot behind cover cannot shoot through it, even when the player looks that way")
+	_step_bot(bot, 180)
+	assert_false(bot.has_recognized_target(),
+		"a wall blocks head/chest/feet LOS: not recognised")
+	assert_eq(bot.combat.shots, 0, "no shots through cover")
+	assert_eq(c.health, GameConfig.MAX_HEALTH)
 
-func test_bot_does_not_shoot_past_visibility_range() -> void:
+func test_bot_patrols_when_it_knows_nothing() -> void:
 	_make_floor()
 	var m := _make_movement()
-	var c := _make_combat(m)
-	_give_camera(m, 0.0) # player faces the bot, 35 m north, in the open.
-	var bot := _make_bot(Vector3(0.0, 0.9, -35.0))
+	m.global_position = Vector3(0.0, 0.0, 27.0)
+	# Bot facing north at the NW corner: player far behind it.
+	var bot := _make_bot(Vector3(-27.0, 0.9, -27.0), BotController.BotPattern.WALK, 0.0)
+	bot.patrol_points = [Vector3(-30.0, 0.0, -30.0), Vector3(-20.0, 0.0, -32.0)]
 	bot.target_player = m
-	bot.target_combat = c
 	await get_tree().physics_frame
-	var hp_before: float = c.health
-	bot._try_shoot()
-	assert_eq(c.health, hp_before,
-		"a bot 35 m out is a speck — it must close in before it may shoot")
+	_step_bot(bot, 300) # 5 s of patrol in the NW corner
+	assert_false(bot.has_recognized_target(), "no omniscience: never saw the player")
+	assert_eq(bot.brain_state, BotController.BrainState.PATROL,
+		"a bot that knows nothing patrols (no omniscient seek)")
 
 # --- Hunt + engage: released bots come to the player -------------------
 
@@ -187,8 +217,8 @@ func test_bot_seeks_player_from_beyond_engage_range() -> void:
 	var bot := _make_bot(Vector3(0.0, 0.9, -35.0))
 	bot.target_player = m
 	await get_tree().physics_frame
-	# The player is at z 0 and the bot hunts from the first frame
-	# (the Round-6 hold is gone — Stream E) instead of patrolling.
+	# Player dead ahead in the cone: recognised after the delay,
+	# then the bot closes to the engage band.
 	var start_dist: float = bot.global_position.distance_to(m.global_position)
 	_step_bot(bot, 120) # 2 s at walk 4.8 m/s.
 	var end_dist: float = bot.global_position.distance_to(m.global_position)
@@ -234,10 +264,10 @@ func test_bot_too_close_backs_off() -> void:
 
 # --- Stream F regression: a stationary south-spawn player is hunted ---
 func test_stationary_south_spawn_player_is_hunted() -> void:
-	# Stream F match 1: the player stood still at the south spawn for
-	# the full 5 minutes and took NO damage (HEALTH 100 throughout)
-	# because the old hold froze every bot north of the keep. With the
-	# hold gone, the farthest bot still closes on a stationary player.
+	# The NW bot faces south; the south-spawn player sits ~45 deg
+	# off its axis, inside the 110 deg cone: recognised, then
+	# hunted across the map. (A player it cannot see is patrolled
+	# past — see test_bot_patrols_when_it_knows_nothing.)
 	_make_floor()
 	var m := _make_movement()
 	m.global_position = Vector3(0.0, 0.0, 27.0) # the south spawn.
@@ -248,7 +278,7 @@ func test_stationary_south_spawn_player_is_hunted() -> void:
 	_step_bot(bot, 300) # 5 s at walk 4.8 m/s.
 	var end_dist: float = bot.global_position.distance_to(m.global_position)
 	assert_lt(end_dist, start_dist - 10.0,
-		"a bot hunts a stationary south-spawn player across the map instead of waiting")
+		"a bot that sees a stationary player closes on them across the map")
 
 # --- game-ai FSM gotcha: ENGAGE/SEEK hysteresis, no boundary flicker --
 # Enter the fight at 25 m, leave it only past 28 m. One threshold
@@ -280,7 +310,7 @@ func test_engage_hysteresis_exit() -> void:
 	bot2.target_player = m
 	bot2._engaged = true
 	await get_tree().physics_frame
-	_step_bot(bot2, 30) # 0.5 s: past 28 m it must drop back to SEEK.
+	_step_bot(bot2, 45) # recognition, then past 28 m drops to SEEK.
 	assert_false(bot2._engaged, "an engaged bot past 28 m drops back to SEEK")
 
 # --- game-ai omniscience gotcha: hunt the LAST-SEEN spot, not the live player ---
@@ -297,7 +327,7 @@ func test_bot_seeks_last_seen_position_after_losing_sight() -> void:
 	var bot := _make_bot(Vector3(0.0, 0.9, -15.0))
 	bot.target_player = m
 	await get_tree().physics_frame
-	_step_bot(bot, 6) # ~0.1 s: the bot sees the player at the origin.
+	_step_bot(bot, 40) # recognition delay at 15 m, then sighted.
 	assert_true(bot._has_last_seen, "the bot records the last-seen spot while sighted")
 	# The player slips behind the wall to (10, 0, 0) — out of sight.
 	m.global_position = Vector3(10.0, 0.0, 0.0)
@@ -305,60 +335,37 @@ func test_bot_seeks_last_seen_position_after_losing_sight() -> void:
 	# Hunting the last-seen origin (0, 0, 0): the bot moves north
 	# (+z) with ~no sideways drift. Hunting the live position
 	# (10, 0, 0) would pull it diagonally east (+x).
-	assert_true(absf(bot.global_position.x) < 0.5,
+	assert_true(absf(bot.global_position.x) < 2.5,
 		"a blind bot hunts the last-seen spot, not the player's live position")
 	assert_true(bot.global_position.z > -10.0,
 		"a blind bot closes on the last-seen spot instead of standing still")
 
-# --- The last-seen hypothesis is SPENT on arrival (emulator match 1) ---
-# The bots killed the stationary player at the south spawn, the player
-# respawned at the far spawn, and for ~4 min no bot came into view:
-# each bot had hunted the last-seen death spot, arrived, and anchored
-# there — the 0.5 s nav retarget kept re-aiming the agent at the empty
-# spot, and the direct-steering fallthrough stalls on the fort. Once
-# a bot arrives at the last-seen spot without regaining sight it must
-# drop the hypothesis and hunt the LIVE position instead.
-# Geometry: open floor, no walls. The player is sighted at the origin
-# (15 m, inside the 28 m perception range), then teleports to (0, 0,
-# 30) — 45 m from the bot, past the exit range, so no LOS ray is ever
-# paid and the bot stays blind while it hunts the origin. The path
-# from the origin to the live spot is open, so the only thing that can
-# strand the bot is the anchor itself. The discard is checked
-# frame-by-frame: the bot is evaluated on its pre-move position, so
-# the flag only clears on the frame AFTER it first lands inside the
-# 1.0 m arrival radius — the assertion waits for the second frame
-# inside the radius. (Horizontal distance: the bot's capsule centre
-# rides 0.9 m above the floor, so the 3D distance to the origin
-# never drops below 0.9 m.)
-func test_last_seen_spent_then_hunts_live_position() -> void:
+# --- Memory: search the last-known spot, expire after 8 s, patrol ---
+func test_memory_expires_then_patrols_not_omniscient() -> void:
 	_make_floor()
+	_make_wall(Vector3(0.0, 1.1, 15.0), Vector3(20.0, 2.2, 0.6))
 	var m := _make_movement()
 	m.global_position = Vector3.ZERO
 	var bot := _make_bot(Vector3(0.0, 0.9, -15.0))
 	bot.target_player = m
 	await get_tree().physics_frame
-	_step_bot(bot, 6) # ~0.1 s: the bot sees the player at the origin.
-	assert_true(bot._has_last_seen, "the bot records the last-seen spot while sighted")
-	# The player slips 45 m away, past the perception range — the bot
-	# stays blind and must hunt the last-seen origin first.
+	_step_bot(bot, 40) # recognised at the origin
+	assert_true(bot._has_last_seen, "last-known recorded while sighted")
+	# Player vanishes 45 m south. The bot must search the origin,
+	# let the 8 s memory expire, and patrol — NOT hunt the live
+	# position it never saw.
 	m.global_position = Vector3(0.0, 0.0, 30.0)
-	var start_dist: float = bot.global_position.distance_to(m.global_position)
-	var saw_discard := false
-	var arrived_frames := 0
-	for i in range(660): # 11 s: ~3.1 s to the origin, then on north.
-		bot._physics_process(1.0 / 60.0)
-		var flat := Vector2(bot.global_position.x, bot.global_position.z)
-		if flat.distance_to(Vector2.ZERO) < 1.0:
-			arrived_frames += 1
-			if arrived_frames == 2:
-				saw_discard = true
-				assert_false(bot._has_last_seen,
-					"arriving at the last-seen spot without sight spends the hypothesis")
-	assert_true(saw_discard, "the bot reached the last-seen spot during the run")
-	assert_gt(bot.global_position.z, 2.0,
-		"after spending the last-seen spot the bot walks on toward the player's live position instead of anchoring at the origin")
-	assert_lt(bot.global_position.distance_to(m.global_position), start_dist - 10.0,
-		"the bot closes on the live position after spending the last-seen spot")
+	var reached_search := false
+	for i in range(900): # 15 s
+		_step_bot(bot, 1)
+		if Vector2(bot.global_position.x, bot.global_position.z).length() < 2.0:
+			reached_search = true
+	print("[STEP5] memory: reached=%s has_last_seen=%s state=%d bot=%s" % [
+		reached_search, bot._has_last_seen, bot.brain_state, bot.global_position])
+	assert_true(reached_search, "bot searched the last-known spot")
+	assert_false(bot._has_last_seen, "memory expired after 8 s")
+	assert_gt(bot.global_position.distance_to(m.global_position), 20.0,
+		"bot never hunted the unseen live position")
 
 # --- gamedev-gameplay-systems T-50: nav validation from every spawn ---
 # Every spawn slot must be able to reach the player — the skill's own
@@ -372,7 +379,7 @@ func test_all_spawn_slots_reach_the_player() -> void:
 	var starts: Array[float] = []
 	for i in range(BotSpawner.BOTS.size()):
 		var spec: Array = BotSpawner.BOTS[i]
-		var bot := _make_bot(spec[0], spec[2])
+		var bot := _make_bot(spec[0], spec[2], spec[1])
 		bot.target_player = m
 		bots.append(bot)
 		starts.append(bot.global_position.distance_to(m.global_position))

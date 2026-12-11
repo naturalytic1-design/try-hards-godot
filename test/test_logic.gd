@@ -233,20 +233,46 @@ func test_bot_without_target_never_shoots_player() -> void:
 		bot._physics_process(1.0 / 60.0)
 	assert_eq(c.health, 100.0, "a target-less bot never hurts the player")
 
-# --- Bots: a bot with a target at 2 m hits the player for exactly 5 ---
+# --- Bots (Step 5): a bot that sees the player damages them through
+# the shared ShotPipeline — GunData damage, not a fixed constant ---
 func test_bot_with_target_damages_player() -> void:
 	var m := _make_movement()
+	m.collision_layer = 2
+	m.collision_mask = 1
 	var c := _make_combat(m)
+	# §6 chest hitbox: shots resolve on hitboxes, not the capsule.
+	var hb := Hitbox.new()
+	hb.setup("chest", "spine_03", m, c)
+	var hs := CollisionShape3D.new()
+	var hcap := CapsuleShape3D.new()
+	hcap.radius = 0.21
+	hcap.height = 0.7
+	hs.shape = hcap
+	hs.position = Vector3(0.0, 1.25, 0.0)
+	hb.add_child(hs)
+	m.add_child(hb)
 	var bot := BotController.new()
+	bot.collision_layer = 2
+	bot.collision_mask = 1
+	var bshape := CollisionShape3D.new()
+	var bcap := CapsuleShape3D.new()
+	bcap.radius = 0.4
+	bcap.height = 1.8
+	bshape.shape = bcap
+	bshape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(bshape)
+	bot.position = Vector3(0.0, 0.0, 6.0)
 	add_child_autofree(bot)
-	bot.global_position = Vector3(0.0, 0.0, 2.0)
 	bot.target_player = m
 	bot.target_combat = c
 	await get_tree().physics_frame # register the bodies before the raycast
 	var hp_before: float = c.health
-	bot._try_shoot()
-	assert_lt(c.health, hp_before, "a bot shot at 2 m hits the player")
-	assert_eq(c.health, hp_before - BotController.BOT_SHOT_DAMAGE, "bot damage is exactly 5")
+	for i in 600:
+		bot._physics_process(1.0 / 60.0)
+		if c.health < hp_before:
+			break
+	assert_lt(c.health, hp_before, "a bot that sees the player hits them")
+	assert_ne(hp_before - c.health, 5.0, "damage is GunData pipeline damage, not fixed 5")
 
 # --- Settings: save/load round-trip (Depth 2) ---
 func test_settings_save_load_round_trip() -> void:

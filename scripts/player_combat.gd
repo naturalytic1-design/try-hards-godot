@@ -51,6 +51,17 @@ signal damage_taken(amount: float, from_pos: Vector3)
 var world_model: WorldModel = null
 ## Equipped loadout (suppressor check for §6 gunshot radius).
 var loadout: Loadout = null
+## Roster identity for spawn protection + kill attribution
+## (§7: bots run this same combat; the local player is "local",
+## a bot sets its roster id, e.g. "bot-1").
+var roster_id := "local"
+## Local player hears own gun/reload in 2D; a bot's sounds are
+## world events (positional + §6 hearing radius for other bots).
+var is_local_player := true
+## Respawn teleports to a random spawn (local player; main then
+## overrides with the match pick). Bots revive in place and the
+## MatchController's respawn_ready moves them to its pick.
+var respawn_teleport := true
 
 var current_weapon: int = WeaponDefs.WeaponKind.AK
 var previous_weapon: int = WeaponDefs.WeaponKind.MP5
@@ -391,8 +402,18 @@ func try_fire(held: bool, pressed: bool = false) -> void:
 	_trigger_held = held
 	if not held:
 		return
+	# A fire mode the gun does not support (weapon assigned
+	# directly, stale per-weapon mode) falls back to the gun's
+	# default — the Glock is semi no matter how it was equipped.
+	if not current_gun().fire_modes.has(fire_mode):
+		fire_mode = current_gun().default_fire_mode()
+	# Draw finished but the state lagging a frame behind the timer
+	# (manual ticks, pause edges): finish the swap before gating.
+	if weapon_state == WeaponState.SWAPPING and _draw_timer <= 0.0:
+		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
 	if weapon_state == WeaponState.EMPTY and pressed:
-		AudioManager.play_dry_fire() # §4 dry fire on empty click
+		if is_local_player:
+			AudioManager.play_dry_fire() # §4 dry fire on empty click
 		return
 	if not can_fire() or _fire_timer > 0.0:
 		return
@@ -442,8 +463,14 @@ func _fire_one_shot() -> void:
 	if character_anim != null and character_anim.has_method("play_fire"):
 		character_anim.play_fire()
 	fired.emit()
-	AudioManager.play_shot_gun(gun.fire_near, gun.fire_pitch)
-	AudioManager.emit_sound_event(gunshot_sound_kind(), global_position)
+	if is_local_player:
+		AudioManager.play_shot_gun(gun.fire_near, gun.fire_pitch)
+		AudioManager.emit_sound_event(gunshot_sound_kind(), global_position)
+	else:
+		# §6/§7: a bot's shot is a world sound — positional for
+		# the local listener, and the hearing event other bots
+		# react to (radius by suppressor, same as the player's).
+		AudioManager.play_world_event(gunshot_sound_kind(), global_position)
 	if ammo_in_mag == 0:
 		if reserve_ammo == 0:
 			_set_weapon_state(WeaponState.EMPTY)
@@ -562,6 +589,15 @@ func _victim_id_for(collider: Object) -> String:
 		last_hit_victim_id = str(peer.peer_id)
 		last_hit_victim_name = peer.player_name
 		return str(peer.peer_id)
+	# §7: any body carrying a PlayerCombat reports that combat's
+	# roster id (local player "local", bots "bot-N") — this is
+	# how a bot's damage_dealt names the player it hit.
+	if collider is Node:
+		var victim_combat := (collider as Node).get_node_or_null("PlayerCombat") as PlayerCombat
+		if victim_combat != null and victim_combat != self:
+			last_hit_victim_id = victim_combat.roster_id
+			last_hit_victim_name = victim_combat.roster_id.to_upper()
+			return victim_combat.roster_id
 	last_hit_victim_id = ""
 	last_hit_victim_name = ""
 	return ""
@@ -600,8 +636,11 @@ func start_reload() -> void:
 	var target := gun.mag_size + (1 if gun.chambered_round and ammo_in_mag > 0 else 0)
 	if ammo_in_mag >= target or reserve_ammo == 0:
 		return
-	AudioManager.play_reload()
-	AudioManager.emit_sound_event("reload", global_position)
+	if is_local_player:
+		AudioManager.play_reload()
+		AudioManager.emit_sound_event("reload", global_position)
+	else:
+		AudioManager.play_world_event("reload", global_position)
 	_reload_ammo_snapshot = ammo_in_mag
 	_reload_secs_total = gun.reload_tactical_secs if ammo_in_mag > 0 else gun.reload_empty_secs
 	_reload_timer = _reload_secs_total
@@ -763,7 +802,7 @@ func throw_grenade(hold_secs: float) -> void:
 		swap_weapon()
 
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
-	if match_controller != null and match_controller.is_spawn_protected("local"):
+	if match_controller != null and match_controller.is_spawn_protected(roster_id):
 		return false
 	if is_dead:
 		return false
@@ -810,7 +849,7 @@ func _respawn() -> void:
 	ammo_in_mag = gun.mag_size
 	reserve_ammo = gun.reserve_cap
 	_set_weapon_state(WeaponState.READY)
-	if movement != null:
+	if movement != null and respawn_teleport:
 		movement.global_position = ArenaPvP.random_spawn()
 	health_changed.emit(health)
 	ammo_changed.emit(ammo_in_mag, gun.mag_size)

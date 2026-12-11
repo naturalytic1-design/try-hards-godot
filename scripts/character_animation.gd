@@ -1826,12 +1826,17 @@ func _build_tree() -> void:
 	# On UAL (no weapon library) the muzzle-fixed Pistol_Shoot copy is
 	# the fallback (Stream G) — the rifle finally has a fire clip.
 	var fire_clip := ""
-	if anim_library_has("rifle/rifle_hipfire"):
+	# Muzzle-measured preference (Step 5 verdict on the flagged
+	# failure): rifle/rifle_hipfire's muzzle sits 119 deg off
+	# forward on this rig (retargeted clip, prop orientation not
+	# muzzle-fixed), while aimfix/FireFixed measures <25 deg.
+	# The fixed copy wins; the rifle clip is only a fallback.
+	if anim_library_has("aimfix/FireFixed"):
+		fire_clip = "aimfix/FireFixed"
+	elif anim_library_has("rifle/rifle_hipfire"):
 		fire_clip = "rifle/rifle_hipfire"
 	elif anim_library_has("weapon/hipfire"):
 		fire_clip = "weapon/hipfire"
-	elif anim_library_has("aimfix/FireFixed"):
-		fire_clip = "aimfix/FireFixed"
 	elif anim_library_has("Pistol Fire"):
 		fire_clip = "Pistol Fire"
 	if fire_clip != "":
@@ -2593,12 +2598,19 @@ func drive_bot(bot: BotController) -> void:
 	# The STRAFE bot moves sideways (velocity along body x) — its
 	# body-local velocity feeds the 2D space, so it plays the strafe
 	# clip instead of a forward run while moving sideways.
+	# §7: bots run the movement sim, so pose comes from the real
+	# state (crouch/slide/prone/dead), not the spawn pattern.
 	var state: int = RemoteState.MOVE
 	if bot.health <= 0.0:
 		state = RemoteState.DEAD
-	elif bot.pattern == BotController.BotPattern.CROUCH:
+	elif bot.state == PlayerMovement.State.CROUCH_IDLE \
+			or bot.state == PlayerMovement.State.CROUCH_WALK:
 		state = RemoteState.CROUCH
-	var speed: float = bot.bot_speed if bot.health > 0.0 else 0.0
+	elif bot.state == PlayerMovement.State.SLIDE:
+		state = RemoteState.SLIDE
+	elif bot.state == PlayerMovement.State.PRONE:
+		state = RemoteState.PRONE
+	var speed: float = bot.speed if bot.health > 0.0 else 0.0
 	var vel_local: Vector3 = bot.global_transform.basis.inverse() * Vector3(bot.velocity.x, 0.0, bot.velocity.z)
 	drive_remote(speed, state, false, Vector2(vel_local.x, -vel_local.z))
 

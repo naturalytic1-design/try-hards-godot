@@ -90,9 +90,15 @@ static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponTuning:
 	var t := WeaponTuning.new()
 	t.weapon_name = gun.display_name
 	t.weapon_id = kind
+	# Band anchors scale with the gun's range multiplier: the
+	# bands move with range, band damage scales with damage
+	# (hollow-point +8% damage / -10% range reads +8% in every
+	# band, boundaries at 13.5/31.5 m — the gunsmith contract).
 	t.damage_close = gun.damage_at(0.0)
-	t.damage_mid = gun.damage_at(25.0)
-	t.damage_far = gun.damage_at(45.0)
+	t.damage_mid = gun.damage_at(25.0 * gun.range_mult)
+	t.damage_far = gun.damage_at(45.0 * gun.range_mult)
+	t.range_close_m = 15.0 * gun.range_mult
+	t.range_far_m = 35.0 * gun.range_mult
 	t.head_mult = gun.headshot_mult
 	t.limb_mult = gun.limb_mult
 	t.fire_rate = gun.interval_secs()

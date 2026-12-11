@@ -13,11 +13,17 @@ extends Node3D
 ## Yaws are rotation.y in degrees (Godot forward is -Z: yaw =
 ## atan2(-dir.x, -dir.z), the same convention as
 ## ArenaPvP.get_spawn_yaws()).
+# §7: pattern is flavour; tier + gun are the real assignment
+# (difficulty and weapon are data — BotDifficulty / GunData).
 const BOTS := [
-	[Vector3(-27.0, 0.9, -27.0), -135.0, BotController.BotPattern.WALK],
-	[Vector3(27.0, 0.9, -27.0), 135.0, BotController.BotPattern.STRAFE],
-	[Vector3(-28.0, 0.9, 13.0), -90.0, BotController.BotPattern.RUN],
-	[Vector3(28.0, 0.9, -13.0), 90.0, BotController.BotPattern.CROUCH],
+	[Vector3(-27.0, 0.9, -27.0), -135.0, BotController.BotPattern.WALK,
+		BotDifficulty.Tier.NORMAL, WeaponDefs.WeaponKind.AK],
+	[Vector3(27.0, 0.9, -27.0), 135.0, BotController.BotPattern.STRAFE,
+		BotDifficulty.Tier.NORMAL, WeaponDefs.WeaponKind.MP5],
+	[Vector3(-28.0, 0.9, 13.0), -90.0, BotController.BotPattern.RUN,
+		BotDifficulty.Tier.HARD, WeaponDefs.WeaponKind.AK],
+	[Vector3(28.0, 0.9, -13.0), 90.0, BotController.BotPattern.CROUCH,
+		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 ]
 # Round-4 judge (minor): WALK was at (0, 0.9, 2.0) and CROUCH at
 # (-1, 0.9, -2.0) — both INSIDE the platform solid (x -3..3, z -3..3,
@@ -94,7 +100,7 @@ func spawn_next() -> bool:
 	# platform solid for one step and the solver shoves the body out
 	# (in a headless test the same ordering launched a player standing
 	# at the origin upward by 1.28 m). Init first, add second.
-	bot.init_bot(spec[2], spec[0], spec[1])
+	bot.init_bot(spec[2], spec[0], spec[1], spec[3], spec[4])
 	add_child(bot)
 	bot.name = "Bot%d" % (slot + 1) # Review F10: named, so the TICK log reads Bot1..Bot4, not @CharacterBody3D@117.
 	# Review F3: a bot shows its bind/T-pose until the AnimationTree
@@ -109,6 +115,13 @@ func spawn_next() -> bool:
 	bot.tracer_pool = tracer_pool
 	bot.match_controller = match_controller
 	bot.effects = effects
+	bot.patrol_points = ArenaNeon.get_spawn_points()
+	# §7 free-for-all perception: every bot can perceive the
+	# player AND the other bots (same cone/hearing/memory rules).
+	for other in spawned_bots:
+		if is_instance_valid(other):
+			bot.add_opponent(other, other.combat, other.roster_id)
+			other.add_opponent(bot, bot.combat, bot.roster_id)
 	spawned_bots.append(bot)
 	_occupied_slots[slot] = true
 	spawned_count += 1

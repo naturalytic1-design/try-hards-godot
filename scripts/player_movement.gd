@@ -737,6 +737,15 @@ func _clamp_to_arena() -> void:
 		global_position = Vector3(0.0, 1.2, -27.0)
 		velocity = Vector3.ZERO
 
+## Damage interface for area effects that hit the movement
+## capsule (grenade shape query): forward to the combat child.
+## Shots never land here — they resolve on §6 hitboxes.
+func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO) -> bool:
+	var combat := get_node_or_null("PlayerCombat") as PlayerCombat
+	if combat != null:
+		return combat.apply_damage(amount, headshot, from_pos)
+	return false
+
 func drop_shot() -> void:
 	# Drop shot: fire + Crouch drops straight to prone while shooting.
 	if state in [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT,

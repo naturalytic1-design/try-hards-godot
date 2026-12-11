@@ -448,7 +448,7 @@ func _connect_bot_footsteps() -> void:
 		if _bot_footsteps_connected.has(id):
 			continue
 		_bot_footsteps_connected[id] = true
-		b.stepped.connect(func(pos: Vector3, kind: String) -> void:
+		b.bot_stepped.connect(func(pos: Vector3, kind: String) -> void:
 			AudioManager.play_footstep_kind(pos, kind))
 
 ## Settings apply (Depth 2): MSAA + sun shadows + frame cap + the
@@ -688,7 +688,11 @@ func _weapon_library() -> AnimationLibrary:
 func _build_player() -> PlayerMovement:
 	var player := PlayerMovement.new()
 	player.name = "Player"
-	player.collision_layer = 1
+	# Layer 2 = character capsules (bots too): shots resolve on
+	# §6 hitboxes (layer 6), never the movement capsule — on
+	# layer 1 the capsule ate bot shots in front of the hitboxes
+	# and did no damage (Step 5 find). Mask 1 = collide world.
+	player.collision_layer = 2
 	player.collision_mask = 1
 	add_child(player)
 

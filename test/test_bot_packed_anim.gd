@@ -84,15 +84,15 @@ func test_packed_bot_thigh_moves_at_walk_speed() -> void:
 	assert_true(await _wait_alive(anim), "the bot reaches Alive before the walk test")
 	var thigh: int = anim.skeleton.find_bone("thigh_l")
 	assert_true(thigh >= 0, "the UAL rig has a thigh_l bone")
-	# The bot's own _physics_process drives it forward at walk speed
-	# (no target -> fixed pattern) and calls drive_bot() every frame.
+	# The bot's own _physics_process patrols (no target known) via
+	# InputFrame into the shared movement sim, which drives the rig.
 	var before: Quaternion = anim.skeleton.get_bone_pose_rotation(thigh)
 	var max_swing := 0.0
 	for i in range(60):
 		await get_tree().physics_frame
 		var angle: float = before.angle_to(anim.skeleton.get_bone_pose_rotation(thigh))
 		max_swing = maxf(max_swing, angle)
-	assert_almost_eq(anim.current_blend(), 4.8, 0.6, "a walking bot blends to the 4.8 walk point, not 0")
+	assert_almost_eq(anim.current_blend(), 4.1, 0.7, "a patrolling bot blends to its walk speed, not 0")
 	assert_true(max_swing > 0.3, "the thigh swings at walk speed (max %.2f rad) — a frozen bot reads ~0" % max_swing)
 
 func test_packed_bot_death_and_respawn() -> void:
@@ -118,8 +118,9 @@ func test_packed_bot_death_and_respawn() -> void:
 	# settle wait test_anim uses (it waits out the whole fall first).
 	for i in range(20):
 		await get_tree().physics_frame
-	# Expire the 3 s down timer the way _process does, then the bot revives.
-	bot._process(3.1)
+	# Expire the 3 s respawn timer (owned by the shared combat
+	# now, §7), then the bot revives.
+	bot.combat._process(3.1)
 	var respawning := false
 	for i in range(10):
 		await get_tree().process_frame

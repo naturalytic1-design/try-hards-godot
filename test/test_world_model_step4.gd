@@ -459,10 +459,32 @@ func test_remote_snapshot_stream_no_jumps() -> void:
 	assert_lt(s.global_position.z, -7.0, "remote travelled with the stream")
 
 func test_bot_snapshot_fields() -> void:
+	var floor_body := StaticBody3D.new()
+	var fshape := CollisionShape3D.new()
+	var fbox := BoxShape3D.new()
+	fbox.size = Vector3(50.0, 1.0, 50.0)
+	fshape.shape = fbox
+	fshape.position = Vector3(0.0, -0.5, 0.0)
+	floor_body.add_child(fshape)
+	add_child_autofree(floor_body)
 	var bot := BotController.new()
+	var bshape := CollisionShape3D.new()
+	var bcap := CapsuleShape3D.new()
+	bcap.radius = 0.4
+	bcap.height = 1.8
+	bshape.shape = bcap
+	bshape.position = Vector3(0.0, 0.9, 0.0)
+	bot.add_child(bshape)
 	add_child_autofree(bot)
-	bot.pattern = BotController.BotPattern.CROUCH
-	bot.bot_speed = 2.5
+	# Step 5: snapshot state is real sim state, driven by frames —
+	# queue crouch frames ahead of the brain's and step the sim.
+	# 10 ticks: crouched, before the 0.25 s hold matures into prone.
+	for i in 10:
+		var f := InputFrame.new()
+		f.buttons = InputFrame.Btn.CROUCH
+		bot.enqueue_input(f)
+	for i in 10:
+		bot._physics_process(1.0 / 60.0)
 	var snap := bot.make_snapshot(1.0)
 	assert_eq(snap.movement_state, CharacterAnimation.RemoteState.CROUCH)
 	assert_eq(snap.stance, PlayerSnapshot.Stance.CROUCH)
