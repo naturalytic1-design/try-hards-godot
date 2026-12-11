@@ -25,6 +25,7 @@ signal hit_confirmed(damage: float, headshot: bool, killed: bool)
 signal kill_attributed(victim_id: String, weapon_kind: int) # Combat stream: the shooter names the victim (bot roster id / peer id) so MatchController can record_kill.
 signal score_changed(kills: int)
 signal ads_changed(on: bool) # movement listens: tilt zero + ADS move mult
+signal inspect_changed(on: bool)
 
 @export var movement: PlayerMovement:
 	set(value):
@@ -60,6 +61,8 @@ func accuracy() -> float:
 var is_dead := false
 var is_reloading := false
 var is_ads := false
+var is_inspecting := false # §4 INSPECTING (minimal weapon-state interplay; full weapon SM is Step 3)
+var _inspect_timer := 0.0
 var tracer_pool: TracerPool = null # set by main.gd; null = no tracers
 var effects: EffectsManager = null # set by main.gd; null = no world-space effects
 var match_controller: MatchController = null # set by main.gd; null = no spawn protection
@@ -158,6 +161,10 @@ func _process(delta: float) -> void:
 			_finish_reload()
 	if _draw_timer > 0.0:
 		_draw_timer -= delta
+	if is_inspecting:
+		_inspect_timer -= delta
+		if _inspect_timer <= 0.0:
+			cancel_inspect()
 	if is_dead:
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
@@ -187,7 +194,12 @@ func _physics_process(_delta: float) -> void:
 	if ads_held != _ads_desired:
 		_ads_desired = ads_held
 		toggle_ads(ads_held)
+	if frame.was_pressed(InputFrame.Btn.INSPECT):
+		start_inspect()
 	if frame.is_held(InputFrame.Btn.FIRE):
+		# §4: fire press cancels inspect — same tick, the shot still fires.
+		if is_inspecting and frame.was_pressed(InputFrame.Btn.FIRE):
+			cancel_inspect()
 		try_fire(true, frame.was_pressed(InputFrame.Btn.FIRE))
 	if frame.was_pressed(InputFrame.Btn.RELOAD):
 		start_reload()
@@ -201,6 +213,36 @@ func _physics_process(_delta: float) -> void:
 		# Sim times the hold from frame ticks (60 Hz), not wall clock.
 		throw_grenade(float(frame.tick - _grenade_press_tick) / 60.0)
 		_grenade_press_tick = -1
+
+## Weapon inspect (§5): plays the SMG Inspect clip on the viewmodel.
+## Refused while dead/reloading/drawing/ADS/tac-sprinting; cancelled
+## by fire (§4), reload, swap, knife, grenade, ADS, death.
+func start_inspect() -> void:
+	if is_dead or is_inspecting or is_reloading or is_ads or _draw_timer > 0.0:
+		return
+	if movement != null and movement.is_tac_sprinting:
+		return
+	var duration := 2.0
+	if viewmodel != null and viewmodel.has_method("play_inspect"):
+		duration = viewmodel.play_inspect()
+		if duration <= 0.0:
+			return
+	is_inspecting = true
+	_inspect_timer = duration
+	if character_anim != null and character_anim.has_method("set_inspecting"):
+		character_anim.set_inspecting(true)
+	inspect_changed.emit(true)
+
+func cancel_inspect() -> void:
+	if not is_inspecting:
+		return
+	is_inspecting = false
+	_inspect_timer = 0.0
+	if viewmodel != null and viewmodel.has_method("cancel_inspect"):
+		viewmodel.cancel_inspect()
+	if character_anim != null and character_anim.has_method("set_inspecting"):
+		character_anim.set_inspecting(false)
+	inspect_changed.emit(false)
 
 func try_fire(held: bool, pressed: bool = false) -> void:
 	if not held or not can_fire() or _fire_timer > 0.0:
@@ -332,6 +374,7 @@ func _on_kill() -> void:
 	score_changed.emit(kills)
 
 func start_reload() -> void:
+	cancel_inspect()
 	AudioManager.play_reload()
 	if is_reloading or is_dead:
 		return
@@ -345,7 +388,7 @@ func start_reload() -> void:
 	if character_anim != null and character_anim.has_method("play_reload"):
 		# Rifle (AK/MP5) reloads play the weapon-library clip; the Glock
 		# keeps Cinevva's "Pistol Reload".
-		character_anim.play_reload(current_weapon != WeaponDefs.WeaponKind.GLOCK)
+		character_anim.play_reload(current_weapon != WeaponDefs.WeaponKind.GLOCK, def["reload_secs"])
 
 func _finish_reload() -> void:
 	is_reloading = false
@@ -367,6 +410,7 @@ func _finish_reload() -> void:
 func swap_weapon() -> void:
 	if is_dead:
 		return
+	cancel_inspect()
 	var now: float = Time.get_ticks_msec() / 1000.0
 	var yy: bool = (now - _last_swap_time) * 1000.0 <= GameConfig.YY_WINDOW_MS \
 		and _draw_timer > 0.0 and _yy_cooldown <= 0.0
@@ -401,6 +445,8 @@ func swap_weapon() -> void:
 		character_anim.play_swap()
 
 func toggle_ads(on: bool) -> void:
+	if on:
+		cancel_inspect()
 	is_ads = on and not movement.is_tac_sprinting
 	ads_changed.emit(is_ads)
 	if character_anim != null and character_anim.has_method("set_ads"):
@@ -416,6 +462,7 @@ func toggle_ads(on: bool) -> void:
 func knife_slash() -> void:
 	if is_dead or _melee_timer > 0.0:
 		return
+	cancel_inspect()
 	_melee_timer = GameConfig.KNIFE_SLASH_SECS
 	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE)
 
@@ -461,6 +508,7 @@ func _melee_attack(damage: float) -> void:
 func throw_grenade(hold_secs: float) -> void:
 	if is_dead or grenades <= 0:
 		return
+	cancel_inspect()
 	if fps_camera == null:
 		return
 	grenades -= 1
@@ -498,12 +546,16 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 	health -= amount
 	health = maxf(health, 0.0) # PROPERTY: health never goes negative.
 	health_changed.emit(health)
+	# §3 Layer C hit flinch on the body (strength by damage fraction).
+	if character_anim != null and character_anim.has_method("play_flinch"):
+		character_anim.play_flinch(clampf(amount / 25.0, 0.3, 1.5))
 	if health <= 0.0:
 		_die()
 		return true
 	return false
 
 func _die() -> void:
+	cancel_inspect()
 	is_dead = true
 	health = 0.0
 	deaths += 1 # Pass 3 answer: the stats row counts deaths.

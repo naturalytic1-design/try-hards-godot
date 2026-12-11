@@ -1,0 +1,93 @@
+[gd_resource type="Resource" script_class="ViewmodelPoseTable" format=3]
+
+[ext_resource type="Script" path="res://scripts/viewmodel_pose_table.gd" id="1_vdb2b"]
+
+[resource]
+script = ExtResource("1_vdb2b")
+poses = {
+"ads": {
+"fov_delta": -30.0,
+"lerp_rate": 500.0,
+"position": Vector3(0.241, 0.151, -0.344),
+"rotation": Vector3(-0.594234, -3.109865, 2.759479)
+},
+"hide": {
+"fov_delta": 0.0,
+"lerp_rate": 140.0,
+"position": Vector3(0, -0.45, 0),
+"rotation": Vector3(0.3, 0, 0)
+},
+"hip": {
+"fov_delta": 0.0,
+"lerp_rate": 8.0,
+"position": Vector3(0.24, -0.27, -0.8),
+"rotation": Vector3(0, 0.18, 0)
+},
+"inspect": {
+"fov_delta": 0.0,
+"lerp_rate": 0.0,
+"position": Vector3(0, 0, 0),
+"rotation": Vector3(0, 0, 0)
+},
+"melee": {
+"fov_delta": 0.0,
+"lerp_rate": 0.0,
+"position": Vector3(0, -0.06, 0),
+"rotation": Vector3(-0.35, -0.6, 0.3)
+},
+"pistol": {
+"fov_delta": 0.0,
+"lerp_rate": 8.0,
+"position": Vector3(0.24, -0.27, -0.8),
+"rotation": Vector3(0, 0.18, 0)
+},
+"reload": {
+"dip": 0.13,
+"fov_delta": 0.0,
+"lerp_rate": 0.0,
+"lift": 0.2,
+"position": Vector3(0, 0.07, 0),
+"rack_dip": 0.03,
+"rack_pitch": 0.2,
+"rotation": Vector3(0.12, 0, -0.45)
+},
+"slide": {
+"fov_delta": 10.0,
+"lerp_rate": 90.0,
+"position": Vector3(0, -0.03, 0),
+"rotation": Vector3(0.15, 0.12, -0.5)
+},
+"sprint": {
+"bob_amp": 0.028,
+"fov_delta": 5.0,
+"lerp_rate": 120.0,
+"position": Vector3(0, -0.45, 0),
+"rotation": Vector3(0.3, 0, 0)
+},
+"swap": {
+"fov_delta": 0.0,
+"lerp_rate": 0.0,
+"position": Vector3(-0.12, 0.25, 0.15),
+"rotation": Vector3(1.05, -0.25, 0.3),
+"take_dip": 0.22,
+"take_pitch": 0.35
+},
+"tac_sprint": {
+"fov_delta": 8.0,
+"lerp_rate": 120.0,
+"position": Vector3(0, -0.45, 0),
+"raise_dip": 0.05,
+"raise_pitch": 0.55,
+"raise_roll": 0.1,
+"raise_yaw": -0.18,
+"rotation": Vector3(0.3, 0, 0)
+},
+"walk": {
+"bob_amp": 0.019,
+"bob_amp_run": 0.022,
+"fov_delta": 0.0,
+"lerp_rate": 10.0,
+"position": Vector3(0, 0, 0),
+"rotation": Vector3(0, 0, 0)
+}
+}

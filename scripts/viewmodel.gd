@@ -125,7 +125,7 @@ enum RenderMode { CAMERA_CHILD, SUBVIEWPORT }
 
 ## Weapon states (Stream D clean-room set). FIRE is transient: fire()
 ## sets it and it returns to IDLE ~0.12 s later.
-enum WeaponState { IDLE, FIRE, RELOAD, RELOAD_FULL, MELEE, HIDE, TAKE }
+enum WeaponState { IDLE, FIRE, RELOAD, RELOAD_FULL, MELEE, HIDE, TAKE, INSPECT }
 
 ## --- Procedural-first move constants (BUILD 11 Stream D) ---
 ## TAC-RAISE: muzzle up 0.55 rad (~31 deg), yawed 0.18 rad across the
@@ -562,6 +562,42 @@ var _smoke_next := 0
 var _arms: TryHardsViewmodelArms
 var arms_enabled := true
 
+## §5 pose table (Step 2): GunRoot poses as data
+## (resources/viewmodel_pose_table.tres). Loaded in _ready; every
+## read falls back to the approved code constant, and the shipped
+## table equals those constants exactly (test_animation_layers).
+var _pose_table: ViewmodelPoseTable = null
+var _inspecting := false
+var _inspect_t := 0.0
+var _inspect_duration := 0.0
+var _inspect_blend := 0.0 # inspect pose offset blend (0 at hip today)
+
+func pose_table() -> ViewmodelPoseTable:
+	if _pose_table == null:
+		_pose_table = ViewmodelPoseTable.load_default()
+	return _pose_table
+
+func _pose_pos(state_name: String, fallback: Vector3) -> Vector3:
+	return pose_table().pose_position(state_name, fallback)
+
+func _pose_rot(state_name: String, fallback: Vector3) -> Vector3:
+	return pose_table().pose_rotation(state_name, fallback)
+
+func _pose_extra(state_name: String, key: String, fallback: float) -> float:
+	return pose_table().pose_extra(state_name, key, fallback)
+
+## Base hip pose: pistol entry for the Glock, hip otherwise. Both
+## equal HIP_POS today (same SMG rig for every gun — Patrick).
+func _hip_pose_pos() -> Vector3:
+	if _weapon != null and _weapon.weapon_id == WeaponDefs.WeaponKind.GLOCK:
+		return _pose_pos("pistol", HIP_POS)
+	return _pose_pos("hip", HIP_POS)
+
+func _hip_pose_yaw() -> float:
+	if _weapon != null and _weapon.weapon_id == WeaponDefs.WeaponKind.GLOCK:
+		return _pose_rot("pistol", Vector3(0.0, HIP_YAW, 0.0)).y
+	return _pose_rot("hip", Vector3(0.0, HIP_YAW, 0.0)).y
+
 
 func set_arms_enabled(enabled: bool) -> void:
 	arms_enabled = enabled
@@ -570,6 +606,7 @@ func set_arms_enabled(enabled: bool) -> void:
 
 
 func _ready() -> void:
+	_pose_table = ViewmodelPoseTable.load_default()
 	_build_gun()
 	_build_flash_pool()
 	_build_smoke_pool()
@@ -791,7 +828,7 @@ func _on_smg_animation_finished(anim_name: String) -> void:
 func _smg_update_locomotion() -> void:
 	if not _smg_active or _movement == null:
 		return
-	if current_state != WeaponState.IDLE or _reloading or _reload_full or _drawing or _melee:
+	if current_state != WeaponState.IDLE or _reloading or _reload_full or _drawing or _melee or _inspecting:
 		return
 	if _smg_player != null and _smg_player.is_playing():
 		var cur: String = _smg_player.current_animation
@@ -1009,6 +1046,7 @@ func set_weapon(res: WeaponResource) -> void:
 ## (`is_swap`) the gun instead arcs up and over the shoulder (see
 ## DRAW_STOW_END / DRAW_GRAB) and the new shape lands mid-draw.
 func play_draw(duration_secs: float, is_swap: bool = false) -> void:
+	cancel_inspect()
 	_drawing = true
 	_draw_t = 0.0
 	_draw_duration = maxf(duration_secs, 0.05)
@@ -1072,6 +1110,43 @@ func play_hide() -> void:
 
 func is_hidden() -> bool:
 	return _hidden
+
+
+## Inspect (§5): play the SMG Inspect clip (Rig|KDW_Ispect). Returns
+## the clip duration, or 0 when the clip/rig is unavailable (combat
+## then refuses the inspect instead of faking it). Fire cancels via
+## cancel_inspect() (§4, wired in PlayerCombat).
+func play_inspect() -> float:
+	if _inspecting or _reloading or _reload_full or _drawing or _melee or _hidden:
+		return 0.0
+	if not _smg_active or _smg_player == null or not _smg_player.has_animation(SMG_CLIP_INSPECT):
+		return 0.0
+	_inspecting = true
+	_inspect_t = 0.0
+	_inspect_duration = _smg_player.get_animation(SMG_CLIP_INSPECT).length
+	current_state = WeaponState.INSPECT
+	_smg_play_force(SMG_CLIP_INSPECT)
+	return _inspect_duration
+
+
+func cancel_inspect() -> void:
+	if not _inspecting:
+		return
+	_inspecting = false
+	_inspect_t = 0.0
+	if current_state == WeaponState.INSPECT:
+		current_state = WeaponState.IDLE
+	if _smg_active and _smg_clip == SMG_CLIP_INSPECT:
+		_smg_clip = ""
+		_smg_play(SMG_CLIP_IDLE)
+
+
+func is_inspecting() -> bool:
+	return _inspecting
+
+
+func inspect_clip_name() -> String:
+	return _smg_clip
 
 
 ## Melee — the named 7-state entry for a weapon strike: the gun
@@ -1161,6 +1236,8 @@ func play_state(state: int) -> bool:
 		WeaponState.TAKE:
 			play_take()
 			return true
+		WeaponState.INSPECT:
+			return play_inspect() > 0.0
 	return false
 
 
@@ -1186,6 +1263,7 @@ func breath_level() -> float:
 ## Called automatically when combat starts a reload; a probe or a
 ## test may call it directly.
 func play_reload(duration_secs: float) -> void:
+	cancel_inspect()
 	_reloading = true
 	_reload_t = 0.0
 	_reload_duration = maxf(duration_secs, 0.1)
@@ -1302,11 +1380,26 @@ func _process(delta: float) -> void:
 	_update_sprint_lower(delta)
 	_update_slide_cant(delta)
 	_update_fire_state(delta)
+	_update_inspect_state(delta)
 	_update_gun_transform()
 	_push_arm_targets(delta)
 	_smg_update_locomotion()
 	_smg_update_muzzle()
 	_sync_subviewport_camera()
+
+
+func _update_inspect_state(delta: float) -> void:
+	if _inspecting:
+		_inspect_t += delta
+		if _inspect_t >= _inspect_duration:
+			_inspecting = false
+			_inspect_t = 0.0
+			if current_state == WeaponState.INSPECT:
+				current_state = WeaponState.IDLE
+	# Inspect pose offset blend (table offset is zero today — the
+	# clip carries the motion; a future offset pose blends in here).
+	var target := 1.0 if _inspecting else 0.0
+	_inspect_blend = move_toward(_inspect_blend, target, delta * 6.0)
 
 
 func _update_fire_state(delta: float) -> void:
@@ -1392,11 +1485,11 @@ func _update_fov(delta: float) -> void:
 	var target_kick := 0.0
 	if _movement != null:
 		if _movement.current_pose == PlayerMovement.Pose.SLIDE:
-			target_kick = GameConfig.FOV_KICK_SLIDE_DEG
+			target_kick = pose_table().pose_fov_delta("slide", GameConfig.FOV_KICK_SLIDE_DEG)
 		elif _movement.is_tac_sprinting:
-			target_kick = GameConfig.FOV_KICK_TAC_DEG
+			target_kick = pose_table().pose_fov_delta("tac_sprint", GameConfig.FOV_KICK_TAC_DEG)
 		elif _movement.speed > GameConfig.RUN_SPEED * 0.9:
-			target_kick = GameConfig.FOV_KICK_SPRINT_DEG
+			target_kick = pose_table().pose_fov_delta("sprint", GameConfig.FOV_KICK_SPRINT_DEG)
 	_fov_kick = move_toward(_fov_kick, target_kick, GameConfig.FOV_KICK_RATE * delta)
 	var hip: float = hip_fov_override if hip_fov_override >= 0.0 else (_feel.hip_fov if _feel != null else GameConfig.DEFAULT_FOV)
 	var ads: float = _feel.ads_fov if _feel != null else 60.0
@@ -1454,12 +1547,15 @@ func _update_bob(delta: float) -> void:
 ## speed it ramps from 0 so the bob fades in instead of popping on at
 ## 0.5 m/s.
 func _bob_amplitude_for_speed(s: float) -> float:
+	var amp_walk: float = _pose_extra("walk", "bob_amp", BOB_AMP_WALK)
+	var amp_run: float = _pose_extra("walk", "bob_amp_run", BOB_AMP_RUN)
+	var amp_sprint: float = _pose_extra("sprint", "bob_amp", BOB_AMP_SPRINT)
 	if s <= GameConfig.WALK_SPEED:
-		return BOB_AMP_WALK * clampf(s / GameConfig.WALK_SPEED, 0.0, 1.0)
+		return amp_walk * clampf(s / GameConfig.WALK_SPEED, 0.0, 1.0)
 	if s <= GameConfig.RUN_SPEED:
-		return lerpf(BOB_AMP_WALK, BOB_AMP_RUN,
+		return lerpf(amp_walk, amp_run,
 			(s - GameConfig.WALK_SPEED) / (GameConfig.RUN_SPEED - GameConfig.WALK_SPEED))
-	return lerpf(BOB_AMP_RUN, BOB_AMP_SPRINT,
+	return lerpf(amp_run, amp_sprint,
 		clampf((s - GameConfig.RUN_SPEED) / (GameConfig.TAC_SPRINT_SPEED - GameConfig.RUN_SPEED), 0.0, 1.0))
 
 
@@ -1735,15 +1831,16 @@ func _update_gun_transform() -> void:
 			t = clampf(_reload_full_t / _reload_full_duration, 0.0, 1.0)
 		# Dip + roll: the gun drops and tilts to show the mag well.
 		var dip_curve := sin(PI * t)
-		dip = 0.13 * dip_curve
-		roll = -0.45 * dip_curve
-		pitch = 0.12 * dip_curve
+		var reload_rot: Vector3 = _pose_rot("reload", Vector3(0.12, 0.0, -0.45))
+		dip = _pose_extra("reload", "dip", 0.13) * dip_curve
+		roll = reload_rot.z * dip_curve
+		pitch = reload_rot.x * dip_curve
 		if _reload_full:
 			# Rack (charging handle) in the last 22%: the gun pitches
 			# up again as the bolt is worked, after the mag seats.
 			var rack := sin(PI * clampf((t - 0.78) / 0.22, 0.0, 1.0))
-			pitch += 0.20 * rack
-			dip += 0.03 * rack
+			pitch += _pose_extra("reload", "rack_pitch", 0.20) * rack
+			dip += _pose_extra("reload", "rack_dip", 0.03) * rack
 		# Magazine lift window — the fast and full reloads run
 		# DIFFERENT clips, so they get different windows.
 		# FAST reload (Reload_fast clip, the live combat path):
@@ -1774,7 +1871,7 @@ func _update_gun_transform() -> void:
 		# old dip left it small and low. The lift fights the dip, so
 		# at mag-out the gun rides ~0.07 m above hip instead of
 		# dropping 0.13 m below it. Verified on a reload render.
-		dip -= RELOAD_STAGE_LIFT * mag_curve
+		dip -= _pose_extra("reload", "lift", RELOAD_STAGE_LIFT) * mag_curve
 		if _magazine_root != null:
 			_magazine_root.position = _mag_base_pos + Vector3(0.0, -0.17 * mag_curve, 0.03 * mag_curve)
 	elif _magazine_root != null:
@@ -1783,10 +1880,11 @@ func _update_gun_transform() -> void:
 		# Melee sweep: the gun swings across and dips, then returns.
 		var mt: float = clampf(_melee_t / _melee_duration, 0.0, 1.0)
 		var swing := sin(PI * mt)
-		yaw += -0.60 * swing
-		pitch += -0.35 * swing
-		roll += 0.30 * swing
-		dip += 0.06 * swing
+		var melee_rot: Vector3 = _pose_rot("melee", Vector3(-0.35, -0.60, 0.30))
+		yaw += melee_rot.y * swing
+		pitch += melee_rot.x * swing
+		roll += melee_rot.z * swing
+		dip += -_pose_pos("melee", Vector3(0.0, -0.06, 0.0)).y * swing
 	if _drawing:
 		var p: float = clampf(_draw_t / _draw_duration, 0.0, 1.0)
 		if _draw_is_swap:
@@ -1800,8 +1898,8 @@ func _update_gun_transform() -> void:
 			var k_up := _smoothstep(0.0, DRAW_STOW_END, p)
 			var k_down := _smoothstep(DRAW_GRAB, 1.0, p)
 			var k := k_up - k_down
-			_arc_offset = DRAW_ARC_POS * k
-			var arc_rot := DRAW_ARC_ROT * k
+			_arc_offset = _pose_pos("swap", DRAW_ARC_POS) * k
+			var arc_rot: Vector3 = _pose_rot("swap", DRAW_ARC_ROT) * k
 			pitch += arc_rot.x
 			yaw += arc_rot.y
 			roll += arc_rot.z
@@ -1814,40 +1912,43 @@ func _update_gun_transform() -> void:
 			# RAISED the gun instead of dipping it low. The old
 			# `dip += -0.22 * (1.0 - e)` started the draw 0.22 m ABOVE the
 			# hip pose; now it starts 0.22 m below and rises into place.
-			dip += 0.22 * (1.0 - e)
-			pitch += 0.35 * (1.0 - e)
+			dip += _pose_extra("swap", "take_dip", 0.22) * (1.0 - e)
+			pitch += _pose_extra("swap", "take_pitch", 0.35) * (1.0 - e)
 	# TAC-RAISE (procedural-first): the gun springs to its raised
 	# carry while tac sprinting — GATED by (1 - _sprint_blend), so
 	# during a sprint the sprint-lower replaces it (Blood Strike
 	# gap #4, 2026-12-11). Without the gate the two compose into a
 	# pitched-up gun sunk below frame.
 	var tac_gate := 1.0 - clampf(_sprint_blend, 0.0, 1.0)
-	pitch += TAC_RAISE_PITCH * _tac_blend * tac_gate
-	yaw += TAC_RAISE_YAW * _tac_blend * tac_gate
-	roll += TAC_RAISE_ROLL * _tac_blend * tac_gate
-	dip += TAC_RAISE_DIP * _tac_blend * tac_gate
+	pitch += _pose_extra("tac_sprint", "raise_pitch", TAC_RAISE_PITCH) * _tac_blend * tac_gate
+	yaw += _pose_extra("tac_sprint", "raise_yaw", TAC_RAISE_YAW) * _tac_blend * tac_gate
+	roll += _pose_extra("tac_sprint", "raise_roll", TAC_RAISE_ROLL) * _tac_blend * tac_gate
+	dip += _pose_extra("tac_sprint", "raise_dip", TAC_RAISE_DIP) * _tac_blend * tac_gate
 	# SPRINT-LOWER (Blood Strike gap #4): the gun drops below the
 	# frame while sprinting (HIDE values), instead of riding up.
-	dip += 0.45 * _sprint_blend
-	pitch += 0.30 * _sprint_blend
+	var sprint_pose_pos: Vector3 = _pose_pos("sprint", Vector3(0.0, -0.45, 0.0))
+	dip += -sprint_pose_pos.y * _sprint_blend
+	pitch += _pose_rot("sprint", Vector3(0.30, 0.0, 0.0)).x * _sprint_blend
 	# SLIDE-CANT (procedural-first): the gun springs to its canted
 	# roll while sliding.
-	roll += SLIDE_CANT_ROLL * _cant_blend
-	pitch += SLIDE_CANT_PITCH * _cant_blend
-	yaw += SLIDE_CANT_YAW * _cant_blend
-	dip += SLIDE_CANT_DIP * _cant_blend
+	var slide_rot: Vector3 = _pose_rot("slide", Vector3(SLIDE_CANT_PITCH, SLIDE_CANT_YAW, SLIDE_CANT_ROLL))
+	roll += slide_rot.z * _cant_blend
+	pitch += slide_rot.x * _cant_blend
+	yaw += slide_rot.y * _cant_blend
+	dip += -_pose_pos("slide", Vector3(0.0, -SLIDE_CANT_DIP, 0.0)).y * _cant_blend
 	# HIDE: the gun + arms sink below the frame.
-	dip += 0.45 * _hide_blend
-	pitch += 0.30 * _hide_blend
+	dip += -_pose_pos("hide", Vector3(0.0, -0.45, 0.0)).y * _hide_blend
+	pitch += _pose_rot("hide", Vector3(0.30, 0.0, 0.0)).x * _hide_blend
 	# Idle breathing: a slow 1-2% rise/fall when idle, hip, and
 	# (nearly) still — the gun is never a dead statue.
 	var breath_y := 0.0
 	var still := _movement == null or (_movement.speed < 0.5 and not _ads_want)
 	if current_state == WeaponState.IDLE and still:
 		breath_y = sin(_idle_t * 1.7) * 0.004
-	_gun_root.position = HIP_POS.lerp(ADS_POS, clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
+	_gun_root.position = _hip_pose_pos().lerp(_pose_pos("ads", ADS_POS), clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
 		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * _tac_blend * (1.0 - clampf(_sprint_blend, 0.0, 1.0)), _gun_kick * KICK_BACK_M) \
-		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0))
+		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0)) \
+		+ _pose_pos("inspect", Vector3.ZERO) * _inspect_blend
 	# Hip yaw: the barrel points through the crosshair at hip (see
 	# HIP_YAW) and blends out as ADS centres the gun. ADS_ROT_EULER
 	# blends in with the same blend: at full ADS the gun is rotated so
@@ -1856,8 +1957,9 @@ func _update_gun_transform() -> void:
 	# can give a sight picture (see ADS_POS). At hip the term is 0.
 	_gun_root.rotation = _sway_rot + _aim_offset + Vector3(
 		pitch + _gun_kick * KICK_PITCH_RAD,
-		yaw + HIP_YAW * (1.0 - clampf(_ads_blend, 0.0, 1.0)),
-		roll) + ADS_ROT_EULER * clampf(_ads_blend, 0.0, 1.0)
+		yaw + _hip_pose_yaw() * (1.0 - clampf(_ads_blend, 0.0, 1.0)),
+		roll) + _pose_rot("ads", ADS_ROT_EULER) * clampf(_ads_blend, 0.0, 1.0) \
+		+ _pose_rot("inspect", Vector3.ZERO) * _inspect_blend
 
 
 func _update_flash(delta: float) -> void:
@@ -1886,13 +1988,13 @@ func _apply_render_mode() -> void:
 		if _vp_root != null and _gun_root.get_parent() != _vp_root:
 			_gun_root.get_parent().remove_child(_gun_root)
 			_vp_root.add_child(_gun_root)
-			_gun_root.position = HIP_POS
+			_gun_root.position = _hip_pose_pos()
 			_gun_root.rotation = Vector3.ZERO
 	else:
 		if _gun_root.get_parent() != self:
 			_gun_root.get_parent().remove_child(_gun_root)
 			add_child(_gun_root)
-			_gun_root.position = HIP_POS
+			_gun_root.position = _hip_pose_pos()
 			_gun_root.rotation = Vector3.ZERO
 
 
@@ -1971,7 +2073,7 @@ func _sync_subviewport_camera() -> void:
 func _build_gun() -> void:
 	_gun_root = Node3D.new()
 	_gun_root.name = "GunRoot"
-	_gun_root.position = HIP_POS
+	_gun_root.position = _hip_pose_pos()
 	add_child(_gun_root)
 	var metal := StandardMaterial3D.new()
 	# Gunmetal, dark enough to read against the pale ground and sky

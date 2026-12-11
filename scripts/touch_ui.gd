@@ -117,6 +117,7 @@ var _stick_touch := -1
 var _aim_touch := -1
 var _aim_last := Vector2.ZERO
 var _prev_r := false
+var _prev_i := false # inspect key edge (Step 2)
 var _prev_q := false
 var _stick_base_pos := Vector2(-780.0, 360.0) # centre-relative, reference space — BOTTOM-left (Review F1: -360 was the TOP row, under the KILLS label).
 var _scale := 1.0
@@ -447,6 +448,12 @@ func _build_hud() -> void:
 	# settings mid-match. Tapping it emits pause_pressed; main.gd
 	# connects that to the menu controller's pause_game().
 	_pause_button = _make_button("II", Vector2(470.0, -495.0), Vector2(90.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
+	# Inspect button (Step 2, §5): small text button left of pause —
+	# the action cluster is full; this slot is clear of the timer and
+	# health bar. Tap = INSPECT frame edge (fire cancels, §4).
+	var insp_button := _make_button("INSP", Vector2(330.0, -495.0), Vector2(150.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
+	insp_button.pressed.connect(func() -> void:
+		_pending_pressed |= InputFrame.Btn.INSPECT)
 	_pause_button.pressed.connect(func() -> void:
 		# BUILD 13 Stream I: Patrick does not want click sounds on HUD
 		# buttons — no click here (or on any HUD button).
@@ -1171,10 +1178,21 @@ func _physics_process(_delta: float) -> void:
 		buttons |= InputFrame.Btn.ADS
 	if _grenade_held:
 		buttons |= InputFrame.Btn.GRENADE
+	# §3 lean (keyboard Z/X held) — no HUD lean buttons: the right-hand
+	# cluster is full and lean is optional (§3); bots/net carry the
+	# same frame bits. Inspect is the INSP HUD button + I key below.
+	if Input.is_physical_key_pressed(KEY_Z):
+		buttons |= InputFrame.Btn.LEAN_LEFT
+	if Input.is_physical_key_pressed(KEY_X):
+		buttons |= InputFrame.Btn.LEAN_RIGHT
 	# One-frame keyboard tap edges (holding R must not restart the
 	# reload, holding Q must not swap every frame).
 	var r_down: bool = Input.is_physical_key_pressed(KEY_R)
 	var q_down: bool = Input.is_physical_key_pressed(KEY_Q)
+	var i_down: bool = Input.is_physical_key_pressed(KEY_I)
+	if i_down and not _prev_i:
+		_pending_pressed |= InputFrame.Btn.INSPECT
+	_prev_i = i_down
 	if r_down and not _prev_r:
 		_pending_pressed |= InputFrame.Btn.RELOAD
 	if q_down and not _prev_q:

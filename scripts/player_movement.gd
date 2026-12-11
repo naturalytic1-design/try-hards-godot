@@ -136,6 +136,7 @@ signal state_changed(from_state: int, to_state: int)
 ## Current §2 state. Read freely; change ONLY via request_state().
 var state: int = State.IDLE
 var speed := 0.0 # horizontal speed, m/s (measured after move)
+var lean_target := 0.0 # §3 lean input -1..1 from the current frame (Layer C spine roll)
 var stamina := 1.0 # 0..1 shared tac+slide pool
 var knife_out := false # equipment state (unlimited tac), not input
 ## ADS confirmed by combat (ads_changed signal). Zeroes the
@@ -422,6 +423,8 @@ func _physics_process(delta: float) -> void:
 	_apply_look(frame)
 	# Sprint rising edge, sampled FIRST (before the MANTLE early
 	# return): the slide-cancel fires on a fresh press only.
+	lean_target = (1.0 if frame.is_held(InputFrame.Btn.LEAN_RIGHT) else 0.0) \
+		- (1.0 if frame.is_held(InputFrame.Btn.LEAN_LEFT) else 0.0)
 	var sprint_held_now: bool = frame.is_held(InputFrame.Btn.SPRINT)
 	var sprint_pressed: bool = sprint_held_now and not _prev_sprint_held
 	_prev_sprint_held = sprint_held_now

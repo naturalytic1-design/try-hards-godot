@@ -127,7 +127,7 @@ func test_anim_walk_at_walk_speed() -> void:
 	# (Sprint 4.83). 1.59x is below the 1.76x leg-blur threshold the old
 	# list hit; walk/sprint differ by cadence (same clip, 15% apart) and
 	# tac is clearly faster — documented in character_animation.gd.
-	assert_almost_eq(s.character_anim.current_step_rate(), 1.59, 0.15, "walk at 4.8 m/s plays the UAL Sprint clip (native 3.01) at ~1.59x")
+	assert_almost_eq(s.character_anim.current_step_rate(), 1.0, 0.15, "walk at 4.8 m/s plays at ~1.0x (stance-speed natives, 2026-12-11)")
 
 func test_anim_run_at_run_speed() -> void:
 	var s := _make_remote()

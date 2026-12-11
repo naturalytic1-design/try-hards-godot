@@ -361,6 +361,12 @@ func test_blend_slide_cancel_to_sprint_no_pop() -> void:
 	for i in range(30):
 		anim.drive_remote(5.5, CharacterAnimation.RemoteState.MOVE)
 		await get_tree().physics_frame
+	# Stance-speed natives (2026-12-11): 5.5 m/s now plays the Jog
+	# gait, whose pelvis bob trough is ~0.74 — measure exit
+	# completion at idle instead of mid-bob.
+	for i in range(30):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+		await get_tree().physics_frame
 	assert_true(_hips_y(anim) > 0.8, "after the cancel the hips are back up (%.2f)" % _hips_y(anim))
 
 func test_blend_slide_to_crouch_no_pop() -> void:
@@ -777,7 +783,7 @@ func test_blendspace2d_shape_and_points() -> void:
 	# BlendSpace2D stores positions as float32, so match with tolerance.
 	# UAL measured natives (foot-travel, 2026-12-06): Walk 0.92, Jog 2.49,
 	# Sprint 3.01; backward reuses Walk at -0.92.
-	var expected_forward := [0.0, 0.92, 2.49, 3.01, -0.92]
+	var expected_forward := [0.0, 0.98, 5.88, 8.85, -0.98] # stance-speed natives, corrected 2026-12-11
 	for expected in expected_forward:
 		var found := false
 		for actual in forward_y:
@@ -891,6 +897,9 @@ func test_fadeout_slide_exit_rises_gradually() -> void:
 		prev = y
 	print("[BLEND] slide FADE_OUT exit max one-frame hips step %.3f (ABORT was 0.86)" % max_step)
 	assert_lt(max_step, 0.3, "slide exit rises gradually over the exit clip")
+	for i in range(30):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+		await get_tree().physics_frame
 	assert_gt(_hips_y(anim), 0.8, "after the exit the hips are back up (%.2f)" % _hips_y(anim))
 
 # --- Area 4 (was: strafe gap): the slide OneShot path the mocap clip will use ---

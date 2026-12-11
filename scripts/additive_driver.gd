@@ -15,6 +15,20 @@
 ##     the character turns with the camera, so this IS camera-driven
 ##     sway); tick() damps _sway toward it. Applied as a spine yaw up to
 ##     SWAY_MAX.
+## ENGINE-SPEC §3 Layer C (Step 2) adds, over the 3 spine bones
+## (spine_01/02/03; Cinevva Spine/Spine1/Spine2):
+##   - PITCH AIM-OFFSET: set_aim_pitch(look pitch) bends the spine so
+##     other players/bots see where you aim (gain/cap in BlendEngine).
+##     Local +X rotation leans the spine toward local +Z (character
+##     forward — muzzle-fix target is +Z), i.e. aim DOWN; looking up
+##     is therefore a negative X rotation. Measured in
+##     test/test_animation_layers.gd (head vs toe-forward).
+##   - LEAN: set_lean(-1..1) spine roll, max 12 deg total, damped.
+##     Local +Z rotation moves the head toward -X, which is the
+##     character's right (facing +Z, hand_r sits at -X) — so lean
+##     input +1 (right) is a positive Z rotation.
+##   - FLINCH: trigger_flinch() hit reaction, 0.15 s additive
+##     envelope (pitch jerk back + roll), ticked by tick().
 ## AXES (verified 2026-12-06, out/b11_ual_spine_axes.gd): UAL spine_02
 ## rest basis is X=(1,0,0) sideways, Y=(0,1,0) up, Z=(0,0,1) forward —
 ## so pitch about local X is a forward/backward lean and yaw about local
@@ -26,9 +40,15 @@ class_name AdditiveDriver
 extends SkeletonModifier3D
 
 var _spine := -1
+var _spines: Array[int] = [] # the 3 spine bones, bottom to top
 var _recoil := 0.0 # 0..1, spikes on kick(), decays in tick()
 var _sway := 0.0 # current spine yaw (rad), damped toward _sway_target
 var _sway_target := 0.0
+var _aim_pitch := 0.0 # look pitch (rad, + = looking up), set per frame
+var _lean := 0.0 # current lean -1..1, damped toward _lean_target
+var _lean_target := 0.0
+var _flinch_t := -1.0 # seconds since trigger; <0 = inactive
+var _flinch_strength := 1.0
 
 func _ready() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
@@ -46,6 +66,18 @@ func _ready() -> void:
 		_spine = skeleton.find_bone("mixamorig_Spine1")
 	if _spine < 0:
 		push_warning("[TryHards] AdditiveDriver: spine bone missing — recoil/sway disabled")
+	for names in [["spine_01", "spine_02", "spine_03"],
+			["mixamorig_Spine", "mixamorig_Spine1", "mixamorig_Spine2"]]:
+		var found: Array[int] = []
+		for bone_name in names:
+			var idx: int = skeleton.find_bone(bone_name)
+			if idx >= 0:
+				found.append(idx)
+		if found.size() == 3:
+			_spines = found
+			break
+	if _spines.is_empty() and _spine >= 0:
+		_spines = [_spine]
 
 ## Fire a recoil kick (called by CharacterAnimation.play_fire()).
 func kick(amount: float = 1.0) -> void:
@@ -56,10 +88,30 @@ func kick(amount: float = 1.0) -> void:
 func set_sway(target: float) -> void:
 	_sway_target = clampf(target, -BlendEngine.SWAY_MAX, BlendEngine.SWAY_MAX)
 
-## Advance recoil decay + sway damping. Called every frame by the driver.
+## Look pitch for the aim-offset (rad, + = looking up). The drive
+## core feeds the local view-rig pitch / replicated remote pitch.
+func set_aim_pitch(pitch: float) -> void:
+	_aim_pitch = pitch
+
+## Lean input -1 (left) .. +1 (right); damped in tick().
+func set_lean(value: float) -> void:
+	_lean_target = clampf(value, -1.0, 1.0)
+
+## Hit reaction: restart the 0.15 s flinch envelope.
+func trigger_flinch(strength: float = 1.0) -> void:
+	_flinch_t = 0.0
+	_flinch_strength = clampf(strength, 0.0, 2.0)
+
+## Advance recoil decay + sway/lean damping + flinch clock. Called
+## every frame by the driver.
 func tick(delta: float) -> void:
 	_recoil = move_toward(_recoil, 0.0, delta / BlendEngine.RECOIL_DECAY_SECS)
 	_sway = move_toward(_sway, _sway_target, BlendEngine.SWAY_DAMP_RATE * delta)
+	_lean = move_toward(_lean, _lean_target, BlendEngine.LEAN_RATE * delta)
+	if _flinch_t >= 0.0:
+		_flinch_t += delta
+		if _flinch_t >= BlendEngine.FLINCH_SECS:
+			_flinch_t = -1.0
 
 ## Test/verification reads.
 func recoil() -> float:
@@ -68,14 +120,49 @@ func recoil() -> float:
 func sway() -> float:
 	return _sway
 
+func aim_pitch() -> float:
+	return _aim_pitch
+
+## Total spine bend the aim-offset applies (rad, signed like pitch).
+func aim_bend() -> float:
+	return clampf(_aim_pitch * BlendEngine.AIM_PITCH_GAIN,
+		-BlendEngine.AIM_PITCH_MAX, BlendEngine.AIM_PITCH_MAX)
+
+func lean() -> float:
+	return _lean
+
+## Flinch envelope 0..1 (0 inactive, peaks mid-0.15 s).
+func flinch_amount() -> float:
+	if _flinch_t < 0.0:
+		return 0.0
+	return sin(PI * clampf(_flinch_t / BlendEngine.FLINCH_SECS, 0.0, 1.0)) * _flinch_strength
+
 func _process_modification() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
 	if skeleton == null or _spine < 0:
 		return
-	if is_zero_approx(_recoil) and is_zero_approx(_sway):
+	var bend: float = aim_bend()
+	var flinch: float = flinch_amount()
+	if is_zero_approx(_recoil) and is_zero_approx(_sway) and is_zero_approx(bend) \
+			and is_zero_approx(_lean) and is_zero_approx(flinch):
 		return
-	# Additive: multiply the animated pose by the delta, never replace it.
+	# Recoil + sway on spine_02 (the original additive layer, unchanged).
 	var q: Quaternion = skeleton.get_bone_pose_rotation(_spine)
 	var pitch := Quaternion(Vector3(1.0, 0.0, 0.0), _recoil * BlendEngine.RECOIL_PITCH_MAX)
 	var yaw := Quaternion(Vector3(0.0, 1.0, 0.0), _sway)
 	skeleton.set_bone_pose_rotation(_spine, q * pitch * yaw)
+	# Layer C over the 3 spine bones, one third each: aim pitch
+	# (negative X = look up, see header), lean roll about local Z,
+	# flinch jerk (back = negative X, plus roll).
+	if _spines.is_empty():
+		return
+	var per_bone_pitch: float = (-bend - flinch * BlendEngine.FLINCH_PITCH_RAD) / float(_spines.size())
+	var per_bone_roll: float = (_lean * BlendEngine.LEAN_MAX_RAD \
+		+ flinch * BlendEngine.FLINCH_ROLL_RAD) / float(_spines.size())
+	if is_zero_approx(per_bone_pitch) and is_zero_approx(per_bone_roll):
+		return
+	var delta_q := Quaternion(Vector3(1.0, 0.0, 0.0), per_bone_pitch) \
+		* Quaternion(Vector3(0.0, 0.0, 1.0), per_bone_roll)
+	for bone in _spines:
+		var bq: Quaternion = skeleton.get_bone_pose_rotation(bone)
+		skeleton.set_bone_pose_rotation(bone, bq * delta_q)

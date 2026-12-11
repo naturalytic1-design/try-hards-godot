@@ -540,6 +540,9 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3) -> bool:
 		return false
 	health -= amount
 	health = maxf(health, 0.0) # PROPERTY: health never goes negative.
+	# §3 Layer C hit flinch (non-lethal; death plays its own clip).
+	if health > 0.0 and character_anim != null and character_anim.has_method("play_flinch"):
+		character_anim.play_flinch(clampf(amount / 25.0, 0.3, 1.5))
 	if health <= 0.0:
 		if character_anim != null and character_anim.has_method("play_death"):
 			character_anim.play_death()

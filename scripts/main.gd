@@ -15,11 +15,13 @@ extends Node3D
 
 ## UAL rig (BUILD 11): single-skeleton switch to the 65-joint UAL rig.
 ## The rig is UAL1 (locomotion base); the merged UAL1+UAL2 library
-## (85 clips) is the "extra" library. There is NO weapon library on UAL:
-## weapon_library.tres is Cinevva-skeleton clips and cannot play on the
-## UAL rig — rifle ADS/reload is a Stage 2 retarget; until then the
-## fire/reload/swap/knife/grenade OneShots are skipped and those actions
-## are viewmodel-only.
+## (87 clips) is the "extra" library. weapon_library.tres is
+## Cinevva-skeleton and still cannot play on UAL — but Step 2
+## retargeted its clips (plus climb/dive) onto UAL as
+## assets/characters/rifle_library_ual.tres, which CharacterAnimation
+## loads itself as the "rifle" library (Layer B rifle ADS/fire/
+## reload/swap/knife/grenade + tac-sprint/ladder/dive). So
+## WEAPON_LIBRARY_PATH stays "" and _weapon_library() stays null.
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
 const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
 const WEAPON_LIBRARY_PATH := ""
@@ -646,10 +648,8 @@ func _extra_library() -> AnimationLibrary:
 	return null
 
 func _weapon_library() -> AnimationLibrary:
-	# No weapon library on the UAL rig (BUILD 11): the Cinevva-skeleton
-	# weapon clips cannot play on the 65-joint UAL skeleton. Rifle
-	# ADS/reload is a Stage 2 retarget; until then fire/reload/swap/
-	# knife/grenade are viewmodel-only.
+	# Cinevva-skeleton weapon clips cannot play on UAL; the retargeted
+	# rifle library is loaded by CharacterAnimation itself (Step 2).
 	return null
 
 func _build_player() -> PlayerMovement:

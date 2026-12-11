@@ -58,12 +58,12 @@ extends RefCounted
 
 const LOCOMOTION_POINTS_2D := [
 	["extra/Idle", Vector2(0.0, 0.0)],
-	["extra/Walk", Vector2(0.0, 0.92)],
-	["extra/Jog_Fwd", Vector2(0.0, 2.49)],
-	["extra/Sprint", Vector2(0.0, 3.01)],
+	["extra/Walk", Vector2(0.0, 0.98)],
+	["extra/Jog_Fwd", Vector2(0.0, 5.88)],
+	["extra/Sprint", Vector2(0.0, 8.85)],
 	["extra/strafe_left", Vector2(-1.39, 0.0)],
 	["extra/strafe_right", Vector2(1.39, 0.0)],
-	["extra/Walk", Vector2(0.0, -0.92)], # backward: no backward clip exists, forward walk is the documented compromise
+	["extra/Walk", Vector2(0.0, -0.98)], # backward: no backward clip exists, forward walk is the documented compromise
 ]
 
 ## --- Transition table (seconds unless noted) ---
@@ -72,7 +72,10 @@ const LOCOMOTION_POINTS_2D := [
 ## (the transient fadeout is 0.25 s — the top of the band — because a
 ## full-body slide/jump exit needs the extra frames to read as a landing,
 ## not a cut; diag4 measured the 0.25 s fadeout completing in ~19 frames).
-const FADE_IN_ACTION := 0.08 # fire / swap / knife / grenade entries
+const FADE_IN_ACTION := 0.08 # swap / knife / grenade entries
+const FADE_IN_FIRE := 0.04 # §3 Layer B: fire is additive-class, restarted
+	# each shot with a short 0.04 s fade (the torso accent is the
+	# AdditiveDriver recoil kick; the FireShot OneShot animates arms)
 const FADE_IN_RELOAD := 0.10 # reload entries (slightly slower read than fire)
 const FADE_OUT_ACTION := 0.15 # upper-body action exits (natural end)
 const FADE_IN_TRANSIENT := 0.08 # jump / slide / dive entries
@@ -109,6 +112,8 @@ const PRONE_BLEND_RATE := 0.65 # per second: the ProneBlend hold ramps
 	# visible work. Crouch keeps CROUCH_LERP_RATE (10/s): crouch is a
 	# 0.1 s lower, not a 1.5 s lie-down.
 const XFADE_DEATH := 0.25 # Alive -> Dead crossfade (was already 0.25, kept)
+const XFADE_START := 0.0 # Start -> Alive: explicit zero (Start has no pose;
+	# entry is by travel("Alive") — see character_animation._build_tree)
 # Lying <-> standing is NEVER crossfaded (BUILD 11 Stream J): a linear
 # xfade between poses ~1 m apart in pelvis height has no clean
 # intermediate — the midpoint is a collapsed body (reel: bbox height
@@ -129,6 +134,8 @@ const XFADE_GETUP := 0.10 # Respawn -> Alive: get-up clip's standing
 ## Lerp rates (per second) for the Blend2 branches that were already
 ## damped and measured clean in the baseline: ADS 8/s, crouch 10/s.
 const ADS_LERP_RATE := 8.0
+const TAC_BLEND_RATE := 6.0 # tac-sprint Blend2 ramp (Step 2; a BlendSpace
+	# point at 7.0 mixed gaits at sprint speed and slid feet 21 cm/step)
 const CROUCH_LERP_RATE := 10.0
 
 ## Damping rate for the locomotion blend vector (m/s per second).
@@ -140,14 +147,19 @@ const CROUCH_LERP_RATE := 10.0
 ## (respawn, teleport, net state changes).
 const LOCOMOTION_DAMP_RATE := 12.0
 
-## Natives for step matching: the first moving point (Walk 0.92) is
+## Natives for step matching: the first moving point (Walk 0.98) is
 ## the floor (below it the rate would divide by ~0), the fastest point
-## (Sprint 3.01) is the ceiling (above it tac sprint plays at
-## 7.0 / 3.01 = 2.32x). Measured on UAL 2026-12-06 by the foot-travel
-## method (tools/measure_ual_clip_speeds.py, out/b11-stream-b/ual-clip-speeds.json):
-## Walk 0.917, Jog_Fwd 2.488, Sprint 3.013, Crouch_Fwd 0.579.
-const FIRST_MOVING_NATIVE := 0.92
-const MAX_NATIVE := 3.01
+## (Sprint 8.85) is the ceiling. CORRECTED 2026-12-11 (Step 2 §10
+## foot-slide): the 2026-12-06 foot-travel natives (Walk 0.92,
+## Jog 2.49, Sprint 3.01) used step-length x cadence, which
+## under-measures running gaits with a flight phase — the body
+## travels during flight, so separation at strike is not the step.
+## Stance contact-point (ball) speed, both feet agreeing to 3
+## decimals: Walk 0.98, Jog_Fwd 5.88, Sprint 8.85. At the old
+## natives feet slid ~11.8 cm/step at walk/sprint; game speeds now
+## play near rate 1.0. Crouch_Fwd 0.579 (foot-travel, kept).
+const FIRST_MOVING_NATIVE := 0.98
+const MAX_NATIVE := 8.85
 
 ## --- Additive layer (AdditiveDriver) ---
 const RECOIL_PITCH_MAX := 0.12 # rad (~7 deg) spine pitch-back at full kick
@@ -155,6 +167,55 @@ const RECOIL_DECAY_SECS := 0.15 # kick decays to zero in ~0.15 s
 const SWAY_MAX := 0.10 # rad max spine yaw from sway
 const SWAY_DAMP_RATE := 8.0 # per second, sway eases toward its target
 const SWAY_TURN_GAIN := 0.05 # spine yaw per rad/s of turn rate (camera-driven sway)
+
+## --- Layer C procedural (ENGINE-SPEC §3, Step 2) ---
+## Pitch aim-offset: look pitch bends the spine over 3 bones
+## (spine_01/02/03) so other players/bots see where you aim. Gain
+## 0.8 of look pitch, total bend capped at 1.0 rad (~57 deg) so a
+## full 89 deg look-down does not fold the torso in half; each bone
+## takes one third. Sign verified by measurement in
+## test/test_animation_layers.gd (head displacement vs toe forward).
+const AIM_PITCH_GAIN := 0.8
+const AIM_PITCH_MAX := 1.0 # rad, total across the 3 spine bones
+## Lean: spine roll up to 12 deg total over the same 3 bones (§3),
+## damped toward the input target at LEAN_RATE/s.
+const LEAN_MAX_RAD := 0.20944 # 12 deg
+const LEAN_RATE := 8.0
+## Hit-reaction flinch: additive, 0.15 s envelope (§3).
+const FLINCH_SECS := 0.15
+const FLINCH_PITCH_RAD := 0.12 # torso jerk at envelope peak
+const FLINCH_ROLL_RAD := 0.06
+## Hand IK (§3): left hand to Foregrip, right to Grip; left IK is
+## disabled during reload/inspect and re-enabled with a 0.1 s blend.
+const IK_BLEND_SECS := 0.1
+const IK_CCD_ITERS := 12
+## Reload/swap/knife/grenade OneShot hold caps: the retargeted rifle
+## clips are 2.0 s; the game actions are shorter, so the OneShot is
+## faded out when the action ends instead of masking the next pose.
+const KNIFE_HOLD_SECS := 0.6
+const GRENADE_HOLD_SECS := 0.9
+
+## Every explicit blend/fade/xfade time in the tree, by name — the
+## §10 "no default blend times" test asserts every OneShot/transition
+## in the built tree carries one of these values (and > 0, except the
+## documented Start zero). Blend2 branches (ADS/crouch/prone) are
+## rate-driven: ADS_LERP_RATE / CROUCH_LERP_RATE / PRONE_BLEND_RATE.
+const TRANSITION_TIMES := {
+	"fire_in": FADE_IN_FIRE,
+	"action_in": FADE_IN_ACTION,
+	"reload_in": FADE_IN_RELOAD,
+	"action_out": FADE_OUT_ACTION,
+	"transient_in": FADE_IN_TRANSIENT,
+	"transient_out": FADE_OUT_TRANSIENT,
+	"mantle_in": FADE_IN_MANTLE,
+	"mantle_out": FADE_OUT_MANTLE,
+	"heavy_in": FADE_IN_HEAVY,
+	"prone_entry_in": FADE_IN_PRONE_ENTRY,
+	"xfade_death": XFADE_DEATH,
+	"xfade_lying": XFADE_LYING,
+	"xfade_getup": XFADE_GETUP,
+	"xfade_start": XFADE_START,
+}
 
 ## Ease a blend vector toward its target at the damping rate.
 static func damp_vector(current: Vector2, target: Vector2, delta: float) -> Vector2:
@@ -164,7 +225,7 @@ static func damp_vector(current: Vector2, target: Vector2, delta: float) -> Vect
 ## position `v`: the magnitude of the blend vector, floored at the first
 ## moving native and capped at the fastest point. On the forward axis
 ## this reproduces the old 1D _blended_native exactly (native = speed
-## within [0.92, 3.01]); for strafe/diagonal it is the magnitude of the
+## within [0.98, 8.85]); for strafe/diagonal it is the magnitude of the
 ## mixed clip, so step matching (rate = speed / native) stays ~1.0.
 static func blended_native_2d(v: Vector2) -> float:
 	return clampf(v.length(), FIRST_MOVING_NATIVE, MAX_NATIVE)

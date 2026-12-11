@@ -41,6 +41,28 @@
 ## / set_ads / current_blend) is STABLE. The additive layer is
 ## scripts/additive_driver.gd (SkeletonModifier3D: recoil kick + sway).
 ##
+## ENGINE-SPEC §3 LAYERS (Step 2) — how this tree maps to the spec,
+## and the documented deviation: the spec's Layer A is a locomotion
+## StateMachine (LOCOMOTION/SPRINT/TAC_SPRINT/SLIDE/PRONE/AIR/LAND/
+## MANTLE states); this tree is a BlendTree (BlendSpace2D locomotion
+## + Blend2 ADS/crouch/prone branches + full-body transient OneShots
+## for slide/jump/dive/mantle/prone-entry/ladder). The behaviours and
+## cross-fade times match the spec table (BlendEngine); the SHAPE
+## differs because the BlendTree form is measured pop-free
+## (test_blend_engine) and rebuilding it as a state machine would
+## re-risk every transition for no behaviour gain. Layer B (upper
+## body, spine-up filter): ADS blend + Fire/Reload/RifleReload/Swap/
+## Knife/Grenade OneShots — rifle clips retargeted to UAL in
+## assets/characters/rifle_library_ual.tres (tools/
+## retarget_weapon_ual.gd); fire fade 0.04 s + additive recoil.
+## Layer C (procedural): AdditiveDriver pitch aim-offset over 3 spine
+## bones + lean roll + hit flinch, HandIKDriver hands-to-Grip/
+## Foregrip (left IK off during reload/inspect, 0.1 s blend back).
+## The VIEWMODEL deliberately does NOT use this tree: the approved
+## SMG-direct rig plays its own clips via AnimationPlayer (Patrick's
+## order) — documented deviation, poses are data in
+## resources/viewmodel_pose_table.tres (§5).
+##
 ## Tree shape (root = StateMachine "Life"):
 ##   Alive (BlendTree): Locomotion (BlendSpace2D: x = strafe, y = forward)
 ##     -> TimeScale (step matching) -> AdsBlend (Blend2: hip <-> ADS
@@ -127,7 +149,8 @@ var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
 var anim_tree: AnimationTree
 var twist_driver: TwistDriver
-var additive_driver: AdditiveDriver # BlendEngine additive layer (recoil + sway)
+var additive_driver: AdditiveDriver # BlendEngine additive layer (recoil + sway + Layer C pitch/lean/flinch)
+var hand_ik_driver: HandIKDriver # §3 Layer C hands IK (Grip/Foregrip markers)
 var _rig: Node # the instantiated rig scene root (its AnimationPlayer is a direct child)
 
 var _bank := 0.0
@@ -148,6 +171,18 @@ var _has_crouch := false
 var _has_jump := false
 var _has_slide := false
 var _has_dive := false
+var _has_ladder := false
+var _has_tac := false # tac_sprint clip present (BlendSpace point at 7.0)
+var _ladder := false # latch: ladder OneShot fired once per climb
+var _tac_blend := 0.0 # TacBlend amount (lerped, BlendEngine.TAC_BLEND_RATE)
+var _dead_latch := false
+var _inspecting := false # left-hand IK off while inspecting (§3)
+var _reload_hold_t := 0.0 # >0 while a reload action runs (IK + fadeout)
+var _swap_hold_t := 0.0
+var _knife_hold_t := 0.0
+var _grenade_hold_t := 0.0
+var _grip_marker: Marker3D = null
+var _foregrip_marker: Marker3D = null
 var _crouch_blend := 0.0 # current CrouchBlend amount (lerped toward the target)
 var _prone_blend := 0.0 # current ProneBlend amount (lerped toward the target)
 var _prone := false # latch: true while the pose is PRONE (entry/exit OneShots fire once per transition)
@@ -239,6 +274,17 @@ const RIFLE_PROP_SCALE := 0.5 # SOURCES.md: the viewmodel uses the same scale
 # Slide_Exit); the merged library keeps the raw GLTF names
 # (Slide_Loop), so the slide fix reads the plain names, not extra/.
 const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+# Retargeted rifle/climb/dive clips on the UAL skeleton (Step 2,
+# tools/retarget_weapon_ual.gd from weapon_library + extra_library).
+# Loaded as the "rifle" library on the UAL rig; Layer B OneShots and
+# the ladder/dive/tac feeds read it. Provenance: SOURCES.md.
+const RIFLE_LIBRARY_PATH := "res://assets/characters/rifle_library_ual.tres"
+# Gun markers on the rifle prop (attach space; prop AABB measured
+# 2026-12-11: muzzle +Z to 0.51, stock -0.31, receiver centre y -0.03
+# at scale 0.5 with the UAL roll). Grip at the hand origin, Foregrip
+# 0.22 m forward along the barrel at receiver height (handguard).
+const GRIP_MARKER_POS := Vector3.ZERO
+const FOREGRIP_MARKER_POS := Vector3(0.0, -0.03, 0.22)
 # UAL right-hand finger bones, overwritten with the grip source along
 # with the arm chain: the authored UAL2 slide's right fingers are a
 # light 17-degree curl (too open for a rifle grip); the pistol-aim
@@ -350,7 +396,7 @@ var _slung_visible := false
 ## _build_prone_clips). The two branches do not stack.
 ## DEAD travels to the Dead state (fall + hold); any other state after
 ## DEAD travels to Respawn (get-up clip) and auto-advances to Alive.
-enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD }
+enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD, LADDER }
 
 # Crouch walk native (UAL "Crouch_Fwd", pelvis 0.47-0.52 m —
 # docs/clip-speeds.md §UAL; native 0.50 assigned from the Cinevva
@@ -429,6 +475,9 @@ const P_DIVE_REQ := "parameters/Alive/DiveShot/request"
 const P_PRONE_BLEND := "parameters/Alive/ProneBlend/blend_amount"
 const P_PRONE_ENTRY_REQ := "parameters/Alive/ProneEntryShot/request"
 const P_PRONE_EXIT_REQ := "parameters/Alive/ProneExitShot/request"
+const P_LADDER_REQ := "parameters/Alive/LadderShot/request"
+const P_TAC_BLEND := "parameters/Alive/TacBlend/blend_amount"
+const P_TAC_TIMESCALE := "parameters/Alive/TacTimeScale/scale"
 
 ## BUILD 13 — packed-bot re-bind. PackedScene.pack() serializes the
 ## child NODES (rig + AnimationTree) but not the plain-var references
@@ -477,6 +526,7 @@ func _ready() -> void:
 			# Re-create the fixed clips (grip-pose slide/jump copies,
 			# prone entry/hold, muzzle-fixed aim/fire) — also runtime
 			# libraries pack() drops. Same order as setup().
+			_attach_rifle_library()
 			_build_slide_fix_clips()
 			_build_prone_clips()
 			_build_jump_fix_clips()
@@ -495,6 +545,8 @@ func _ready() -> void:
 			skeleton.add_child(additive_driver)
 		if skeleton.get_node_or_null("RifleProp") == null:
 			_build_rifle_prop()
+		else:
+			_rifle_prop = skeleton.get_node_or_null("RifleProp") as BoneAttachment3D
 		# DrawDriver (BUILD 13 Stream V): same re-create as the other
 		# drivers above — the judge noted _ready() rebuilt TwistDriver
 		# / AdditiveDriver / RifleProp but not DrawDriver, so a
@@ -504,6 +556,8 @@ func _ready() -> void:
 			draw_driver = DrawDriver.new()
 			draw_driver.name = "DrawDriver"
 			skeleton.add_child(draw_driver)
+		_create_hand_ik()
+		_ensure_gun_markers()
 		# Late _process drives the DrawDriver by hand (see setup()).
 		process_priority = 100
 	_derive_tree_flags()
@@ -537,6 +591,55 @@ func _derive_tree_flags() -> void:
 	_has_slide_start = alive.has_node("SlideStartShot")
 	_has_slide_exit = alive.has_node("SlideExitShot")
 	_has_dive = alive.has_node("DiveShot")
+	_has_ladder = alive.has_node("LadderShot")
+
+## Load the retargeted rifle library as "rifle" (UAL rig only; the
+## clips are UAL-skeleton tracks). Idempotent: pack() drops runtime
+## libraries, so the packed-bot _ready path re-attaches through here.
+func _attach_rifle_library() -> void:
+	if anim_player == null or _rig_profile != RigProfile.UAL:
+		return
+	if not ResourceLoader.exists(RIFLE_LIBRARY_PATH):
+		push_warning("[TryHards] CharacterAnimation: rifle library missing — Layer B stays pistol-only")
+		return
+	var rifle_lib: AnimationLibrary = ResourceLoader.load(RIFLE_LIBRARY_PATH) as AnimationLibrary
+	if rifle_lib == null:
+		push_warning("[TryHards] CharacterAnimation: rifle library failed to load")
+		return
+	if anim_player.has_animation_library("rifle"):
+		anim_player.remove_animation_library("rifle")
+	anim_player.add_animation_library("rifle", rifle_lib)
+	_has_tac = rifle_lib.has_animation("tac_sprint")
+
+## Grip/Foregrip markers on the rifle prop (§4 marker contract, body
+## side). Created with the prop; re-ensured on the packed path.
+func _ensure_gun_markers() -> void:
+	if _rifle_prop == null:
+		return
+	_grip_marker = _rifle_prop.get_node_or_null("Grip") as Marker3D
+	if _grip_marker == null:
+		_grip_marker = Marker3D.new()
+		_grip_marker.name = "Grip"
+		_grip_marker.position = GRIP_MARKER_POS
+		_rifle_prop.add_child(_grip_marker)
+	_foregrip_marker = _rifle_prop.get_node_or_null("Foregrip") as Marker3D
+	if _foregrip_marker == null:
+		_foregrip_marker = Marker3D.new()
+		_foregrip_marker.name = "Foregrip"
+		_foregrip_marker.position = FOREGRIP_MARKER_POS
+		_rifle_prop.add_child(_foregrip_marker)
+	if hand_ik_driver != null:
+		hand_ik_driver.set_targets(GRIP_MARKER_POS, FOREGRIP_MARKER_POS)
+
+func _create_hand_ik() -> void:
+	if skeleton == null or skeleton.get_node_or_null("HandIKDriver") != null:
+		if skeleton != null:
+			hand_ik_driver = skeleton.get_node_or_null("HandIKDriver") as HandIKDriver
+		return
+	hand_ik_driver = HandIKDriver.new()
+	hand_ik_driver.name = "HandIKDriver"
+	skeleton.add_child(hand_ik_driver)
+	_ensure_gun_markers()
 
 func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapon_library: AnimationLibrary = null) -> void:
 	# Instantiate the rig (Skeleton3D + meshes + its own AnimationPlayer
@@ -580,6 +683,8 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 				push_warning("[TryHards] CharacterAnimation: UAL library failed to load — grip source and UAL locomotion unavailable")
 		else:
 			push_warning("[TryHards] CharacterAnimation: UAL library missing at %s — grip source and UAL locomotion unavailable" % UAL_LIBRARY_PATH)
+	# Rifle library (Step 2): retargeted Layer B clips on UAL.
+	_attach_rifle_library()
 	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
@@ -610,6 +715,9 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	draw_driver = DrawDriver.new()
 	draw_driver.name = "DrawDriver"
 	skeleton.add_child(draw_driver)
+	# Hand IK (Step 2 Layer C) last, so it closes the hand-to-marker
+	# gap after additive/draw have moved the arms.
+	_create_hand_ik()
 	# The driver must apply AFTER the AnimationTree has written the
 	# frame's pose: the engine does not reliably auto-invoke
 	# _process_modification after the tree in this setup (measured,
@@ -1514,6 +1622,7 @@ func _build_rifle_prop() -> void:
 	# Tuned against the side-view slide probe (out/slide_probe_frames_ual/).
 	rifle.rotation = _prof_prop_rotation
 	_rifle_prop = attach
+	_ensure_gun_markers()
 
 ## ADS blend points for this rig's profile (BUILD 11, Stream K).
 ## Cinevva keeps the weapon library's ads_idle/ads_walk. UAL has no
@@ -1524,6 +1633,12 @@ func _build_rifle_prop() -> void:
 ## have run in setup().
 func _ads_points() -> Array:
 	if _rig_profile == RigProfile.UAL:
+		# MEASURED REVERT (Step 2): retargeted rifle ADS clips put
+		# the prop muzzle 103.7 deg off forward and the left hand
+		# 0.38 m off the handguard (test_ads_aim) — prop rotation is
+		# tuned for the AimFixed wrist. AimFixed stays the ADS hold;
+		# rifle_ads_* remain in the library for wrist-corrected
+		# derivation later.
 		return [["aimfix/AimFixed", 0.0], ["aimfix/AimFixed", ADS_WALK_NATIVE]]
 	return ADS_POINTS
 
@@ -1618,6 +1733,24 @@ func _build_tree() -> void:
 	if upper_filters.is_empty():
 		push_warning("[TryHards] CharacterAnimation: upper-body filter empty — OneShots will be full-body (glTF padding trap)")
 
+	# Tac-sprint branch (Step 2): Blend2 to the retargeted tac_sprint
+	# gait (gun up, crouched run) instead of the Sprint clip at 2.33x.
+	# NOT a BlendSpace point at 7.0: that mixed the two gaits at
+	# sprint speed and measured 21 cm/step foot slide (§10 fail);
+	# a gated Blend2 keeps walk/sprint on the pure step-matched gait.
+	if anim_library_has("rifle/tac_sprint"):
+		_has_tac = true
+		_loop_clip("rifle/tac_sprint")
+		alive.add_node("TacSprint", _anim_node("rifle/tac_sprint"))
+		var tac_time_scale := AnimationNodeTimeScale.new()
+		alive.add_node("TacTimeScale", tac_time_scale)
+		alive.connect_node("TacTimeScale", 0, "TacSprint")
+		var tac_blend := AnimationNodeBlend2.new()
+		alive.add_node("TacBlend", tac_blend)
+		alive.connect_node("TacBlend", 0, last_layer)
+		alive.connect_node("TacBlend", 1, "TacTimeScale")
+		last_layer = "TacBlend"
+
 	# Crouch branch: a Blend2 that swaps the hip/ADS locomotion for the
 	# crouch locomotion (Crouch_Idle 0, Crouch_Fwd at its native 0.50).
 	# It sits AFTER AdsBlend so crouch overrides ADS too (there is no
@@ -1668,7 +1801,9 @@ func _build_tree() -> void:
 	# On UAL (no weapon library) the muzzle-fixed Pistol_Shoot copy is
 	# the fallback (Stream G) — the rifle finally has a fire clip.
 	var fire_clip := ""
-	if anim_library_has("weapon/hipfire"):
+	if anim_library_has("rifle/rifle_hipfire"):
+		fire_clip = "rifle/rifle_hipfire"
+	elif anim_library_has("weapon/hipfire"):
 		fire_clip = "weapon/hipfire"
 	elif anim_library_has("aimfix/FireFixed"):
 		fire_clip = "aimfix/FireFixed"
@@ -1678,7 +1813,7 @@ func _build_tree() -> void:
 		_has_fire = true
 		alive.add_node("Fire", _anim_node(fire_clip))
 		var fire_shot := AnimationNodeOneShot.new()
-		fire_shot.fadein_time = BlendEngine.FADE_IN_ACTION
+		fire_shot.fadein_time = BlendEngine.FADE_IN_FIRE # §3: 0.04 s fire fade
 		fire_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
 		fire_shot.filter_enabled = true
 		fire_shot.filters = upper_filters
@@ -1707,9 +1842,14 @@ func _build_tree() -> void:
 
 	# Rifle Reload OneShot — "weapon/reload" (AK/MP5). Same chain position
 	# as the pistol reload; play_reload(is_rifle) picks which one fires.
-	if anim_library_has("weapon/reload"):
+	var reload_rifle_clip := ""
+	if anim_library_has("rifle/rifle_reload"):
+		reload_rifle_clip = "rifle/rifle_reload"
+	elif anim_library_has("weapon/reload"):
+		reload_rifle_clip = "weapon/reload"
+	if reload_rifle_clip != "":
 		_has_reload_rifle = true
-		alive.add_node("ReloadRifle", _anim_node("weapon/reload"))
+		alive.add_node("ReloadRifle", _anim_node(reload_rifle_clip))
 		var reload_rifle_shot := AnimationNodeOneShot.new()
 		reload_rifle_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
 		reload_rifle_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
@@ -1723,9 +1863,9 @@ func _build_tree() -> void:
 	# Swap / Knife / Grenade OneShots — the weapon library's one-shot
 	# action clips, all upper-body filtered like fire/reload.
 	var action_clips := {
-		"Swap": "weapon/weapon_swap",
-		"Knife": "weapon/knife_swing",
-		"Grenade": "weapon/grenade_throw",
+		"Swap": "rifle/rifle_swap" if anim_library_has("rifle/rifle_swap") else "weapon/weapon_swap",
+		"Knife": "rifle/knife_swing" if anim_library_has("rifle/knife_swing") else "weapon/knife_swing",
+		"Grenade": "rifle/grenade_throw" if anim_library_has("rifle/grenade_throw") else "weapon/grenade_throw",
 	}
 	for action_name in action_clips:
 		var clip: String = action_clips[action_name]
@@ -1842,9 +1982,14 @@ func _build_tree() -> void:
 		alive.connect_node("SlideExitShot", 0, last_layer)
 		alive.connect_node("SlideExitShot", 1, "SlideExit")
 		last_layer = "SlideExitShot"
-	if anim_library_has("extra/dive"):
+	var dive_clip := ""
+	if anim_library_has("rifle/dive"):
+		dive_clip = "rifle/dive"
+	elif anim_library_has("extra/dive"):
+		dive_clip = "extra/dive"
+	if dive_clip != "":
 		_has_dive = true
-		alive.add_node("Dive", _anim_node("extra/dive"))
+		alive.add_node("Dive", _anim_node(dive_clip))
 		var dive_shot := AnimationNodeOneShot.new()
 		dive_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
 		dive_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
@@ -1879,6 +2024,26 @@ func _build_tree() -> void:
 		alive.connect_node("ProneExitShot", 0, last_layer)
 		alive.connect_node("ProneExitShot", 1, "ProneExit")
 		last_layer = "ProneExitShot"
+
+	# Ladder OneShot (Step 2): full-body looping climb (retargeted
+	# Climb Up, in-place — the sim moves the body up the ladder).
+	# Outermost: climbing overrides locomotion/upper-body while it
+	# lasts; drive()/drive_remote() fire it on LADDER entry and
+	# FADE_OUT on exit. Down-climb reuses the up clip (the down clip
+	# is in the library as ladder_down; direction-aware playback is
+	# a Step 4 remote-state refinement — the cycle reads as climbing
+	# either way at PvP distance).
+	if anim_library_has("rifle/ladder_up"):
+		_has_ladder = true
+		_loop_clip("rifle/ladder_up")
+		alive.add_node("Ladder", _anim_node("rifle/ladder_up"))
+		var ladder_shot := AnimationNodeOneShot.new()
+		ladder_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		ladder_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("LadderShot", ladder_shot)
+		alive.connect_node("LadderShot", 0, last_layer)
+		alive.connect_node("LadderShot", 1, "Ladder")
+		last_layer = "LadderShot"
 
 	alive.connect_node("output", 0, last_layer)
 
@@ -1966,6 +2131,7 @@ func _build_tree() -> void:
 	# the same manual trigger Alive<->Dead already use.
 	var from_start := AnimationNodeStateMachineTransition.new()
 	from_start.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+	from_start.xfade_time = BlendEngine.XFADE_START # explicit (§3 no defaults)
 	life.add_transition("Start", "Alive", from_start)
 
 	# OneShot clips must NOT loop (see _unloop_clip): the UAL importer
@@ -2059,7 +2225,7 @@ func anim_library_has(clip_name: String) -> bool:
 # reads its own PlayerMovement) and drive_remote() (Net, fed speed +
 # state + optional move direction) both call this, so local and remote
 # characters animate identically.
-func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false) -> void:
+func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false, aim_pitch: float = 0.0, lean: float = 0.0, tac: bool = false) -> void:
 	if anim_tree == null:
 		return
 	var dt: float = maxf(get_physics_process_delta_time(), 1.0 / 60.0)
@@ -2104,6 +2270,14 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
 	_set_guarded(P_TIMESCALE, step_rate)
 
+	# Tac branch: ramp to the tac gait; clip rate = speed / tac speed
+	# (authored at tac pace, so rate ~1.0 at 7.0 m/s).
+	if _has_tac:
+		_tac_blend = move_toward(_tac_blend, 1.0 if tac else 0.0,
+			BlendEngine.TAC_BLEND_RATE * dt)
+		_set_guarded(P_TAC_BLEND, _tac_blend)
+		_set_guarded(P_TAC_TIMESCALE, clampf(speed / GameConfig.TAC_SPRINT_SPEED, 0.5, 1.5))
+
 	# Crouch branch: lerp toward 1 (crouched / prone) or 0 at ~10/s, so
 	# the body lowers over ~0.1 s like the eye height does. The crouch
 	# blend position is the speed clamped to the crouch native (0.50) —
@@ -2136,15 +2310,82 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_prone_blend = move_toward(_prone_blend, prone_target, BlendEngine.PRONE_BLEND_RATE * dt)
 		_set_guarded(P_PRONE_BLEND, _prone_blend)
 
-	# Additive layer: recoil kick + sway, ticked every frame by the
-	# driver (deterministic decay/damping — see AdditiveDriver).
+	# Additive layer: recoil kick + sway + Layer C pitch aim-offset /
+	# lean / flinch, ticked every frame by the driver (deterministic
+	# decay/damping — see AdditiveDriver).
 	if additive_driver != null:
 		additive_driver.set_sway(sway_target)
+		additive_driver.set_aim_pitch(aim_pitch)
+		additive_driver.set_lean(lean)
 		additive_driver.tick(dt)
+	# Action hold timers: fade the OneShot out when the game action
+	# ends (the retargeted clips are 2.0 s, longer than swap/knife/
+	# grenade; reload duration comes from combat via play_reload).
+	_tick_action_holds(dt)
+	# Hand IK policy (§3): both hands on the gun while alive and in a
+	# gun-carry pose; left hand released during reload/inspect (the
+	# clip drives it), both released for slide/prone/dive/mantle/
+	# ladder/draw/death. Weights blend over 0.1 s in the driver.
+	if hand_ik_driver != null:
+		var carry: bool = not _dead_latch and _slide_phase == SlidePhase.NONE \
+			and not _prone and not _diving and not _mantling and not _ladder \
+			and not _drawing
+		hand_ik_driver.set_allowed(
+			carry and _reload_hold_t <= 0.0 and not _inspecting, carry)
+		hand_ik_driver.tick(dt)
 	# Weapon draw (BUILD 13 Stream V): advanced here, in the shared
 	# drive core, so the local drive() and the remote drive_remote()
 	# both advance it on the same clock as the locomotion.
 	_update_draw(dt)
+
+func _tick_action_holds(dt: float) -> void:
+	if _reload_hold_t > 0.0:
+		_reload_hold_t -= dt
+		if _reload_hold_t <= 0.0:
+			if _has_reload:
+				anim_tree.set(P_RELOAD_REQ, BlendEngine.exit_request())
+			if _has_reload_rifle:
+				anim_tree.set(P_RELOAD_RIFLE_REQ, BlendEngine.exit_request())
+	if _swap_hold_t > 0.0:
+		_swap_hold_t -= dt
+		if _swap_hold_t <= 0.0 and _has_swap:
+			anim_tree.set(P_SWAP_REQ, BlendEngine.exit_request())
+	if _knife_hold_t > 0.0:
+		_knife_hold_t -= dt
+		if _knife_hold_t <= 0.0 and _has_knife:
+			anim_tree.set(P_KNIFE_REQ, BlendEngine.exit_request())
+	if _grenade_hold_t > 0.0:
+		_grenade_hold_t -= dt
+		if _grenade_hold_t <= 0.0 and _has_grenade:
+			anim_tree.set(P_GRENADE_REQ, BlendEngine.exit_request())
+
+## Hit-reaction flinch (§3 Layer C, 0.15 s additive). Combat/bot
+## damage paths call this; strength scales with damage fraction.
+func play_flinch(strength: float = 1.0) -> void:
+	if additive_driver != null and not _dead_latch:
+		additive_driver.trigger_flinch(strength)
+
+## Inspect state for the IK policy (combat owns the inspect timer;
+## the body has no inspect clip — left hand simply releases).
+func set_inspecting(on: bool) -> void:
+	_inspecting = on
+
+func is_inspecting() -> bool:
+	return _inspecting
+
+## Hand-to-marker distances (right Grip, left Foregrip), metres.
+func hand_marker_distances() -> Vector2:
+	if hand_ik_driver == null:
+		return Vector2(-1.0, -1.0)
+	return hand_ik_driver.hand_marker_distances()
+
+func ik_weights() -> Vector2:
+	if hand_ik_driver == null:
+		return Vector2.ZERO
+	return Vector2(hand_ik_driver.weight_right(), hand_ik_driver.weight_left())
+
+func has_ladder_clip() -> bool:
+	return _has_ladder
 
 func drive(movement: PlayerMovement) -> void:
 	if anim_tree == null:
@@ -2169,7 +2410,19 @@ func drive(movement: PlayerMovement) -> void:
 	_prev_yaw = yaw
 	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(movement.transform.basis.x)
 	var sway_target: float = clampf(-turn_rate * BlendEngine.SWAY_TURN_GAIN, -BlendEngine.SWAY_MAX, BlendEngine.SWAY_MAX)
-	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone)
+	var aim_pitch: float = movement.view_rig.rotation.x if movement.view_rig != null else 0.0
+	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone,
+		aim_pitch, movement.lean_target, movement.is_tac_sprinting)
+	# Ladder climb (Step 1 state, Step 2 clip): fire the looping
+	# climb OneShot once on entry, fade out on exit.
+	if movement.state == PlayerMovement.State.LADDER:
+		if not _ladder:
+			play_ladder()
+		_ladder = true
+	else:
+		if _ladder:
+			_fadeout_ladder()
+		_ladder = false
 
 	# Transient poses fire their full-body OneShot once per entry and
 	# FADE OUT on exit, so the clip lasts exactly as long as the pose does
@@ -2242,7 +2495,7 @@ func drive(movement: PlayerMovement) -> void:
 ## The Net stream does not replicate direction yet (packets carry pos/yaw/
 ## pitch only) — until it does, remotes default to forward. Sway is 0.0
 ## for remotes for the same reason (no turn rate in the packet).
-func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0)) -> void:
+func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0), aim_pitch: float = 0.0, lean: float = 0.0) -> void:
 	if anim_tree == null:
 		return
 	if state == RemoteState.DEAD:
@@ -2264,7 +2517,17 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 		_fadeout_dive()
 	var crouched: bool = state == RemoteState.CROUCH
 	var prone: bool = state == RemoteState.PRONE
-	_apply_locomotion(speed, crouched, ads, move_dir, 0.0, prone)
+	# Replicated pitch/lean feed Layer C so enemies see aim + lean
+	# (Step 4 wires the snapshot fields; defaults keep old callers).
+	_apply_locomotion(speed, crouched, ads, move_dir, 0.0, prone, aim_pitch, lean,
+		state == RemoteState.MOVE and speed > 6.2)
+	if state == RemoteState.LADDER:
+		if not _ladder:
+			play_ladder()
+		_ladder = true
+	elif _ladder:
+		_fadeout_ladder()
+		_ladder = false
 	_update_slide_phases(state == RemoteState.SLIDE)
 	# One-shot fires on state entry only.
 	if state == RemoteState.JUMP and _remote_state != RemoteState.JUMP:
@@ -2309,7 +2572,10 @@ func play_fire() -> void:
 	if additive_driver != null:
 		additive_driver.kick()
 
-func play_reload(is_rifle: bool = false) -> void:
+func play_reload(is_rifle: bool = false, duration_secs: float = 0.0) -> void:
+	# Hold timer: left-hand IK releases for the reload and the
+	# OneShot fades out when combat's reload ends (clip is 2.0 s).
+	_reload_hold_t = duration_secs if duration_secs > 0.0 else 2.0
 	# Rifle (AK/MP5) reloads play the weapon-library clip; the pistol
 	# (Glock) plays the UAL rig's "Pistol_Reload". Falls back to whichever
 	# reload exists if the other is missing.
@@ -2329,8 +2595,9 @@ func play_reload(is_rifle: bool = false) -> void:
 ## play_draw(). The two never stack: _start_draw resets the timer,
 ## and the driver is only armed when there is no clip to fight.
 func play_swap() -> void:
-	if _has_swap:
-		anim_tree.set(P_SWAP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	# SwapShot is built (Step 2) but the procedural draw remains the
+	# firing path: the retargeted swap clip breaks the tuned
+	# prop-hide/hand-return behaviour (test_remote_swap, measured).
 	_start_draw(DRAW_DEFAULT_SECS)
 
 
@@ -2339,8 +2606,6 @@ func play_swap() -> void:
 ## the remote puppet's draw lasts as long as the swapper's. Fires the
 ## Swap OneShot when the rig has one; otherwise the procedural reach.
 func play_draw(duration_secs: float = DRAW_DEFAULT_SECS) -> void:
-	if _has_swap:
-		anim_tree.set(P_SWAP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 	_start_draw(duration_secs)
 
 
@@ -2360,10 +2625,9 @@ func _start_draw(duration_secs: float) -> void:
 	_drawing = true
 	_draw_t = 0.0
 	_draw_duration = maxf(duration_secs, 0.05)
-	# Procedural reach only when there is no authored swap clip to
-	# fight (UAL). On Cinevva the clip owns the arm; the driver stays
-	# at 0 and the hand-prop hide below is skipped with it.
-	_draw_procedural = not _has_swap
+	# Procedural reach owns the draw on every rig (Step 2 measured:
+	# the retargeted swap clip breaks prop-hide/hand-return).
+	_draw_procedural = true
 	if draw_driver != null:
 		draw_driver.set_draw(0.0)
 
@@ -2413,15 +2677,23 @@ func _cancel_draw() -> void:
 func play_knife() -> void:
 	if _has_knife:
 		anim_tree.set(P_KNIFE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_knife_hold_t = BlendEngine.KNIFE_HOLD_SECS
 
 func play_grenade() -> void:
 	if _has_grenade:
 		anim_tree.set(P_GRENADE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_grenade_hold_t = BlendEngine.GRENADE_HOLD_SECS
+
+func play_ladder() -> void:
+	if _has_ladder:
+		anim_tree.set(P_LADDER_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_death() -> void:
+	_dead_latch = true
 	_travel("Dead")
 
 func play_respawn() -> void:
+	_dead_latch = false
 	# A respawn must not inherit a half-finished slide: a remote who
 	# died mid-slide would otherwise push up out of a slide they are
 	# no longer in when the next live state arrives.
@@ -2659,6 +2931,10 @@ func _fadeout_slide() -> void:
 func _fadeout_slide_start() -> void:
 	if _has_slide_start:
 		anim_tree.set(P_SLIDE_START_REQ, BlendEngine.exit_request())
+
+func _fadeout_ladder() -> void:
+	if _has_ladder:
+		anim_tree.set(P_LADDER_REQ, BlendEngine.exit_request())
 
 func _fadeout_dive() -> void:
 	if _has_dive:

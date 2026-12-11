@@ -58,7 +58,7 @@ func test_blendspace_has_fast_points_to_tac_sprint() -> void:
 			forward_y.append(p.y)
 	forward_y.sort()
 	# BlendSpace2D stores positions as float32, so match with tolerance.
-	for expected in [3.01, 2.49]:
+	for expected in [8.85, 5.88]:
 		var found := false
 		for actual in forward_y:
 			if absf(float(actual) - expected) < 0.01:
@@ -83,9 +83,9 @@ func test_blend_position_follows_real_speed() -> void:
 func test_step_rate_near_one_at_game_speeds() -> void:
 	var anim := _make_anim()
 	await _drive_until_settled(anim, 4.8, CharacterAnimation.RemoteState.MOVE)
-	assert_almost_eq(anim.current_step_rate(), 1.59, 0.06, "walk 4.8 plays at 4.8/3.01 = ~1.59x")
+	assert_almost_eq(anim.current_step_rate(), 1.0, 0.06, "walk 4.8 plays at ~1.0x (stance-speed natives, 2026-12-11)")
 	await _drive_until_settled(anim, 7.0, CharacterAnimation.RemoteState.MOVE)
-	assert_almost_eq(anim.current_step_rate(), 2.33, 0.06, "tac 7.0 plays at 7.0/3.01 = ~2.33x")
+	assert_almost_eq(anim.current_step_rate(), 1.0, 0.06, "tac 7.0 locomotion plays at ~1.0x (tac branch clip rate 7/7)")
 	# 2.33x EXCEEDS the old 1.6 leg-blur cap — that is the honest cost of
 	# the UAL Sprint native (3.01). Stage 3 must check the read at PvP
 	# distance; do not hide it by capping the rate (that would slide feet).
@@ -227,7 +227,7 @@ func test_pistol_reload_oneshot_plays_on_ual_rig() -> void:
 	assert_true(anim.anim_player.has_animation("Pistol_Reload"), "the UAL rig carries Pistol_Reload")
 	assert_true(anim._has_reload, "the driver knows the pistol reload (no 'no reload clip' warning path taken)")
 	assert_true(alive.has_node("ReloadShot"), "the Reload OneShot is in the tree")
-	assert_false(alive.has_node("ReloadRifleShot"), "no rifle reload on UAL — no weapon library, so the pistol path is the only reload")
+	assert_true(alive.has_node("ReloadRifleShot"), "rifle reload OneShot built from retargeted rifle library (Step 2)")
 	var reload_node: AnimationNodeAnimation = alive.get_node("Reload") as AnimationNodeAnimation
 	assert_not_null(reload_node, "the Reload node is in the tree")
 	# Guard the .animation read: on the old (broken) lookup the node
@@ -245,14 +245,14 @@ func test_drive_remote_jump_slide_dive_fire() -> void:
 	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
 	assert_true(alive.has_node("JumpShot"), "the Jump OneShot is in the tree (extra/Jump)")
 	assert_true(alive.has_node("SlideShot"), "the Slide OneShot is in the tree (extra/Slide)")
-	assert_false(alive.has_node("DiveShot"), "no Dive OneShot on UAL — there is no dive clip, nobody fakes one")
+	assert_true(alive.has_node("DiveShot"), "Dive OneShot built from retargeted dive clip (Step 2)")
 	assert_true(anim._has_jump and anim._has_slide, "the driver knows jump and slide")
-	assert_false(anim._has_dive, "the driver knows there is no dive clip")
+	assert_true(anim._has_dive, "the driver knows the dive clip (Step 2)")
 	anim.drive_remote(5.0, CharacterAnimation.RemoteState.JUMP)
 	anim.drive_remote(5.0, CharacterAnimation.RemoteState.MOVE) # landing aborts the jump
 	anim.drive_remote(6.6, CharacterAnimation.RemoteState.SLIDE)
 	anim.drive_remote(2.5, CharacterAnimation.RemoteState.MOVE) # slide end aborts the slide
-	anim.drive_remote(5.0, CharacterAnimation.RemoteState.DIVE) # no dive clip: must be a silent no-op, not an error
+	anim.drive_remote(5.0, CharacterAnimation.RemoteState.DIVE) # dive clip plays (Step 2)
 	anim.drive_remote(0.0, CharacterAnimation.RemoteState.PRONE)
 	await get_tree().physics_frame
 	assert_eq(anim.current_tree_state(), "Alive", "jump/slide/(no-)dive cycle leaves the tree Alive")
@@ -277,7 +277,7 @@ func test_drive_bot_uses_remote_path() -> void:
 		anim.drive_bot(bot)
 		await get_tree().physics_frame
 	assert_almost_eq(anim.current_blend(), 5.5, 0.01, "the run bot blends to 5.5")
-	assert_almost_eq(anim.current_step_rate(), 1.83, 0.06, "the run bot steps at 5.5/3.01 = ~1.83x (UAL Sprint native)")
+	assert_almost_eq(anim.current_step_rate(), 1.0, 0.06, "the run bot steps at ~1.0x (stance-speed natives)")
 	# Crouch bot: the crouch branch engages (one call starts the lerp).
 	bot.init_bot(BotController.BotPattern.CROUCH, Vector3(0.0, 0.9, 2.0), 180.0)
 	anim.drive_bot(bot)

@@ -1,0 +1,184 @@
+## HandIKDriver — ENGINE-SPEC §3 Layer C hands IK (Step 2).
+##
+## Left hand snaps to the gun's Foregrip marker, right hand to Grip,
+## on the third-person body (bots / remotes / own shadow body). The
+## viewmodel has its own authored SMG hands and is untouched.
+##
+## Method: cyclic coordinate descent (CCD) on the two-bone arm
+## chains (upperarm + lowerarm -> hand), in skeleton-local space,
+## starting from the animated pose each frame — so the elbow keeps
+## roughly the clip's bend plane and the IK only closes the last
+## gap between hand and marker. The result is slerped in by the
+## per-hand weight; weights blend over BlendEngine.IK_BLEND_SECS
+## (0.1 s) when allowed-ness flips. Left-hand IK is disabled during
+## reload and inspect (the clip drives that hand, §3); both hands
+## are disabled while sliding/prone/diving/mantling/dead/drawing
+## (CharacterAnimation owns that policy and calls set_allowed()).
+##
+## A SkeletonModifier3D like TwistDriver/AdditiveDriver: the engine
+## applies it after the AnimationTree writes the pose. Headless
+## tests call _process_modification() by hand (the established
+## harness protocol — modifiers do not auto-run there).
+class_name HandIKDriver
+extends SkeletonModifier3D
+
+var _grip_offset := Vector3.ZERO # in hand_r bone space
+var _foregrip_offset := Vector3(0.0, -0.03, 0.22)
+var _hand_r_idx := -1
+var _chain_l: Array[int] = [] # [upperarm, lowerarm, hand]
+var _chain_r: Array[int] = []
+var _weight_l := 0.0
+var _weight_r := 0.0
+var _allowed_l := false
+var _allowed_r := false
+
+func _ready() -> void:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null:
+		push_warning("[TryHards] HandIKDriver: no skeleton found")
+		return
+	_chain_l = _find_chain(skeleton, ["upperarm_l", "lowerarm_l", "hand_l"],
+		["mixamorig_LeftArm", "mixamorig_LeftForeArm", "mixamorig_LeftHand"])
+	_chain_r = _find_chain(skeleton, ["upperarm_r", "lowerarm_r", "hand_r"],
+		["mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"])
+	_hand_r_idx = skeleton.find_bone("hand_r")
+	if _hand_r_idx < 0:
+		_hand_r_idx = skeleton.find_bone("mixamorig_RightHand")
+	# CCD chains include the clavicle for reach (shoulder shrug closes
+	# the last centimetres to the foregrip).
+	for pair in [[_chain_l, "clavicle_l", "mixamorig_LeftShoulder"],
+			[_chain_r, "clavicle_r", "mixamorig_RightShoulder"]]:
+		var chain: Array = pair[0]
+		if chain.is_empty():
+			continue
+		var clav: int = skeleton.find_bone(pair[1])
+		if clav < 0:
+			clav = skeleton.find_bone(pair[2])
+		if clav >= 0:
+			chain.insert(0, clav)
+	if _chain_l.is_empty() or _chain_r.is_empty():
+		push_warning("[TryHards] HandIKDriver: arm chain bones missing — hand IK disabled")
+
+func _find_chain(skeleton: Skeleton3D, ual: Array, cinevva: Array) -> Array[int]:
+	for names in [ual, cinevva]:
+		var chain: Array[int] = []
+		var ok := true
+		for bone_name in names:
+			var idx: int = skeleton.find_bone(bone_name)
+			if idx < 0:
+				ok = false
+				break
+			chain.append(idx)
+		if ok:
+			return chain
+	return []
+
+## Marker offsets in hand_r bone space (the Grip/Foregrip Marker3D
+## nodes on the rifle prop carry the same offsets for the §4 marker
+## contract). Targets are computed ANALYTICALLY from the current
+## hand_r bone pose, never from the marker nodes' global transforms:
+## BoneAttachment3D transforms update after the skeleton modifiers
+## run, so node globals lag the pose by a frame (measured 0.5 m
+## stale in the headless harness) and the right hand would chase
+## its own lagged grip in a feedback loop.
+func set_targets(grip_offset: Vector3, foregrip_offset: Vector3) -> void:
+	_grip_offset = grip_offset
+	_foregrip_offset = foregrip_offset
+
+func _marker_local(skeleton: Skeleton3D, offset: Vector3) -> Vector3:
+	if _hand_r_idx < 0:
+		return Vector3.ZERO
+	return skeleton.get_bone_global_pose(_hand_r_idx) * offset
+
+func set_allowed(left: bool, right: bool) -> void:
+	_allowed_l = left
+	_allowed_r = right
+
+## Advance the 0.1 s weight blends. Called every frame by
+## CharacterAnimation's drive core (deterministic, testable — the
+## AdditiveDriver.tick pattern).
+func tick(delta: float) -> void:
+	var step: float = delta / BlendEngine.IK_BLEND_SECS
+	_weight_l = move_toward(_weight_l, 1.0 if _allowed_l else 0.0, step)
+	_weight_r = move_toward(_weight_r, 1.0 if _allowed_r else 0.0, step)
+
+func weight_left() -> float:
+	return _weight_l
+
+func weight_right() -> float:
+	return _weight_r
+
+## Hand-to-marker distances in metres (world space), Vector2(right,
+## left). -1 when a marker/chain is missing. The §10 measurement.
+func hand_marker_distances() -> Vector2:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null or _chain_l.is_empty() or _chain_r.is_empty():
+		return Vector2(-1.0, -1.0)
+	var hand_r: Vector3 = skeleton.get_bone_global_pose(_chain_r[_chain_r.size() - 1]).origin
+	var hand_l: Vector3 = skeleton.get_bone_global_pose(_chain_l[_chain_l.size() - 1]).origin
+	return Vector2(hand_r.distance_to(_marker_local(skeleton, _grip_offset)),
+		hand_l.distance_to(_marker_local(skeleton, _foregrip_offset)))
+
+func _process_modification() -> void:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null:
+		return
+	if _weight_r > 0.001 and not _chain_r.is_empty():
+		_solve(skeleton, _chain_r, _marker_local(skeleton, _grip_offset), _weight_r)
+	if _weight_l > 0.001 and not _chain_l.is_empty():
+		_solve(skeleton, _chain_l, _marker_local(skeleton, _foregrip_offset), _weight_l)
+
+func _solve(skeleton: Skeleton3D, chain: Array[int], target: Vector3, weight: float) -> void:
+	# Target already in skeleton-local space (bone global poses).
+	# Clamp the target inside the arm's reach (98% of full extension)
+	# so CCD never hyperextends/flips the elbow chasing a far marker.
+	var hand_idx: int = chain[chain.size() - 1]
+	var shoulder: Vector3 = skeleton.get_bone_global_pose(chain[chain.size() - 3]).origin
+	var upper_len: float = shoulder.distance_to(skeleton.get_bone_global_pose(chain[chain.size() - 2]).origin)
+	var lower_len: float = skeleton.get_bone_global_pose(chain[chain.size() - 2]).origin.distance_to(
+		skeleton.get_bone_global_pose(hand_idx).origin)
+	var reach: float = (upper_len + lower_len) * 0.98
+	var to_target: Vector3 = target - shoulder
+	if to_target.length() > reach and to_target.length() > 0.0001:
+		target = shoulder + to_target.normalized() * reach
+	# Capture pre-IK local rotations for the weight slerp.
+	var joints: Array[int] = []
+	for i in range(chain.size() - 1):
+		joints.append(chain[i])
+	var pre: Array[Quaternion] = []
+	for joint in joints:
+		pre.append(skeleton.get_bone_pose_rotation(joint))
+	# CCD: elbow first, then shoulder, repeat. Each step rotates the
+	# joint in skeleton space so the hand swings toward the target.
+	var ccd_order: Array[int] = joints.duplicate()
+	ccd_order.reverse() # elbow first, clavicle last
+	for _iter in range(BlendEngine.IK_CCD_ITERS):
+		for joint in ccd_order:
+			var joint_pos: Vector3 = skeleton.get_bone_global_pose(joint).origin
+			var end_pos: Vector3 = skeleton.get_bone_global_pose(hand_idx).origin
+			var a: Vector3 = end_pos - joint_pos
+			var b: Vector3 = target - joint_pos
+			if a.length() < 0.0001 or b.length() < 0.0001:
+				continue
+			var axis: Vector3 = a.cross(b)
+			if axis.length() < 0.00001:
+				continue
+			axis = axis.normalized()
+			var angle: float = acos(clampf(a.normalized().dot(b.normalized()), -1.0, 1.0))
+			angle = minf(angle, 0.6) # per-step cap: no single-step flip
+			var delta_basis := Basis(axis, angle)
+			var global_basis: Basis = skeleton.get_bone_global_pose(joint).basis.orthonormalized()
+			var new_global: Basis = delta_basis * global_basis
+			var parent: int = skeleton.get_bone_parent(joint)
+			var parent_global := Basis.IDENTITY
+			if parent >= 0:
+				parent_global = skeleton.get_bone_global_pose(parent).basis.orthonormalized()
+			var local_basis: Basis = parent_global.inverse() * new_global
+			skeleton.set_bone_pose_rotation(joint, local_basis.get_rotation_quaternion().normalized())
+		if skeleton.get_bone_global_pose(hand_idx).origin.distance_to(target) < 0.002:
+			break
+	# Blend in by weight (0.1 s re-enable ramp lives in tick()).
+	if weight < 0.999:
+		for i in range(joints.size()):
+			var post: Quaternion = skeleton.get_bone_pose_rotation(joints[i])
+			skeleton.set_bone_pose_rotation(joints[i], pre[i].slerp(post, weight).normalized())

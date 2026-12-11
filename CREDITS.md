@@ -60,3 +60,21 @@
 - File: `assets/maps/fps_map_pvp_pve_game_neon.glb` (1,263,132 B, 50 meshes, 22,322 tris)
 - Cleared for use with attribution — licence confirmed by Patrick 2026-12-09, no longer licence-blocked.
 - Use: the played map (ArenaNeon). Static only, no armature, no actions. Ground slab 46 x 22 m, 14 big cover blocks + 10 small neon cubes, 2 materials (glossy neon blue; red emissive strips, strength 10). No image textures.
+
+## Rifle / climb / dive body clips retargeted to UAL (ENGINE-SPEC Step 2, 2026-12-11)
+- File: `assets/characters/rifle_library_ual.tres` (13 clips: rifle_ads_idle,
+  rifle_ads_walk, rifle_ads_strafe, rifle_hipfire, rifle_reload, rifle_swap,
+  knife_swing, grenade_throw, tac_sprint, ladder_up, ladder_down,
+  ladder_idle, dive), built by `tools/retarget_weapon_ual.gd`.
+- No new external asset was downloaded. Sources are clips already in this
+  repo: `assets/characters/weapon_library.tres` (9 weapon clips) and
+  `assets/characters/extra_library.tres` (Climb Up/Down/Idle, dive).
+- Provenance/licence as already recorded in SOURCES.md ("Character rig +
+  animation clips"): the Cinevva Animation Library clips are CC0
+  (Quaternius Universal Animation Library origin,
+  https://app.cinevva.com/tools/animations); the weapon-clip set is
+  Mixamo-origin — free for commercial use in a shipped game, no
+  attribution required, and must NOT be redistributed as raw asset files.
+  These retargeted clips therefore ship only inside the game build, never
+  as a standalone asset pack. Per-clip origin inside the merged libraries
+  was not recorded when they were built; this entry does not invent one.

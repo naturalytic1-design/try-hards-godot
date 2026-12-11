@@ -546,3 +546,24 @@ it for this game. DeepMotion free is also non-commercial — never use it.
 - **Poly Haven Clean Asphalt 1K** (`clean_asphalt`, by Dimitrios Savva) — ground/street texture. Source: `https://polyhaven.com/a/clean_asphalt`, direct file `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clean_asphalt/clean_asphalt_diff_1k.jpg` (697,630 bytes, MD5 `7edccb95cbf72e63889baade8455f9e5`). File used: `assets/textures/polyhaven/clean_asphalt_diff_1k.jpg`. Licence: CC0 1.0 Public Domain. Role: the 4 m asphalt street ring (N-S at x=+/-14, E-W at z=+/-14).
 - **NOT used (dropped):** Quarantine Zone 3D Lite (itch.io) — the page puts up a Cloudflare human check that rejects the cloud browser, so no file ever landed; the Lite pack also does NOT include the Godot 4 GridMap MeshLibrary (Full pack only, $9.00). Kenney Commercial + Suburban packs — NOT mixed into this map (different style family; see `free-building-map-assets.md`).
 - Ground/wall detail not covered by the above is procedural, generated in code (`scripts/arena_pvp.gd` texture library: ground slabs/cracks, block walls, wood, barrel metal, hazard stripes, sandbags, steel plate) — no third-party source.
+
+## Rifle/climb/dive retarget to UAL (ENGINE-SPEC Step 2, 2026-12-11)
+- Output: `assets/characters/rifle_library_ual.tres` (13 clips), built by
+  `tools/retarget_weapon_ual.gd` (adapted from the proven BUILD 11
+  `tools/retarget_strafe_ual.gd` correction math; 30 Hz sampling,
+  rest-pose correction C = Rs^-1 * Rt, pelvis trend stripped on
+  locomotion/climb clips so root motion stays off).
+- Sources (already in repo, nothing downloaded): weapon_library.tres
+  ads_idle/ads_walk/ads_strafe/hipfire/reload/weapon_swap/knife_swing/
+  grenade_throw/tac_sprint via the Cinevva wz-adjusted rig as source
+  skeleton; extra_library.tres Climb Up/Climb Down/Climb Idle/dive via
+  the Mixamo full16 rig (the strafe retarget's source rig).
+- Licence/provenance: see CREDITS.md entry of the same date and the
+  "Character rig + animation clips" section above (Cinevva CC0;
+  Mixamo-origin weapon set free-commercial-in-game, no raw
+  redistribution). No CC0/CC-BY rifle set was sourced externally this
+  step; the in-repo retarget was the instructed route.
+- Still missing on UAL (no source clip in repo, not faked): prone crawl,
+  standing backward locomotion. Ladder down clip is retargeted
+  (ladder_down) but playback currently uses ladder_up for both
+  directions (direction-aware playback is Step 4 remote-state work).

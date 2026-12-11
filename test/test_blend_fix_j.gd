@@ -239,7 +239,7 @@ func _make_reel() -> Node:
 func test_reel_step_rates_match_game() -> void:
 	# Pure statics: the rate the reel sets every frame.
 	var ReelScript = load("res://out/b11_blended_reel.gd")
-	assert_almost_eq(ReelScript.step_rate_for(6.0, Vector2(0.0, 6.0)), 6.0 / 3.01, 0.01, "sprint plays at ~2x (6.0 / Sprint native 3.01)")
+	assert_almost_eq(ReelScript.step_rate_for(6.0, Vector2(0.0, 6.0)), 1.0, 0.01, "sprint plays at ~1x (stance-speed natives, 2026-12-11)")
 	assert_almost_eq(ReelScript.step_rate_for(2.0, Vector2(0.0, 2.0)), 1.0, 0.01, "walk plays at 1x")
 	assert_almost_eq(ReelScript.step_rate_for(0.0, Vector2.ZERO), GameConfig.STEP_RATE_MIN, 0.001, "idle clamps to the step-rate floor, like the game")
 	assert_almost_eq(ReelScript.crouch_rate_for(1.0, true), 1.0 / 0.58, 0.01, "crouch walk plays at ~1.72x")
@@ -299,7 +299,7 @@ func test_reel_driver_fixes() -> void:
 	for i in range(12):
 		reel._process(0.05)
 	var rate: float = float(reel._tree.get("parameters/Alive/TimeScale/scale"))
-	assert_almost_eq(rate, 6.0 / 3.01, 0.05, "TimeScale is set like the game (sprint rate %.2f)" % rate)
+	assert_almost_eq(rate, 1.0, 0.05, "TimeScale is set like the game (sprint rate %.2f)" % rate)
 	var crouch_rate: float = float(reel._tree.get("parameters/Alive/CrouchTimeScale/scale"))
 	assert_almost_eq(crouch_rate, 1.0, 0.001, "crouch rate is 1.0 when not crouched")
 
