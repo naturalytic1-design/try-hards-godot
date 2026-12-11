@@ -376,10 +376,18 @@ func test_pose_table_matches_approved_poses() -> void:
 	vm._tac_blend = 1.0
 	vm._process(STEP)
 	var sprint_pos: Vector3 = vm._gun_root.position
-	print("[STEP2] pose sprint: pos=%s (hip y %.3f -> sprint y %.3f)" % [
-		str(sprint_pos), TryHardsViewmodel.HIP_POS.y, sprint_pos.y])
-	assert_almost_eq(sprint_pos.y, TryHardsViewmodel.HIP_POS.y - 0.9, 0.02,
-		"sprint hides gun 0.90 m below hip")
+	print("[STEP2] pose sprint: pos=%s (hip y %.3f -> sprint y %.3f, blend %.3f)" % [
+		str(sprint_pos), TryHardsViewmodel.HIP_POS.y, sprint_pos.y, vm._sprint_blend])
+	# One forced step: the spring (target 0 — no movement flag in
+	# this fixture) decays the blend to ~0.973 before the transform
+	# reads it, so the sink is 0.90 * blend, not the full 0.90.
+	# The old 0.45 m sink hid this inside the 0.02 tolerance; the
+	# full 0.90 m at blend 1.0 is the real tac-sprint path, covered
+	# by test_viewmodel_states via is_tac_sprinting.
+	assert_gt(vm._sprint_blend, 0.95, "sprint blend near full after forced step")
+	assert_almost_eq(sprint_pos.y,
+		TryHardsViewmodel.HIP_POS.y - 0.9 * vm._sprint_blend, 0.02,
+		"sprint hides gun 0.90 m below hip at full blend")
 
 # --- Inspect plays; fire cancels (§4) ---
 func test_inspect_plays_and_fire_cancels() -> void:

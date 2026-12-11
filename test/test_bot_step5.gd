@@ -356,7 +356,10 @@ func test_bot_speeds_match_player_table() -> void:
 
 func test_no_direct_velocity_writes_in_brain() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/bot_controller.gd")
-	assert_false(src.contains("velocity ="), "brain never writes velocity")
+	# The one legal write is the death reset (velocity = Vector3.ZERO
+	# in _physics_process); the brain must never DRIVE velocity.
+	var driven := src.replace("velocity = Vector3.ZERO", "")
+	assert_false(driven.contains("velocity ="), "brain never drives velocity (death zero-reset only)")
 	assert_false(src.contains("velocity.x ="), "brain never writes velocity.x")
 	assert_false(src.contains("_try_shoot"), "old fixed-damage path deleted")
 	assert_false(src.contains("BOT_SHOT_DAMAGE"), "no fixed bot damage constant")
