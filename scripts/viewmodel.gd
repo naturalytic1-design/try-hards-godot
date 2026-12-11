@@ -204,7 +204,15 @@ const HIP_POS := Vector3(0.24, -0.27, -0.80) # BUILD 13 Stream V: centred + leve
 ## the muzzle left by atan(x/depth) centres the barrel and flattens the
 ## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
 const HIP_YAW := 0.18
-const ADS_POS := Vector3(0.236, 0.078, -0.60) # 2026-12-11: centred on the REAR SIGHT, not the gun root. Sight gun-root offset is (-0.236, -0.078, -0.197) (measured, verify_smg_fixes HIP), so ADS_POS = -offset puts the sight on the camera axis (screen centre). z -0.60 keeps the muzzle (gun-root +0.44 z) 0.16 m in front of the camera; the muzzle sits off-screen at ADS, as in Blood Strike (sight is the subject, gun low).
+const ADS_POS := Vector3(0.241, 0.151, -0.344) # 2026-12-11 (re-solved, probe_ads_skin + roll fix): the OLD ADS_POS (0.236, 0.078, -0.60) only centred the rear-sight POINT as computed by PBody-delta bone math — but the marker render proved that math does NOT match the rendered gun (computed front sight floats in empty space). The SKINNED sights (the renderer, broken IBMs included) sit elsewhere: the sight LINE is 146 deg off the camera axis because the rig mounts the gun pointing back toward the camera. So ADS needs a ROTATION, not just a translation (see ADS_ROT_EULER). ADS_POS is re-solved so the SKINNED rear sight sits on the camera axis AFTER that rotation, sight 0.50 m from the camera; muzzle lands on-axis just below the crosshair, gun low (Blood Strike pattern). NOTE the sign flip vs the first solve (-0.241, -0.151): the first ADS_ROT had the roll 180 deg off (gun upside down — the hide-render pixel diff proved the rendered gun is the computed gun reflected through screen centre), so both the rotation AND the position are mirrored about the camera axis.
+## ADS rotation (YXZ euler, rad): aligns the SKINNED sight line with the
+## camera axis. Measured in tools/probe_ads_skin.gd from the skinned
+## rear/front sight tops (Object_93): sight line 146 deg off-axis, up
+## from the grip. The roll is the corrected one (tools/probe_ads_rollfix):
+## the first solve's roll was 180 deg off and put the gun upside down
+## (grip/mag up, sights under the receiver). Blended in by _ads_blend,
+## so the hip pose is untouched.
+const ADS_ROT_EULER := Vector3(-0.594234, -3.109865, 2.759479)
 const FLASH_POOL_SIZE := 4
 const FLASH_VISIBLE_SECS := 0.05
 ## Muzzle-flash LIGHT blink (audit #5): the fill OmniLight3D flares
@@ -266,13 +274,14 @@ const MEGA_FOREGRIP_POS := Vector3(0.0, -0.051, -0.168)
 ## (the file's 1.98x / -90deg X node chain, undone so the rig is
 ## meter-correct). The Mega AK / Cinevva arms / procedural gun stay in
 ## this file as the fallback if the SMG GLB fails to load. Known gaps
-## vs the old viewmodel: ADS sight alignment is untuned for the SMG
-## rig (the gun moves to ADS_POS but the sights will not sit exactly
-## on the crosshair); the file's second magazine (Pmag_2) is hidden at
-## build — no clip animates it, so it cannot be the reload mag; the
-## file's inverse bind matrices are broken, so bone-based muzzle math
-## muzzle uses Godot's skinning formula (PBody global pose x IBM x
-## muzzle-tip vertex), which reproduces the rendered muzzle.
+## vs the old viewmodel: ADS sight alignment is tuned for the SMG
+## rig (ADS_ROT_EULER + ADS_POS align the SKINNED sight line with the
+## camera axis, 2026-12-11); the file's second magazine (Pmag_2) is
+## hidden at build — no clip animates it, so it cannot be the reload
+## mag; the file's inverse bind matrices are broken, so bone-based
+## muzzle math does NOT match the rendered gun — muzzle AND sights
+## use Godot's skinning formula (bone global pose x IBM x vertex),
+## which reproduces the rendered mesh (see tools/probe_ads_skin.gd).
 const SMG_RIG_PATH := "res://assets/viewmodel/smg-fps-animations.glb"
 const SMG_CLIP_IDLE := "Rig|KDW_DPose_Idle"
 const SMG_CLIP_WALK := "Rig|KDW_Walk"
@@ -1840,11 +1849,15 @@ func _update_gun_transform() -> void:
 		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * _tac_blend * (1.0 - clampf(_sprint_blend, 0.0, 1.0)), _gun_kick * KICK_BACK_M) \
 		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0))
 	# Hip yaw: the barrel points through the crosshair at hip (see
-	# HIP_YAW) and blends out as ADS centres the gun.
+	# HIP_YAW) and blends out as ADS centres the gun. ADS_ROT_EULER
+	# blends in with the same blend: at full ADS the gun is rotated so
+	# its (skinned) sight line lies on the camera axis — the rig mounts
+	# the gun pointing back toward the camera, so no translation alone
+	# can give a sight picture (see ADS_POS). At hip the term is 0.
 	_gun_root.rotation = _sway_rot + _aim_offset + Vector3(
 		pitch + _gun_kick * KICK_PITCH_RAD,
 		yaw + HIP_YAW * (1.0 - clampf(_ads_blend, 0.0, 1.0)),
-		roll)
+		roll) + ADS_ROT_EULER * clampf(_ads_blend, 0.0, 1.0)
 
 
 func _update_flash(delta: float) -> void:

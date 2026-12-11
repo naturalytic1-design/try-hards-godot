@@ -12,7 +12,7 @@ const STEP := 1.0 / 60.0
 
 func _init() -> void:
 	var root: Window = get_root()
-	root.size = Vector2i(1280, 720)
+	root.size = Vector2i(1920, 1080)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.5, 0.5, 0.5)
@@ -81,12 +81,19 @@ func _init() -> void:
 	for i in 40:
 		await process_frame
 		vm._process(STEP)
-	var sight := _sight_screen(vm, cam, skel, pbody_idx, pbody_rest)
+	# SKINNED sights (2026-12-11): PBody-delta bone math does NOT match
+	# the rendered gun on this rig (broken IBMs) — the old _sight_screen
+	# put the marker at centre while the visible sight was off-screen.
+	# Measure the sights the way the renderer does (skinning formula).
+	var skinned: Dictionary = _skinned_sights(vm, skel)
+	var sight: Vector2 = skinned["rear_screen"]
+	var sight_f: Vector2 = skinned["front_screen"]
 	var muzzle: Node3D = muzzle_node
 	var ms_ads: Vector2 = vm.vm_screen_frac(cam, muzzle.global_position)
-	var sight_px: float = Vector2((sight.x - 0.5) * 1280.0, (sight.y - 0.5) * 720.0).length()
-	print("VERIFYFIXES ADS: sight=(%.3f, %.3f) sight_off_cross=%.1fpx muzzle=(%.3f, %.3f) hands=%s" % [
-		sight.x, sight.y, sight_px, ms_ads.x, ms_ads.y, str(_hand_centre(vm, cam, skel))])
+	var sight_px: float = Vector2((sight.x - 0.5) * 1920.0, (sight.y - 0.5) * 1080.0).length()
+	var sight_f_px: float = Vector2((sight_f.x - 0.5) * 1920.0, (sight_f.y - 0.5) * 1080.0).length()
+	print("VERIFYFIXES ADS: sight=(%.3f, %.3f) sight_off_cross=%.1fpx front=(%.3f, %.3f) front_off_cross=%.1fpx muzzle=(%.3f, %.3f) hands=%s" % [
+		sight.x, sight.y, sight_px, sight_f.x, sight_f.y, sight_f_px, ms_ads.x, ms_ads.y, str(_hand_centre(vm, cam, skel))])
 	_save(root, "ads.png")
 	vm.set_ads(false)
 	for i in 20:
@@ -140,11 +147,81 @@ func _init() -> void:
 	quit(0)
 
 
-func _sight_screen(vm: Node, cam: Camera3D, skel: Skeleton3D, pbody_idx: int, pbody_rest: Transform3D) -> Vector2:
-	var pb: Transform3D = skel.get_bone_global_pose(pbody_idx)
-	var t_pb: Transform3D = pb * pbody_rest.affine_inverse()
-	var sight_w: Vector3 = skel.global_transform * (t_pb * SIGHT_SKEL)
-	return vm.vm_screen_frac(cam, sight_w)
+## Skinned sight positions (rear + front tops of Object_93), screen fracs.
+## PBody-delta bone math does NOT reproduce this rig's rendered mesh
+## (broken IBMs) — the sight LINE must be measured by skinning, the
+## way the renderer does it. See tools/probe_ads_skin.gd.
+func _skinned_sights(vm: Node, skel: Skeleton3D) -> Dictionary:
+	var rig: Node = vm.get("_smg_rig")
+	var mi93: MeshInstance3D = _find_named(rig, "Object_93") as MeshInstance3D
+	if mi93 == null:
+		return {"rear_screen": Vector2(-1, -1), "front_screen": Vector2(-1, -1)}
+	var rear_w: Vector3 = _skin_top(mi93, skel, -0.02, 0.30)
+	var front_w: Vector3 = _skin_top(mi93, skel, 0.30, 0.62)
+	return {
+		"rear_screen": _screen_frac(vm, rear_w),
+		"front_screen": _screen_frac(vm, front_w),
+	}
+
+
+## Highest (max y, rest skeleton space) vertex of mi in z range [z0, z1),
+## skinned with the LIVE bone poses, returned in world space.
+func _skin_top(mi: MeshInstance3D, skel: Skeleton3D, z0: float, z1: float) -> Vector3:
+	var arr: Array = mi.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var skel_xf: Transform3D = skel.global_transform
+	var skel_inv: Transform3D = skel_xf.affine_inverse()
+	var best_idx: int = -1
+	var best_y: float = -1e9
+	for i in verts.size():
+		var p: Vector3 = skel_inv * mi.global_transform * verts[i]
+		if p.z >= z0 and p.z < z1 and p.y > best_y:
+			best_y = p.y
+			best_idx = i
+	if best_idx < 0:
+		return Vector3.ZERO
+	var v: Vector3 = verts[best_idx]
+	var skin: Skin = mi.skin
+	var acc: Vector3 = Vector3.ZERO
+	var wsum: float = 0.0
+	if skin != null:
+		for k in 4:
+			var w: float = weights[best_idx * 4 + k]
+			if w <= 0.0:
+				continue
+			var bind: int = bones[best_idx * 4 + k]
+			if bind < 0 or bind >= skin.get_bind_count():
+				continue
+			var b: int = skin.get_bind_bone(bind)
+			if b < 0:
+				continue
+			var ibm: Transform3D = skin.get_bind_pose(bind)
+			acc += (skel.get_bone_global_pose(b) * ibm * v) * w
+			wsum += w
+	if wsum <= 0.0:
+		return mi.global_transform * v
+	return skel_xf * (acc / wsum)
+
+
+func _find_named(n: Node, target: String) -> Node:
+	if n == null:
+		return null
+	if str(n.name) == target:
+		return n
+	for c in n.get_children():
+		var r: Node = _find_named(c, target)
+		if r != null:
+			return r
+	return null
+
+
+func _screen_frac(vm: Node, world_pos: Vector3) -> Vector2:
+	var cam: Camera3D = vm.get("_camera") as Camera3D
+	if cam == null:
+		cam = vm.get_parent() as Camera3D
+	return vm.vm_screen_frac(cam, world_pos)
 
 
 func _hand_centre(vm: Node, cam: Camera3D, skel: Skeleton3D) -> Vector2:
