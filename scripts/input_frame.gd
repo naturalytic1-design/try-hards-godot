@@ -1,0 +1,99 @@
+## InputFrame — ENGINE-SPEC §1 input layer (Step 1).
+##
+## One frame per physics tick, produced by a frontend (TouchUI
+## touch/keyboard/mouse today; bots in Step 5 and netcode in Step 7
+## later) and consumed ONLY by the simulation (PlayerMovement +
+## PlayerCombat). The simulation never reads touch events or the
+## Input singleton — it reads frames. That is the seam that makes
+## bots, replay and server-authoritative netcode possible without
+## touching gameplay code: a bot or a remote client is just another
+## producer enqueueing frames into PlayerMovement.enqueue_input().
+##
+## Field conventions (identical to the pre-seam field feed, so feel
+## is preserved exactly):
+## - move: x = strafe right, y = forward (stick up = +1). Magnitude
+##   is the speed fraction; the stick may report up to ~1.16 past
+##   the edge (tac sprint), the sim clamps the wish magnitude to 1.
+## - look_delta: radians (x = yaw, y = pitch), ALREADY scaled by
+##   the producer (touch gain, per-scope sensitivity, aim assist,
+##   gyro). The sim applies it to the view rig verbatim:
+##   yaw -= look_delta.x, pitch = clamp(pitch - look_delta.y).
+## - buttons: held bitmask (Button bits). pressed / released: the
+##   edges that happened since the previous tick. Edges are
+##   producer-computed so a replayed/remote frame carries them
+##   explicitly instead of the sim diffing held states.
+## - tick: producer tick number, strictly increasing per producer.
+##   The sim records the last consumed tick (combat dedupes on it);
+##   netcode will use it for prediction/reconciliation (§8).
+class_name InputFrame
+extends RefCounted
+
+enum Btn {
+	JUMP = 1,
+	CROUCH = 2, # held = crouch/dive/g-slide hold; pressed edge = crouch TAP (slide entry / prone exit)
+	SPRINT = 4, # tac-sprint request (Shift / stick past edge)
+	FIRE = 8,
+	ADS = 16,
+	RELOAD = 32,
+	SLIDE = 64, # dedicated SLIDE button tap; the sim treats it as a crouch tap
+	SWAP = 128,
+	KNIFE = 256,
+	GRENADE = 512, # held = charging; released edge = throw (sim times the hold)
+}
+
+var tick: int = 0
+var move: Vector2 = Vector2.ZERO
+var look_delta: Vector2 = Vector2.ZERO
+var buttons: int = 0
+var pressed: int = 0
+var released: int = 0
+
+func _init(p_tick: int = 0, p_move: Vector2 = Vector2.ZERO,
+		p_look_delta: Vector2 = Vector2.ZERO, p_buttons: int = 0,
+		p_pressed: int = 0, p_released: int = 0) -> void:
+	tick = p_tick
+	move = p_move
+	look_delta = p_look_delta
+	buttons = p_buttons
+	pressed = p_pressed
+	released = p_released
+
+func is_held(button: int) -> bool:
+	return (buttons & button) != 0
+
+func was_pressed(button: int) -> bool:
+	return (pressed & button) != 0
+
+func was_released(button: int) -> bool:
+	return (released & button) != 0
+
+## A copy with edges and look cleared — what the sim reuses when a
+## producer misses a tick (held state persists, one-shot actions do
+## not repeat).
+func held_only(p_tick: int) -> InputFrame:
+	return InputFrame.new(p_tick, move, Vector2.ZERO, buttons, 0, 0)
+
+func duplicate_frame() -> InputFrame:
+	return InputFrame.new(tick, move, look_delta, buttons, pressed, released)
+
+## Wire form for Step 7 netcode / replay files. Plain types only.
+func to_dict() -> Dictionary:
+	return {
+		"tick": tick,
+		"move": [move.x, move.y],
+		"look": [look_delta.x, look_delta.y],
+		"buttons": buttons,
+		"pressed": pressed,
+		"released": released,
+	}
+
+static func from_dict(d: Dictionary) -> InputFrame:
+	var m: Array = d.get("move", [0.0, 0.0])
+	var l: Array = d.get("look", [0.0, 0.0])
+	return InputFrame.new(
+		int(d.get("tick", 0)),
+		Vector2(float(m[0]), float(m[1])),
+		Vector2(float(l[0]), float(l[1])),
+		int(d.get("buttons", 0)),
+		int(d.get("pressed", 0)),
+		int(d.get("released", 0)))

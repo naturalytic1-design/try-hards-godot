@@ -1,7 +1,18 @@
 ## TouchUI — port of Unity Assets/Scripts/UI/TouchUI.cs + HudBuilder.cs
 ## (which ported the Bevy touch HUD, wz-rust/src/hud/ + platform.rs).
-## Mobile is the PRIMARY platform. One MoveInput feeds PlayerMovement;
-## PC keyboard/mouse is the same input through a different frontend.
+## Mobile is the PRIMARY platform. PC keyboard/mouse is the same
+## input through a different frontend.
+##
+## ENGINE-SPEC Step 1 (§1 input layer): TouchUI is an InputFrame
+## PRODUCER. Each physics tick it builds one InputFrame (move,
+## look delta accumulated from drags/gyro, button bitmask + edges,
+## tick) and enqueues it into PlayerMovement; the simulation
+## (movement + combat + look) reads only frames. TouchUI never
+## writes sim fields and never calls combat directly. Look
+## sensitivity/aim-assist scaling stays here (producer feel); the
+## sim applies the resulting radians verbatim. This node ticks
+## BEFORE the sim (process_physics_priority -10) so a frame built
+## this tick is consumed this tick — no added input latency.
 ##
 ## Controls (same as Unity):
 ## - Left virtual joystick: OMNIDIRECTIONAL, follow-thumb (the base
@@ -92,13 +103,16 @@ var _edit_drag_offset := Vector2.ZERO # touch point minus button top-left, scree
 var demo_mode := false
 var demo_stick := Vector2.ZERO
 
-var _stick := Vector2.ZERO # -1..1.15, the single MoveInput
+var _stick := Vector2.ZERO # -1..1.15, the stick half of the frame
 var _jump_held := false
 var _crouch_held := false
 var _fire_held := false
-var _fire_edge := false # Review F5: the rising edge of the FIRE button — a semi-auto weapon fires only on it.
-var _prev_mouse_fire := false
-var _grenade_hold_start := -1.0
+var _ads_held := false
+var _grenade_held := false
+var _pending_pressed := 0 # tap-button edges since the last tick (SLIDE/KNIFE/RLD/SWAP)
+var _pending_look := Vector2.ZERO # radians accumulated since the last tick
+var _prev_buttons := 0 # last tick's held mask, for edge derivation
+var _frame_tick := 0
 var _stick_touch := -1
 var _aim_touch := -1
 var _aim_last := Vector2.ZERO
@@ -136,6 +150,9 @@ func _ready() -> void:
 	# paused, or the pause button (and the RESUME path through it)
 	# would be dead. Look input is guarded by get_tree().paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Input producer ticks before the simulation (default 0) so the
+	# frame built this tick is the frame consumed this tick.
+	process_physics_priority = -10
 	layer = 10
 	_build_hud()
 	# Feel stream: the damage-numbers layer (above the HUD, below the
@@ -511,9 +528,7 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	_hud_root.add_child(btn)
 	match label:
 		"FIRE":
-			btn.button_down.connect(func() -> void:
-				_fire_held = true
-				_fire_edge = true) # Review F5: the press edge, for semi-auto weapons.
+			btn.button_down.connect(func() -> void: _fire_held = true)
 			btn.button_up.connect(func() -> void: _fire_held = false)
 		"JUMP":
 			btn.button_down.connect(func() -> void: _jump_held = true)
@@ -529,16 +544,16 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 		"KNIFE":
 			# BUILD 13 Stream I: no click on HUD buttons.
 			btn.pressed.connect(func() -> void:
-				if combat != null: combat.knife_slash())
+				_pending_pressed |= InputFrame.Btn.KNIFE)
 		"RLD":
 			btn.pressed.connect(func() -> void:
-				if combat != null: combat.start_reload())
+				_pending_pressed |= InputFrame.Btn.RELOAD)
 		"SWAP":
 			btn.pressed.connect(func() -> void:
-				if combat != null: combat.swap_weapon())
+				_pending_pressed |= InputFrame.Btn.SWAP)
 		"NADES":
-			btn.button_down.connect(func() -> void: _grenade_hold_start = Time.get_ticks_msec() / 1000.0)
-			btn.button_up.connect(_on_grenade_up)
+			btn.button_down.connect(func() -> void: _grenade_held = true)
+			btn.button_up.connect(func() -> void: _grenade_held = false)
 	return btn
 
 func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel: Node = null) -> void:
@@ -766,20 +781,12 @@ func set_timer(secs_left: float) -> void:
 
 func _on_slide_pressed() -> void:
 	# Tap while sprinting: slide goes in the JOYSTICK direction.
-	if movement != null:
-		movement.crouch_pressed = true
+	# The tap rides the next frame as the SLIDE pressed edge.
+	_pending_pressed |= InputFrame.Btn.SLIDE
 
 func _set_ads(on: bool) -> void:
-	if combat != null:
-		combat.toggle_ads(on)
-
-func _on_grenade_up() -> void:
-	if _grenade_hold_start < 0.0 or combat == null:
-		return
-	combat.throw_grenade(Time.get_ticks_msec() / 1000.0 - _grenade_hold_start)
-	_grenade_hold_start = -1.0
-	# The NADES button updates via the grenades_changed signal
-	# (emitted by throw_grenade) — no manual refresh here.
+	# Held state only; combat toggles ADS from the frame button.
+	_ads_held = on
 
 func _ads_sensitivity_mult() -> float:
 	# Legacy: the viewmodel's ADS multiplier (0.75 fallback). The look
@@ -917,12 +924,9 @@ func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 	# with none, the delta passes through unchanged (see
 	# _collect_target_dirs).
 	look_rad = _apply_aim_assist(look_rad, is_ads)
-	var rig := movement.view_rig
-	var euler: Vector3 = rig.rotation
-	euler.y -= look_rad.x
-	euler.x = clampf(euler.x - look_rad.y, deg_to_rad(-89.0), deg_to_rad(89.0))
-	# Keep the camera roll the movement code owns (slide roll on z).
-	rig.rotation = Vector3(euler.x, euler.y, euler.z)
+	# §1: look rides the next InputFrame; the sim applies it to
+	# the rig on its tick (same radians, same sensitivity math).
+	_pending_look += look_rad
 
 ## Aim assist for one look delta: magnet slowdown + snap, ADS-only,
 ## from the FeelAimAssist tunables in settings. Public so tests can
@@ -960,9 +964,9 @@ func _collect_target_dirs() -> Array:
 	return []
 
 ## Gyroscope aim, one physics frame: the gyro delta (already scaled
-## by mode / global gain / per-scope multiplier) is added to the rig
-## rotation exactly like a touch delta. Thumb does the flicks, gyro
-## does micro-correction and recoil control (CODM §3).
+## by mode / global gain / per-scope multiplier) accumulates into
+## the frame look exactly like a touch delta. Thumb does the
+## flicks, gyro does micro-correction and recoil control (CODM §3).
 func _apply_gyro_delta(delta: float) -> void:
 	if gyro_aim == null or movement == null or movement.view_rig == null:
 		return
@@ -972,11 +976,7 @@ func _apply_gyro_delta(delta: float) -> void:
 	var g: Vector2 = gyro_aim.gyro_delta(delta, is_ads, current_scope_key())
 	if g == Vector2.ZERO:
 		return
-	var rig := movement.view_rig
-	var euler: Vector3 = rig.rotation
-	euler.y -= g.x
-	euler.x = clampf(euler.x - g.y, deg_to_rad(-89.0), deg_to_rad(89.0))
-	rig.rotation = Vector3(euler.x, euler.y, euler.z)
+	_pending_look += g # same frame path as touch look (§1)
 
 # --- Custom HUD layout: drag-to-move / wheel-to-resize (edit mode) ---
 ## Enter or leave HUD edit mode. Leaving saves the layout to
@@ -1136,23 +1136,17 @@ func _input(event: InputEvent) -> void:
 			_drag_hud_button_to(mm.position - _edit_drag_offset)
 			get_viewport().set_input_as_handled()
 
-# --- Feed the single MoveInput every physics frame ---
+# --- Produce one InputFrame every physics tick (§1) ---
 func _physics_process(_delta: float) -> void:
 	if movement == null or combat == null:
 		return
-	# HUD edit mode: freeze all gameplay input (stick, fire, keys) so
-	# dragging buttons cannot move, shoot, or swap mid-edit.
-	if hud_edit_mode:
-		movement.move_input = Vector2.ZERO
-		movement.jump_held = false
-		movement.crouch_held = false
-		movement.sprint_held = false
-		_fire_edge = false
-		return
+	# Gyroscope aim accumulates into this tick's look (mode / gain /
+	# per-scope values from settings).
+	_apply_gyro_delta(_delta)
 	var stick := _stick
 	if demo_mode:
 		stick = demo_stick
-	# Keyboard frontend (desktop testing): same fields as the stick.
+	# Keyboard frontend (desktop testing): same frame as the stick.
 	var kb := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 		kb.y += 1.0
@@ -1164,35 +1158,62 @@ func _physics_process(_delta: float) -> void:
 		kb.x += 1.0
 	if kb.length_squared() > 0.01:
 		stick = kb.normalized() * minf(kb.length(), 1.0)
-	movement.move_input = stick
-	movement.jump_held = _jump_held or Input.is_physical_key_pressed(KEY_SPACE)
-	movement.crouch_held = _crouch_held or Input.is_physical_key_pressed(KEY_C)
-	movement.sprint_held = stick.length() >= STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT)
-	# BUILD 11 (Stream A): the sprint/tac camera tilt reads this so
-	# ADS zeroes the tilt instead of fighting the ADS camera.
-	movement.ads_active = combat.is_ads
-	# Review F5: the FIRE press edge (button + mouse). A semi-auto
-	# weapon fires once per press; an automatic weapon fires while
-	# held. The edge is consumed here, one frame only.
-	var mouse_fire: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var mouse_edge: bool = mouse_fire and not _prev_mouse_fire
-	_prev_mouse_fire = mouse_fire
-	if _fire_held or mouse_fire:
-		combat.try_fire(true, _fire_edge or mouse_edge)
-	_fire_edge = false
-	# One-frame keyboard edges (rising edge only — holding Q must not
-	# swap every frame, holding R must not restart the reload).
+	var buttons := 0
+	if _jump_held or Input.is_physical_key_pressed(KEY_SPACE):
+		buttons |= InputFrame.Btn.JUMP
+	if _crouch_held or Input.is_physical_key_pressed(KEY_C):
+		buttons |= InputFrame.Btn.CROUCH
+	if stick.length() >= STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT):
+		buttons |= InputFrame.Btn.SPRINT
+	if _fire_held or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		buttons |= InputFrame.Btn.FIRE
+	if _ads_held:
+		buttons |= InputFrame.Btn.ADS
+	if _grenade_held:
+		buttons |= InputFrame.Btn.GRENADE
+	# One-frame keyboard tap edges (holding R must not restart the
+	# reload, holding Q must not swap every frame).
 	var r_down: bool = Input.is_physical_key_pressed(KEY_R)
 	var q_down: bool = Input.is_physical_key_pressed(KEY_Q)
 	if r_down and not _prev_r:
-		combat.start_reload()
+		_pending_pressed |= InputFrame.Btn.RELOAD
 	if q_down and not _prev_q:
-		combat.swap_weapon()
+		_pending_pressed |= InputFrame.Btn.SWAP
 	_prev_r = r_down
 	_prev_q = q_down
-	# Gyroscope aim: one frame of gyro delta, applied like a touch
-	# delta (mode / gain / per-scope values from settings).
-	_apply_gyro_delta(_delta)
+	# Paused: produce nothing. Frames queued during pause would
+	# replay as stale input on resume; held state is re-read fresh
+	# next tick, edges/look from the pause are discarded.
+	if get_tree().paused:
+		_pending_pressed = 0
+		_pending_look = Vector2.ZERO
+		_prev_buttons = buttons
+		return
+	_frame_tick += 1
+	if hud_edit_mode:
+		# HUD edit mode: freeze gameplay input so dragging buttons
+		# cannot move/shoot/swap mid-edit. ADS held state is carried
+		# so combat does not toggle ADS off underneath the editor.
+		_pending_pressed = 0
+		_pending_look = Vector2.ZERO
+		_prev_buttons = buttons
+		var edit_buttons: int = InputFrame.Btn.ADS if _ads_held else 0
+		movement.enqueue_input(InputFrame.new(_frame_tick, Vector2.ZERO,
+			Vector2.ZERO, edit_buttons, 0, 0))
+		return
+	# Edges from the held-mask diff. CROUCH pressed is masked out:
+	# the crouch BUTTON never was a crouch tap (only the SLIDE
+	# button taps) — preserving that exactly keeps slide entry on
+	# the SLIDE button, crouch entry on hold.
+	var pressed: int = (buttons & ~_prev_buttons & ~InputFrame.Btn.CROUCH) \
+		| _pending_pressed
+	var released: int = _prev_buttons & ~buttons
+	_prev_buttons = buttons
+	_pending_pressed = 0
+	var look := _pending_look
+	_pending_look = Vector2.ZERO
+	movement.enqueue_input(InputFrame.new(_frame_tick, stick, look,
+		buttons, pressed, released))
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Desktop mouse look: click to capture, ESC releases. Phone uses touch.

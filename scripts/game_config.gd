@@ -1,6 +1,19 @@
 ## GameConfig — every tunable number in one place.
 ## Port of Unity Assets/Scripts/Game/GameConfig.cs (which ported wz-rust/src/config.rs).
 ## Warzone-retuned speeds: walk 4.8, sprint 5.5, tac sprint 7.0.
+##
+## ENGINE-SPEC §2 deviation record (Step 1, spec §0: keep existing
+## project constants unless a measurement says otherwise): the
+## §2 table's starting values (walk 4.0 / sprint 5.8 / tac 6.6 /
+## crouch 2.2 / prone 1.1, slide decay to 0 over 0.8 s, capsule
+## crouch 1.2 / prone 0.5, camera stand 1.6 / crouch 1.1 / prone
+## 0.35, mantle 0.45 s) are NOT adopted — Patrick's Warzone tuning
+## below (walk 4.8 / sprint 5.5 / tac 7.0 / crouch 2.5 / prone 2.0,
+## slide 1.2 s hold-speed, capsule crouch 1.34 / prone 0.68,
+## camera 1.7 / 1.2 / 0.5, mantle 0.5-0.65 s) is the tuned game.
+## §2 values adopted in Step 1 where the behaviour was missing:
+## coyote 0.08 s, landing dip/slow thresholds, slide capsule 0.9 m,
+## ADS move multiplier 0.55.
 class_name GameConfig
 extends RefCounted
 
@@ -111,6 +124,18 @@ const DIVE_COOLDOWN_SECS := 0.4
 # --- G-slide ---
 const GSLIDE_BOOST := 1.38
 const GSLIDE_MIN_AIR_SECS := 0.15
+
+# --- ENGINE-SPEC §2 additions (Step 1) ---
+const COYOTE_SECS := 0.08 # jump still fires this long after leaving a ledge; AIR state after it
+const ADS_MOVE_MULT := 0.55 # ADS target-speed multiplier (was missing: ADS never slowed movement)
+const SLIDE_CAPSULE_HEIGHT := 0.9 # slide capsule shrink (was missing: slide kept stand height)
+const LANDING_DIP_MIN_FALL := 6.0 # fall speed (m/s) that triggers the landing camera dip
+const LANDING_DIP_DEPTH := 0.08 # metres the camera dips at the envelope peak
+const LANDING_DIP_SECS := 0.2 # dip envelope duration
+const LANDING_SLOW_FALL := 12.0 # fall speed (m/s) that also clamps landing speed to walk
+const LADDER_CLIMB_SPEED := 3.0 # vertical climb at full stick
+const LADDER_STRAFE_SPEED := 1.5 # lateral shuffle along the ladder
+const DOWNED_CRAWL_SPEED := 2.0 # downed crawl (= prone speed; BR revive is Step 6)
 
 # --- Animation: banking lean + step matching ---
 const BANK_TURN_GAIN := 0.12

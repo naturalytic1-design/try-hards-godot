@@ -57,6 +57,13 @@ func _make_rig() -> Dictionary:
 	_touch.combat = c
 	return {"movement": m, "rig": rig, "combat": c}
 
+## ENGINE-SPEC Step 1: look delta rides the InputFrame and the sim
+## applies it on its tick, so a look assertion steps producer+sim
+## once (same radians, same sensitivity math, one tick later).
+func _step_look(ctx: Dictionary) -> void:
+	_touch._physics_process(STEP)
+	(ctx["movement"] as PlayerMovement)._physics_process(STEP)
+
 
 # --- 1. Damage numbers + crosshair pulse ---
 
@@ -137,11 +144,13 @@ func test_per_scope_sensitivity_applied_to_look() -> void:
 	# Hipfire: standard 1.0 x camera 1.2. 100 px at 0.0012 * 2.0 gain.
 	combat.is_ads = false
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
+	_step_look(ctx)
 	assert_almost_eq(rig.rotation.y, -0.24 * 1.2, 0.001, "hipfire uses standard x camera")
 	# ADS: the ads scope value (0.75) replaces standard.
 	rig.rotation = Vector3.ZERO
 	combat.is_ads = true
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
+	_step_look(ctx)
 	assert_almost_eq(rig.rotation.y, -0.24 * 1.2 * 0.75, 0.001, "ADS uses the ads scope value")
 	assert_eq(_touch.current_scope_key(), "ads", "scope key is ads while ADS")
 	combat.is_ads = false
@@ -156,10 +165,12 @@ func test_firing_sensitivity_replaces_camera_while_firing() -> void:
 	_touch.look_sensitivity = 1.0
 	_touch._fire_held = true
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
+	_step_look(ctx)
 	assert_almost_eq(rig.rotation.y, -0.24 * 0.8, 0.001, "firing sensitivity replaces camera while the trigger is held")
 	_touch._fire_held = false
 	rig.rotation = Vector3.ZERO
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
+	_step_look(ctx)
 	assert_almost_eq(rig.rotation.y, -0.24 * 1.2, 0.001, "camera sensitivity returns when not firing")
 
 
@@ -212,6 +223,7 @@ func test_gyro_delta_rotates_rig_when_on() -> void:
 	_touch.apply_feel_settings(s)
 	_touch.gyro_aim.inject_gyro(Vector3(0.5, 0.0, 0.0))
 	_touch._apply_gyro_delta(STEP)
+	_step_look(ctx)
 	assert_true(rig.rotation.x > 0.0005, "gyro pitch moves the rig while gyro is on")
 	_touch.gyro_aim.clear_simulated()
 	_touch.gyro_aim.reset()
@@ -225,6 +237,7 @@ func test_gyro_delta_ignored_when_off() -> void:
 	_touch.apply_feel_settings(s)
 	_touch.gyro_aim.inject_gyro(Vector3(0.5, 0.5, 0.0))
 	_touch._apply_gyro_delta(STEP)
+	_step_look(ctx)
 	assert_eq(rig.rotation, Vector3.ZERO, "gyro off: the rig never moves")
 	_touch.gyro_aim.clear_simulated()
 	_touch.gyro_aim.reset()
@@ -270,6 +283,7 @@ func test_aim_assist_inert_without_target_dirs() -> void:
 	_touch.look_sensitivity = 1.0
 	(ctx["combat"] as PlayerCombat).is_ads = true
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
+	_step_look(ctx)
 	assert_almost_eq(rig.rotation.y, -0.24 * 1.2 * 0.75, 0.001, "no target dirs: look is the plain per-scope value")
 
 

@@ -177,6 +177,7 @@ func build() -> void:
 	_add_ground(root)
 	_add_cover(root)
 	_add_perimeter(root)
+	_add_ladder(root)
 
 	# Same combat light as the old arena: a warm low sun for long
 	# shadows. One shadow-casting light only; no SSAO/glow/GI.
@@ -270,6 +271,51 @@ func _add_cover(root: Node3D) -> void:
 		var size := _blender_size_to_godot(b["s"])
 		var rot: float = b.get("rot", 0.0)
 		_add_box(root, b["name"], pos, size, b["kind"], rot)
+
+## ENGINE-SPEC Step 1: one real ladder onto the centre-north cover
+## block (BlockC_N: Godot centre (-0.34, 1.0, -5.68), size
+## 2.06 x 2.0 x 6.72, top y=2.0, south face z=-2.32). The 2.0 m
+## top is above the 1.4 m mantle limit, so the ladder is the way
+## up. Volume + original box rails/rungs (no external asset);
+## push toward the block to grab, climb with the stick, step off
+## at the top. Bots do not use it yet (navmesh has no ladder link;
+## Step 5). No ladder-loop clip exists in the repo, so the rig
+## shows the standing pose while climbing (Step 2 gap, reported).
+func _add_ladder(root: Node3D) -> void:
+	var ladder := LadderVolume.create(
+		Vector3(-0.34, 1.1, -1.95), Vector3(1.0, 2.2, 0.8),
+		Vector3(0.0, 0.0, -1.0))
+	ladder.name = "LadderCentreNorth"
+	root.add_child(ladder)
+	var rail_mat := StandardMaterial3D.new()
+	rail_mat.albedo_color = Color(0.08, 0.09, 0.12)
+	rail_mat.metallic = 0.6
+	rail_mat.roughness = 0.4
+	var rung_mat := StandardMaterial3D.new()
+	rung_mat.albedo_color = Color(0.1, 0.35, 0.45)
+	rung_mat.emission_enabled = true
+	rung_mat.emission = Color(0.0, 0.7, 0.9)
+	rung_mat.emission_energy_multiplier = 1.2
+	# Rails: two verticals against the block's south face.
+	for dx in [-0.3, 0.3]:
+		var rail := MeshInstance3D.new()
+		var rail_mesh := BoxMesh.new()
+		rail_mesh.size = Vector3(0.06, 2.2, 0.06)
+		rail_mesh.material = rail_mat
+		rail.mesh = rail_mesh
+		rail.position = Vector3(-0.34 + dx, 1.1, -2.2)
+		root.add_child(rail)
+	# Rungs every 0.35 m.
+	var rung_y := 0.25
+	while rung_y < 2.1:
+		var rung := MeshInstance3D.new()
+		var rung_mesh := BoxMesh.new()
+		rung_mesh.size = Vector3(0.66, 0.05, 0.05)
+		rung_mesh.material = rung_mat
+		rung.mesh = rung_mesh
+		rung.position = Vector3(-0.34, rung_y, -2.2)
+		root.add_child(rung)
+		rung_y += 0.35
 
 ## Invisible perimeter walls at the slab edges (3 m tall, 0.5 m
 ## thick) — the map has no built perimeter wall, and without these a

@@ -1,88 +1,354 @@
-## PlayerMovement — port of Unity Assets/Scripts/Player/PlayerMovement.cs
-## (which ported wz-rust/src/player/movement.rs, Bevy + bevy_ahoy).
-## One MoveInput, two frontends: keyboard/mouse and the touch joystick
-## both feed the same fields (see touch_ui.gd).
+## PlayerMovement — the movement simulation + state machine.
+## ENGINE-SPEC Step 1: §1 InputFrame seam + §2 movement state machine.
 ##
-## Rules carried over:
-## - BO6 OMNIMOVEMENT: sprint / tac sprint / slide / dive in ANY direction,
-##   same speed, no penalty. Slide direction = velocity/input direction, NOT
-##   where the camera faces. Pull the stick DOWN = sprint backwards.
-## - Walk ~4.8 (87% stick), sprint 5.5 (full deflection), tac 7.0 (past edge).
-## - Slide: sprinting > 5.0 m/s + Crouch. Starts at 120% of sprint (6.6 m/s),
-##   1.2 s, near-zero friction, hipfire allowed, ADS allowed (BO6 core).
-##   Downhill slides gain speed, steep uphill ends the slide.
-## - Slide-cancel: jump mid-slide keeps momentum into a bunny hop (and
-##   stands the player up, explicitly); sprint again cancels back to
-##   full sprint (STAND, speed kept); ADS engages mid-slide and survives
-##   the cancel (BO6 core).
-## - Tac sprint + slide share ONE stamina pool (3 s tac, slide costs 0.25,
-##   lockout until pool refills past half, knife out = unlimited).
-## - Bunny hop: hold Jump = auto re-jump on landing. Landing from a real
-##   jump clamps speed to sprint and holds off re-jump for 0.35 s.
-## - Dive: sprint + hold Crouch 0.25 s, or jump then hold Crouch in the air.
-## - G-slide: jump, hold Crouch through the landing = +38% slide boost.
-## - Mantle: hold Jump near a ledge up to 1.4 m (low <= 1.1 m, med above).
-##   Mantle takes priority over the jump when a ledge is in reach, and
-##   the climb is SCRIPTED (Pose.MANTLE persists ~0.5-0.65 s, body
-##   interpolated pull-up then swing-over) — never a teleport.
-## - Drop shot: fire + Crouch drops straight to prone while still shooting.
-## - Low poses (Phase 2): hold Crouch on the ground to crouch; hold it
-##   0.25 s while crouched to drop to prone; release Crouch to stand
-##   back up (prone -> crouch -> stand); sprint + move input stands the
-##   player up from crouch or prone. Prone entered by firing (drop-shot)
-##   or a dive landing is STICKY — release does not stand you up; a fresh
-##   Crouch tap, sprint or jump exits. Prone ADS recoil mult 0.6
-##   (prone_ads_recoil_mult; combat reads it, movement only exposes it).
-## - Eye heights: stand 1.7, crouch 1.2, slide 0.7, prone 0.5; eased over
-##   0.15 s. FOV kick: +5 sprint, +8 tac, +10 slide, eased at 8/s.
-##   Camera rolls into slides.
+## INPUT: the sim reads ONLY InputFrame (scripts/input_frame.gd).
+## A producer (TouchUI today; bots Step 5, netcode Step 7) enqueues
+## one frame per physics tick via enqueue_input(); _physics_process
+## consumes exactly one. Look delta arrives inside the frame
+## (producer-scaled radians) and is applied to the view rig here —
+## look no longer bypasses the sim. The legacy field feed
+## (move_input / jump_held / crouch_held / crouch_pressed /
+## sprint_held) survives as a compat ADAPTER for tests/tools: the
+## setters write into a pending frame, the getters read the latest
+## frame. Gameplay code must not use the adapter; TouchUI doesn't.
+##
+## STATE MACHINE (§2): 13 states, every transition through
+## request_state() checked against TRANSITIONS. No code assigns
+## `state` directly except _set_state (and the documented legacy
+## current_pose/is_tac_sprinting adapter setters). Dive is AIR with
+## the _diving flag (the §2 list has no DIVE state); the legacy
+## Pose enum is a derived view of state for animation/viewmodel/
+## combat readers that predate the state machine.
+## DEAD/DOWNED arrive by signal from PlayerCombat (died/respawned/
+## ads_changed — state machines talk by signals, §1). DOWNED is a
+## real state (crawl, prone capsule/eye, no fire/jump/slide; exits
+## only to DEAD or IDLE-revive) but deathmatch flow uses DEAD;
+## downed/revive gameplay is BR (Step 6).
+## LADDER: grab a LadderVolume by pushing toward it; climb/strafe/
+## jump-off/crouch-drop/top-exit are real logic. No ladder-loop
+## clip exists in the repo (UAL ClimbUp_1m is the mantle one-shot),
+## so the rig shows the standing pose while climbing (Step 2 gap).
+##
+## Behaviours preserved from the pre-seam sim (Warzone tuning —
+## spec §0 keep existing constants; deviation record in
+## game_config.gd):
+## - BO6 OMNIMOVEMENT: sprint / tac sprint / slide / dive in ANY
+##   direction, same speed, no penalty. Slide direction =
+##   velocity/input direction, NOT where the camera faces.
+## - Walk ~4.8 (87% stick), sprint 5.5 (full deflection), tac 7.0.
+## - Slide: speed > 5.0 + crouch tap, starts 7.15 m/s, 1.2 s
+##   hold-speed (spec table says decay to 0 over 0.8 s — deviation,
+##   kept), near-zero friction, hipfire + ADS allowed, downhill
+##   gain, steep uphill ends it. Capsule now shrinks to 0.9 m (§2).
+## - Slide-cancel: jump keeps momentum into a bunny hop; fresh
+##   sprint press cancels to sprint; ADS survives the cancel.
+## - Tac sprint + slide share ONE stamina pool (3 s tac, slide
+##   costs 0.25, lockout until half refill, knife out = unlimited).
+## - Bunny hop: hold Jump = auto re-jump on landing; landing from
+##   a real jump clamps speed to sprint + 0.35 s re-jump holdoff.
+##   Coyote time 0.08 s (§2, new): jump still fires just after
+##   leaving a ledge; AIR state begins after the window.
+## - Landing dip (§2, new): fall > 6 m/s dips the camera 0.08 m
+##   over 0.2 s; fall > 12 m/s also clamps landing speed to walk.
+## - ADS move multiplier 0.55 (§2, new) on target speed.
+## - Dive: hold Crouch 0.25 s mid-slide, or jump then hold Crouch.
+## - G-slide: jump, hold Crouch through the landing = +38% boost.
+## - Mantle: hold Jump near a ledge 0.7-1.4 m; scripted 0.5/0.65 s
+##   climb, input locked, never a teleport.
+## - Drop shot: fire + Crouch drops to prone while still shooting.
+## - Low poses: hold Crouch to crouch, hold 0.25 s more to prone,
+##   release/sprint to stand; drop-shot/dive prone is sticky.
+## - Eye heights stand 1.7 / crouch 1.2 / slide 0.7 / prone 0.5;
+##   FOV kick +5 sprint / +8 tac / +10 slide; slide camera roll.
 class_name PlayerMovement
 extends CharacterBody3D
 
+## §2 states. Order is the spec's list order.
+enum State {
+	IDLE, WALK, SPRINT, TAC_SPRINT,
+	CROUCH_IDLE, CROUCH_WALK,
+	SLIDE, PRONE, AIR, MANTLE, LADDER, DOWNED, DEAD,
+}
+
+## Legacy pose view (animation/viewmodel/combat/tests). Derived
+## from State; never the source of truth.
 enum Pose { STAND, CROUCH, SLIDE, PRONE, DIVE, MANTLE }
 
-signal stepped # Combat stream: a footstep (audio hook) — emitted every 2.2 m of ground travel.
+## Transition table: state -> states it may enter. Anything not
+## listed is rejected by request_state(). Ground locomotion
+## (IDLE/WALK/SPRINT/TAC_SPRINT) and crouch (CROUCH_IDLE/
+## CROUCH_WALK) are clusters; special states (SLIDE/PRONE/MANTLE/
+## LADDER) have narrow exits; DOWNED exits only to DEAD or
+## IDLE (revive); DEAD exits only to IDLE (respawn).
+const TRANSITIONS := {
+	State.IDLE: [State.WALK, State.SPRINT, State.TAC_SPRINT,
+		State.CROUCH_IDLE, State.CROUCH_WALK, State.SLIDE, State.PRONE,
+		State.AIR, State.MANTLE, State.LADDER, State.DOWNED, State.DEAD],
+	State.WALK: [State.IDLE, State.SPRINT, State.TAC_SPRINT,
+		State.CROUCH_IDLE, State.CROUCH_WALK, State.SLIDE, State.PRONE,
+		State.AIR, State.MANTLE, State.LADDER, State.DOWNED, State.DEAD],
+	State.SPRINT: [State.IDLE, State.WALK, State.TAC_SPRINT,
+		State.CROUCH_IDLE, State.CROUCH_WALK, State.SLIDE, State.PRONE,
+		State.AIR, State.MANTLE, State.LADDER, State.DOWNED, State.DEAD],
+	State.TAC_SPRINT: [State.IDLE, State.WALK, State.SPRINT,
+		State.CROUCH_IDLE, State.CROUCH_WALK, State.SLIDE, State.PRONE,
+		State.AIR, State.MANTLE, State.LADDER, State.DOWNED, State.DEAD],
+	State.CROUCH_IDLE: [State.IDLE, State.WALK, State.SPRINT,
+		State.CROUCH_WALK, State.SLIDE, State.PRONE,
+		State.AIR, State.MANTLE, State.LADDER, State.DOWNED, State.DEAD],
+	State.CROUCH_WALK: [State.IDLE, State.WALK, State.SPRINT,
+		State.CROUCH_IDLE, State.SLIDE, State.PRONE,
+		State.AIR, State.MANTLE, State.LADDER, State.DOWNED, State.DEAD],
+	# Slide: jump (AIR), timer/cancel (crouch or sprint cluster),
+	# dive (AIR+diving), ledge (AIR). No mantle/ladder/prone direct.
+	State.SLIDE: [State.CROUCH_IDLE, State.CROUCH_WALK, State.IDLE,
+		State.WALK, State.SPRINT, State.TAC_SPRINT, State.AIR,
+		State.DOWNED, State.DEAD],
+	# Prone: crouch tap / release (crouch cluster), sprint or jump
+	# stand-up. No slide/tac/mantle/ladder direct (stand first).
+	State.PRONE: [State.CROUCH_IDLE, State.CROUCH_WALK, State.IDLE,
+		State.WALK, State.SPRINT, State.AIR, State.MANTLE, State.DOWNED, State.DEAD],
+	# Air: land (ground/crouch clusters), g-slide, dive-land prone,
+	# grab a ladder. No air mantle (mantle is a grounded jump-press).
+	State.AIR: [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT,
+		State.CROUCH_IDLE, State.CROUCH_WALK, State.SLIDE, State.PRONE,
+		State.LADDER, State.DOWNED, State.DEAD],
+	# Mantle: completes to ground, or falls off (AIR). Input locked.
+	State.MANTLE: [State.IDLE, State.WALK, State.SPRINT, State.AIR,
+		State.DOWNED, State.DEAD],
+	# Ladder: top/bottom exit to ground, jump/crouch detach to AIR.
+	State.LADDER: [State.IDLE, State.WALK, State.SPRINT, State.AIR,
+		State.DOWNED, State.DEAD],
+	# Downed: bleed out (DEAD) or revive (IDLE). Nothing else.
+	State.DOWNED: [State.IDLE, State.DEAD],
+	# Dead: respawn only.
+	State.DEAD: [State.IDLE],
+}
+
+signal stepped # a footstep (audio hook) — every 2.2 m of ground travel
+signal state_changed(from_state: int, to_state: int)
 
 ## References (wired by main.gd).
 @export var view_rig: Node3D # yaw/pitch; the camera is its child
 @export var viewmodel: Node3D # first-person gun, lowered on tac sprint
-@export var character_anim: Node # CharacterAnimation driver (optional for the player)
+@export var character_anim: Node # CharacterAnimation driver (optional)
 
-## Input (one MoveInput, two frontends).
-var move_input := Vector2.ZERO # -1..1, direction = movement dir, magnitude = speed
-var jump_held := false
-var crouch_held := false
-var crouch_pressed := false # edge: set true for one frame by the frontend
-var sprint_held := false # tac sprint: Shift / stick past edge / Sprint btn
-var knife_out := false
-
-var current_pose: int = Pose.STAND
-var speed := 0.0
+## Current §2 state. Read freely; change ONLY via request_state().
+var state: int = State.IDLE
+var speed := 0.0 # horizontal speed, m/s (measured after move)
 var stamina := 1.0 # 0..1 shared tac+slide pool
-var is_tac_sprinting := false
-# ADS state, fed every physics frame by TouchUI from combat.is_ads.
-# The sprint/tac camera tilt is zeroed while ADS is active so the tilt
-# never fights the ADS camera.
+var knife_out := false # equipment state (unlimited tac), not input
+## ADS confirmed by combat (ads_changed signal). Zeroes the
+## sprint/tac camera tilt and applies the §2 ADS move multiplier.
 var ads_active := false
-# Prone ADS recoil multiplier (GameConfig.PRONE_ADS_RECOIL_MULT): the
-# steadiest ADS pose. Movement only EXPOSES it — combat/viewmodel apply
-# it (player_combat.gd / viewmodel.gd touch, left for the lead).
+## Prone ADS recoil multiplier, exposed for combat/viewmodel.
 var prone_ads_recoil_mult: float = GameConfig.PRONE_ADS_RECOIL_MULT
+## Landing feedback (§2): fall speed of the last landing and the
+## current camera dip offset (metres, >= 0). Read by tests/HUD.
+var last_landing_fall_speed := 0.0
+var landing_dip := 0.0
+
+## Last frame the sim consumed (combat reads buttons from here,
+## deduped by tick). Null until the first tick.
+var current_frame: InputFrame = null
+## Frames dropped because the queue overflowed (producer faster
+## than the sim — pause/menu safety, see TouchUI).
+var dropped_input_frames := 0
+## Frames consumed so far (combat dedupes its button pass on this).
+var consumed_frames := 0
+
+const INPUT_QUEUE_CAP := 256
+var _input_queue: Array[InputFrame] = []
+var _legacy_frame := InputFrame.new() # adapter pending frame
+var _legacy_active := false # adapter setters used; producer enqueue clears it
+var _sim_tick := 0
+
+var is_tac_sprinting: bool:
+	get:
+		return state == State.TAC_SPRINT
+	set(value): # legacy adapter (tests/tools): force the state
+		_force_state(State.TAC_SPRINT if value else State.SPRINT)
 
 var is_sliding: bool:
 	get:
-		return current_pose == Pose.SLIDE
+		return state == State.SLIDE
 
-## Slide progress 0..1 for the viewmodel (Stream D weapon cant hooks
-## onto this — it only READS it). 0 = not sliding / slide just
-## started, 1 = slide about to end. Driven by _slide_timer counting
-## SLIDE_SECS down to 0; G-slide restarts the same timer.
+## Slide progress 0..1 for the viewmodel cant. 0 = not sliding.
 var slide_progress: float:
 	get:
-		if current_pose != Pose.SLIDE or GameConfig.SLIDE_SECS <= 0.0:
+		if state != State.SLIDE or GameConfig.SLIDE_SECS <= 0.0:
 			return 0.0
 		return clampf(1.0 - _slide_timer / GameConfig.SLIDE_SECS, 0.0, 1.0)
 
+## Legacy pose view of the state machine.
+var current_pose: int:
+	get:
+		match state:
+			State.CROUCH_IDLE, State.CROUCH_WALK:
+				return Pose.CROUCH
+			State.SLIDE:
+				return Pose.SLIDE
+			State.PRONE, State.DOWNED, State.DEAD:
+				return Pose.PRONE
+			State.AIR:
+				return Pose.DIVE if _diving else Pose.STAND
+			State.MANTLE:
+				return Pose.MANTLE
+			_:
+				return Pose.STAND
+	set(value): # legacy adapter (tests/tools): force the state
+		match value:
+			Pose.CROUCH:
+				_force_state(State.CROUCH_IDLE)
+			Pose.SLIDE:
+				_force_state(State.SLIDE)
+			Pose.PRONE:
+				_force_state(State.PRONE)
+			Pose.DIVE:
+				_diving = true
+				_force_state(State.AIR)
+			Pose.MANTLE:
+				_force_state(State.MANTLE)
+			_:
+				_diving = false
+				_force_state(State.IDLE)
+
+# --- Legacy input adapter (tests/tools only — see header) ---
+var move_input: Vector2:
+	get:
+		return _latest_frame().move
+	set(value):
+		_legacy_active = true
+		_legacy_frame.move = value
+
+var jump_held: bool:
+	get:
+		return _latest_frame().is_held(InputFrame.Btn.JUMP)
+	set(value):
+		_legacy_set_held(InputFrame.Btn.JUMP, value)
+
+var crouch_held: bool:
+	get:
+		return _latest_frame().is_held(InputFrame.Btn.CROUCH)
+	set(value):
+		_legacy_set_held(InputFrame.Btn.CROUCH, value)
+
+var sprint_held: bool:
+	get:
+		return _latest_frame().is_held(InputFrame.Btn.SPRINT)
+	set(value):
+		_legacy_set_held(InputFrame.Btn.SPRINT, value)
+
+var crouch_pressed: bool: # edge: crouch TAP (slide entry/prone exit)
+	get:
+		return _latest_frame().was_pressed(InputFrame.Btn.CROUCH)
+	set(value):
+		_legacy_active = true
+		if value:
+			_legacy_frame.pressed |= InputFrame.Btn.CROUCH
+		else:
+			_legacy_frame.pressed &= ~InputFrame.Btn.CROUCH
+
+func _legacy_set_held(button: int, value: bool) -> void:
+	_legacy_active = true
+	var was: bool = _legacy_frame.is_held(button)
+	if value:
+		_legacy_frame.buttons |= button
+		if not was:
+			_legacy_frame.pressed |= button
+	else:
+		_legacy_frame.buttons &= ~button
+		if was:
+			_legacy_frame.released |= button
+
+func _latest_frame() -> InputFrame:
+	if not _input_queue.is_empty():
+		return _input_queue[_input_queue.size() - 1]
+	if _legacy_active:
+		return _legacy_frame
+	if current_frame != null:
+		return current_frame
+	return _legacy_frame
+
+## Producer entry point (TouchUI / bots / netcode): enqueue one
+## frame for a future tick. Ring-capped; oldest dropped on overflow.
+func enqueue_input(frame: InputFrame) -> void:
+	_legacy_active = false # a real producer takes over from the adapter
+	_input_queue.append(frame)
+	if _input_queue.size() > INPUT_QUEUE_CAP:
+		_input_queue.pop_front()
+		dropped_input_frames += 1
+
+func queued_input_count() -> int:
+	return _input_queue.size()
+
+# --- State machine core ---
+
+static func can_transition(from_state: int, to_state: int) -> bool:
+	if from_state == to_state:
+		return true
+	return TRANSITIONS.get(from_state, []).has(to_state)
+
+## The ONE door every transition goes through (§2). Returns false
+## and changes nothing when the table rejects the move.
+func request_state(next_state: int) -> bool:
+	if next_state == state:
+		return true
+	if not can_transition(state, next_state):
+		return false
+	_set_state(next_state)
+	return true
+
+func _set_state(next_state: int) -> void:
+	var from_state := state
+	state = next_state
+	if next_state != State.AIR:
+		_diving = false
+	if next_state != State.LADDER:
+		_ladder = null
+	state_changed.emit(from_state, next_state)
+
+## Adapter-only bypass (legacy setters above). Gameplay code must
+## use request_state(); this exists so pre-seam tests/tools that
+## poked current_pose/is_tac_sprinting keep working.
+func _force_state(next_state: int) -> void:
+	if next_state != state:
+		_set_state(next_state)
+
+func state_name() -> String:
+	return State.keys()[state]
+
+# --- Combat signal handlers (§1: SMs talk by signals) ---
+
+func on_combat_died() -> void:
+	request_state(State.DEAD)
+	velocity.x = 0.0
+	velocity.z = 0.0
+
+func on_combat_respawned() -> void:
+	# Respawn is the one legal exit from DEAD (and a revive from
+	# DOWNED). From any other state this is a no-op reset of the
+	# transient timers so a fresh life never inherits a slide.
+	if state == State.DEAD or state == State.DOWNED:
+		request_state(State.IDLE)
+	_slide_timer = 0.0
+	_air_time = 0.0
+	_coyote_timer = 0.0
+	_vertical_speed = 0.0
+	velocity = Vector3.ZERO
+
+func set_ads_active(on: bool) -> void:
+	ads_active = on
+
+## BR downed entry (Step 6 revive loop builds on this). Real
+## state now: crawl + prone capsule/eye, exits DEAD/IDLE only.
+func enter_downed() -> bool:
+	return request_state(State.DOWNED)
+
+func revive() -> bool:
+	return request_state(State.IDLE)
+
+# --- Internals ---
 var _vertical_speed := 0.0
 var _slide_timer := 0.0
 var _slide_cooldown := 0.0
@@ -90,24 +356,28 @@ var _dive_cooldown := 0.0
 var _land_slow_timer := 0.0
 var _crouch_hold_timer := 0.0
 var _air_time := 0.0
+var _coyote_timer := 0.0
 var _stamina_locked_out := false
-var _prev_sprint_held := false # edge memory for the slide-cancel: a sprint
-	# already held when the slide starts must NOT cancel it in the same
-	# frame — only a FRESH sprint press after the slide starts cancels.
-var _just_jumped := false # set on the frame the jump fires: the landing branch must not eat it (floor snap still reads grounded that frame)
-var _prone_hold_timer := 0.0 # Crouch held while CROUCHED: 0.25 s drops to prone
-var _prone_hold_exit := false # PRONE entered by HOLDING Crouch exits on release; PRONE entered by drop-shot / dive landing is sticky (needs a Crouch tap, sprint or jump)
-var _mantle_timer := 0.0 # scripted climb progress (seconds)
+var _prev_sprint_held := false # slide-cancel fires on a FRESH press only
+var _just_jumped := false
+var _diving := false
+var _prone_hold_timer := 0.0
+var _prone_hold_exit := false
+var _mantle_timer := 0.0
 var _mantle_duration := GameConfig.MANTLE_CLIMB_SECS
-var _mantle_from := Vector3.ZERO # climb start (feet at the ledge base)
-var _mantle_to := Vector3.ZERO # climb end (feet on the ledge top)
+var _mantle_from := Vector3.ZERO
+var _mantle_to := Vector3.ZERO
+var _ladder: LadderVolume = null
+var _ladder_regrab_timer := 0.0 # after top-exit/jump-off, don't instantly re-grab
 var _eye_height := GameConfig.STAND_VIEW_HEIGHT
 var _fov_kick := 0.0
 var _camera_roll := 0.0
 var _slide_dir := Vector3.FORWARD
 var _was_grounded := true
 var _camera: Camera3D
-var _step_accum := 0.0 # metres travelled since the last stepped emit.
+var _step_accum := 0.0
+var _landing_dip_timer := 0.0
+var _want_tac := false # this tick's tac request (stamina/FOV/tilt)
 
 func _ready() -> void:
 	floor_snap_length = 0.5
@@ -116,116 +386,210 @@ func _ready() -> void:
 		_camera = view_rig.get_node_or_null("Camera3D") as Camera3D
 		view_rig.position = Vector3(0.0, _eye_height, 0.0)
 
+## Consume exactly one frame for this tick: queued producer frame
+## if present, else the legacy adapter frame, else held-state reuse.
+func _consume_input() -> InputFrame:
+	_sim_tick += 1
+	var frame: InputFrame
+	if not _input_queue.is_empty():
+		frame = _input_queue.pop_front()
+	elif _legacy_active:
+		frame = _legacy_frame.duplicate_frame()
+		frame.tick = _sim_tick
+		# Edges fire once: clear them from the pending adapter frame.
+		_legacy_frame.pressed = 0
+		_legacy_frame.released = 0
+	elif current_frame != null:
+		frame = current_frame.held_only(_sim_tick)
+	else:
+		frame = InputFrame.new(_sim_tick)
+	current_frame = frame
+	consumed_frames += 1
+	return frame
+
+func _apply_look(frame: InputFrame) -> void:
+	if view_rig == null or frame.look_delta == Vector2.ZERO:
+		return
+	var euler: Vector3 = view_rig.rotation
+	euler.y -= frame.look_delta.x
+	euler.x = clampf(euler.x - frame.look_delta.y,
+		deg_to_rad(-89.0), deg_to_rad(89.0))
+	# Keep the camera roll the movement code owns (slide roll on z).
+	view_rig.rotation = Vector3(euler.x, euler.y, euler.z)
+
 func _physics_process(delta: float) -> void:
+	var frame := _consume_input()
+	_apply_look(frame)
 	# Sprint rising edge, sampled FIRST (before the MANTLE early
-	# return, so the memory stays in step on every frame): the
-	# slide-cancel below fires on this edge only. A tac sprint held
-	# through the slide start is not a fresh press.
-	var sprint_pressed: bool = sprint_held and not _prev_sprint_held
-	_prev_sprint_held = sprint_held
-	# NOTE: Godot forward is -Z. move_input.y = +1 means forward (stick up),
-	# so the basis maps (x, 0, -y) to world space.
-	# wish_dir is a DIRECTION (normalised): the stick magnitude lives in
-	# wish_mag only. Normalising only when length > 1 applied the magnitude
-	# twice (0.87 stick walked at 4.16 instead of 4.8) — caught by the
-	# GUT walk-speed test, 2026-12-03.
-	var wish_dir: Vector3 = (transform.basis * Vector3(move_input.x, 0.0, -move_input.y))
+	# return): the slide-cancel fires on a fresh press only.
+	var sprint_held_now: bool = frame.is_held(InputFrame.Btn.SPRINT)
+	var sprint_pressed: bool = sprint_held_now and not _prev_sprint_held
+	_prev_sprint_held = sprint_held_now
+	var jump_held_now: bool = frame.is_held(InputFrame.Btn.JUMP)
+	var crouch_held_now: bool = frame.is_held(InputFrame.Btn.CROUCH)
+	var crouch_tap: bool = frame.was_pressed(InputFrame.Btn.CROUCH) \
+		or frame.was_pressed(InputFrame.Btn.SLIDE)
+	# NOTE: Godot forward is -Z. move.y = +1 means forward (stick up).
+	var wish_dir: Vector3 = (transform.basis * Vector3(frame.move.x, 0.0, -frame.move.y))
 	if wish_dir.length_squared() > 0.0001:
 		wish_dir = wish_dir.normalized()
-	var wish_mag: float = clampf(move_input.length(), 0.0, 1.0)
+	var wish_mag: float = clampf(frame.move.length(), 0.0, 1.0)
 
-	# --- Mantle climb: the pose persists across frames while the body is
-	# interpolated up and over the ledge. No gravity, no jump, no slide
-	# while climbing; the shared tail (timers / pose height / FOV / anim)
-	# still runs, then this frame returns.
-	if current_pose == Pose.MANTLE:
-		_update_mantle(delta)
-		_slide_cooldown -= delta
-		_dive_cooldown -= delta
-		_land_slow_timer -= delta
-		crouch_pressed = false
+	# --- DEAD: input ignored, body settles. Look still applies
+	# (death cam). Respawn exits via on_combat_respawned.
+	if state == State.DEAD:
+		_want_tac = false
+		_vertical_speed -= GameConfig.GRAVITY * delta
+		velocity = Vector3(0.0, _vertical_speed, 0.0)
+		move_and_slide()
+		_vertical_speed = velocity.y
+		speed = 0.0
+		_tick_timers(delta)
 		_update_pose_height(delta)
 		_update_fov_and_roll(delta)
-		if character_anim != null and character_anim.has_method("drive"):
-			character_anim.drive(self)
+		_drive_anim()
+		_clamp_to_arena()
+		return
+
+	# --- Mantle climb: input locked while the body interpolates
+	# up and over the ledge; the shared tail still runs.
+	if state == State.MANTLE:
+		_update_mantle(delta)
+		_tick_timers(delta)
+		_update_pose_height(delta)
+		_update_fov_and_roll(delta)
+		_drive_anim()
+		return
+
+	# --- Ladder climb (entry checked below, before ground logic).
+	if state == State.LADDER:
+		_update_ladder(frame, delta)
+		_tick_timers(delta)
+		_update_pose_height(delta)
+		_update_fov_and_roll(delta)
+		_drive_anim()
+		_clamp_to_arena()
+		return
+
+	# --- DOWNED: crawl only. No jump/slide/tac/fire (combat checks
+	# the state), exits are DEAD or revive via request_state.
+	if state == State.DOWNED:
+		_want_tac = false
+		var crawl: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+		if is_on_floor():
+			crawl = _apply_ground_friction(crawl, delta)
+		crawl = _accelerate(crawl, wish_dir, GameConfig.DOWNED_CRAWL_SPEED, 1.0, delta)
+		velocity.x = crawl.x
+		velocity.z = crawl.z
+		_vertical_speed -= GameConfig.GRAVITY * delta
+		velocity.y = _vertical_speed
+		move_and_slide()
+		_vertical_speed = velocity.y
+		speed = Vector2(velocity.x, velocity.z).length()
+		_was_grounded = is_on_floor()
+		_tick_timers(delta)
+		_update_pose_height(delta)
+		_update_fov_and_roll(delta)
+		_drive_anim()
+		_clamp_to_arena()
+		return
+
+	# --- Ladder entry: pushing toward a ladder volume grabs it.
+	if state != State.SLIDE and state != State.PRONE \
+			and wish_mag > 0.3 and _try_grab_ladder(wish_dir):
+		_update_ladder(frame, delta)
+		_tick_timers(delta)
+		_update_pose_height(delta)
+		_update_fov_and_roll(delta)
+		_drive_anim()
+		_clamp_to_arena()
 		return
 
 	# --- Stamina pool (tac sprint + slide share it) ---
-	var want_tac: bool = sprint_held and wish_mag > 0.9 and current_pose != Pose.SLIDE \
-		and current_pose != Pose.PRONE and not _stamina_locked_out
-	if want_tac:
-		is_tac_sprinting = true
+	_want_tac = sprint_held_now and wish_mag > 0.9 and state != State.SLIDE \
+		and state != State.PRONE and not _stamina_locked_out
+	if _want_tac:
 		if not knife_out:
 			stamina -= delta / GameConfig.TAC_STAMINA_SECS
 		if stamina <= 0.0:
 			stamina = 0.0
 			_stamina_locked_out = true
-			is_tac_sprinting = false
+			_want_tac = false
 	else:
-		is_tac_sprinting = false
-		if not want_tac:
-			stamina = minf(1.0, stamina + delta / GameConfig.TAC_STAMINA_REGEN_SECS)
+		stamina = minf(1.0, stamina + delta / GameConfig.TAC_STAMINA_REGEN_SECS)
 		if stamina >= GameConfig.TAC_STAMINA_LOCKOUT_RELEASE:
 			_stamina_locked_out = false
 
-	# --- Target speed: walk 4.8 at ~87% deflection, sprint 5.5 full, tac 7.0 ---
-	var target_speed: float = GameConfig.TAC_SPRINT_SPEED if is_tac_sprinting else lerpf(0.0, GameConfig.RUN_SPEED, wish_mag)
-	if current_pose == Pose.CROUCH:
-		target_speed = GameConfig.CROUCH_WALK_SPEED
-	if current_pose == Pose.PRONE:
-		target_speed = GameConfig.PRONE_SPEED
-
-	# --- Slide start: sprinting (> 5.0) + Crouch tap, any direction ---
-	if crouch_pressed and speed > GameConfig.SLIDE_MIN_SPEED and _slide_cooldown <= 0.0 \
-		and current_pose != Pose.SLIDE and current_pose != Pose.PRONE:
+	# --- Slide start: sprinting (> 5.0) + crouch tap, any direction ---
+	if crouch_tap and speed > GameConfig.SLIDE_MIN_SPEED and _slide_cooldown <= 0.0 \
+			and state != State.SLIDE and state != State.PRONE:
 		_start_slide(wish_dir)
 
-	# --- Low poses: hold Crouch to crouch, hold it longer to go prone,
-	# release (or sprint) to stand back up. The missing edges from the
-	# Phase 1 audit — without these the low poses were a dead end: the
-	# only way out of CROUCH/PRONE was jumping, and crouch-walk was only
-	# reachable by sliding first.
-	if is_on_floor() and current_pose != Pose.SLIDE and current_pose != Pose.DIVE:
-		if current_pose == Pose.STAND:
-			if crouch_held and not sprint_held and speed <= GameConfig.SLIDE_MIN_SPEED:
-				current_pose = Pose.CROUCH
+	# --- Low poses: hold Crouch to crouch, hold longer to prone,
+	# release (or sprint) to stand back up.
+	if is_on_floor() and state != State.SLIDE and not _diving:
+		if state in [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT]:
+			if crouch_held_now and not sprint_held_now and speed <= GameConfig.SLIDE_MIN_SPEED:
+				if request_state(State.CROUCH_IDLE):
+					_prone_hold_timer = 0.0
+		elif state in [State.CROUCH_IDLE, State.CROUCH_WALK]:
+			if sprint_held_now and wish_mag > 0.5:
+				request_state(State.SPRINT)
 				_prone_hold_timer = 0.0
-		elif current_pose == Pose.CROUCH:
-			if sprint_held and wish_mag > 0.5:
-				_stand_up() # sprinting stands the player up (fixes stuck-crouch after a slide ends on its timer)
-				_prone_hold_timer = 0.0
-			elif crouch_held:
+			elif crouch_held_now:
 				_prone_hold_timer += delta
 				if _prone_hold_timer >= GameConfig.CROUCH_TO_PRONE_SECS:
-					current_pose = Pose.PRONE
-					_prone_hold_exit = true # entered by holding Crouch: release exits
+					if request_state(State.PRONE):
+						_prone_hold_exit = true
 					_prone_hold_timer = 0.0
 			else:
-				_stand_up() # release Crouch: back on feet
+				request_state(State.IDLE)
 				_prone_hold_timer = 0.0
-		elif current_pose == Pose.PRONE:
-			if sprint_held and wish_mag > 0.5:
-				_stand_up() # sprinting from prone stands the player up
+		elif state == State.PRONE:
+			if sprint_held_now and wish_mag > 0.5:
+				request_state(State.SPRINT)
 				_prone_hold_timer = 0.0
-			elif crouch_pressed:
-				current_pose = Pose.CROUCH # fresh Crouch tap exits sticky prone
+			elif crouch_tap:
+				request_state(State.CROUCH_IDLE)
 				_prone_hold_timer = 0.0
-			elif _prone_hold_exit and not crouch_held:
-				current_pose = Pose.CROUCH # release Crouch exits hold-entered prone
+			elif _prone_hold_exit and not crouch_held_now:
+				request_state(State.CROUCH_IDLE)
 				_prone_hold_timer = 0.0
 
+	# --- Ground-cluster derivation: IDLE/WALK/SPRINT/TAC_SPRINT and
+	# CROUCH_IDLE/CROUCH_WALK follow the stick while grounded (or
+	# inside the coyote window). AIR entry is in the gravity tail.
+	if is_on_floor() or _coyote_timer > 0.0:
+		if state in [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT]:
+			if _want_tac:
+				request_state(State.TAC_SPRINT)
+			elif wish_mag > 0.9:
+				request_state(State.SPRINT)
+			elif wish_mag > 0.05:
+				request_state(State.WALK)
+			else:
+				request_state(State.IDLE)
+		elif state in [State.CROUCH_IDLE, State.CROUCH_WALK]:
+			request_state(State.CROUCH_WALK if wish_mag > 0.05 else State.CROUCH_IDLE)
+
+	# --- Target speed (kept Warzone tuning; ADS multiplier §2) ---
+	var target_speed: float = GameConfig.TAC_SPRINT_SPEED if _want_tac \
+		else lerpf(0.0, GameConfig.RUN_SPEED, wish_mag)
+	if state in [State.CROUCH_IDLE, State.CROUCH_WALK]:
+		target_speed = GameConfig.CROUCH_WALK_SPEED
+	elif state == State.PRONE:
+		target_speed = GameConfig.PRONE_SPEED
+	if ads_active and state != State.SLIDE:
+		target_speed *= GameConfig.ADS_MOVE_MULT
+
 	# --- Slide update ---
-	# Edge-triggered cancel: only a FRESH sprint press after the slide
-	# started cancels it. Sprint already held when the slide starts
-	# (the tac sprint that got you INTO the slide) must not cancel it
-	# in the same frame — the old level-triggered check did exactly
-	# that (Stream C Phase 1: stamina charged, pose never SLIDE).
-	if current_pose == Pose.SLIDE and sprint_pressed and wish_mag > 0.5:
-		# Slide-cancel into sprint: back on feet, slide speed kept
-		# (tac sprint engages from here if sprint is still held).
+	# Edge-triggered cancel: only a FRESH sprint press after the
+	# slide started cancels it (the tac sprint that got you INTO
+	# the slide must not cancel it in the same frame).
+	if state == State.SLIDE and sprint_pressed and wish_mag > 0.5:
 		_end_slide()
-		_stand_up()
-	if current_pose == Pose.SLIDE:
+		request_state(State.SPRINT)
+	if state == State.SLIDE:
 		_slide_timer -= delta
 		var grade: float = _downhill_grade()
 		if grade < -GameConfig.SLIDE_MAX_UPHILL_GRADE:
@@ -238,80 +602,98 @@ func _physics_process(delta: float) -> void:
 		if _slide_timer <= 0.0:
 			_end_slide()
 		# Hold Crouch 0.25 s mid-slide = dive
-		if crouch_held:
+		if crouch_held_now:
 			_crouch_hold_timer += delta
 			if _crouch_hold_timer >= GameConfig.DIVE_HOLD_SECS:
 				_start_dive()
 		else:
 			_crouch_hold_timer = 0.0
 	else:
-		# Quake-style movement (BUILD 11, Stream A — port of the COD
-		# Movement in Godot 4 doMove(), Movement.cs): ground friction
-		# first (a speed-dependent drop), then accelerate along the
-		# wish direction with an addspeed clamp. The clamp is what
-		# keeps every state's speed cap exact — accel can never push
-		# past target_speed, and excess speed (bhop momentum) is only
-		# bled off by friction, never yanked down. In the air there is
-		# no friction and accel is 30% of ground, so air control
-		# exists but cannot steer like ground movement.
+		# Quake-style movement: ground friction first, then
+		# addspeed-clamped accelerate along the wish direction.
+		# The clamp caps every state at its target speed; excess
+		# (bhop momentum) is bled by friction, never yanked down.
 		var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 		if is_on_floor():
 			horizontal = _apply_ground_friction(horizontal, delta)
 		var accel_mult: float = GameConfig.MOVE_AIR_ACCEL_MULT if not is_on_floor() \
-			else GameConfig.MOVE_TAC_ACCEL_MULT if is_tac_sprinting \
-			else GameConfig.MOVE_SPRINT_ACCEL_MULT if (current_pose == Pose.STAND and wish_mag > 0.9) else 1.0
-		# NOTE: the sprint mult keys off actually sprinting (standing
-		# + full stick), not raw stick deflection — a crouch-walk at
-		# full stick is not a sprint and must ramp at the full rate
-		# (caught by the BUILD 11 crouch-walk cap test: with the mult
-		# on deflection alone it took 20+ frames to reach 2.5).
+			else GameConfig.MOVE_TAC_ACCEL_MULT if _want_tac \
+			else GameConfig.MOVE_SPRINT_ACCEL_MULT if (state in [State.SPRINT, State.TAC_SPRINT] and wish_mag > 0.9) else 1.0
 		horizontal = _accelerate(horizontal, wish_dir, target_speed, accel_mult, delta)
-		# Air strafing: in air, clamp to bhop max speed (Source-style, little air accel)
 		if not is_on_floor():
 			horizontal = horizontal.limit_length(GameConfig.BHOP_MAX_SPEED)
 		velocity.x = horizontal.x
 		velocity.z = horizontal.z
 
-	# --- Jump / bunny hop: hold Jump = re-jump the instant you land.
-	# Mantle takes priority over the jump when a ledge is in reach
-	# (BO6): try the climb first, only jump if no mantle started.
-	if jump_held and is_on_floor() and _land_slow_timer <= 0.0:
-		if _try_mantle():
+	# --- Jump / bunny hop / coyote. Mantle takes priority over the
+	# jump when a ledge is in reach (grounded only, as before).
+	# Any grounded pose may jump (prone/crouch stand up into AIR);
+	# coyote extends the window 0.08 s past a ledge edge.
+	var can_jump: bool = (is_on_floor() or _coyote_timer > 0.0) \
+		and _land_slow_timer <= 0.0
+	if jump_held_now and can_jump:
+		if is_on_floor() and _try_mantle():
 			pass # climbing — the MANTLE branch drives the next frames
 		else:
 			_vertical_speed = _jump_speed(GameConfig.JUMP_HEIGHT)
 			_was_grounded = false
-			_just_jumped = true # the landing branch must not eat this jump on its own first frame (floor snap still reads grounded)
-			if current_pose == Pose.SLIDE:
-				_end_slide()
-				_stand_up() # slide-cancel into a bunny hop: explicit, no fall-through
-			elif current_pose == Pose.PRONE or current_pose == Pose.CROUCH:
-				_stand_up()
+			_just_jumped = true
+			_coyote_timer = 0.0
+			if state == State.SLIDE:
+				_end_slide() # slide-cancel into a bunny hop
+			request_state(State.AIR)
 
 	# --- Gravity + landing ---
 	_vertical_speed -= GameConfig.GRAVITY * delta
 	velocity.y = _vertical_speed
+	var fall_speed: float = maxf(0.0, -_vertical_speed)
 	move_and_slide()
-	# Godot's move_and_slide already applies velocity; keep our vertical in sync.
 	_vertical_speed = velocity.y
 	speed = Vector2(velocity.x, velocity.z).length()
 
 	if is_on_floor() and not _just_jumped:
 		if not _was_grounded:
-			# Landed: Warzone landing slowdown — clamp to sprint, hold off re-jump.
-			if _air_time > GameConfig.GSLIDE_MIN_AIR_SECS and crouch_held:
+			last_landing_fall_speed = fall_speed
+			if fall_speed > GameConfig.LANDING_DIP_MIN_FALL:
+				_landing_dip_timer = GameConfig.LANDING_DIP_SECS
+			if _diving and _air_time > GameConfig.GSLIDE_MIN_AIR_SECS and crouch_held_now:
+				# Dive + Crouch held through landing: old net effect
+				# was g-slide boost velocity, prone pose. Keep both.
+				var boosted: Vector3 = Vector3(velocity.x, 0.0, velocity.z) * GameConfig.GSLIDE_BOOST
+				velocity.x = boosted.x
+				velocity.z = boosted.z
+			elif _air_time > GameConfig.GSLIDE_MIN_AIR_SECS and crouch_held_now and not _diving:
 				_start_gslide() # G-slide: Crouch held through a real landing
 			else:
-				var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z).limit_length(GameConfig.RUN_SPEED)
+				var clamp_speed: float = GameConfig.WALK_SPEED \
+					if fall_speed > GameConfig.LANDING_SLOW_FALL \
+					else GameConfig.RUN_SPEED
+				var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z).limit_length(clamp_speed)
 				velocity.x = horizontal.x
 				velocity.z = horizontal.z
 				_land_slow_timer = GameConfig.BHOP_LAND_SLOW_SECS
 			_air_time = 0.0
-			if current_pose == Pose.DIVE:
+			if _diving:
 				_land_prone()
+			elif state == State.AIR:
+				# Landed: back to the ground cluster the stick asks for.
+				if wish_mag > 0.9:
+					request_state(State.SPRINT)
+				elif wish_mag > 0.05:
+					request_state(State.WALK)
+				else:
+					request_state(State.IDLE)
 		_vertical_speed = -0.5 # ground snap
+		_coyote_timer = GameConfig.COYOTE_SECS
+		speed = Vector2(velocity.x, velocity.z).length() # post-clamp
 	elif not is_on_floor():
 		_air_time += delta
+		_coyote_timer = maxf(0.0, _coyote_timer - delta)
+		# §2: any ground state -> AIR once off the floor past coyote.
+		if _air_time > GameConfig.COYOTE_SECS and state in [
+				State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT,
+				State.CROUCH_IDLE, State.CROUCH_WALK]:
+			request_state(State.AIR)
 	_just_jumped = false
 	_was_grounded = is_on_floor()
 
@@ -322,18 +704,29 @@ func _physics_process(delta: float) -> void:
 			_step_accum = 0.0
 			stepped.emit()
 
-	# --- Timers ---
+	_tick_timers(delta)
+	_update_pose_height(delta)
+	_update_fov_and_roll(delta)
+	_drive_anim()
+	_clamp_to_arena()
+
+func _tick_timers(delta: float) -> void:
 	_slide_cooldown -= delta
 	_dive_cooldown -= delta
 	_land_slow_timer -= delta
-	crouch_pressed = false
+	_ladder_regrab_timer = maxf(0.0, _ladder_regrab_timer - delta)
+	if _landing_dip_timer > 0.0:
+		_landing_dip_timer = maxf(0.0, _landing_dip_timer - delta)
+		var t: float = 1.0 - _landing_dip_timer / GameConfig.LANDING_DIP_SECS
+		landing_dip = GameConfig.LANDING_DIP_DEPTH * sin(PI * clampf(t, 0.0, 1.0))
+	else:
+		landing_dip = 0.0
 
-	_update_pose_height(delta)
-	_update_fov_and_roll(delta)
+func _drive_anim() -> void:
 	if character_anim != null and character_anim.has_method("drive"):
 		character_anim.drive(self)
 
-	# --- Arena bounds (invariant: the player never leaves the arena) ---
+func _clamp_to_arena() -> void:
 	global_position.x = clampf(global_position.x, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)
 	global_position.z = clampf(global_position.z, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)
 	if global_position.y < GameConfig.KILL_HEIGHT:
@@ -341,16 +734,17 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 func drop_shot() -> void:
-	# Drop shot: fire + Crouch drops straight to prone while still shooting.
-	if current_pose == Pose.STAND or current_pose == Pose.CROUCH:
-		current_pose = Pose.PRONE
-		_prone_hold_exit = false # sticky prone: entered by firing, not by holding Crouch — release does not stand you up (a fresh Crouch tap, sprint or jump exits)
-		velocity *= 0.3
+	# Drop shot: fire + Crouch drops straight to prone while shooting.
+	if state in [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT,
+			State.CROUCH_IDLE, State.CROUCH_WALK]:
+		if request_state(State.PRONE):
+			_prone_hold_exit = false # sticky prone
+			velocity *= 0.3
 
 func _start_slide(dir: Vector3) -> void:
-	current_pose = Pose.SLIDE
+	if not request_state(State.SLIDE):
+		return
 	_slide_dir = dir.normalized() if dir.length_squared() > 0.01 else -transform.basis.z
-	# 120% of sprint, along the slide direction (NOT camera forward)
 	var horizontal: Vector3 = _slide_dir * (GameConfig.RUN_SPEED * GameConfig.SLIDE_SPEED_BOOST + 1.1)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
@@ -361,50 +755,42 @@ func _start_slide(dir: Vector3) -> void:
 	_crouch_hold_timer = 0.0
 
 func _end_slide() -> void:
-	if current_pose != Pose.SLIDE:
+	if state != State.SLIDE:
 		return
-	current_pose = Pose.CROUCH
+	request_state(State.CROUCH_IDLE)
 	_slide_cooldown = GameConfig.SLIDE_COOLDOWN_SECS
 	_slide_timer = 0.0
 
 func _start_dive() -> void:
 	if _dive_cooldown > 0.0:
 		return
-	current_pose = Pose.DIVE
+	if not request_state(State.AIR):
+		return
+	_diving = true
 	_dive_cooldown = GameConfig.DIVE_COOLDOWN_SECS
 	var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z) + _slide_dir * GameConfig.DIVE_FORWARD_BOOST
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
-	_vertical_speed = GameConfig.DIVE_UP_SPEED # horizontal superman, not a hop
+	_vertical_speed = GameConfig.DIVE_UP_SPEED
 
 func _land_prone() -> void:
-	current_pose = Pose.PRONE
-	_prone_hold_exit = false # sticky prone, same as a drop-shot: release does not stand you up
+	if request_state(State.PRONE):
+		_prone_hold_exit = false # sticky prone, same as drop-shot
 
 func _start_gslide() -> void:
-	# Landing momentum converts to a +38% slide boost instead of a flat landing.
-	current_pose = Pose.SLIDE
+	if not request_state(State.SLIDE):
+		return
 	_slide_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
 	var horizontal: Vector3 = _slide_dir * (speed * GameConfig.GSLIDE_BOOST)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	_slide_timer = GameConfig.SLIDE_SECS
 
-func _stand_up() -> void:
-	current_pose = Pose.STAND
-
 func _try_mantle() -> bool:
-	# Mantle: hold Jump near a ledge (documented window 0.7–1.4 m above
-	# feet). Two forward rays — the low one (feet + 0.55 m) sees ledges
-	# the old chest ray (feet + 1.2 m) passed clean over, so the window
-	# is really 0.7–1.4 m now, not 1.2–1.4 m; the high ray is the
-	# fallback for a low obstacle in front of a taller face. The
-	# downward ray starts above the max mantle height, 0.35 m past the
-	# face, so it lands on the ledge top (or the floor, which the height
-	# check rejects). On success this STARTS a scripted climb
-	# (Pose.MANTLE, driven by _update_mantle) and returns true — the
-	# player is never teleported onto the ledge.
-	if current_pose == Pose.MANTLE or current_pose == Pose.DIVE or current_pose == Pose.SLIDE:
+	# Two forward rays (feet +0.55 / +1.2) find a face; a downward
+	# ray past the face finds the ledge top (0.7-1.4 m window).
+	# On success this STARTS the scripted climb — never a teleport.
+	if state in [State.MANTLE, State.SLIDE, State.LADDER] or _diving:
 		return false
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var forward: Vector3 = -transform.basis.z
@@ -430,7 +816,8 @@ func _try_mantle() -> bool:
 		_mantle_timer = 0.0
 		var tall: bool = ledge_height > GameConfig.MANTLE_MED_HEIGHT
 		_mantle_duration = GameConfig.MANTLE_CLIMB_SECS_TALL if tall else GameConfig.MANTLE_CLIMB_SECS
-		current_pose = Pose.MANTLE
+		if not request_state(State.MANTLE):
+			return false
 		velocity = Vector3.ZERO
 		_vertical_speed = 0.0
 		if character_anim != null and character_anim.has_method("play_mantle"):
@@ -439,14 +826,10 @@ func _try_mantle() -> bool:
 	return false
 
 func _update_mantle(delta: float) -> void:
-	# Scripted climb: the MANTLE pose persists across frames while the
-	# body is interpolated from the ledge base to the ledge top.
-	# Two-phase so the body never sweeps through the ledge: rise first
-	# (pull up against the face), then swing forward over the top.
 	_mantle_timer += delta
 	var s: float = clampf(_mantle_timer / _mantle_duration, 0.0, 1.0)
-	var rise: float = smoothstep(0.0, 0.5, s) # 0..1 over the first half
-	var over: float = smoothstep(0.5, 1.0, s) # 0..1 over the second half
+	var rise: float = smoothstep(0.0, 0.5, s)
+	var over: float = smoothstep(0.5, 1.0, s)
 	var pos: Vector3 = _mantle_from
 	pos.y = lerpf(_mantle_from.y, _mantle_to.y, rise)
 	pos.x = lerpf(_mantle_from.x, _mantle_to.x, over)
@@ -456,7 +839,90 @@ func _update_mantle(delta: float) -> void:
 	_vertical_speed = 0.0
 	if s >= 1.0:
 		global_position = _mantle_to
-		current_pose = Pose.STAND
+		request_state(State.IDLE)
+
+# --- Ladder ---
+
+func _try_grab_ladder(wish_dir: Vector3) -> bool:
+	if not is_inside_tree() or _ladder_regrab_timer > 0.0:
+		return false
+	var centre: Vector3 = global_position + Vector3.UP * 0.9
+	for node in get_tree().get_nodes_in_group(LadderVolume.GROUP):
+		var ladder := node as LadderVolume
+		if ladder == null or not ladder.contains_point(centre):
+			continue
+		# Grab only when pushing toward the ladder face (omni stick:
+		# the wish direction, not the camera, decides).
+		if wish_dir.dot(ladder.climb_dir) < 0.4:
+			continue
+		if request_state(State.LADDER):
+			_ladder = ladder
+			_vertical_speed = 0.0
+			velocity = Vector3.ZERO
+			return true
+	return false
+
+func _update_ladder(frame: InputFrame, delta: float) -> void:
+	_want_tac = false
+	if _ladder == null or not is_instance_valid(_ladder):
+		request_state(State.AIR)
+		return
+	# Detach: jump press kicks off the ladder, crouch drops.
+	if frame.was_pressed(InputFrame.Btn.JUMP):
+		_ladder_regrab_timer = 0.3
+		velocity = -_ladder.climb_dir * 3.0 + Vector3.UP * _jump_speed(GameConfig.JUMP_HEIGHT) * 0.7
+		_vertical_speed = velocity.y
+		request_state(State.AIR)
+		move_and_slide()
+		speed = Vector2(velocity.x, velocity.z).length()
+		return
+	if frame.was_pressed(InputFrame.Btn.CROUCH) \
+			or frame.was_pressed(InputFrame.Btn.SLIDE):
+		velocity = Vector3.ZERO
+		_vertical_speed = 0.0
+		request_state(State.AIR)
+		move_and_slide()
+		speed = 0.0
+		return
+	var climb: float = clampf(frame.move.y, -1.0, 1.0)
+	var strafe: float = clampf(frame.move.x, -1.0, 1.0)
+	# Top exit: feet near the volume top and still pushing up —
+	# step over the ledge and let gravity settle onto it.
+	if climb > 0.3 and global_position.y >= _ladder.top_y() - 0.25:
+		# Lift feet to ledge height (volume top = ledge + 0.25 by
+		# LadderVolume convention) so the capsule clears the corner
+		# instead of hanging on the face and re-grabbing in a loop.
+		global_position.y = _ladder.top_y() - 0.2
+		global_position += _ladder.climb_dir * 0.3
+		_ladder_regrab_timer = 0.3
+		velocity = _ladder.climb_dir * 2.5 + Vector3.UP * 1.5
+		_vertical_speed = velocity.y
+		request_state(State.AIR)
+		move_and_slide()
+		speed = Vector2(velocity.x, velocity.z).length()
+		return
+	# Bottom exit: climbing down onto the floor.
+	if climb < -0.3 and global_position.y <= _ladder.bottom_y() + 0.05 and is_on_floor():
+		velocity = Vector3.ZERO
+		_vertical_speed = -0.5
+		request_state(State.IDLE)
+		move_and_slide()
+		speed = 0.0
+		return
+	var right: Vector3 = _ladder.climb_dir.cross(Vector3.UP).normalized()
+	velocity = right * (strafe * _ladder.strafe_speed) \
+		+ Vector3.UP * (climb * _ladder.climb_speed) \
+		+ _ladder.climb_dir * 0.5 # stay pressed to the face
+	_vertical_speed = velocity.y
+	move_and_slide()
+	_vertical_speed = velocity.y
+	speed = Vector2(velocity.x, velocity.z).length()
+	_was_grounded = is_on_floor()
+	# Shuffled off the side / volume gone: fall. Test a low point:
+	# the centre (feet+0.9) leaves the volume top long before the
+	# feet reach the top-exit threshold.
+	if not _ladder.contains_point(global_position + Vector3.UP * 0.3):
+		request_state(State.AIR)
 
 func _downhill_grade() -> float:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
@@ -475,13 +941,6 @@ func _jump_speed(height: float) -> float:
 	return sqrt(2.0 * GameConfig.GRAVITY * height)
 
 func _apply_ground_friction(horizontal: Vector3, delta: float) -> Vector3:
-	# Quake friction (COD Movement.cs doMove): the drop scales with
-	# speed, floored at MOVE_DEACCEL so a slow walk still stops
-	# instead of gliding forever. The old move_toward step scaled
-	# with target_speed, so with zero stick input (target 0) it
-	# never decelerated at all — a sprinting player glided at
-	# 5.5 m/s forever. Friction runs every grounded frame, input or
-	# not, which is what makes the stop feel weighty.
 	var hor_speed: float = horizontal.length()
 	if hor_speed <= 0.0:
 		return horizontal
@@ -491,13 +950,6 @@ func _apply_ground_friction(horizontal: Vector3, delta: float) -> Vector3:
 	return horizontal * (new_speed / hor_speed)
 
 func _accelerate(horizontal: Vector3, wish_dir: Vector3, target_speed: float, accel_mult: float, delta: float) -> Vector3:
-	# Quake accelerate (COD Movement.cs doMove): only the speed ALONG
-	# the wish direction counts, and the push is clamped to what is
-	# still missing (addspeed) — so this can never exceed the target
-	# speed, in any state. The rate scales with target_speed, which
-	# is why tac sprint (7.0) ramps harder than a walk (4.8), and the
-	# sprint/tac multipliers (0.7 / 0.5) make the faster states ramp
-	# slower, like the COD reference.
 	if wish_dir.length_squared() < 0.0001 or target_speed <= 0.0:
 		return horizontal
 	var current_speed: float = horizontal.dot(wish_dir)
@@ -509,41 +961,39 @@ func _accelerate(horizontal: Vector3, wish_dir: Vector3, target_speed: float, ac
 
 func _update_pose_height(delta: float) -> void:
 	var target: float = GameConfig.STAND_VIEW_HEIGHT
-	match current_pose:
-		Pose.CROUCH:
+	match state:
+		State.CROUCH_IDLE, State.CROUCH_WALK:
 			target = GameConfig.CROUCH_VIEW_HEIGHT
-		Pose.SLIDE:
+		State.SLIDE:
 			target = GameConfig.SLIDE_VIEW_HEIGHT
-		Pose.PRONE, Pose.DIVE:
+		State.PRONE, State.DOWNED, State.DEAD:
 			target = GameConfig.PRONE_VIEW_HEIGHT
-	# Ease over POSE_HEIGHT_LERP_SECS (0.15 s) at most: a CONSTANT rate
-	# covering the full stand<->prone span (1.2 m) in 0.15 s. The old
-	# formula divided the target's distance from STAND, which made the
-	# STAND target ease at ~0 m/s — the eye could go down to prone but
-	# never came back up (caught by the Phase 2 prone-exit test). A
-	# rate from the CURRENT height would decay exponentially and never
-	# arrive in 0.15 s; the constant rate arrives linearly and
-	# move_toward clamps at the target, so no overshoot.
+		State.AIR:
+			if _diving:
+				target = GameConfig.PRONE_VIEW_HEIGHT
 	var rate: float = (GameConfig.STAND_VIEW_HEIGHT - GameConfig.PRONE_VIEW_HEIGHT) / GameConfig.POSE_HEIGHT_LERP_SECS
 	_eye_height = move_toward(_eye_height, target, delta * rate)
 	var collider_height: float = 1.8
-	if current_pose == Pose.PRONE:
-		collider_height = 0.68
-	elif current_pose == Pose.CROUCH:
-		collider_height = 1.34
+	match state:
+		State.PRONE, State.DOWNED, State.DEAD:
+			collider_height = 0.68
+		State.CROUCH_IDLE, State.CROUCH_WALK:
+			collider_height = 1.34
+		State.SLIDE:
+			collider_height = GameConfig.SLIDE_CAPSULE_HEIGHT
 	var shape: CollisionShape3D = get_node_or_null("CollisionShape3D") as CollisionShape3D
 	if shape != null and shape.shape is CapsuleShape3D:
 		var capsule: CapsuleShape3D = shape.shape as CapsuleShape3D
 		capsule.height = move_toward(capsule.height, collider_height, delta * 4.0)
 		shape.position.y = capsule.height / 2.0
 	if view_rig != null:
-		view_rig.position = Vector3(0.0, _eye_height, 0.0)
+		view_rig.position = Vector3(0.0, _eye_height - landing_dip, 0.0)
 
 func _update_fov_and_roll(delta: float) -> void:
 	var target_kick: float = 0.0
-	if current_pose == Pose.SLIDE:
+	if state == State.SLIDE:
 		target_kick = GameConfig.FOV_KICK_SLIDE_DEG
-	elif is_tac_sprinting:
+	elif _want_tac:
 		target_kick = GameConfig.FOV_KICK_TAC_DEG
 	elif speed > GameConfig.RUN_SPEED * 0.9:
 		target_kick = GameConfig.FOV_KICK_SPRINT_DEG
@@ -551,30 +1001,20 @@ func _update_fov_and_roll(delta: float) -> void:
 	if _camera != null:
 		_camera.fov = GameConfig.DEFAULT_FOV + _fov_kick
 
-	# Camera roll (BUILD 11, Stream A — COD reference camera tilt):
-	# the slide roll is pre-existing; sprint leans 2 deg and tac
-	# sprint 3.5 deg into the run, and the roll eases back to exactly
-	# 0 when the sprint ends. ADS zeroes the sprint/tac tilt — the
-	# tilt must never fight the ADS camera (ADS cannot be active
-	# during a tac sprint anyway; this covers sprint + ADS). The
-	# mantle guard keeps a stale sprint state from holding a tilt
-	# through the scripted climb.
 	var target_roll: float = 0.0
-	if current_pose == Pose.SLIDE:
+	if state == State.SLIDE:
 		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG
-	elif not ads_active and current_pose != Pose.MANTLE:
-		if is_tac_sprinting:
+	elif not ads_active and state != State.MANTLE:
+		if _want_tac:
 			target_roll = GameConfig.CAMERA_TILT_TAC_DEG
 		elif speed > GameConfig.RUN_SPEED * 0.9:
 			target_roll = GameConfig.CAMERA_TILT_SPRINT_DEG
 	_camera_roll = move_toward(_camera_roll, target_roll, GameConfig.CAMERA_ROLL_RATE * delta)
 	if view_rig != null:
-		# Keep yaw/pitch, add roll.
 		var euler: Vector3 = view_rig.rotation
 		view_rig.rotation = Vector3(euler.x, euler.y, deg_to_rad(_camera_roll))
 
-	# Viewmodel drops on tac sprint and slides.
 	if viewmodel != null:
 		var lowered := Vector3(0.05, -0.12, -0.05)
-		var target: Vector3 = lowered if (is_tac_sprinting or current_pose == Pose.SLIDE) else Vector3.ZERO
+		var target: Vector3 = lowered if (_want_tac or state == State.SLIDE) else Vector3.ZERO
 		viewmodel.position = viewmodel.position.move_toward(target, delta * 0.8)

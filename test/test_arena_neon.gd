@@ -122,7 +122,9 @@ func test_spawn_facings_point_into_arena() -> void:
 func test_map_visual_loads_with_measured_triangles() -> void:
 	var visual: Node = _arena.find_child("MapVisual", true, false)
 	assert_not_null(visual, "the neon GLB visual is in the arena")
-	var meshes: Array[Node] = _arena.find_children("*", "MeshInstance3D", true, false)
+	# Count the GLB subtree only: Step 1 added ladder rails/rungs
+	# as arena meshes (8 boxes, 96 tris) outside MapVisual.
+	var meshes: Array[Node] = visual.find_children("*", "MeshInstance3D", true, false)
 	assert_eq(meshes.size(), 50, "the GLB has 50 meshes, got %d" % meshes.size())
 	var tris := 0
 	for node in meshes:

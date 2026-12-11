@@ -556,9 +556,17 @@ func test_nades_button_shows_count_and_dims_when_spent() -> void:
 	assert_eq(ui._nades_button.text, "", "the NADES button is an icon now (BUILD 13 Stream I), not text")
 	assert_eq(ui._nades_count_label.text, "x1", "one grenade per life, so the badge starts at x1")
 	assert_almost_eq(ui._nades_button.modulate.a, 1.0, 0.01, "the button is fully live with a grenade left")
-	# Throw it the way the button does (hold + release).
-	ui._grenade_hold_start = 0.0
-	ui._on_grenade_up()
+	# Throw it the way the button does (hold + release). ENGINE-SPEC
+	# Step 1: the hold/release ride InputFrame edges and the sim
+	# times the hold, so step producer + movement + combat.
+	ui._grenade_held = true
+	ui._physics_process(1.0 / 60.0)
+	m._physics_process(1.0 / 60.0)
+	c._physics_process(1.0 / 60.0)
+	ui._grenade_held = false
+	ui._physics_process(1.0 / 60.0)
+	m._physics_process(1.0 / 60.0)
+	c._physics_process(1.0 / 60.0)
 	# The throw parents the grenade to the test (no current scene in
 	# the harness) — free it here, or it lingers as an unfreed child
 	# of the test script (GUT warning) and its fuse ticks through

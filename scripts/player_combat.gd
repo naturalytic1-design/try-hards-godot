@@ -2,6 +2,15 @@
 ## (which ported wz-rust/src/weapon/* + src/server/combat.rs + grenades.rs).
 ## Numbers are the Bevy defs: AK 30/34dmg/2.3s reload, MP5 30/24/2.0s.
 ## Hitscan with spread; YY swap-cancel; knife; grenade; instant respawn.
+##
+## ENGINE-SPEC Step 1: combat input arrives ONLY as InputFrame
+## buttons (consumed in _physics_process from the frame movement
+## consumed this tick, deduped by consumed count) — TouchUI no longer calls
+## try_fire/start_reload/swap/knife/grenade/ADS directly. The
+## direct methods remain the sim API (bots/netcode/demo/tests call
+## them; the frame consumer is one caller). Death/respawn/ADS talk
+## to the movement state machine by signals (died/respawned/
+## ads_changed), never by writing movement fields.
 class_name PlayerCombat
 extends Node3D
 
@@ -15,8 +24,12 @@ signal fired
 signal hit_confirmed(damage: float, headshot: bool, killed: bool)
 signal kill_attributed(victim_id: String, weapon_kind: int) # Combat stream: the shooter names the victim (bot roster id / peer id) so MatchController can record_kill.
 signal score_changed(kills: int)
+signal ads_changed(on: bool) # movement listens: tilt zero + ADS move mult
 
-@export var movement: PlayerMovement
+@export var movement: PlayerMovement:
+	set(value):
+		movement = value
+		_bind_movement_signals()
 @export var character_anim: Node
 @export var viewmodel: TryHardsViewmodel
 @export var muzzle: Node3D
@@ -73,11 +86,27 @@ var _yy_cooldown := 0.0
 var _yy_fire_delay := 0.0
 var _last_swap_time := -10.0
 var _respawn_timer := 0.0
+var _last_input_count := -1 # movement consumed-frame count already handled (dedupe)
+var _ads_desired := false # ADS button held state from frames
+var _grenade_press_tick := -1 # tick the GRENADE button went down
 
 var tuned_resources: Dictionary = {}
 
 func _ready() -> void:
 	ammo_in_mag = _def()["mag"]
+	_bind_movement_signals()
+
+## §1 signal wiring: combat state changes drive the movement
+## state machine (DEAD/respawn/ADS) without touching its internals.
+func _bind_movement_signals() -> void:
+	if movement == null:
+		return
+	if not died.is_connected(movement.on_combat_died):
+		died.connect(movement.on_combat_died)
+	if not respawned.is_connected(movement.on_combat_respawned):
+		respawned.connect(movement.on_combat_respawned)
+	if not ads_changed.is_connected(movement.set_ads_active):
+		ads_changed.connect(movement.set_ads_active)
 
 ## The stat dict for the current weapon: stock WeaponDefs, overridden
 ## with the equipped loadout's tuned resource when one exists for it.
@@ -136,7 +165,42 @@ func _process(delta: float) -> void:
 
 func can_fire() -> bool:
 	return not is_dead and not is_reloading and _draw_timer <= 0.0 and _yy_fire_delay <= 0.0 \
-		and not movement.is_tac_sprinting and ammo_in_mag > 0
+		and not movement.is_tac_sprinting and ammo_in_mag > 0 \
+		and movement.state != PlayerMovement.State.DOWNED \
+		and movement.state != PlayerMovement.State.LADDER \
+		and movement.state != PlayerMovement.State.DEAD
+
+## InputFrame consumer (§1): one frame per physics tick, the same
+## frame movement consumed (parent body ticks before this child).
+## Buttons only — move/look are movement's half of the frame.
+func _physics_process(_delta: float) -> void:
+	if movement == null or movement.current_frame == null:
+		return
+	var frame: InputFrame = movement.current_frame
+	if movement.consumed_frames == _last_input_count:
+		return
+	_last_input_count = movement.consumed_frames
+	# ADS is a held button; toggle only on change so a tac sprint
+	# refusing ADS does not re-engage it when the sprint ends
+	# (the old button-down/up call semantics, preserved).
+	var ads_held: bool = frame.is_held(InputFrame.Btn.ADS)
+	if ads_held != _ads_desired:
+		_ads_desired = ads_held
+		toggle_ads(ads_held)
+	if frame.is_held(InputFrame.Btn.FIRE):
+		try_fire(true, frame.was_pressed(InputFrame.Btn.FIRE))
+	if frame.was_pressed(InputFrame.Btn.RELOAD):
+		start_reload()
+	if frame.was_pressed(InputFrame.Btn.SWAP):
+		swap_weapon()
+	if frame.was_pressed(InputFrame.Btn.KNIFE):
+		knife_slash()
+	if frame.was_pressed(InputFrame.Btn.GRENADE):
+		_grenade_press_tick = frame.tick
+	if frame.was_released(InputFrame.Btn.GRENADE) and _grenade_press_tick >= 0:
+		# Sim times the hold from frame ticks (60 Hz), not wall clock.
+		throw_grenade(float(frame.tick - _grenade_press_tick) / 60.0)
+		_grenade_press_tick = -1
 
 func try_fire(held: bool, pressed: bool = false) -> void:
 	if not held or not can_fire() or _fire_timer > 0.0:
@@ -338,6 +402,7 @@ func swap_weapon() -> void:
 
 func toggle_ads(on: bool) -> void:
 	is_ads = on and not movement.is_tac_sprinting
+	ads_changed.emit(is_ads)
 	if character_anim != null and character_anim.has_method("set_ads"):
 		character_anim.set_ads(is_ads)
 	if viewmodel != null:
@@ -469,6 +534,7 @@ func _respawn() -> void:
 	# they died respawned still aimed-down-sights. Clear the flag and
 	# tell the viewmodel / animation to leave the ADS pose.
 	is_ads = false
+	ads_changed.emit(false)
 	if viewmodel != null:
 		viewmodel.set_ads(false)
 	if character_anim != null and character_anim.has_method("set_ads"):
