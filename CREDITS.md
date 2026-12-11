@@ -1,19 +1,19 @@
 # Credits — third-party assets (Try Hards, smg-hands branch)
 
-## SMG FPS Animations (ACTIVE viewmodel — Patrick's order 2026-12-10 23:06 WAT)
+## SMG FPS Animations (SET ASIDE 2026-12-11 — Patrick rejected its FPV: "hands twisted gun not properly holding"; replaced by the BS-architecture rig below)
 - Author: **Cransh**
 - License: **CC-BY-4.0**
 - Source: https://sketchfab.com/3d-models/smg-fps-animations-ca37ea9148dc4fcc9cc632175d311b23
 - File: `assets/viewmodel/smg-fps-animations.glb` (19,062,516 B, source `smg_fps_animations_0_ryvd.glb`)
-- Use: hands + its own gun + 8 clips (idle, walk, run, shot, reload fast, reload full, inspect, draw) used as-is, direct in the game. No retargeting, no arms rig, no olive SST30. Only scale, pose and gun markers are changed.
+- Use: was the viewmodel 2026-12-10/11; set aside 2026-12-11 after Patrick's FPV verdict. Code stays dormant as fallback; not built.
 
-## First Person Arms (SET ASIDE — superseded 2026-12-10 by the SMG-direct order)
+## First Person Arms (ACTIVE viewmodel arms — revived 2026-12-11 FPV rebuild)
 - Author: **DJMaesen** (https://sketchfab.com/bumstrum)
 - License: **CC-BY-4.0** (http://creativecommons.org/licenses/by/4.0/)
 - Source: https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987
 - Title: "First Person arms"
 - File: `first_person_arms.glb` (3,958,804 B)
-- Use: NOT in the game. Was the hands base 2026-12-09 (SMG clips retargeted onto it, olive SST30 as the gun); Patrick reversed that path 2026-12-10 — the SMG rig goes in direct instead. Arms-base work (hip-v5, gun rig) stays in the repo as-is, uncommitted, not deleted.
+- Use: ACTIVE since the 2026-12-11 FPV rebuild (scripts/fpv_bs_rig.gd): hands are children of forearms, two-bone IK solves arm chain + hand together onto the gun hardpoints. REVIVAL FLAG: Patrick set this rig aside 2026-12-10 for the SMG-direct path, then rejected that FPV 2026-12-11; the BS architecture needs a clean hands-child-of-forearm chain, which this rig has. File in repo: `assets/viewmodel/first-person-arms.glb`.
 - ⚠️ AUTHOR DISCREPANCY — FLAG: Patrick said this rig has the SAME licence/author as the SMG animation (Cransh, CC-BY-4.0), but the file's own embedded metadata names **DJMaesen** as author, with its own Sketchfab source URL (above). The licence TYPE matches (CC-BY-4.0), so it is still cleared for use with attribution — but attribution must go to **DJMaesen, not Cransh**, unless Patrick confirms otherwise. Recorded here as the file says; do NOT silently overwrite with Cransh.
 
 ## SMG FPS Animations — see ACTIVE section above (Cransh, CC-BY-4.0).
@@ -32,15 +32,15 @@
 - File: `assets/weapons/madson-d9.glb` (4,101,468 B; source `madson_d9.glb`)
 - Static meshes only (no armature, no actions). One copy 2,768 tris (base, mag, slide, trigger, bullet, shell); the file contains a second identical copy, use one.
 
-## Delta CAR-15 (rifle mesh)
+## Delta CAR-15 (ACTIVE viewmodel gun — FPV rebuild 2026-12-11)
 - Author: **hungdo** — https://sketchfab.com/hungdo
 - License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
 - Source model URL: **not recorded** — only the author profile (https://sketchfab.com/hungdo) is known; the GLB embeds a Sketchfab generator string but no model URL. Do NOT invent one.
 - File: `assets/weapons/delta-car-15.glb` (14,943,888 B; source `delta_car-15_2_4wfd.glb`)
-- Static rifle mesh only (no armature, no actions). 72,754 tris — far over the 8,000-tri gun budget, heavy decimation required before use.
+- Static rifle mesh only (no armature, no actions). 72,754 tris source; decimated in Blender to 21,818 tris and split into part rigs (PartMag/PartTrigger/PartCharge/PartReceiver), normalized to meters with grip at origin, muzzle -Z: `assets/weapons/car15-fpv.glb`. Still over the 8,000-tri spec budget — flagged, not hidden.
 
 ## SET ASIDE (do not use yet — Patrick's order)
-- First Person Arms rig (DJMaesen) — was the hands base 2026-12-09, set aside 2026-12-10 by the SMG-direct order. Files stay in the repo, uncommitted, not deleted.
+- SMG FPS Animations rig (Cransh) — set aside 2026-12-11 by Patrick's FPV verdict (see top).
 
 ## NOT used
 - AK (`fps_ak_animated.glb`) — Patrick: genuine rubbish. Do not use.

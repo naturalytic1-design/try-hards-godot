@@ -72,7 +72,7 @@ func test_melee_swings_gun_and_returns() -> void:
 	assert_true(_vm.is_melee_anim(), "melee starts the animation")
 	_step(_vm, 18) # ~0.3 s in: mid-swing
 	assert_true(_vm._gun_root.rotation.y < -0.2, "mid-melee the gun has swept across (yaw)")
-	assert_true(_vm._gun_root.rotation.x < -0.1, "mid-melee the gun has dipped (pitch)")
+	assert_true(_vm._gun_root.rotation.x < TryHardsViewmodel.HIP_ROT_EULER.x - 0.2, "mid-melee the gun has dipped (pitch)")
 	_step(_vm, 30) # past 0.6 s total
 	assert_false(_vm.is_melee_anim(), "the melee animation ends on time")
 	assert_eq(_vm.current_state, TryHardsViewmodel.WeaponState.IDLE, "melee returns to idle")
@@ -81,7 +81,7 @@ func test_melee_swings_gun_and_returns() -> void:
 	# the hip yaw, not to a dead-centre yaw.
 	assert_almost_eq(_vm._gun_root.rotation.y, TryHardsViewmodel.HIP_YAW, 0.05,
 		"the gun comes back to the hip yaw")
-	assert_almost_eq(_vm._gun_root.rotation.x, 0.0, 0.05, "the gun comes back to level pitch")
+	assert_almost_eq(_vm._gun_root.rotation.x, TryHardsViewmodel.HIP_ROT_EULER.x, 0.05, "the gun comes back to hip pitch")
 
 
 # --- Hide / take: the gun sinks below the frame and rises back ---
@@ -109,8 +109,10 @@ func test_reload_full_longer_and_racks() -> void:
 	assert_true(_vm.is_reload_full_anim(), "full reload starts the animation")
 	_step(_vm, 144) # 2.4 s in: a tactical reload (2.3 s) would be done
 	assert_true(_vm.is_reload_full_anim(), "full reload is still going past the tactical reload time")
-	assert_true(_vm._gun_root.position.y < TryHardsViewmodel.HIP_POS.y - 0.03,
-		"late in the full reload the gun is still dipped")
+	# BS rig: the reload_full clip owns dip/roll/mag (gun root stays
+	# at hip); late in the clip the mag has seated and blend returns.
+	assert_eq(_vm._bs_rig.current_clip(), "reload_full",
+		"late in the full reload the BS reload_full clip is still playing")
 	_step(_vm, 12) # ~2.6 s in: rack phase (last 22%)
 	assert_true(_vm._gun_root.rotation.x > 0.15,
 		"the rack phase pitches the gun up (charging handle)")
@@ -205,11 +207,15 @@ func test_subviewport_owns_its_world() -> void:
 func test_arms_enabled_by_default() -> void:
 	assert_true(_vm.arms_enabled, "arms ship enabled after the Stream A IK rework")
 	assert_not_null(_vm._arms, "arms node built")
-	assert_true(_vm._arms.visible, "arms node visible by default")
+	# FPV rebuild: the BS rig (DJMaesen arms + CAR-15) is the live
+	# viewmodel; the old Cinevva arms node stays hidden as fallback.
+	assert_true(_vm._bs_active, "BS FPV rig active")
+	assert_true(_vm._bs_rig.visible, "BS rig visible by default")
+	assert_false(_vm._arms.visible, "old arms hidden behind BS rig")
 	_vm.set_arms_enabled(false)
-	assert_false(_vm._arms.visible, "set_arms_enabled(false) hides them again")
+	assert_false(_vm._bs_rig.visible, "set_arms_enabled(false) hides the BS rig")
 	_vm.set_arms_enabled(true)
-	assert_true(_vm._arms.visible, "set_arms_enabled(true) shows them again")
+	assert_true(_vm._bs_rig.visible, "set_arms_enabled(true) shows it again")
 
 
 # --- Sprint-lower (Blood Strike gap #4, 2026-12-11): tac sprint
@@ -224,12 +230,12 @@ func test_tac_raise_springs_gun_up() -> void:
 	_movement.is_tac_sprinting = true
 	_step(_vm, 30) # 0.5 s in: spring has largely settled
 	assert_true(_vm._sprint_blend > 0.8, "tac sprint drives the sprint-lower blend up")
-	assert_true(_vm._gun_root.position.y < -0.5,
-		"the gun has sunk below the frame on sprint (dip 0.45, hip -0.27)")
+	assert_true(_vm._gun_root.position.y < TryHardsViewmodel.HIP_POS.y - 0.35,
+		"the gun has sunk below the frame on sprint (dip 0.45 below hip)")
 	_movement.is_tac_sprinting = false
 	_step(_vm, 60)
 	assert_true(_vm._sprint_blend < 0.1, "leaving tac sprint drops the sprint-lower blend")
-	assert_almost_eq(_vm._gun_root.position.y, -0.27, 0.05, "the gun returns to hip height")
+	assert_almost_eq(_vm._gun_root.position.y, TryHardsViewmodel.HIP_POS.y, 0.05, "the gun returns to hip height")
 
 
 # --- Slide-cant: sliding rolls the gun sideways ---
@@ -244,7 +250,7 @@ func test_slide_cant_rolls_gun() -> void:
 	_movement.current_pose = PlayerMovement.Pose.STAND
 	_step(_vm, 60)
 	assert_true(_vm._cant_blend < 0.1, "ending the slide drops the cant blend")
-	assert_almost_eq(_vm._gun_root.rotation.z, 0.0, 0.05, "the gun returns to level roll")
+	assert_almost_eq(_vm._gun_root.rotation.z, TryHardsViewmodel.HIP_ROT_EULER.z, 0.05, "the gun returns to hip roll")
 
 
 # --- Hold-breath: sway damps hard, meter drains and releases ---

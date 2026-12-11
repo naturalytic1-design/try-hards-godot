@@ -77,17 +77,21 @@ func test_reload_anim_dips_gun_and_drops_mag() -> void:
 	_vm.play_reload(2.3)
 	assert_true(_vm.is_reloading_anim(), "reload starts the animation")
 	_step(_vm, 69) # ~1.15 s in: mid-reload
-	assert_true(_vm._gun_root.position.y < TryHardsViewmodel.HIP_POS.y - 0.05,
-		"mid-reload the gun dips down to show the mag well")
-	assert_true(_vm._gun_root.rotation.z < -0.2,
+	# BS rig: the reload clip owns gun roll + mag drop + left hand
+	# (blend ratio 0); the gun root stays at the hip pose.
+	_vm.advance_smg(69.0 * STEP) # manual-stepped: drive the rig clip too
+	assert_eq(_vm._bs_rig.current_clip(), "reload",
+		"mid-reload the BS reload clip is playing")
+	assert_true(_vm._bs_rig.clip_rot.z < -0.2,
 		"mid-reload the gun rolls to expose the magazine")
-	assert_true(_vm._magazine_root.position.y < _vm._mag_base_pos.y - 0.05,
+	assert_true(_vm._bs_rig.mag_offset.y < -0.05,
 		"mid-reload the magazine has dropped out")
 	_step(_vm, 80) # past 2.3 s total
+	_vm.advance_smg(80.0 * STEP)
 	assert_false(_vm.is_reloading_anim(), "the reload animation ends on time")
 	assert_almost_eq(_vm._gun_root.position.y, TryHardsViewmodel.HIP_POS.y, 0.01,
 		"the gun comes back up to the hip position")
-	assert_almost_eq(_vm._magazine_root.position.y, _vm._mag_base_pos.y, 0.005,
+	assert_almost_eq(_vm._bs_rig.mag_offset.length(), 0.0, 0.01,
 		"the magazine is seated again")
 
 

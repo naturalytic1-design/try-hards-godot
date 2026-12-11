@@ -346,7 +346,7 @@ func test_pose_table_matches_approved_poses() -> void:
 
 	# GunRoot transforms before/after refactor are the approved ones:
 	# hip at HIP_POS + HIP_YAW, ADS at ADS_POS + ADS_ROT_EULER,
-	# sprint-lower sunk 0.45 m below hip with 0.30 pitch.
+	# sprint-lower sunk 0.90 m below hip (BS rig muzzle clears frame) with 0.30 pitch.
 	var vm := _make_viewmodel()
 	var hip_pos: Vector3 = vm._gun_root.position
 	var hip_rot: Vector3 = vm._gun_root.rotation
@@ -378,8 +378,8 @@ func test_pose_table_matches_approved_poses() -> void:
 	var sprint_pos: Vector3 = vm._gun_root.position
 	print("[STEP2] pose sprint: pos=%s (hip y %.3f -> sprint y %.3f)" % [
 		str(sprint_pos), TryHardsViewmodel.HIP_POS.y, sprint_pos.y])
-	assert_almost_eq(sprint_pos.y, TryHardsViewmodel.HIP_POS.y - 0.45, 0.02,
-		"sprint hides gun 0.45 m below hip (unchanged)")
+	assert_almost_eq(sprint_pos.y, TryHardsViewmodel.HIP_POS.y - 0.9, 0.02,
+		"sprint hides gun 0.90 m below hip")
 
 # --- Inspect plays; fire cancels (§4) ---
 func test_inspect_plays_and_fire_cancels() -> void:
@@ -387,8 +387,8 @@ func test_inspect_plays_and_fire_cancels() -> void:
 	var duration: float = vm.play_inspect()
 	print("[STEP2] inspect: duration %.2f s, clip %s, state %d" % [
 		duration, vm.inspect_clip_name(), vm.current_state])
-	assert_gt(duration, 0.5, "SMG Inspect clip exists and plays")
-	assert_eq(vm.inspect_clip_name(), TryHardsViewmodel.SMG_CLIP_INSPECT, "inspect clip is Rig|KDW_Ispect")
+	assert_gt(duration, 0.5, "BS inspect clip exists and plays")
+	assert_eq(vm.inspect_clip_name(), "inspect", "inspect clip is the BS rig inspect")
 	assert_eq(vm.current_state, TryHardsViewmodel.WeaponState.INSPECT, "viewmodel INSPECT state")
 	vm.cancel_inspect()
 	assert_false(vm.is_inspecting(), "cancel_inspect stops inspect")

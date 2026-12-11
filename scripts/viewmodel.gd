@@ -196,7 +196,13 @@ const SMOKE_POOL_SIZE := 6
 var markers: Dictionary = {}
 var eject_port: Marker3D
 
-const HIP_POS := Vector3(0.24, -0.27, -0.80) # BUILD 13 Stream V: centred + level.
+# FPV REBUILD (2026-12-11, Patrick: "hands twisted gun not properly
+# holding"): BS-architecture rig (scripts/fpv_bs_rig.gd) - DJMaesen
+# arms (hands children of forearms, two-bone IK) + CAR-15 part rigs.
+# Hip pose solved + render-verified (out/fpv-rebuild/renders/hip19):
+# muzzle VM frac (0.463, 0.420), barrel line 2.2 px, silhouette
+# 0.324W, both hands visibly gripping. Gun root = grip (HP_gun).
+const HIP_POS := Vector3(0.075, -0.189, -0.454)
 # The BUILD 12 hip (0.30/-0.30/-0.68) put the butt plate OFF the bottom
 # of the frame (measured y frac 1.13) and the gun's axis at ~47 deg from
 # horizontal — the stock sat in the bottom-right corner while the muzzle
@@ -208,8 +214,9 @@ const HIP_POS := Vector3(0.24, -0.27, -0.80) # BUILD 13 Stream V: centred + leve
 ## the right of the crosshair and its screen axis stays steep; yawing
 ## the muzzle left by atan(x/depth) centres the barrel and flattens the
 ## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
-const HIP_YAW := 0.18
-const ADS_POS := Vector3(0.241, 0.151, -0.344) # 2026-12-11 (re-solved, probe_ads_skin + roll fix): the OLD ADS_POS (0.236, 0.078, -0.60) only centred the rear-sight POINT as computed by PBody-delta bone math — but the marker render proved that math does NOT match the rendered gun (computed front sight floats in empty space). The SKINNED sights (the renderer, broken IBMs included) sit elsewhere: the sight LINE is 146 deg off the camera axis because the rig mounts the gun pointing back toward the camera. So ADS needs a ROTATION, not just a translation (see ADS_ROT_EULER). ADS_POS is re-solved so the SKINNED rear sight sits on the camera axis AFTER that rotation, sight 0.50 m from the camera; muzzle lands on-axis just below the crosshair, gun low (Blood Strike pattern). NOTE the sign flip vs the first solve (-0.241, -0.151): the first ADS_ROT had the roll 180 deg off (gun upside down — the hide-render pixel diff proved the rendered gun is the computed gun reflected through screen centre), so both the rotation AND the position are mirrored about the camera axis.
+const HIP_YAW := 0.365
+const HIP_ROT_EULER := Vector3(0.393, 0.365, 0.095) # full hip rotation (pitch/yaw/roll)
+const ADS_POS := Vector3(0.0, -0.184, -0.345) # scope centre (rig 0,0.184,-0.075) on camera axis, gun low; render ads1 sight frac (0.500,0.493)
 ## ADS rotation (YXZ euler, rad): aligns the SKINNED sight line with the
 ## camera axis. Measured in tools/probe_ads_skin.gd from the skinned
 ## rear/front sight tops (Object_93): sight line 146 deg off-axis, up
@@ -217,7 +224,7 @@ const ADS_POS := Vector3(0.241, 0.151, -0.344) # 2026-12-11 (re-solved, probe_ad
 ## the first solve's roll was 180 deg off and put the gun upside down
 ## (grip/mag up, sights under the receiver). Blended in by _ads_blend,
 ## so the hip pose is untouched.
-const ADS_ROT_EULER := Vector3(-0.594234, -3.109865, 2.759479)
+const ADS_ROT_EULER := Vector3.ZERO # BS rig gun already points -Z; ADS is translation only
 const FLASH_POOL_SIZE := 4
 const FLASH_VISIBLE_SECS := 0.05
 ## Muzzle-flash LIGHT blink (audit #5): the fill OmniLight3D flares
@@ -368,6 +375,16 @@ var _smg_muzzle_tip := Vector3.ZERO
 var _smg_muzzle_use_skin := false
 var _smg_active := false
 var _smg_clip := ""
+# BS-architecture FPV rig (the live viewmodel since the 2026-12-11
+# rebuild; SMG rig code above is dormant fallback, not built).
+var _bs_rig: TryHardsFpvBsRig
+var _bs_active := false
+const BS_CLIP_MAP := {
+	SMG_CLIP_IDLE: "idle", SMG_CLIP_WALK: "walk", SMG_CLIP_RUN: "run",
+	SMG_CLIP_DRAW: "draw", SMG_CLIP_SHOT: "shot",
+	SMG_CLIP_RELOAD_FAST: "reload", SMG_CLIP_RELOAD_FULL: "reload_full",
+	SMG_CLIP_INSPECT: "inspect",
+}
 
 ## WeaponResource views derive from GunData (Step 3); no per-weapon
 ## .tres paths here any more.
@@ -602,7 +619,9 @@ func _hip_pose_yaw() -> float:
 
 func set_arms_enabled(enabled: bool) -> void:
 	arms_enabled = enabled
-	if _arms != null and not _smg_active:
+	if _bs_active and _bs_rig != null:
+		_bs_rig.visible = enabled
+	elif _arms != null and not _smg_active:
 		_arms.visible = enabled
 
 
@@ -612,7 +631,7 @@ func _ready() -> void:
 	_build_flash_pool()
 	_build_smoke_pool()
 	_build_arms()
-	_build_smg_rig()
+	_build_bs_rig()
 	_build_markers()
 	_apply_render_mode()
 	_build_fill_light()
@@ -654,6 +673,32 @@ static func load_glb_scene(path: String) -> Node3D:
 
 static func load_smg_rig() -> Node3D:
 	return load_glb_scene(SMG_RIG_PATH)
+
+## FPV REBUILD: build the BS-architecture rig (part rigs + hardpoints
+## + blend-ratio left-hand IK, arm chain solved with the hand). On
+## success the old arms / Mega AK / procedural gun are hidden (they
+## stay in the tree as fallback if the rig assets fail to load).
+func _build_bs_rig() -> void:
+	if _gun_root == null:
+		return
+	_bs_rig = TryHardsFpvBsRig.new()
+	_bs_rig.name = "BsRig"
+	_gun_root.add_child(_bs_rig)
+	if not _bs_rig.active:
+		push_warning("BS FPV rig failed to build, keeping fallback viewmodel")
+		_bs_rig.queue_free()
+		_bs_rig = null
+		return
+	_bs_active = true
+	if _arms != null:
+		_arms.visible = false
+	if _mega_ak != null:
+		_mega_ak.visible = false
+	if _procedural_root != null:
+		_procedural_root.visible = false
+	_bs_rig.play_clip("idle")
+	_apply_vm_fov_shader()
+
 
 func _build_smg_rig() -> void:
 	if _gun_root == null:
@@ -748,14 +793,15 @@ func _build_smg_rig() -> void:
 ## entirely). No-op if the shader file is missing — the rig then shares
 ## the camera FOV, and the render (not a silent fallback) shows it.
 func _apply_vm_fov_shader() -> void:
-	if _smg_rig == null:
+	var shader_root: Node3D = _bs_rig if _bs_active else _smg_rig
+	if shader_root == null:
 		return
 	var shader: Shader = load(VM_FOV_SHADER_PATH) as Shader
 	if shader == null:
 		push_warning("VM FOV shader missing, viewmodel shares the camera FOV")
 		return
 	var meshes: Array = []
-	_smg_collect(_smg_rig, "MeshInstance3D", meshes)
+	_smg_collect(shader_root, "MeshInstance3D", meshes)
 	for m in meshes:
 		var mi: MeshInstance3D = m
 		if mi.mesh == null:
@@ -806,7 +852,10 @@ static func _smg_find_named(n: Node, node_name: String) -> Node:
 ## Play an SMG clip (no-op when the SMG rig is not active). Does not
 ## restart the clip if it is already playing.
 func _smg_play(clip: String) -> void:
-	if not _smg_active or _smg_player == null:
+	if _bs_active:
+		_bs_rig.play_clip(String(BS_CLIP_MAP.get(clip, clip)))
+		return
+	if not _smg_active and not _bs_active or _smg_player == null:
 		return
 	if _smg_clip == clip:
 		return
@@ -825,7 +874,11 @@ func _smg_play(clip: String) -> void:
 ## bones to rest for a frame).
 func _smg_play_force(clip: String, speed: float = 1.0) -> void:
 	_smg_clip = ""
-	if not _smg_active or _smg_player == null or not _smg_player.has_animation(clip):
+	if _bs_active:
+		# One-shots force-restart (rapid fire replays the shot clip).
+		_bs_rig.force_clip(String(BS_CLIP_MAP.get(clip, clip)), speed)
+		return
+	if not _smg_active and not _bs_active or _smg_player == null or not _smg_player.has_animation(clip):
 		return
 	_smg_clip = clip
 	_smg_player.play(clip, -1.0, speed)
@@ -839,7 +892,14 @@ func _smg_play_force(clip: String, speed: float = 1.0) -> void:
 ## fraction == reload fraction, so the seat plays inside the window
 ## and combat's mag-seat refill (0.80) stays aligned.
 func reload_clip_speed(clip: String, duration_secs: float) -> float:
-	if _smg_player == null or not _smg_player.has_animation(clip) or duration_secs <= 0.0:
+	if duration_secs <= 0.0:
+		return 1.0
+	if _bs_active:
+		# BS reload clip is normalized (1.0 s, mag seats at 0.80);
+		# rescale so clip fraction == GunData reload fraction.
+		var bs_len := _bs_rig.clip_length(String(BS_CLIP_MAP.get(clip, clip)))
+		return bs_len / duration_secs if bs_len > 0.0 else 1.0
+	if _smg_player == null or not _smg_player.has_animation(clip):
 		return 1.0
 	return _smg_player.get_animation(clip).length / duration_secs
 
@@ -850,7 +910,9 @@ func reload_clip_speed(clip: String, duration_secs: float) -> float:
 ## The live game must never call this AND let the tree process the
 ## player in the same frame, or the clip runs at 2x speed.
 func advance_smg(delta: float) -> void:
-	if _smg_player != null and _smg_active:
+	if _bs_active:
+		_bs_rig.advance(delta)
+	elif _smg_player != null and _smg_active:
 		_smg_player.advance(delta)
 
 
@@ -866,7 +928,22 @@ func _on_smg_animation_finished(anim_name: String) -> void:
 ## runs while the weapon state is IDLE; one-shot clips are left to
 ## finish (animation_finished re-picks the locomotion clip).
 func _smg_update_locomotion() -> void:
-	if not _smg_active or _movement == null:
+	if _bs_active:
+		if _movement == null:
+			return
+		if current_state != WeaponState.IDLE or _reloading or _reload_full or _drawing or _melee or _inspecting:
+			return
+		if _bs_rig.current_clip() in ["shot", "draw", "reload", "reload_full", "inspect"]:
+			return
+		var bs_speed: float = _movement.speed
+		if bs_speed <= 0.1:
+			_bs_rig.play_clip("idle")
+		elif bs_speed <= GameConfig.RUN_SPEED * 0.9:
+			_bs_rig.play_clip("walk")
+		else:
+			_bs_rig.play_clip("run")
+		return
+	if not _smg_active and not _bs_active or _movement == null:
 		return
 	if current_state != WeaponState.IDLE or _reloading or _reload_full or _drawing or _melee or _inspecting:
 		return
@@ -916,7 +993,14 @@ func _sync_markers() -> void:
 	# Eject port: receiver right side, behind and below the muzzle.
 	(markers["EjectPort"] as Marker3D).position = muzzle_pos + Vector3(0.05, -0.02, 0.28)
 	(markers["Sight"] as Marker3D).position = muzzle_pos + Vector3(0.0, 0.03, 0.18)
-	if _smg_active:
+	if _bs_active:
+		(markers["Muzzle"] as Marker3D).position = _bs_rig.hardpoint_rig_pos("HP_tip")
+		(markers["EjectPort"] as Marker3D).position = _bs_rig.hardpoint_rig_pos("HP_eject")
+		(markers["Sight"] as Marker3D).position = _bs_rig.hardpoint_rig_pos("HP_sight")
+		(markers["MagBone"] as Marker3D).position = _bs_rig.hardpoint_rig_pos("HP_mag")
+		(markers["Grip"] as Marker3D).position = _bs_rig.hardpoint_rig_pos("HP_gun")
+		(markers["Foregrip"] as Marker3D).position = _bs_rig.hardpoint_rig_pos("HP_Hand_Left_IK")
+	elif _smg_active:
 		(markers["MagBone"] as Marker3D).position = _bone_gun_root_pos("Pmag_061")
 		(markers["Grip"] as Marker3D).position = _bone_gun_root_pos("Hand_R_00")
 		(markers["Foregrip"] as Marker3D).position = _bone_gun_root_pos("Hand_L_016")
@@ -931,7 +1015,13 @@ func _sync_markers() -> void:
 ## rendered muzzle. Bone math is wrong for this file (broken IBMs put
 ## it ~0.6 m off). Fallback is the orthonormalized bone offset.
 func _smg_update_muzzle() -> void:
-	if not _smg_active or _smg_skel == null or muzzle == null or _smg_pbody_idx < 0:
+	if _bs_active:
+		# Muzzle node glued to the rendered muzzle (HP_tip hardpoint
+		# on the part rig) - flash spawns on the muzzle, no ADS float.
+		if muzzle != null:
+			muzzle.position = _bs_rig.hardpoint_rig_pos("HP_tip")
+		return
+	if not _smg_active and not _bs_active or _smg_skel == null or muzzle == null or _smg_pbody_idx < 0:
 		return
 	var pb: Transform3D = _smg_skel.get_bone_global_pose(_smg_pbody_idx)
 	var muzzle_skel: Vector3
@@ -1014,8 +1104,8 @@ func _current_foregrip_pos() -> Vector3:
 ## (process_priority 100, after the AnimationPlayer) and that
 ## application wins.
 func _push_arm_targets(delta: float) -> void:
-	# SMG DIRECT: the rig's clips pose the hands; no IK targets.
-	if _smg_active:
+	# BS/SMG rigs pose the hands themselves; no old-arms IK targets.
+	if _bs_active or _smg_active:
 		return
 	if _arms == null or _grip == null:
 		return
@@ -1149,7 +1239,7 @@ func play_draw(duration_secs: float, is_swap: bool = false) -> void:
 	_melee = false
 	_melee_t = 0.0
 	current_state = WeaponState.TAKE
-	if is_swap and _arms != null and not _smg_active:
+	if is_swap and _arms != null and not _smg_active and not _bs_active:
 		# The arms play the swap clip under the arc (rifles only —
 		# the Glock has no swap clip, so its draw is the arc alone).
 		_arms.play_swap()
@@ -1201,11 +1291,16 @@ func is_hidden() -> bool:
 func play_inspect() -> float:
 	if _inspecting or _reloading or _reload_full or _drawing or _melee or _hidden:
 		return 0.0
-	if not _smg_active or _smg_player == null or not _smg_player.has_animation(SMG_CLIP_INSPECT):
+	if _bs_active:
+		_inspect_duration = _bs_rig.clip_length("inspect")
+		if _inspect_duration <= 0.0:
+			return 0.0
+	elif not _smg_active or _smg_player == null or not _smg_player.has_animation(SMG_CLIP_INSPECT):
 		return 0.0
+	else:
+		_inspect_duration = _smg_player.get_animation(SMG_CLIP_INSPECT).length
 	_inspecting = true
 	_inspect_t = 0.0
-	_inspect_duration = _smg_player.get_animation(SMG_CLIP_INSPECT).length
 	current_state = WeaponState.INSPECT
 	_smg_play_force(SMG_CLIP_INSPECT)
 	return _inspect_duration
@@ -1218,7 +1313,9 @@ func cancel_inspect() -> void:
 	_inspect_t = 0.0
 	if current_state == WeaponState.INSPECT:
 		current_state = WeaponState.IDLE
-	if _smg_active and _smg_clip == SMG_CLIP_INSPECT:
+	if _bs_active and _bs_rig.current_clip() == "inspect":
+		_bs_rig.play_clip("idle")
+	elif _smg_active and _smg_clip == SMG_CLIP_INSPECT:
 		_smg_clip = ""
 		_smg_play(SMG_CLIP_IDLE)
 
@@ -1228,6 +1325,8 @@ func is_inspecting() -> bool:
 
 
 func inspect_clip_name() -> String:
+	if _bs_active:
+		return _bs_rig.current_clip()
 	return _smg_clip
 
 
@@ -1269,7 +1368,7 @@ func play_reload_full(duration_secs: float = -1.0) -> void:
 	_melee_t = 0.0
 	_drawing = false
 	current_state = WeaponState.RELOAD_FULL
-	if _arms != null and not _smg_active:
+	if _arms != null and not _smg_active and not _bs_active:
 		_arms.play_reload()
 	_smg_play_force(SMG_CLIP_RELOAD_FULL, reload_clip_speed(SMG_CLIP_RELOAD_FULL, _reload_full_duration))
 
@@ -1355,7 +1454,7 @@ func play_reload(duration_secs: float) -> void:
 	_melee = false
 	_melee_t = 0.0
 	current_state = WeaponState.RELOAD
-	if _arms != null and not _smg_active:
+	if _arms != null and not _smg_active and not _bs_active:
 		_arms.play_reload()
 	_smg_play_force(SMG_CLIP_RELOAD_FAST, reload_clip_speed(SMG_CLIP_RELOAD_FAST, _reload_duration))
 
@@ -1659,6 +1758,17 @@ func hand_screen_fracs(camera: Camera3D) -> Array[Vector2]:
 	if size.x <= 0.0 or size.y <= 0.0:
 		return fracs
 	var pts: Array[Vector3] = []
+	if _bs_active:
+		for side in ["R", "L"]:
+			var wp: Vector3 = _bs_rig.wrist_rig_pos(side)
+			pts.append(wp)
+			pts.append(wp + Vector3(0.0, -0.07, 0.0))
+		pts.append(_bs_rig.hardpoint_rig_pos("HP_gun"))
+		pts.append(_bs_rig.hardpoint_rig_pos("HP_Hand_Left_IK"))
+		var bs_gun_xf: Transform3D = _gun_root.global_transform
+		for p in pts:
+			fracs.append(camera.unproject_position(bs_gun_xf * p) / size)
+		return fracs
 	if _arms != null and _arms.skeleton != null:
 		for bone in ["mixamorig_RightHand", "mixamorig_LeftHand"]:
 			var gp: Vector3 = _arms.get_bone_gun_position(bone)
@@ -1904,7 +2014,8 @@ func _update_gun_transform() -> void:
 	var pitch := 0.0
 	var roll := 0.0
 	var yaw := 0.0
-	if _reloading or _reload_full:
+	if (_reloading or _reload_full) and not _bs_active:
+		# BS rig: the reload clip owns gun dip/roll + mag + left hand.
 		# Tactical reload and full reload share the dip + roll + mag
 		# drop; the full reload adds a rack phase at the end.
 		var t: float
@@ -2040,8 +2151,9 @@ func _update_gun_transform() -> void:
 	# can give a sight picture (see ADS_POS). At hip the term is 0.
 	_gun_root.rotation = _sway_rot + _aim_offset + Vector3(
 		pitch + _gun_kick * KICK_PITCH_RAD,
-		yaw + _hip_pose_yaw() * (1.0 - clampf(_ads_blend, 0.0, 1.0)),
-		roll) + _pose_rot("ads", ADS_ROT_EULER) * clampf(_ads_blend, 0.0, 1.0) \
+		yaw,
+		roll) + _pose_rot("hip", HIP_ROT_EULER) * (1.0 - clampf(_ads_blend, 0.0, 1.0)) \
+		+ _pose_rot("ads", ADS_ROT_EULER) * clampf(_ads_blend, 0.0, 1.0) \
 		+ _pose_rot("inspect", Vector3.ZERO) * _inspect_blend
 
 
@@ -2466,9 +2578,9 @@ func _build_mega_ak() -> void:
 
 
 func _apply_weapon_shape(res: WeaponResource) -> void:
-	# SMG DIRECT: the rig IS the gun for every weapon; never re-show
-	# the Mega AK / procedural gun or move the muzzle.
-	if _smg_active:
+	# BS/SMG rig IS the gun for every weapon; never re-show the
+	# Mega AK / procedural gun or move the muzzle.
+	if _bs_active or _smg_active:
 		return
 	# Mega AK vs procedural: the AK shows the real Mega model, the
 	# MP5 / Glock keep the procedural gun (their Mega models follow
