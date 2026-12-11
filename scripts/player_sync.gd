@@ -56,6 +56,19 @@ var _label: Label3D = null
 ## The CharacterAnimation driver for this remote player's rig (null on
 ## the local node, which is logic-only and has no visual).
 var character_anim: CharacterAnimation = null
+## §6 WorldModel (slots/hitboxes/LOD) over the rig; null when local.
+var world_model: WorldModel = null
+## Optional effects for remote muzzle flash (main assigns; §6 origin
+## is the WorldModel muzzle marker).
+var effects: EffectsManager = null
+## §6 interpolation buffer (100 ms behind, extrapolate ≤150 ms).
+var _buffer := PlayerSnapshot.Buffer.new()
+var _clock := 0.0
+var _last_pushed: PlayerSnapshot = null
+var _full_snapshots := false # apply_snapshot() in use (Step 7 seam)
+var _teleport_pending := false # respawn: next snapshot resets buffer
+var _prev_weapon_state := 0
+var _prev_movement_state := 0
 ## The rig starts hidden and is revealed once its AnimationTree has
 ## entered Alive (see _reveal_rig_when_ready): the tree's travel() only
 ## takes effect on the next processed frame, so the first frames would
@@ -63,7 +76,9 @@ var character_anim: CharacterAnimation = null
 ## (BotController._hide_frames).
 var _rig_revealed := false
 
-const INTERP_RATE := 12.0 # /s; snap instead when further than this
+## Legacy constants kept for reference; smoothing is the §6 snapshot
+## buffer now (100 ms interpolation, never snap in-stream).
+const INTERP_RATE := 12.0
 const SNAP_DISTANCE := 6.0
 
 ## Rig assets — the same paths main.gd uses for the player and the bots.
@@ -119,16 +134,73 @@ func _process(delta: float) -> void:
 	_reveal_rig_when_ready()
 	if not _has_target:
 		return
+	_clock += delta
+	# Packet path (pos/yaw/pitch only, parked LAN protocol): a changed
+	# target is a new snapshot on the local clock. Full snapshots
+	# (apply_snapshot) push themselves and skip this synthesis.
+	if not _full_snapshots:
+		if _last_pushed == null or _target_position != _last_pushed.position \
+				or not is_equal_approx(_target_yaw, _last_pushed.yaw) \
+				or not is_equal_approx(_target_pitch, _last_pushed.pitch):
+			var snap := PlayerSnapshot.new()
+			snap.time = _clock
+			snap.position = _target_position
+			snap.yaw = _target_yaw
+			snap.pitch = _target_pitch
+			snap.alive = health > 0.0
+			_push_snapshot(snap)
+	var sample := _buffer.sample(_clock)
+	if sample == null:
+		return
 	var prev_pos: Vector3 = global_position
-	var did_snap := false
-	var dist: float = global_position.distance_to(_target_position)
-	if dist > SNAP_DISTANCE:
-		global_position = _target_position
-		did_snap = true
+	global_position = sample.position
+	rotation.y = sample.yaw
+	_drive_from_snapshot(sample, prev_pos, delta)
+
+## Push one snapshot into the interpolation buffer (respawn resets).
+func _push_snapshot(snap: PlayerSnapshot) -> void:
+	if _teleport_pending:
+		_buffer.reset(snap)
+		_teleport_pending = false
+		global_position = snap.position
+		rotation.y = snap.yaw
 	else:
-		global_position = global_position.lerp(_target_position, minf(1.0, delta * INTERP_RATE))
-	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * INTERP_RATE))
-	_drive_from_movement(prev_pos, delta, did_snap)
+		_buffer.push(snap)
+	_last_pushed = snap.duplicate_snapshot()
+
+## Step 7 seam: a full replicated snapshot (movement/weapon state,
+## stance, speed, outfit). Reload/mantle/fire transitions play the
+## body anim + §6 world sound from the real muzzle marker.
+func apply_snapshot(snap: PlayerSnapshot) -> void:
+	if snap == null or is_local:
+		return
+	_full_snapshots = true
+	if snap.time <= 0.0:
+		snap.time = _clock
+	_target_position = snap.position
+	_target_yaw = snap.yaw
+	_target_pitch = snap.pitch
+	_has_target = true
+	_push_snapshot(snap)
+	if snap.weapon_state == PlayerCombat.WeaponState.RELOADING \
+			and _prev_weapon_state != PlayerCombat.WeaponState.RELOADING:
+		if character_anim != null:
+			character_anim.play_reload(snap.weapon_id != "glock")
+		AudioManager.play_world_event("reload", snap.position)
+	if snap.weapon_state == PlayerCombat.WeaponState.FIRING \
+			and _prev_weapon_state != PlayerCombat.WeaponState.FIRING:
+		if character_anim != null:
+			character_anim.play_fire()
+		if effects != null and world_model != null:
+			var muzzle_pos := world_model.muzzle_global_position()
+			effects.muzzle_flash(muzzle_pos, -global_transform.basis.z)
+		AudioManager.play_world_event("gunshot",
+			world_model.muzzle_global_position() if world_model != null else snap.position)
+	if snap.movement_state == CharacterAnimation.RemoteState.MANTLE \
+			and _prev_movement_state != CharacterAnimation.RemoteState.MANTLE:
+		AudioManager.play_world_event("mantle", snap.position)
+	_prev_weapon_state = snap.weapon_state
+	_prev_movement_state = snap.movement_state
 
 ## Reveal the rig once its AnimationTree has entered Alive. The tree
 ## is still in Start on the first frames after setup (travel() applies
@@ -151,19 +223,30 @@ func _reveal_rig_when_ready() -> void:
 ## DEAD state so the tree is back in Alive on respawn (the node is
 ## hidden while dead — apply_remote_health — so the fall itself is not
 ## seen, but the state machine stays correct across death/respawn).
-func _drive_from_movement(prev_pos: Vector3, delta: float, did_snap: bool) -> void:
+func _drive_from_snapshot(sample: PlayerSnapshot, prev_pos: Vector3, delta: float) -> void:
 	if character_anim == null:
 		return
 	if health <= 0.0:
 		character_anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
 		return
-	var speed := 0.0
-	if not did_snap and delta > 0.0:
+	# Speed: replicated when present, else derived from the
+	# interpolated movement (packet path carries no speed).
+	var speed := sample.speed
+	if speed <= 0.0 and delta > 0.0:
 		var moved: Vector3 = global_position - prev_pos
 		moved.y = 0.0
 		speed = moved.length() / delta
-	var state: int = CharacterAnimation.RemoteState.IDLE if speed < 0.1 else CharacterAnimation.RemoteState.MOVE
-	character_anim.drive_remote(speed, state)
+		sample.speed = speed
+	if not _full_snapshots:
+		sample.movement_state = CharacterAnimation.RemoteState.IDLE \
+			if speed < 0.1 else CharacterAnimation.RemoteState.MOVE
+	# Pitch feeds the spine aim-offset (§6 aim visibility) — the
+	# replicated pitch was stored but never applied before Step 4.
+	if world_model != null:
+		world_model.drive_from_snapshot(sample)
+	else:
+		character_anim.drive_remote(speed, sample.movement_state, sample.ads,
+			sample.move_dir, sample.pitch, sample.lean, sample.ladder_dir)
 
 func _build_body() -> void:
 	_shape = CollisionShape3D.new()
@@ -202,6 +285,11 @@ func _build_visual() -> void:
 			(rig as Node3D).rotation.y = PI
 		# Hidden until the tree enters Alive (see _reveal_rig_when_ready).
 		character_anim.visible = false
+		# §6 WorldModel: modular slots + bone hitboxes + LOD over the rig.
+		world_model = WorldModel.new()
+		world_model.name = "WorldModel"
+		add_child(world_model)
+		world_model.setup(character_anim, self, self, false)
 	_label = Label3D.new()
 	_label.name = "NameLabel"
 	_label.text = player_name
@@ -254,6 +342,16 @@ func set_state_direct(pos: Vector3, yaw: float, pitch: float) -> void:
 	_target_yaw = yaw
 	_target_pitch = pitch
 	_has_target = true
+	# Teleport/respawn exception: reset the buffer at the new spot.
+	var snap := PlayerSnapshot.new()
+	snap.time = _clock
+	snap.position = pos
+	snap.yaw = yaw
+	snap.pitch = pitch
+	snap.alive = health > 0.0
+	_buffer.reset(snap)
+	_last_pushed = snap.duplicate_snapshot()
+	_teleport_pending = false
 
 ## The hitscan interface (player_combat.gd calls collider.apply_damage).
 ## In a match the damage goes to the server; standalone it applies here.
@@ -273,6 +371,7 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 ## Apply a server health update (mirror into the local combat when this
 ## node is the local player; hide/disable dead remote puppets).
 func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int) -> void:
+	var was_alive := health > 0.0
 	health = new_health
 	if is_local and net_manager != null and net_manager._combat != null:
 		var combat: PlayerCombat = net_manager._combat
@@ -288,9 +387,13 @@ func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int)
 			# Drive the standard death/respawn flow (deaths+1, respawn timer).
 			combat.apply_damage(0.0, false, Vector3.ZERO)
 		_applying_server_health = false
+	if not is_local and was_alive and new_health <= 0.0:
+		_teleport_pending = true # respawn lands elsewhere: reset buffer
 	visible = new_health > 0.0
 	if _shape != null:
 		_shape.disabled = new_health <= 0.0
+	if world_model != null and world_model.hitboxes != null:
+		world_model.hitboxes.set_active(new_health > 0.0)
 	if net_manager != null:
 		net_manager.player_health_updated.emit(peer_id, new_health)
 

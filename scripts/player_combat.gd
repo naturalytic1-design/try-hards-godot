@@ -35,6 +35,9 @@ signal score_changed(kills: int)
 signal ads_changed(on: bool)
 signal inspect_changed(on: bool)
 signal weapon_state_changed(from_state: int, to_state: int)
+## §6 hit feedback: damage taken + where it came from (direction
+## indicator). from_pos is the attacker's world position.
+signal damage_taken(amount: float, from_pos: Vector3)
 
 @export var movement: PlayerMovement:
 	set(value):
@@ -44,6 +47,10 @@ signal weapon_state_changed(from_state: int, to_state: int)
 @export var viewmodel: TryHardsViewmodel
 @export var muzzle: Node3D
 @export var fps_camera: Camera3D
+## §6 own WorldModel (hitbox exclusion + stance), wired by main.
+var world_model: WorldModel = null
+## Equipped loadout (suppressor check for §6 gunshot radius).
+var loadout: Loadout = null
 
 var current_weapon: int = WeaponDefs.WeaponKind.AK
 var previous_weapon: int = WeaponDefs.WeaponKind.MP5
@@ -71,6 +78,69 @@ func accuracy() -> float:
 	if shots <= 0:
 		return 0.0
 	return float(hits) / float(shots)
+
+## §6: suppressor equipped on the current gun (gunsmith muzzle slot)?
+func is_suppressed() -> bool:
+	return TryHardsItemDB.is_suppressed(loadout, current_weapon)
+
+## This player's replicated state (§6/§8 snapshot). Step 7 sends
+## this; offline it is the same struct bots/remotes drive from.
+func make_snapshot(time: float) -> PlayerSnapshot:
+	var snap := PlayerSnapshot.new()
+	snap.time = time
+	snap.weapon_id = current_gun().gun_id if current_gun() != null else ""
+	snap.weapon_state = weapon_state
+	snap.ads = is_ads
+	snap.alive = not is_dead
+	snap.outfit_id = loadout.outfit_id if loadout != null else "default"
+	if movement != null:
+		snap.position = movement.global_position
+		snap.yaw = movement.rotation.y
+		snap.pitch = movement.view_rig.rotation.x if movement.view_rig != null else 0.0
+		snap.speed = movement.speed
+		snap.lean = movement.lean_target
+		var vel_local: Vector3 = movement.transform.basis.inverse() \
+			* Vector3(movement.velocity.x, 0.0, movement.velocity.z)
+		snap.move_dir = Vector2(vel_local.x, -vel_local.z)
+		match movement.state:
+			PlayerMovement.State.CROUCH_IDLE, PlayerMovement.State.CROUCH_WALK:
+				snap.movement_state = CharacterAnimation.RemoteState.CROUCH
+				snap.stance = PlayerSnapshot.Stance.CROUCH
+			PlayerMovement.State.SLIDE:
+				snap.movement_state = CharacterAnimation.RemoteState.SLIDE
+				snap.stance = PlayerSnapshot.Stance.SLIDE
+			PlayerMovement.State.PRONE, PlayerMovement.State.DOWNED:
+				snap.movement_state = CharacterAnimation.RemoteState.PRONE
+				snap.stance = PlayerSnapshot.Stance.PRONE
+			PlayerMovement.State.AIR:
+				snap.movement_state = CharacterAnimation.RemoteState.JUMP
+			PlayerMovement.State.MANTLE:
+				snap.movement_state = CharacterAnimation.RemoteState.MANTLE
+			PlayerMovement.State.LADDER:
+				snap.movement_state = CharacterAnimation.RemoteState.LADDER
+				snap.ladder_dir = 1 if movement.velocity.y >= 0.0 else -1
+			PlayerMovement.State.DEAD:
+				snap.movement_state = CharacterAnimation.RemoteState.DEAD
+				snap.stance = PlayerSnapshot.Stance.PRONE
+			_:
+				snap.movement_state = CharacterAnimation.RemoteState.MOVE \
+					if movement.speed >= 0.1 else CharacterAnimation.RemoteState.IDLE
+	return snap
+
+## §6 gunshot sound kind for the current gun (radius differs).
+func gunshot_sound_kind() -> String:
+	return "gunshot_suppressed" if is_suppressed() else "gunshot"
+
+## Shot-ray exclusions: own movement capsule + own hitboxes, so the
+## shooter never hits themselves (§6).
+func shot_exclude_rids() -> Array:
+	var exclude: Array = []
+	if movement != null:
+		exclude.append(movement.get_rid())
+	if world_model != null and world_model.hitboxes != null:
+		for rid in world_model.hitboxes.rids():
+			exclude.append(rid)
+	return exclude
 
 var is_dead := false
 var is_reloading := false # mirror of weapon_state == RELOADING
@@ -142,6 +212,7 @@ func _def() -> Dictionary:
 	return WeaponDefs.dict_for_gun(current_gun())
 
 func apply_loadout(loadout: Loadout) -> void:
+	loadout = loadout
 	tuned_guns.clear()
 	tuned_resources.clear()
 	if loadout == null:
@@ -372,6 +443,7 @@ func _fire_one_shot() -> void:
 		character_anim.play_fire()
 	fired.emit()
 	AudioManager.play_shot_gun(gun.fire_near, gun.fire_pitch)
+	AudioManager.emit_sound_event(gunshot_sound_kind(), global_position)
 	if ammo_in_mag == 0:
 		if reserve_ammo == 0:
 			_set_weapon_state(WeaponState.EMPTY)
@@ -387,9 +459,7 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 	shots += 1
 	var origin := fps_camera.global_position
 	var basis := fps_camera.global_transform.basis
-	var exclude: Array = []
-	if movement != null:
-		exclude = [movement.get_rid()]
+	var exclude: Array = shot_exclude_rids()
 	if gun.hit_type == GunData.HitType.PROJECTILE:
 		var dir: Vector3 = -basis.z
 		dir = dir.rotated(basis.x, deg_to_rad(-recoil_offset.x))
@@ -422,6 +492,8 @@ func _simulate_projectile(gun: GunData, origin: Vector3, dir: Vector3, exclude: 
 	var space := get_world_3d().direct_space_state
 	for i in range(1, points.size()):
 		var query := PhysicsRayQueryParameters3D.create(points[i - 1], points[i])
+		query.collision_mask = ShotPipeline.SHOT_MASK
+		query.collide_with_areas = true
 		var ex: Array[RID] = []
 		for rid in exclude:
 			ex.append(rid)
@@ -477,6 +549,9 @@ func _apply_shot_result(result: Dictionary) -> void:
 		_register_dummy_hit(collider as Node)
 
 func _victim_id_for(collider: Object) -> String:
+	# §6: shots land on Hitbox areas; identity is the owning body.
+	if collider is Hitbox:
+		collider = (collider as Hitbox).owner_body
 	if collider is BotController:
 		var bot := collider as BotController
 		last_hit_victim_id = bot.roster_id
@@ -526,6 +601,7 @@ func start_reload() -> void:
 	if ammo_in_mag >= target or reserve_ammo == 0:
 		return
 	AudioManager.play_reload()
+	AudioManager.emit_sound_event("reload", global_position)
 	_reload_ammo_snapshot = ammo_in_mag
 	_reload_secs_total = gun.reload_tactical_secs if ammo_in_mag > 0 else gun.reload_empty_secs
 	_reload_timer = _reload_secs_total
@@ -633,8 +709,12 @@ func _melee_attack(damage: float) -> void:
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		fps_camera.global_position,
 		fps_camera.global_position + (-fps_camera.global_transform.basis.z) * GameConfig.KNIFE_REACH)
-	if movement != null:
-		query.exclude = [movement.get_rid()]
+	query.collision_mask = ShotPipeline.SHOT_MASK
+	query.collide_with_areas = true
+	var melee_exclude: Array[RID] = []
+	for rid in shot_exclude_rids():
+		melee_exclude.append(rid)
+	query.exclude = melee_exclude
 	var hit: Dictionary = space.intersect_ray(query)
 	if hit.is_empty():
 		return
@@ -643,9 +723,12 @@ func _melee_attack(damage: float) -> void:
 	var collider: Object = hit["collider"]
 	if collider != null and collider.has_method("apply_damage"):
 		var backstab := false
-		if collider is Node3D:
-			var to_attacker: Vector3 = (global_position - (collider as Node3D).global_position).normalized()
-			backstab = to_attacker.dot((collider as Node3D).global_transform.basis.z) > 0.3
+		var body_node: Node3D = collider as Node3D
+		if collider is Hitbox and (collider as Hitbox).owner_body is Node3D:
+			body_node = (collider as Hitbox).owner_body as Node3D
+		if body_node != null:
+			var to_attacker: Vector3 = (global_position - body_node.global_position).normalized()
+			backstab = to_attacker.dot(body_node.global_transform.basis.z) > 0.3
 		var dmg: float = damage * 2.0 if backstab else damage
 		var victim_id: String = _victim_id_for(collider)
 		var killed: bool = collider.apply_damage(dmg, false, global_position)
@@ -687,6 +770,8 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 	health -= amount
 	health = maxf(health, 0.0)
 	health_changed.emit(health)
+	if amount > 0.0:
+		damage_taken.emit(amount, _from_pos)
 	if character_anim != null and character_anim.has_method("play_flinch"):
 		character_anim.play_flinch(clampf(amount / 25.0, 0.3, 1.5))
 	if health <= 0.0:

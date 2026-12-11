@@ -82,8 +82,17 @@ func test_remote_rig_meshes_visible() -> void:
 	var s := _make_remote()
 	var meshes := _all_meshes(s.character_anim)
 	assert_true(meshes.size() > 0, "the rig actually has meshes (not an empty rig)")
+	# Step 4: the mannequin splits into modular slot meshes; the
+	# original is hidden, every slot/prop mesh is visible.
+	var visible_slots := 0
 	for mesh_inst in meshes:
-		assert_true((mesh_inst as MeshInstance3D).visible, "rig mesh %s is visible (unlike the local first-person rig)" % (mesh_inst as Node).name)
+		var mi := mesh_inst as MeshInstance3D
+		if mi.name.begins_with("Slot_"):
+			visible_slots += 1
+			assert_true(mi.visible, "slot mesh %s is visible" % mi.name)
+		elif mi.name == "Mannequin":
+			assert_false(mi.visible, "split-away original mannequin is hidden")
+	assert_eq(visible_slots, 5, "five geometry slots on the remote body")
 
 func test_remote_rig_faces_synced_forward() -> void:
 	var s := _make_remote()

@@ -397,6 +397,8 @@ func _update_projectiles(delta: float) -> void:
 		st["left"] = float(st["left"]) - from.distance_to(to)
 		var space := get_world_3d().direct_space_state
 		var query := PhysicsRayQueryParameters3D.create(from, to)
+		query.collision_mask = ShotPipeline.SHOT_MASK # world + hitboxes (§6)
+		query.collide_with_areas = true
 		var ex: Array[RID] = []
 		for rid in st["exclude"]:
 			ex.append(rid)

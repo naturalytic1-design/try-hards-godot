@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitData" format=3]
+
+[ext_resource type="Script" path="res://scripts/outfit_data.gd" id="1_outfit"]
+
+[resource]
+script = ExtResource("1_outfit")
+outfit_id = "night"
+display_name = "Night Ops"
+slot_colors = {
+"boots": Color(0.05, 0.05, 0.06, 1),
+"gloves": Color(0.08, 0.08, 0.1, 1),
+"head": Color(0.62, 0.47, 0.36, 1),
+"legs": Color(0.1, 0.11, 0.14, 1),
+"torso": Color(0.13, 0.14, 0.18, 1)
+}

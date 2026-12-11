@@ -39,7 +39,7 @@ enum BotPattern { WALK, STRAFE, RUN, CROUCH }
 
 signal died(bot: BotController)
 signal revived(bot: BotController)
-signal stepped(pos: Vector3) # Combat stream: a footstep (audio hook) — emitted every 2.2 m of ground travel.
+signal stepped(pos: Vector3, kind: String) # §6 footstep + gait kind (audio radius) — every 2.2 m of ground travel.
 
 var roster_id: String = "" # "bot-1".."bot-4", set by BotSpawner; "" = not on the match roster.
 var match_controller: MatchController = null # set by BotSpawner; null = no damage attribution / spawn protection.
@@ -100,6 +100,8 @@ var tracer_pool: TracerPool = null # set by BotSpawner (shared pool)
 var _fire_timer := 0.0
 
 var character_anim: Node # CharacterAnimation driver for this bot's rig
+var world_model: WorldModel = null # §6 body: slots + hitboxes + LOD
+var outfit_id := "default"
 var _strafe_timer := 0.0
 var _strafe_dir := 1
 var _forward := Vector3.FORWARD
@@ -176,6 +178,16 @@ func _ready() -> void:
 	# ArenaPvP). No avoidance — four bots do not need it, and it keeps
 	# the steering deterministic. With no nav map (headless test, or
 	# the bake still running) _seek_move falls back to direct steering.
+	# §6 WorldModel over the rig (slots, hitboxes, LOD). Built at
+	# spawn, not in the packed template — pack() drops runtime
+	# children (BUILD 13 lesson); the slot split is cached static.
+	if character_anim != null and get_node_or_null("WorldModel") == null:
+		world_model = WorldModel.new()
+		world_model.name = "WorldModel"
+		add_child(world_model)
+		world_model.setup(character_anim as CharacterAnimation, self, self, false)
+		world_model.apply_outfit_by_id(outfit_id)
+		world_model.set_weapon_id("ak47")
 	_nav_agent = NavigationAgent3D.new()
 	_nav_agent.path_desired_distance = 0.5
 	_nav_agent.target_desired_distance = 1.0
@@ -241,9 +253,47 @@ func _physics_process(delta: float) -> void:
 			_step_accum += h_speed * delta
 			if _step_accum >= 2.2:
 				_step_accum = 0.0
-				stepped.emit(global_position)
-	if character_anim != null and character_anim.has_method("drive_bot"):
+				var gait := "footstep_crouch" if pattern == BotPattern.CROUCH \
+					else ("footstep_sprint" if h_speed > 5.0 else "footstep_walk")
+				stepped.emit(global_position, gait)
+	if world_model != null:
+		# Offline bots feed the same snapshot seam remotes use (§6).
+		world_model.drive_from_snapshot(make_snapshot(Time.get_ticks_msec() / 1000.0))
+	elif character_anim != null and character_anim.has_method("drive_bot"):
 		character_anim.drive_bot(self)
+
+## This bot's replicated state (§6 snapshot; Step 7 wire form).
+func make_snapshot(time: float) -> PlayerSnapshot:
+	var snap := PlayerSnapshot.new()
+	snap.time = time
+	snap.position = global_position
+	snap.yaw = rotation.y
+	snap.speed = bot_speed if health > 0.0 else 0.0
+	snap.weapon_id = "ak47"
+	snap.outfit_id = outfit_id
+	snap.alive = health > 0.0
+	if health <= 0.0:
+		snap.movement_state = CharacterAnimation.RemoteState.DEAD
+		snap.stance = PlayerSnapshot.Stance.PRONE
+	elif pattern == BotPattern.CROUCH:
+		snap.movement_state = CharacterAnimation.RemoteState.CROUCH
+		snap.stance = PlayerSnapshot.Stance.CROUCH
+	else:
+		snap.movement_state = CharacterAnimation.RemoteState.MOVE
+		snap.stance = PlayerSnapshot.Stance.STAND
+	var vel_local: Vector3 = global_transform.basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+	snap.move_dir = Vector2(vel_local.x, -vel_local.z)
+	if target_player != null:
+		var to_target: Vector3 = target_player.global_position + Vector3.UP * 1.2 \
+			- (global_position + Vector3.UP * 1.4)
+		var horizontal := Vector2(to_target.x, to_target.z).length()
+		snap.pitch = atan2(to_target.y, maxf(horizontal, 0.01))
+	return snap
+
+func set_outfit(p_outfit_id: String) -> void:
+	outfit_id = p_outfit_id
+	if world_model != null:
+		world_model.apply_outfit_by_id(p_outfit_id)
 
 ## Stream E — engagement movement. A released bot either ENGAGES (line
 ## of sight inside 25 m: face the player and strafe in the fight band)
@@ -402,6 +452,14 @@ func _has_los_to_player() -> bool:
 	if from.distance_to(aim) > BOT_SHOT_RANGE:
 		return false
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	# §6 three-point LOS (head/chest/feet) when the target carries a
+	# WorldModel; any visible point counts as seen.
+	var target_model := target_player.get_node_or_null("WorldModel") as WorldModel
+	if target_model != null:
+		var exclude: Array = [get_rid()]
+		if target_player is CollisionObject3D:
+			exclude.append((target_player as CollisionObject3D).get_rid())
+		return bool(target_model.line_of_sight(space, from, exclude)["any"])
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, aim)
 	query.exclude = [get_rid()] # the shot starts inside this bot's capsule
 	var hit: Dictionary = space.intersect_ray(query)
@@ -481,31 +539,48 @@ func _try_shoot() -> void:
 		return
 	if not _has_los_to_player():
 		return
-	var from: Vector3 = global_position + Vector3.UP * 1.4
+	# §6: flash/tracer originate from the real muzzle marker on the
+	# WorldModel gun; the ray itself starts at the eye so cover
+	# between eye and muzzle cannot eat the shot.
+	var eye: Vector3 = global_position + Vector3.UP * 1.4
+	var from: Vector3 = world_model.muzzle_global_position() if world_model != null else eye
 	var aim: Vector3 = target_player.global_position + Vector3.UP * 1.2
-	var dir: Vector3 = (aim - from).normalized()
-	if from.distance_to(aim) > BOT_SHOT_RANGE:
+	var dir: Vector3 = (aim - eye).normalized()
+	if eye.distance_to(aim) > BOT_SHOT_RANGE:
 		return
 	var spread_rad: float = deg_to_rad(BOT_SHOT_SPREAD_DEG)
 	dir = dir.rotated(Vector3.UP, randf_range(-spread_rad, spread_rad))
 	dir = dir.rotated(Vector3.RIGHT, randf_range(-spread_rad, spread_rad))
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, from + dir * BOT_SHOT_RANGE)
-	query.exclude = [get_rid()] # the shot starts inside this bot's capsule
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(eye, eye + dir * BOT_SHOT_RANGE)
+	query.collision_mask = ShotPipeline.SHOT_MASK # world + hitboxes (§6)
+	query.collide_with_areas = true
+	var exclude: Array[RID] = [get_rid()]
+	if world_model != null and world_model.hitboxes != null:
+		for rid in world_model.hitboxes.rids():
+			exclude.append(rid)
+	query.exclude = exclude
 	var hit: Dictionary = space.intersect_ray(query)
 	if tracer_pool != null:
-		var tracer_end: Vector3 = from + dir * BOT_SHOT_RANGE
+		var tracer_end: Vector3 = eye + dir * BOT_SHOT_RANGE
 		if not hit.is_empty():
 			tracer_end = hit["position"]
 		tracer_pool.fire(from, tracer_end)
 	if effects != null:
 		effects.muzzle_flash(from, dir)
+	AudioManager.play_world_event("gunshot", from)
 	if hit.is_empty():
 		return
-	if hit["collider"] == target_player:
+	var collider: Object = hit["collider"]
+	var hit_player := collider == target_player
+	var headshot := false
+	if collider is Hitbox:
+		hit_player = (collider as Hitbox).owner_body == target_player
+		headshot = (collider as Hitbox).zone == "head"
+	if hit_player:
 		if match_controller != null and roster_id != "":
 			match_controller.record_damage("local", roster_id, BOT_SHOT_DAMAGE, WeaponDefs.WeaponKind.AK)
-		target_combat.apply_damage(BOT_SHOT_DAMAGE, false, global_position)
+		target_combat.apply_damage(BOT_SHOT_DAMAGE, headshot, global_position)
 
 var _hide_frames := 2 # Review F3: frames to stay hidden after spawn, so the bind pose is never on screen.
 
@@ -544,6 +619,8 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3) -> bool:
 	if health > 0.0 and character_anim != null and character_anim.has_method("play_flinch"):
 		character_anim.play_flinch(clampf(amount / 25.0, 0.3, 1.5))
 	if health <= 0.0:
+		if world_model != null and world_model.hitboxes != null:
+			world_model.hitboxes.set_active(false)
 		if character_anim != null and character_anim.has_method("play_death"):
 			character_anim.play_death()
 		if effects != null:
@@ -555,6 +632,8 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3) -> bool:
 
 func _revive() -> void:
 	health = GameConfig.MAX_HEALTH
+	if world_model != null and world_model.hitboxes != null:
+		world_model.hitboxes.set_active(true)
 	if character_anim != null and character_anim.has_method("play_respawn"):
 		character_anim.play_respawn()
 	revived.emit(self)

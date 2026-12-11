@@ -132,6 +132,7 @@ signal state_changed(from_state: int, to_state: int)
 @export var view_rig: Node3D # yaw/pitch; the camera is its child
 @export var viewmodel: Node3D # first-person gun, lowered on tac sprint
 @export var character_anim: Node # CharacterAnimation driver (optional)
+var world_model: WorldModel = null # §6 own body (shadow-only + legs)
 
 ## Current §2 state. Read freely; change ONLY via request_state().
 var state: int = State.IDLE

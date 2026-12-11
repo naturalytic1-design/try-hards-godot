@@ -183,6 +183,9 @@ var _knife_hold_t := 0.0
 var _grenade_hold_t := 0.0
 var _grip_marker: Marker3D = null
 var _foregrip_marker: Marker3D = null
+var _muzzle_marker: Marker3D = null # §6: remote flash/tracer origin
+var _has_ladder_down := false
+var _ladder_dir := 0 # current ladder playback direction -1/0/+1
 var _crouch_blend := 0.0 # current CrouchBlend amount (lerped toward the target)
 var _prone_blend := 0.0 # current ProneBlend amount (lerped toward the target)
 var _prone := false # latch: true while the pose is PRONE (entry/exit OneShots fire once per transition)
@@ -285,6 +288,10 @@ const RIFLE_LIBRARY_PATH := "res://assets/characters/rifle_library_ual.tres"
 # 0.22 m forward along the barrel at receiver height (handguard).
 const GRIP_MARKER_POS := Vector3.ZERO
 const FOREGRIP_MARKER_POS := Vector3(0.0, -0.03, 0.22)
+# Muzzle in attach space: prop AABB muzzle tip +Z 0.51 at receiver
+# height (measured 2026-12-11, see GRIP comment above). §6: remote
+# muzzle flash and tracer originate here, not at chest height.
+const MUZZLE_MARKER_POS := Vector3(0.0, -0.03, 0.51)
 # UAL right-hand finger bones, overwritten with the grip source along
 # with the arm chain: the authored UAL2 slide's right fingers are a
 # light 17-degree curl (too open for a rifle grip); the pistol-aim
@@ -396,7 +403,7 @@ var _slung_visible := false
 ## _build_prone_clips). The two branches do not stack.
 ## DEAD travels to the Dead state (fall + hold); any other state after
 ## DEAD travels to Respawn (get-up clip) and auto-advances to Alive.
-enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD, LADDER }
+enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD, LADDER, MANTLE }
 
 # Crouch walk native (UAL "Crouch_Fwd", pelvis 0.47-0.52 m —
 # docs/clip-speeds.md §UAL; native 0.50 assigned from the Cinevva
@@ -476,6 +483,7 @@ const P_PRONE_BLEND := "parameters/Alive/ProneBlend/blend_amount"
 const P_PRONE_ENTRY_REQ := "parameters/Alive/ProneEntryShot/request"
 const P_PRONE_EXIT_REQ := "parameters/Alive/ProneExitShot/request"
 const P_LADDER_REQ := "parameters/Alive/LadderShot/request"
+const P_LADDER_DOWN_REQ := "parameters/Alive/LadderDownShot/request"
 const P_TAC_BLEND := "parameters/Alive/TacBlend/blend_amount"
 const P_TAC_TIMESCALE := "parameters/Alive/TacTimeScale/scale"
 
@@ -592,6 +600,7 @@ func _derive_tree_flags() -> void:
 	_has_slide_exit = alive.has_node("SlideExitShot")
 	_has_dive = alive.has_node("DiveShot")
 	_has_ladder = alive.has_node("LadderShot")
+	_has_ladder_down = alive.has_node("LadderDownShot")
 
 ## Load the retargeted rifle library as "rifle" (UAL rig only; the
 ## clips are UAL-skeleton tracks). Idempotent: pack() drops runtime
@@ -628,8 +637,24 @@ func _ensure_gun_markers() -> void:
 		_foregrip_marker.name = "Foregrip"
 		_foregrip_marker.position = FOREGRIP_MARKER_POS
 		_rifle_prop.add_child(_foregrip_marker)
+	_muzzle_marker = _rifle_prop.get_node_or_null("Muzzle") as Marker3D
+	if _muzzle_marker == null:
+		_muzzle_marker = Marker3D.new()
+		_muzzle_marker.name = "Muzzle"
+		_muzzle_marker.position = MUZZLE_MARKER_POS
+		_rifle_prop.add_child(_muzzle_marker)
 	if hand_ik_driver != null:
 		hand_ik_driver.set_targets(GRIP_MARKER_POS, FOREGRIP_MARKER_POS)
+
+## §6 marker accessors (WorldModel / bot + remote fire origin).
+func grip_marker() -> Marker3D:
+	return _grip_marker
+
+func foregrip_marker() -> Marker3D:
+	return _foregrip_marker
+
+func muzzle_marker() -> Marker3D:
+	return _muzzle_marker
 
 func _create_hand_ik() -> void:
 	if skeleton == null or skeleton.get_node_or_null("HandIKDriver") != null:
@@ -2025,14 +2050,11 @@ func _build_tree() -> void:
 		alive.connect_node("ProneExitShot", 1, "ProneExit")
 		last_layer = "ProneExitShot"
 
-	# Ladder OneShot (Step 2): full-body looping climb (retargeted
-	# Climb Up, in-place — the sim moves the body up the ladder).
-	# Outermost: climbing overrides locomotion/upper-body while it
-	# lasts; drive()/drive_remote() fire it on LADDER entry and
-	# FADE_OUT on exit. Down-climb reuses the up clip (the down clip
-	# is in the library as ladder_down; direction-aware playback is
-	# a Step 4 remote-state refinement — the cycle reads as climbing
-	# either way at PvP distance).
+	# Ladder OneShot (Step 2, direction-aware Step 4): full-body
+	# looping climb (retargeted Climb Up, in-place — the sim moves
+	# the body up the ladder). Outermost: climbing overrides
+	# locomotion/upper-body while it lasts; drive()/drive_remote()
+	# fire it on LADDER entry and FADE_OUT on exit.
 	if anim_library_has("rifle/ladder_up"):
 		_has_ladder = true
 		_loop_clip("rifle/ladder_up")
@@ -2044,6 +2066,20 @@ func _build_tree() -> void:
 		alive.connect_node("LadderShot", 0, last_layer)
 		alive.connect_node("LadderShot", 1, "Ladder")
 		last_layer = "LadderShot"
+	# Direction-aware ladder (Step 4): the retargeted ladder_down
+	# clip gets its own OneShot outermost; play_ladder(dir) fires
+	# up/down by climb direction and fades the other out.
+	if anim_library_has("rifle/ladder_down"):
+		_has_ladder_down = true
+		_loop_clip("rifle/ladder_down")
+		alive.add_node("LadderDown", _anim_node("rifle/ladder_down"))
+		var ladder_down_shot := AnimationNodeOneShot.new()
+		ladder_down_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		ladder_down_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("LadderDownShot", ladder_down_shot)
+		alive.connect_node("LadderDownShot", 0, last_layer)
+		alive.connect_node("LadderDownShot", 1, "LadderDown")
+		last_layer = "LadderDownShot"
 
 	alive.connect_node("output", 0, last_layer)
 
@@ -2416,8 +2452,13 @@ func drive(movement: PlayerMovement) -> void:
 	# Ladder climb (Step 1 state, Step 2 clip): fire the looping
 	# climb OneShot once on entry, fade out on exit.
 	if movement.state == PlayerMovement.State.LADDER:
-		if not _ladder:
-			play_ladder()
+		var ladder_dir := 0
+		if movement.velocity.y > 0.1:
+			ladder_dir = 1
+		elif movement.velocity.y < -0.1:
+			ladder_dir = -1
+		if not _ladder or (ladder_dir != 0 and ladder_dir != _ladder_dir):
+			play_ladder(ladder_dir if ladder_dir != 0 else 1)
 		_ladder = true
 	else:
 		if _ladder:
@@ -2495,7 +2536,7 @@ func drive(movement: PlayerMovement) -> void:
 ## The Net stream does not replicate direction yet (packets carry pos/yaw/
 ## pitch only) — until it does, remotes default to forward. Sway is 0.0
 ## for remotes for the same reason (no turn rate in the packet).
-func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0), aim_pitch: float = 0.0, lean: float = 0.0) -> void:
+func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0), aim_pitch: float = 0.0, lean: float = 0.0, ladder_dir: int = 0) -> void:
 	if anim_tree == null:
 		return
 	if state == RemoteState.DEAD:
@@ -2511,6 +2552,8 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	# One-shot fadeouts on state exit (the matching fire is on entry, below).
 	# Slide exits go through the phase machine (Start -> Hold -> Exit),
 	# not a bare fadeout — the exit clip is the cancel read.
+	if _remote_state == RemoteState.MANTLE and state != RemoteState.MANTLE:
+		_fadeout_mantle()
 	if _remote_state == RemoteState.JUMP and state != RemoteState.JUMP:
 		_fadeout_jump()
 	elif _remote_state == RemoteState.DIVE and state != RemoteState.DIVE:
@@ -2522,14 +2565,16 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	_apply_locomotion(speed, crouched, ads, move_dir, 0.0, prone, aim_pitch, lean,
 		state == RemoteState.MOVE and speed > 6.2)
 	if state == RemoteState.LADDER:
-		if not _ladder:
-			play_ladder()
+		if not _ladder or (ladder_dir != 0 and ladder_dir != _ladder_dir):
+			play_ladder(ladder_dir if ladder_dir != 0 else 1)
 		_ladder = true
 	elif _ladder:
 		_fadeout_ladder()
 		_ladder = false
 	_update_slide_phases(state == RemoteState.SLIDE)
 	# One-shot fires on state entry only.
+	if state == RemoteState.MANTLE and _remote_state != RemoteState.MANTLE:
+		play_mantle(false)
 	if state == RemoteState.JUMP and _remote_state != RemoteState.JUMP:
 		play_jump()
 	elif state == RemoteState.DIVE and _remote_state != RemoteState.DIVE:
@@ -2642,9 +2687,35 @@ func _start_draw(duration_secs: float) -> void:
 ## frame (see setup() for why the engine's own invocation cannot be
 ## relied on). Only runs while a draw is active; the tree rewrites
 ## the poses every frame, so the delta lands exactly once per frame.
-func _process(_delta: float) -> void:
+var _last_pump_physics_frame := -1
+
+## Pump the Layer C SkeletonModifiers by hand. Auto-invocation is
+## unreliable in this setup (measured for DrawDriver; Step 4 measured
+## the pitch aim-offset at 0.013 m head displacement without a pump
+## vs the designed spine bend). Must run exactly once per
+## AnimationTree pose write — pumping again on the same pose would
+## stack the delta (measured 0.96 m head travel, double bend).
+func pump_modifiers() -> void:
+	if additive_driver != null:
+		additive_driver._process_modification()
+	if hand_ik_driver != null:
+		hand_ik_driver._process_modification()
 	if _drawing and draw_driver != null:
 		draw_driver._process_modification()
+
+func _process(_delta: float) -> void:
+	if anim_tree == null:
+		return
+	match anim_tree.callback_mode_process:
+		1: # Idle: tree wrote this frame's pose before priority 100.
+			pump_modifiers()
+		0: # Physics: pump once per physics tick, after the write.
+			var frame := Engine.get_physics_frames()
+			if frame != _last_pump_physics_frame:
+				_last_pump_physics_frame = frame
+				pump_modifiers()
+		_: # Manual (LOD tiers): WorldModel pumps after advance().
+			pass
 
 
 func _update_draw(delta: float) -> void:
@@ -2684,9 +2755,25 @@ func play_grenade() -> void:
 		anim_tree.set(P_GRENADE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_grenade_hold_t = BlendEngine.GRENADE_HOLD_SECS
 
-func play_ladder() -> void:
-	if _has_ladder:
+## Direction-aware ladder playback (Step 4): dir +1 climbs with
+## ladder_up, -1 descends with ladder_down; the other OneShot fades
+## out so reversing on the ladder cross-fades instead of stacking.
+func play_ladder(dir: int = 1) -> void:
+	_ladder_dir = -1 if dir < 0 else 1
+	if _ladder_dir < 0 and _has_ladder_down:
+		anim_tree.set(P_LADDER_DOWN_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		if _has_ladder:
+			anim_tree.set(P_LADDER_REQ, BlendEngine.exit_request())
+	elif _has_ladder:
 		anim_tree.set(P_LADDER_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		if _has_ladder_down:
+			anim_tree.set(P_LADDER_DOWN_REQ, BlendEngine.exit_request())
+
+func ladder_direction() -> int:
+	return _ladder_dir
+
+func has_ladder_down_clip() -> bool:
+	return _has_ladder_down
 
 func play_death() -> void:
 	_dead_latch = true
@@ -2933,8 +3020,11 @@ func _fadeout_slide_start() -> void:
 		anim_tree.set(P_SLIDE_START_REQ, BlendEngine.exit_request())
 
 func _fadeout_ladder() -> void:
+	_ladder_dir = 0
 	if _has_ladder:
 		anim_tree.set(P_LADDER_REQ, BlendEngine.exit_request())
+	if _has_ladder_down:
+		anim_tree.set(P_LADDER_DOWN_REQ, BlendEngine.exit_request())
 
 func _fadeout_dive() -> void:
 	if _has_dive:

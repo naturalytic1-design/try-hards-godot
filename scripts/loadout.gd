@@ -23,6 +23,8 @@ var secondary_kind: int = WeaponDefs.WeaponKind.GLOCK
 var attachments: Dictionary = {}
 ## Array[String] of perk ids, at most PerkDefs.MAX_PERKS.
 var perks: Array[String] = []
+## §6 outfit id (ItemDB registry; unknown ids fall back to default).
+var outfit_id := "default"
 
 static func default_loadout() -> Loadout:
 	var l := Loadout.new()
@@ -159,6 +161,7 @@ func to_dict() -> Dictionary:
 		"secondary": secondary_kind,
 		"attachments": att,
 		"perks": perks.duplicate(),
+		"outfit_id": outfit_id,
 	}
 
 ## Build from a Dictionary (e.g. LoadoutStore / a save file). Unknown
@@ -182,6 +185,7 @@ static func from_dict(d: Dictionary) -> Loadout:
 		var per_weapon: Dictionary = att[kind_key]
 		for slot in per_weapon:
 			l.set_attachment(kind, String(slot), String(per_weapon[slot]))
+	l.outfit_id = String(d.get("outfit_id", "default"))
 	var perk_list: Array = d.get("perks", [])
 	for pid in perk_list:
 		# A duplicated id in the save must not toggle the perk back

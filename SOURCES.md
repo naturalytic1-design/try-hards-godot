@@ -578,3 +578,15 @@ it for this game. DeepMotion free is also non-commercial — never use it.
 - Attachment meshes: none sourced yet — AttachmentData.mesh_scene is
   optional data, empty until a CC0/CC-BY mesh is chosen. No
   placeholder meshes shipped.
+
+## WorldModel / hitboxes / ItemDB (ENGINE-SPEC Step 4, 2026-12-11)
+- No new external assets. Slot meshes are a runtime dominant-bone
+  split of the CC0 UAL mannequin (same skin/skeleton); outfit
+  materials are original data (`resources/outfits/`). hair_helmet /
+  backpack geometry is absent (no clean-licence part in repo or
+  user files; unlicensed operator GLBs deliberately not used) —
+  data seam only via OutfitData.slot_mesh_paths.
+- Hitboxes, snapshot interpolation, LOS/LOD, audio radii and the
+  ItemDB registry are original code. Gunshot/reload/mantle radii
+  (120/40 suppressed/15/12 m) are own tuning; footstep radii are
+  the spec's 20/35/8/25 m.

@@ -176,7 +176,7 @@ func zone_mult(zone: String) -> float:
 			return headshot_mult
 		"limb":
 			return limb_mult
-		_:
+		_: # torso / chest / abdomen (§6 hitbox zones)
 			return torso_mult
 
 ## Full damage: falloff x zone x armor.

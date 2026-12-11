@@ -209,6 +209,8 @@ func _apply_loadout() -> void:
 	if loadout == null:
 		return
 	_combat.apply_loadout(loadout)
+	if _movement != null and _movement.world_model != null:
+		_movement.world_model.apply_outfit_by_id(loadout.outfit_id)
 	if _viewmodel != null:
 		_viewmodel.tuned_resources = _combat.tuned_resources.duplicate()
 		var res: WeaponResource = _combat.tuned_resources.get(_combat.current_weapon, null)
@@ -293,7 +295,17 @@ func _live_enemy_positions() -> Array[Vector3]:
 func _wire_audio() -> void:
 	_combat.hit_confirmed.connect(func(_dmg: float, _head: bool, killed: bool) -> void:
 		AudioManager.play_hit(killed))
-	_movement.stepped.connect(func() -> void: AudioManager.play_footstep_local())
+	_movement.stepped.connect(func() -> void:
+		AudioManager.play_footstep_local()
+		# Enemies hear the gait radius (§6); local step stays 2D.
+		AudioManager.emit_sound_event(
+			TryHardsAudioManager.footstep_kind(_movement.state, _movement.speed),
+			_movement.global_position))
+	_movement.state_changed.connect(func(_from: int, to: int) -> void:
+		if to == PlayerMovement.State.MANTLE:
+			AudioManager.emit_sound_event("mantle", _movement.global_position)
+		elif to == PlayerMovement.State.SLIDE:
+			AudioManager.emit_sound_event("footstep_slide", _movement.global_position))
 	AudioManager.start_ambient()
 
 ## Net wiring (Slice 2): the NetManager owns the ENet connection, the
@@ -436,7 +448,8 @@ func _connect_bot_footsteps() -> void:
 		if _bot_footsteps_connected.has(id):
 			continue
 		_bot_footsteps_connected[id] = true
-		b.stepped.connect(func(pos: Vector3) -> void: AudioManager.play_footstep(pos))
+		b.stepped.connect(func(pos: Vector3, kind: String) -> void:
+			AudioManager.play_footstep_kind(pos, kind))
 
 ## Settings apply (Depth 2): MSAA + sun shadows + frame cap + the
 ## touch sensitivity + the viewmodel hip FOV. All runtime-safe (the
@@ -474,6 +487,26 @@ func _set_sun_shadows(enabled: bool) -> void:
 func _process(delta: float) -> void:
 	_elapsed += delta
 	_connect_bot_footsteps()
+	# §5/§6 own body: legs visible only slide/mantle/prone; hitbox
+	# stance follows the movement state.
+	if _movement != null and _movement.world_model != null:
+		var pose: int = _movement.current_pose
+		_movement.world_model.set_own_legs_visible(
+			pose in [PlayerMovement.Pose.SLIDE, PlayerMovement.Pose.MANTLE,
+				PlayerMovement.Pose.PRONE])
+		var stance := PlayerSnapshot.Stance.STAND
+		match _movement.state:
+			PlayerMovement.State.CROUCH_IDLE, PlayerMovement.State.CROUCH_WALK:
+				stance = PlayerSnapshot.Stance.CROUCH
+			PlayerMovement.State.SLIDE:
+				stance = PlayerSnapshot.Stance.SLIDE
+			PlayerMovement.State.PRONE, PlayerMovement.State.DOWNED, PlayerMovement.State.DEAD:
+				stance = PlayerSnapshot.Stance.PRONE
+		if _movement.world_model.stance() != stance:
+			_movement.world_model.set_stance(stance)
+		if _movement.world_model.hitboxes != null:
+			_movement.world_model.hitboxes.set_active(
+				_combat == null or not _combat.is_dead)
 	_connect_local_sync()
 	if "--tick" in OS.get_cmdline_user_args():
 		_tick_t += delta
@@ -695,15 +728,6 @@ func _build_player() -> PlayerMovement:
 		var rig: Node = anim.get_child(0)
 		if rig is Node3D:
 			(rig as Node3D).rotation.y = PI
-			# First-person camera sits INSIDE the rig's head (eye height
-			# 1.7 m) — the body's own meshes fill the frame: run4/run5
-			# showed the identical view (shoulders + head interior) from
-			# two positions 38 m apart. Hide the player's own body
-			# meshes; the animation tree still drives the skeleton, the
-			# capsule still collides, and the bots keep their visible
-			# rigs (their template is built separately).
-			for mesh_inst in rig.find_children("*", "MeshInstance3D", true, false):
-				(mesh_inst as MeshInstance3D).visible = false
 	player.character_anim = anim
 
 	# Combat (created BEFORE the viewmodel: the viewmodel's setup
@@ -719,6 +743,18 @@ func _build_player() -> PlayerMovement:
 	combat.movement = player
 	combat.character_anim = anim
 	combat.fps_camera = camera
+	# §6 own WorldModel: modular slots + hitboxes, shadow-only for
+	# the owner (you see your shadow, not your body — replaces the
+	# old visible=false body hiding), legs on the own-legs layer
+	# for slide/mantle/prone. Camera culls nothing extra: it is the
+	# only camera; a future kill-cam must cull the own-legs layer.
+	var world_model := WorldModel.new()
+	world_model.name = "WorldModel"
+	player.add_child(world_model)
+	world_model.setup(anim, player, combat, true)
+	player.world_model = world_model
+	combat.world_model = world_model
+	AudioManager.listener_node = camera
 
 	# Viewmodel (first-person gun) under the camera.
 	_viewmodel = _build_viewmodel(camera, combat, player)

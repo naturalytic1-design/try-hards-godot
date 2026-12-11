@@ -73,6 +73,40 @@ const FOOTSTEP_POOL_SIZE := 4
 ## Beyond this distance a footstep is inaudible (3D attenuation).
 const FOOTSTEP_MAX_DISTANCE := 30.0
 
+## ENGINE-SPEC §6 audio visibility: how far each world sound carries
+## (metres). Footstep radii are the spec's; gunshot/reload/mantle
+## radii are own tuning (spec names the rule, not the numbers):
+## unsuppressed fire carries across the arena and beyond, a
+## suppressor (gunsmith muzzle attachment) cuts it to a third.
+const SOUND_RADII := {
+	"footstep_walk": 20.0,
+	"footstep_sprint": 35.0,
+	"footstep_crouch": 8.0,
+	"footstep_slide": 25.0,
+	"gunshot": 120.0,
+	"gunshot_suppressed": 40.0,
+	"reload": 15.0,
+	"mantle": 12.0,
+}
+## Low-pass behind walls (§6): occluded sources play through this
+## cutoff instead of full bandwidth.
+const OCCLUDED_CUTOFF_HZ := 800.0
+const CLEAR_CUTOFF_HZ := 20500.0
+const WORLD_POOL_SIZE := 8
+
+## A world sound happened (Step 5 bot hearing + netcode consume this;
+## radius is the §6 audibility range from `pos`).
+signal sound_emitted(kind: String, pos: Vector3, radius_m: float)
+
+## The local listener (main camera), set by main.gd. Occlusion and
+## audibility are measured from here.
+var listener_node: Node3D = null
+var _world_players: Array[AudioStreamPlayer3D] = []
+var _world_next := 0
+## Last world event played (tests/diagnostics): kind, radius,
+## occluded, cutoff_hz, audible.
+var last_world_event: Dictionary = {}
+
 var _audio_disabled: bool = false
 var _master_volume := 1.0
 var _muted := false
@@ -337,6 +371,14 @@ func _build_players() -> void:
 		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE
 		add_child(p3)
 		_footstep_players.append(p3)
+	for i in WORLD_POOL_SIZE:
+		var wp := AudioStreamPlayer3D.new()
+		wp.bus = "Master"
+		wp.volume_db = -4.0
+		wp.unit_size = 3.0
+		wp.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE
+		add_child(wp)
+		_world_players.append(wp)
 	_reload_player = _make_2d_player(-4.0)
 	_hit_player = _make_2d_player(-6.0)
 	_ui_click_player = _make_2d_player(-8.0)
@@ -345,6 +387,99 @@ func _build_players() -> void:
 	_ambient_player = _make_2d_player(-18.0)
 	_local_step_player = _make_2d_player(-12.0)
 
+
+## §6 radius for a sound kind. Unknown kinds carry 0 (silent).
+static func radius_for(kind: String) -> float:
+	return float(SOUND_RADII.get(kind, 0.0))
+
+## Footstep kind from movement state/speed (§6 radii by gait).
+static func footstep_kind(state: int, speed: float) -> String:
+	match state:
+		PlayerMovement.State.CROUCH_IDLE, PlayerMovement.State.CROUCH_WALK:
+			return "footstep_crouch"
+		PlayerMovement.State.SLIDE:
+			return "footstep_slide"
+		PlayerMovement.State.SPRINT, PlayerMovement.State.TAC_SPRINT:
+			return "footstep_sprint"
+		_:
+			return "footstep_sprint" if speed > 5.0 else "footstep_walk"
+
+## Is a sound of `kind` at `distance_m` audible, and through what
+## low-pass? Pure function — the boundary tests measure this.
+static func audibility(kind: String, distance_m: float, occluded: bool) -> Dictionary:
+	var radius := radius_for(kind)
+	return {
+		"radius_m": radius,
+		"audible": radius > 0.0 and distance_m <= radius,
+		"cutoff_hz": OCCLUDED_CUTOFF_HZ if occluded else CLEAR_CUTOFF_HZ,
+		"occluded": occluded,
+	}
+
+## Wall between listener and source? World-layer raycast; a hit
+## meaningfully before the source occludes it (§6 low-pass).
+func is_occluded(from_pos: Vector3, to_pos: Vector3) -> bool:
+	if listener_node == null or not is_inside_tree():
+		return false
+	var space := listener_node.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(from_pos, to_pos)
+	query.collision_mask = 1 # world only
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return false
+	return from_pos.distance_to(hit["position"]) < from_pos.distance_to(to_pos) - 0.5
+
+## Emit a sound event without playing it locally (the local player's
+## own gun/reload/steps are already heard in 2D; enemies/bots hear
+## this through sound_emitted with the §6 radius).
+func emit_sound_event(kind: String, pos: Vector3) -> float:
+	var radius := radius_for(kind)
+	if radius > 0.0:
+		sound_emitted.emit(kind, pos, radius)
+	return radius
+
+## Play a world sound for the local listener: positional, radius-
+## capped, low-passed behind walls. Also emits sound_emitted.
+## Returns the audibility dictionary (audible=false past radius —
+## nothing plays, but the event still happened for other hearers).
+func play_world_event(kind: String, pos: Vector3) -> Dictionary:
+	var listener_pos := listener_node.global_position if listener_node != null else pos
+	var distance := listener_pos.distance_to(pos)
+	var occluded := is_occluded(listener_pos, pos) if distance > 0.5 else false
+	var result := audibility(kind, distance, occluded)
+	result["kind"] = kind
+	result["distance_m"] = distance
+	last_world_event = result
+	emit_sound_event(kind, pos)
+	if _audio_disabled or not bool(result["audible"]):
+		return result
+	var stream := _stream_for_kind(kind)
+	if stream == null or _world_players.is_empty():
+		return result
+	var p := _world_players[_world_next]
+	_world_next = (_world_next + 1) % WORLD_POOL_SIZE
+	p.global_position = pos
+	p.stream = stream
+	p.max_distance = float(result["radius_m"])
+	p.attenuation_filter_cutoff_hz = float(result["cutoff_hz"])
+	p.pitch_scale = randf_range(0.97, 1.03)
+	p.play()
+	return result
+
+func _stream_for_kind(kind: String) -> AudioStream:
+	if kind.begins_with("footstep"):
+		return _footstep_streams[randi() % _footstep_streams.size()] \
+			if not _footstep_streams.is_empty() else null
+	match kind:
+		"gunshot", "gunshot_suppressed":
+			return _shot_stream
+		"reload", "mantle":
+			return _reload_stream
+	return null
+
+## Bot/enemy footstep with gait radius (§6). `kind` from
+## footstep_kind(); the old play_footstep(pos) stays as walk.
+func play_footstep_kind(pos: Vector3, kind: String) -> Dictionary:
+	return play_world_event(kind, pos)
 
 func _make_2d_player(volume_db: float) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()

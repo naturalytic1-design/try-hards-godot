@@ -13,11 +13,14 @@
 class_name ShotPipeline
 extends RefCounted
 
-## Hitbox physics layer (§6; Step 4 hitboxes will live on it). The
-## ray mask includes world (1) + hitbox layer so shots still hit
-## cover and current body colliders.
+## Hitbox physics layer (§6 Step 4: bone-following Hitbox areas).
+## The ray mask is world (layer 1: cover, dummies, local capsule) +
+## hitbox layer ONLY: bot/remote movement capsules sit on layer 2
+## and must not occlude their own head hitbox (the 0.4 m capsule
+## surface is in front of the 0.135 m head capsule at head height).
 const HITBOX_LAYER_BIT := 1 << 5 # layer 6
-const SHOT_MASK := 0xFFFFFFFF
+const WORLD_LAYER_BIT := 1 # layer 1
+const SHOT_MASK := WORLD_LAYER_BIT | HITBOX_LAYER_BIT
 
 ## Resolve one shot.
 ## ctx keys:
@@ -99,6 +102,8 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 static func _ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, exclude: Array) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = SHOT_MASK
+	query.collide_with_areas = true # Hitbox areas (§6)
+	query.collide_with_bodies = true
 	var ex: Array[RID] = []
 	for rid in exclude:
 		ex.append(rid)

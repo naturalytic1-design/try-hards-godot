@@ -138,6 +138,9 @@ var _timer_label: Label
 var _crosshair: Label
 var _hitmarker: Label
 var _hitmarker_timer := 0.0
+var _damage_dir: Label # §6 damage direction indicator (arc marker)
+var _damage_dir_timer := 0.0
+var _damage_dir_angle := 0.0 # screen angle, 0 = attacker ahead
 var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MOVE..."), shown at match start and faded out after 4 s.
 var _match_hint_timer := 0.0
 var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed by the MatchController's kill_feed signal (via kill_feed_add) — the single feed source.
@@ -204,6 +207,10 @@ func _process(delta: float) -> void:
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
 			_hitmarker.visible = false
 			_hitmarker.scale = Vector2.ONE
+	if _damage_dir_timer > 0.0:
+		_damage_dir_timer -= delta
+		if _damage_dir_timer <= 0.0 and _damage_dir != null:
+			_damage_dir.visible = false
 	if _match_hint_timer > 0.0:
 		_match_hint_timer -= delta
 		if _match_hint_timer <= 0.0 and _match_hint != null:
@@ -275,6 +282,18 @@ func _build_hud() -> void:
 	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hitmarker.visible = false
 	_hud_root.add_child(_hitmarker)
+
+	# Damage direction indicator (§6): a red arc marker around the
+	# crosshair pointing toward the attacker, 0.8 s per hit.
+	_damage_dir = Label.new()
+	_damage_dir.name = "DamageDirection"
+	_damage_dir.text = "^"
+	_damage_dir.add_theme_font_size_override("font_size", 40)
+	_damage_dir.add_theme_color_override("font_color", Color(1.0, 0.25, 0.2, 0.95))
+	_damage_dir.set_anchors_preset(Control.PRESET_CENTER)
+	_damage_dir.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_damage_dir.visible = false
+	_hud_root.add_child(_damage_dir)
 
 	# Damage flash (Pass 3, moment): a full-screen red vignette that
 	# fires when the player takes damage — bot fire must FEEL like
@@ -571,6 +590,7 @@ func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel
 		combat.ammo_changed.connect(_on_ammo_changed)
 		combat.health_changed.connect(_on_health_changed)
 		combat.hit_confirmed.connect(_on_hit_confirmed)
+		combat.damage_taken.connect(_on_damage_taken)
 		combat.score_changed.connect(_on_score_changed)
 		# UI stream: deaths feed the score label + the kill feed.
 		combat.died.connect(_on_died)
@@ -742,22 +762,60 @@ func _on_hit_confirmed(_damage: float, _headshot: bool, killed: bool) -> void:
 ## remote player gets no combat.hit_confirmed (the damage went to the
 ## server and the confirmation comes back async), so main calls this
 ## from the Net remote_hit_confirmed handler.
-func show_hitmarker(_damage: float, _headshot: bool, killed: bool) -> void:
+func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 	if _hitmarker == null:
 		return
 	if killed and effects != null:
 		effects.kill_confirm()
+	# §6 variants: kill red 1.5x, headshot gold 1.25x (matches the
+	# gold headshot damage number), plain hit white 1.0x.
 	_hitmarker.add_theme_color_override("font_color",
-		Color(1.0, 0.2, 0.2, 0.95) if killed else Color(1, 1, 1, 0.95))
-	# Kill pop (Pass 3): the hitmarker pops 1.5x on a kill (pivoted at
-	# its centre so it grows in place), back to 1.0 when the timer ends.
-	if killed:
-		_hitmarker.pivot_offset = _hitmarker.size / 2.0
-		_hitmarker.scale = Vector2(1.5, 1.5)
-	else:
-		_hitmarker.scale = Vector2.ONE
+		Color(1.0, 0.2, 0.2, 0.95) if killed
+		else (Color(1.0, 0.85, 0.2, 0.95) if headshot else Color(1, 1, 1, 0.95)))
+	_hitmarker.pivot_offset = _hitmarker.size / 2.0
+	var pop := 1.5 if killed else (1.25 if headshot else 1.0)
+	_hitmarker.scale = Vector2(pop, pop)
 	_hitmarker.visible = true
 	_hitmarker_timer = 0.12
+
+## Screen angle to an attacker: 0 = ahead (marker above crosshair),
+## +PI/2 = attacker on the right, PI = behind. Pure + testable.
+static func damage_direction_angle(player_pos: Vector3, player_yaw: float,
+		from_pos: Vector3) -> float:
+	var to_attacker := from_pos - player_pos
+	to_attacker.y = 0.0
+	if to_attacker.length() < 0.01:
+		return 0.0
+	# World bearing (0 = -Z ahead, +PI/2 = +X right at yaw 0) minus
+	# the facing bearing (-yaw for a -Z-forward body).
+	var bearing := atan2(to_attacker.x, -to_attacker.z)
+	return wrapf(bearing + player_yaw, -PI, PI)
+
+func _on_damage_taken(_amount: float, from_pos: Vector3) -> void:
+	if movement == null or from_pos == Vector3.ZERO:
+		return
+	show_damage_direction(from_pos)
+
+## Point the direction indicator at an attacker for 0.8 s.
+func show_damage_direction(from_pos: Vector3) -> void:
+	if _damage_dir == null or movement == null:
+		return
+	_damage_dir_angle = damage_direction_angle(
+		movement.global_position, movement.rotation.y, from_pos)
+	var radius := 90.0 * _scale
+	_damage_dir.position = Vector2(
+		sin(_damage_dir_angle) * radius - 12.0 * _scale,
+		-cos(_damage_dir_angle) * radius - 24.0 * _scale)
+	_damage_dir.rotation = _damage_dir_angle
+	_damage_dir.pivot_offset = Vector2(12.0, 24.0) * _scale
+	_damage_dir.visible = true
+	_damage_dir_timer = 0.8
+
+func damage_direction_visible() -> bool:
+	return _damage_dir != null and _damage_dir.visible
+
+func damage_direction_angle_now() -> float:
+	return _damage_dir_angle
 
 func _on_score_changed(kills: int) -> void:
 	_refresh_score_label()

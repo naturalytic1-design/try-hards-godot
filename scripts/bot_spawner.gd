@@ -102,6 +102,8 @@ func spawn_next() -> bool:
 	# its first two _process frames (BotController._hide_frames).
 	bot.visible = false
 	bot.roster_id = "bot-%d" % (slot + 1)
+	# §6 outfits rotate so bots read as different operators.
+	bot.set_outfit(["default", "desert", "night", "desert"][slot % 4])
 	bot.target_player = target_player
 	bot.target_combat = target_combat
 	bot.tracer_pool = tracer_pool

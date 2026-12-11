@@ -82,3 +82,16 @@
 ## GunData / effects (ENGINE-SPEC Step 3, 2026-12-11)
 - No new third-party assets. Impact decals, shell casings, projectile
   visuals and the dry-fire click are original, generated in code.
+
+## WorldModel modular slots / outfits (ENGINE-SPEC Step 4, 2026-12-11)
+- No new external asset was downloaded. The modular slot meshes
+  (head/torso/legs/gloves/boots) are split at runtime by dominant
+  bone weight from the existing UAL mannequin
+  (`assets/characters/character-ual-standard.glb`, Quaternius,
+  CC0 1.0 — see SOURCES.md "Universal Animation Library 1").
+- Outfits (`resources/outfits/*.tres`) are original material data.
+- hair_helmet and backpack slots have NO geometry: no clean
+  CC0/CC-BY modular part on the UAL skeleton exists in the repo or
+  `~/workspace/user/files/` (the special-forces operator GLBs there
+  have no recorded licence and were not used). The slots stay empty
+  in data until a part is sourced — no placeholder meshes.

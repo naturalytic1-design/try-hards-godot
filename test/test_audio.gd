@@ -98,11 +98,17 @@ func test_ambient_stream_loops() -> void:
 func test_shot_and_footstep_pools_exist() -> void:
 	var players_2d := 0
 	var players_3d := 0
+	var footstep_players := 0
 	for child in _am.get_children():
 		if child is AudioStreamPlayer3D:
 			players_3d += 1
-			assert_eq((child as AudioStreamPlayer3D).max_distance, 30.0)
+			# Footstep pool caps at 30 m; the Step 4 world-event pool
+			# sets max_distance per §6 radius at play time (0 = unset).
+			if (child as AudioStreamPlayer3D).max_distance == 30.0:
+				footstep_players += 1
 		elif child is AudioStreamPlayer:
 			players_2d += 1
-	assert_eq(players_3d, 4, "footstep pool must be 4x AudioStreamPlayer3D")
+	assert_eq(footstep_players, 4, "footstep pool must be 4x AudioStreamPlayer3D")
+	assert_eq(players_3d, 4 + TryHardsAudioManager.WORLD_POOL_SIZE,
+		"world-event pool exists beside the footstep pool (§6)")
 	assert_true(players_2d >= 8, "expected 4 shot + reload + hit + click + 2 stingers + ambient + local step players")
