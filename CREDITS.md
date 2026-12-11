@@ -1,30 +1,59 @@
 # Credits — third-party assets (Try Hards, smg-hands branch)
 
-## SMG FPS Animations (hands base)
+## SMG FPS Animations (ACTIVE viewmodel — Patrick's order 2026-12-10 23:06 WAT)
 - Author: **Cransh**
 - License: **CC-BY-4.0**
 - Source: https://sketchfab.com/3d-models/smg-fps-animations-ca37ea9148dc4fcc9cc632175d311b23
-- File: `smg_fps_animations_0_ryvd.glb` (19,062,516 B)
-- Use: arms mesh, skeleton and 8 clips (idle, walk, run, shot, reload fast, reload full, inspect, draw) used as-is. Only scale, triangle count, materials/textures and gun markers are changed.
+- File: `assets/viewmodel/smg-fps-animations.glb` (19,062,516 B, source `smg_fps_animations_0_ryvd.glb`)
+- Use: hands + its own gun + 8 clips (idle, walk, run, shot, reload fast, reload full, inspect, draw) used as-is, direct in the game. No retargeting, no arms rig, no olive SST30. Only scale, pose and gun markers are changed.
+
+## First Person Arms (SET ASIDE — superseded 2026-12-10 by the SMG-direct order)
+- Author: **DJMaesen** (https://sketchfab.com/bumstrum)
+- License: **CC-BY-4.0** (http://creativecommons.org/licenses/by/4.0/)
+- Source: https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987
+- Title: "First Person arms"
+- File: `first_person_arms.glb` (3,958,804 B)
+- Use: NOT in the game. Was the hands base 2026-12-09 (SMG clips retargeted onto it, olive SST30 as the gun); Patrick reversed that path 2026-12-10 — the SMG rig goes in direct instead. Arms-base work (hip-v5, gun rig) stays in the repo as-is, uncommitted, not deleted.
+- ⚠️ AUTHOR DISCREPANCY — FLAG: Patrick said this rig has the SAME licence/author as the SMG animation (Cransh, CC-BY-4.0), but the file's own embedded metadata names **DJMaesen** as author, with its own Sketchfab source URL (above). The licence TYPE matches (CC-BY-4.0), so it is still cleared for use with attribution — but attribution must go to **DJMaesen, not Cransh**, unless Patrick confirms otherwise. Recorded here as the file says; do NOT silently overwrite with Cransh.
+
+## SMG FPS Animations — see ACTIVE section above (Cransh, CC-BY-4.0).
 
 ## Colt 1911 (pistol mesh — swap test)
+- Author: **hungdo** — https://sketchfab.com/hungdo
+- License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
+- Source model URL: **TBD**
 - File: `colt_1911.glb` (4,858,928 B)
-- License: **UNVERIFIED** — Sketchfab-sourced, source URL unknown.
-- DO NOT ship in the game until Patrick confirms the licence.
 - Static mesh only (no armature, no actions). 12,266 tris.
 
 ## Madson D9 (pistol mesh)
+- Author: **hungdo** — https://sketchfab.com/hungdo
+- License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
+- Source model URL: **TBD**
 - File: `madson_d9.glb` (4,101,468 B)
-- License: **UNVERIFIED** — Sketchfab-sourced, source URL unknown.
-- DO NOT ship in the game until Patrick confirms the licence.
 - Static meshes only (no armature, no actions). One copy 2,768 tris (base, mag, slide, trigger, bullet, shell); the file contains a second identical copy, use one.
 
 ## Delta CAR-15 (rifle mesh)
+- Author: **hungdo** — https://sketchfab.com/hungdo
+- License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
+- Source model URL: **TBD**
 - File: `delta_car-15_2_4wfd.glb` (14,943,888 B)
-- License: **UNVERIFIED** — Sketchfab-sourced, source URL unknown.
-- DO NOT ship in the game until Patrick confirms the licence.
 - Static rifle mesh only (no armature, no actions). 72,754 tris — far over the 8,000-tri gun budget, heavy decimation required before use.
+
+## SET ASIDE (do not use yet — Patrick's order)
+- First Person Arms rig (DJMaesen) — was the hands base 2026-12-09, set aside 2026-12-10 by the SMG-direct order. Files stay in the repo, uncommitted, not deleted.
 
 ## NOT used
 - AK (`fps_ak_animated.glb`) — Patrick: genuine rubbish. Do not use.
 - Quaternius gun pack — stays out of the repo until hip-v3 is approved (CC0 per its page; re-verify License.txt later, then add to SOURCES.md).
+
+## Masterpiece Arms 30 SST SMG (candidate detailed SMG gun mesh)
+- "Masterpiece Arms 30 SST SMG" (https://skfb.ly/6TzPJ) by eNse7en, CC-BY 4.0.
+- File: `masterpiece_arms_30_sst_smg_3_w8qq.glb` (24,143,984 B)
+- Cleared for use with attribution — no longer licence-blocked.
+- Static gun meshes only (no armature, no actions). Same gun as the SMG rig's gun (SST30), far more detailed: barrel, barrel extension, bottom frame, rails, cocking handle, extractor, front/rear sights, grip pads, hammer bolt, handguard, mag, mag ejector, safety lever, side-folder stock (MDCQB-G7), top frame, trigger. Three variants (Material #454 / #457 / #460 — likely three finishes); 39,309 tris for all three, one variant roughly 13,000 tris. Patrick: that is enough — DO NOT decimate the SST30; the 8,000-tri gun budget does not apply to it. Candidate only: evaluate one variant as-is (pick the best-looking finish), report the comparison against the SMG rig's own gun meshes — do NOT silently replace them.
+
+## Neon PvP/PvE Map (played map — replaces ArenaPvP)
+- "FPS MAP PVP, PVE GAME NEON" (https://skfb.ly/pAKqt) by neosearch, CC-BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+- File: `assets/maps/fps_map_pvp_pve_game_neon.glb` (1,263,132 B, 50 meshes, 22,322 tris)
+- Cleared for use with attribution — licence confirmed by Patrick 2026-12-09, no longer licence-blocked.
+- Use: the played map (ArenaNeon). Static only, no armature, no actions. Ground slab 46 x 22 m, 14 big cover blocks + 10 small neon cubes, 2 materials (glossy neon blue; red emissive strips, strength 10). No image textures.

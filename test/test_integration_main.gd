@@ -1,4 +1,4 @@
-## Integration test — the lead's main.gd wiring (ArenaPvP + MatchController
+## Integration test — the lead's main.gd wiring (ArenaNeon + MatchController
 ## + EffectsManager + AudioManager + kill attribution + HUD feed).
 ## Instantiates the real Main scene headless and drives one full PvP flow:
 ## PLAY starts the controller, bots fill to 4, a kill lands in the
@@ -49,9 +49,10 @@ func _drive_controller(seconds: float) -> void:
 		_controller()._process(0.016)
 
 func test_full_pvp_flow() -> void:
-	# 1. The wiring exists: PvP arena (not the old courtyard),
+	# 1. The wiring exists: neon arena (not the old ArenaPvP town),
 	# MatchController, EffectsManager, menu hands the timer to the controller.
-	assert_not_null(_main.get_node_or_null("ArenaPvP"), "the PvP arena is built, not the old courtyard")
+	assert_not_null(_main.get_node_or_null("ArenaNeon"), "the neon arena is built, not the old town")
+	assert_null(_main.get_node_or_null("ArenaPvP"), "the old ArenaPvP map is gone from the played game")
 	assert_null(_main.get_node_or_null("ArenaBuilder"), "the old arena is gone")
 	assert_not_null(_controller(), "the MatchController exists")
 	assert_not_null(_main.get_node_or_null("EffectsManager"), "the EffectsManager exists")

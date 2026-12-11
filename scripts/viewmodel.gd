@@ -251,6 +251,79 @@ const MEGA_AK_MUZZLE := Vector3(0.0, -0.059, -0.378)
 const MEGA_GRIP_POS := Vector3(0.0, -0.09, 0.12)
 const MEGA_FOREGRIP_POS := Vector3(0.0, -0.051, -0.168)
 
+## SMG DIRECT (2026-12-10, Patrick's order): the Cransh SMG rig
+## (smg-fps-animations.glb, CC-BY-4.0) IS the viewmodel — its hands,
+## its own gun, its 8 clips, as authored. No retargeting, no
+## decimation, no re-rigging. Only the frame normalisation is applied
+## (the file's 1.98x / -90deg X node chain, undone so the rig is
+## meter-correct). The Mega AK / Cinevva arms / procedural gun stay in
+## this file as the fallback if the SMG GLB fails to load. Known gaps
+## vs the old viewmodel: ADS sight alignment is untuned for the SMG
+## rig (the gun moves to ADS_POS but the sights will not sit exactly
+## on the crosshair); the file's second magazine (Pmag_2) is hidden at
+## build — no clip animates it, so it cannot be the reload mag; the
+## file's inverse bind matrices are broken, so bone-based muzzle math
+## muzzle uses Godot's skinning formula (PBody global pose x IBM x
+## muzzle-tip vertex), which reproduces the rendered muzzle.
+const SMG_RIG_PATH := "res://assets/viewmodel/smg-fps-animations.glb"
+const SMG_CLIP_IDLE := "Rig|KDW_DPose_Idle"
+const SMG_CLIP_WALK := "Rig|KDW_Walk"
+const SMG_CLIP_RUN := "Rig|KDW_Run"
+const SMG_CLIP_DRAW := "Rig|KDW_Draw"
+const SMG_CLIP_SHOT := "Rig|KDW_Shot"
+const SMG_CLIP_RELOAD_FAST := "Rig|KDW_Reload_fast"
+const SMG_CLIP_RELOAD_FULL := "Rig|KDW_Reload_full"
+const SMG_CLIP_INSPECT := "Rig|KDW_Ispect"
+# Rig local transform under _gun_root (tools/probe_smg_constants.gd):
+# basis = M * Rx(90deg) * scale(1/1.98), position = render rig_pos - HIP_POS.
+const SMG_RIG_BASIS := Basis(Vector3(0.334758, 0.054706, -0.374156), Vector3(-0.303872, 0.336326, -0.2227), Vector3(0.22505, 0.372747, 0.255852))
+const SMG_RIG_POS := Vector3(-0.311696, -0.17637, 0.133)
+## SMG hip-pose correction (2026-12-11, muzzle off-band fix): the
+## as-authored pose puts the muzzle at (0.637, 0.315) in game context
+## — right and above the (0.45-0.50W, 0.40-0.45H) band, barrel ~17deg
+## off vertical. Pose correction is a grip-pivot rotation (yaw/pitch)
+## PLUS a rig-depth shift: the muzzle sits only ~0.36 m from the
+## camera at baseline, so pitch alone swings it into band only by
+## pointing the barrel AT the camera (end-on muzzle at 0.12 m,
+## barrel 137deg to camera forward — REJECTED after viewing).
+## Depth pulls everything toward screen centre and keeps the barrel
+## in profile. Values from tools/sweep_smg_hip7.gd: muzzle
+## (0.455, 0.416), hands (0.499, 0.687), barrel 0.3deg off vertical,
+## barrel 132deg to camera forward, muzzle depth 0.35 m.
+## Euler order is YXZ, matching Basis.from_euler.
+## Honest limit: idle breathing swings the muzzle screen y by
+## +/-0.02 around the mean, and the hands sit ~0.03 above the
+## (0.50, 0.72) target — the same geometric limit the hip-v3 worker
+## found (muzzle and hands cannot both hit their bands with this rig;
+## the muzzle was prioritised). Pose-only: no retargeting, no
+## re-rigging.
+const SMG_POSE_EULER := Vector3(0.30, -0.60, 0.0)
+const SMG_POSE_PIVOT := Vector3(-0.350371, -0.053766, 0.252743)
+const SMG_POSE_DEPTH := -0.20
+## Spare-magazine mesh (Object_96): 100% weighted to the Pmag_2 bone,
+## and NO clip animates Pmag_2 (tools/probe_smg_pmag2.gd) — it is a
+## static spare that dangles below the gun at idle. Hidden at build;
+## the reload swap uses Pmag, so no clip is affected.
+const SMG_SPARE_MAG_NODE := "Object_96"
+# Muzzle tip in the SMG gun's rest geometry (skeleton space).
+const SMG_MUZZLE_REST := Vector3(-0.073556, 0.09811, 0.619737)
+
+var _smg_rig: Node3D
+var _smg_player: AnimationPlayer
+var _smg_skel: Skeleton3D
+var _smg_pbody_idx := -1
+var _smg_muzzle_local := Vector3.ZERO
+# Skinning-formula muzzle anchor (see _build_smg_rig): the file's
+# IBMs are broken, so bone math puts the muzzle ~0.6 m from the
+# rendered gun. The skinning formula reproduces the rendered muzzle
+# (probe_smg_muzzle_skin.gd: skinned (0.561, 0.324) vs visible
+# (0.55, 0.32); naive bone math (0.308, 0.573)).
+var _smg_muzzle_ibm := Transform3D.IDENTITY
+var _smg_muzzle_tip := Vector3.ZERO
+var _smg_muzzle_use_skin := false
+var _smg_active := false
+var _smg_clip := ""
+
 ## WeaponResource path per WeaponKind (WeaponDefs.WeaponKind).
 const WEAPON_RESOURCES := {
 	0: "res://resources/weapons/ak47.tres",
@@ -426,7 +499,7 @@ var arms_enabled := true
 
 func set_arms_enabled(enabled: bool) -> void:
 	arms_enabled = enabled
-	if _arms != null:
+	if _arms != null and not _smg_active:
 		_arms.visible = enabled
 
 
@@ -435,8 +508,205 @@ func _ready() -> void:
 	_build_flash_pool()
 	_build_smoke_pool()
 	_build_arms()
+	_build_smg_rig()
 	_apply_render_mode()
 	_build_fill_light()
+
+
+## SMG DIRECT: load the Cransh SMG rig as the viewmodel. On success the
+## old arms / Mega AK / procedural gun are hidden (they stay in the
+## tree as the fallback if this load fails). The rig's local transform
+## is the measured render transform (probe_smg_constants.gd).
+func _build_smg_rig() -> void:
+	if _gun_root == null:
+		return
+	# NOTE: no ResourceLoader.exists gate here — the GLB has no .import
+	# file (headless editor import never creates one for it), and
+	# ResourceLoader.exists would return false for it. GLTFDocument
+	# reads the file directly; its return code is the check.
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(SMG_RIG_PATH, state) != OK:
+		push_warning("SMG rig import failed, keeping fallback viewmodel")
+		return
+	var rig: Node = doc.generate_scene(state)
+	if rig == null or not (rig is Node3D):
+		push_warning("SMG rig scene empty, keeping fallback viewmodel")
+		return
+	_smg_rig = rig as Node3D
+	_smg_rig.name = "SMGRig"
+	# Hip-pose correction: rotate about the grip pivot, then shift the
+	# rig back (SMG_POSE_DEPTH, gun-root -Z) so the muzzle is not
+	# 0.18 m from the camera (see constants).
+	var _smg_pose := Basis.from_euler(SMG_POSE_EULER)
+	_smg_rig.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0, SMG_POSE_DEPTH)) * Transform3D(Basis.IDENTITY, SMG_POSE_PIVOT) * Transform3D(_smg_pose, Vector3.ZERO) * Transform3D(Basis.IDENTITY, -SMG_POSE_PIVOT) * Transform3D(SMG_RIG_BASIS, SMG_RIG_POS)
+	_gun_root.add_child(_smg_rig)
+	_smg_skel = _smg_find(_smg_rig, "Skeleton3D") as Skeleton3D
+	_smg_player = _smg_find(_smg_rig, "AnimationPlayer") as AnimationPlayer
+	if _smg_skel == null or _smg_player == null:
+		push_warning("SMG rig has no skeleton/player, keeping fallback viewmodel")
+		_smg_rig.queue_free()
+		_smg_rig = null
+		return
+	_smg_pbody_idx = _smg_skel.find_bone("PBody_058")
+	if _smg_pbody_idx < 0:
+		push_warning("SMG rig has no PBody bone, keeping fallback viewmodel")
+		_smg_rig.queue_free()
+		_smg_rig = null
+		return
+	# Hide the spare magazine (Object_96, Pmag_2): no clip animates
+	# it, so hiding it cannot break a reload — the swap uses Pmag.
+	var _smg_spare_mag: Node = _smg_find_named(_smg_rig, SMG_SPARE_MAG_NODE)
+	if _smg_spare_mag != null:
+		_smg_spare_mag.visible = false
+	else:
+		push_warning("SMG spare mag node not found, leaving visible")
+	# Muzzle offset in PBody-local rotation frame (rest geometry; the
+	# barrel/muzzle mesh is 100% PBody-weighted per the skin probe).
+	# This is only the FALLBACK: the primary muzzle anchor is the
+	# skinning formula below, because the file's broken IBMs make bone
+	# math put the muzzle ~0.6 m from the rendered gun.
+	var pb_rest: Transform3D = _smg_skel.get_bone_global_pose(_smg_pbody_idx)
+	var r := pb_rest.basis.orthonormalized()
+	_smg_muzzle_local = r.inverse() * (SMG_MUZZLE_REST - pb_rest.origin)
+	# Muzzle via Godot's skinning formula: skinned = PBody_global x
+	# IBM_PBody x tip_vertex. The IBMs are the same ones the renderer
+	# uses, so this reproduces the rendered muzzle (measured in
+	# tools/probe_smg_muzzle_skin.gd). The skin's bind names are empty
+	# in this file, so the bind is found by skeleton bone index.
+	var mi94 := _smg_find_named(_smg_rig, "Object_94") as MeshInstance3D
+	if mi94 != null and mi94.skin != null and mi94.mesh != null:
+		var skin: Skin = mi94.skin
+		for b in skin.get_bind_count():
+			if skin.get_bind_bone(b) == _smg_pbody_idx:
+				_smg_muzzle_ibm = skin.get_bind_pose(b)
+				_smg_muzzle_use_skin = true
+				break
+		if _smg_muzzle_use_skin:
+			var best_z := -1.0e9
+			for s in mi94.mesh.get_surface_count():
+				var verts: PackedVector3Array = mi94.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+				for v in verts:
+					if v.z > best_z:
+						best_z = v.z
+						_smg_muzzle_tip = v
+			if best_z <= -1.0e8:
+				_smg_muzzle_use_skin = false
+	if not _smg_muzzle_use_skin:
+		push_warning("SMG muzzle skin lookup failed, using bone offset (muzzle will be approximate)")
+	if _arms != null:
+		_arms.visible = false
+	if _mega_ak != null:
+		_mega_ak.visible = false
+	if _procedural_root != null:
+		_procedural_root.visible = false
+	_smg_player.animation_finished.connect(_on_smg_animation_finished)
+	_smg_active = true
+	_smg_play(SMG_CLIP_IDLE)
+
+
+static func _smg_find(n: Node, cls: String) -> Node:
+	if n.get_class() == cls:
+		return n
+	for c in n.get_children():
+		var found: Node = _smg_find(c, cls)
+		if found != null:
+			return found
+	return null
+
+
+static func _smg_find_named(n: Node, node_name: String) -> Node:
+	if n.name == node_name:
+		return n
+	for c in n.get_children():
+		var found: Node = _smg_find_named(c, node_name)
+		if found != null:
+			return found
+	return null
+
+
+## Play an SMG clip (no-op when the SMG rig is not active). Does not
+## restart the clip if it is already playing.
+func _smg_play(clip: String) -> void:
+	if not _smg_active or _smg_player == null:
+		return
+	if _smg_clip == clip:
+		return
+	if not _smg_player.has_animation(clip):
+		return
+	_smg_clip = clip
+	_smg_player.play(clip)
+
+
+## Force-restart an SMG clip even if it is already playing. One-shot
+## actions need this: rapid fire must replay the Shot clip on every
+## shot, and a reload pressed mid-reload must restart the reload clip
+## (the old arms code restarted its clip on retrigger). NOTE:
+## AnimationPlayer.play() does NOT restart an already-playing clip,
+## so the seek(0, true) does the restart (stop() would flash the
+## bones to rest for a frame).
+func _smg_play_force(clip: String) -> void:
+	_smg_clip = ""
+	_smg_play(clip)
+	if _smg_player != null and _smg_player.current_animation == clip:
+		_smg_player.seek(0.0, true)
+
+
+## Frame-stepped probe advance for the SMG player — mirror of
+## advance_arms. The frame-stepped probe calls this per frame; the
+## live game does not need it (the player's own _process advances it).
+## The live game must never call this AND let the tree process the
+## player in the same frame, or the clip runs at 2x speed.
+func advance_smg(delta: float) -> void:
+	if _smg_player != null and _smg_active:
+		_smg_player.advance(delta)
+
+
+## One-shot SMG clips (shot / draw / reload / inspect) hand back to the
+## locomotion clip when they finish.
+func _on_smg_animation_finished(anim_name: String) -> void:
+	if anim_name == SMG_CLIP_SHOT or anim_name == SMG_CLIP_DRAW or anim_name == SMG_CLIP_RELOAD_FAST or anim_name == SMG_CLIP_RELOAD_FULL or anim_name == SMG_CLIP_INSPECT:
+		_smg_clip = ""
+		_smg_update_locomotion()
+
+
+## Locomotion clips from the movement speed (idle / walk / run). Only
+## runs while the weapon state is IDLE; one-shot clips are left to
+## finish (animation_finished re-picks the locomotion clip).
+func _smg_update_locomotion() -> void:
+	if not _smg_active or _movement == null:
+		return
+	if current_state != WeaponState.IDLE or _reloading or _reload_full or _drawing or _melee:
+		return
+	if _smg_player != null and _smg_player.is_playing():
+		var cur: String = _smg_player.current_animation
+		if cur == SMG_CLIP_SHOT or cur == SMG_CLIP_DRAW or cur == SMG_CLIP_RELOAD_FAST or cur == SMG_CLIP_RELOAD_FULL or cur == SMG_CLIP_INSPECT:
+			return
+	var s: float = _movement.speed
+	if s <= 0.1:
+		_smg_play(SMG_CLIP_IDLE)
+	elif s <= GameConfig.RUN_SPEED * 0.9:
+		_smg_play(SMG_CLIP_WALK)
+	else:
+		_smg_play(SMG_CLIP_RUN)
+
+
+## Keep the muzzle node glued to the SMG gun's muzzle. Primary anchor
+## is Godot's skinning formula (PBody global pose x IBM x muzzle-tip
+## vertex) — the same IBMs the renderer uses, so this reproduces the
+## rendered muzzle. Bone math is wrong for this file (broken IBMs put
+## it ~0.6 m off). Fallback is the orthonormalized bone offset.
+func _smg_update_muzzle() -> void:
+	if not _smg_active or _smg_skel == null or muzzle == null or _smg_pbody_idx < 0:
+		return
+	var pb: Transform3D = _smg_skel.get_bone_global_pose(_smg_pbody_idx)
+	var muzzle_skel: Vector3
+	if _smg_muzzle_use_skin:
+		muzzle_skel = pb * _smg_muzzle_ibm * _smg_muzzle_tip
+	else:
+		var rn := pb.basis.orthonormalized()
+		muzzle_skel = pb.origin + rn * _smg_muzzle_local
+	muzzle.position = _gun_root.to_local(_smg_skel.global_transform * muzzle_skel)
 
 
 ## BUILD 13 Stream V — viewmodel fill light (camera-child mode only):
@@ -510,6 +780,9 @@ func _current_foregrip_pos() -> Vector3:
 ## (process_priority 100, after the AnimationPlayer) and that
 ## application wins.
 func _push_arm_targets(delta: float) -> void:
+	# SMG DIRECT: the rig's clips pose the hands; no IK targets.
+	if _smg_active:
+		return
 	if _arms == null or _grip == null:
 		return
 	var right_target: Vector3 = _current_grip_pos()
@@ -641,13 +914,14 @@ func play_draw(duration_secs: float, is_swap: bool = false) -> void:
 	_melee = false
 	_melee_t = 0.0
 	current_state = WeaponState.TAKE
-	if is_swap and _arms != null:
+	if is_swap and _arms != null and not _smg_active:
 		# The arms play the swap clip under the arc (rifles only —
 		# the Glock has no swap clip, so its draw is the arc alone).
 		_arms.play_swap()
 	# Apply the starting pose NOW, not on the next _process: the draw
 	# must START dipped low the moment the weapon is equipped, with no
 	# one-frame flash of the hip pose.
+	_smg_play_force(SMG_CLIP_DRAW)
 	_update_gun_transform()
 
 
@@ -723,8 +997,9 @@ func play_reload_full(duration_secs: float = -1.0) -> void:
 	_melee_t = 0.0
 	_drawing = false
 	current_state = WeaponState.RELOAD_FULL
-	if _arms != null:
+	if _arms != null and not _smg_active:
 		_arms.play_reload()
+	_smg_play_force(SMG_CLIP_RELOAD_FULL)
 
 
 func is_reload_full_anim() -> bool:
@@ -742,6 +1017,7 @@ func fire() -> void:
 		add_recoil(_weapon.recoil)
 	flash()
 	_spawn_smoke()
+	_smg_play_force(SMG_CLIP_SHOT)
 
 
 ## Dispatch any of the 7 weapon states by enum. Returns false for an
@@ -804,8 +1080,9 @@ func play_reload(duration_secs: float) -> void:
 	_melee = false
 	_melee_t = 0.0
 	current_state = WeaponState.RELOAD
-	if _arms != null:
+	if _arms != null and not _smg_active:
 		_arms.play_reload()
+	_smg_play_force(SMG_CLIP_RELOAD_FAST)
 
 
 func is_reloading_anim() -> bool:
@@ -903,6 +1180,8 @@ func _process(delta: float) -> void:
 	_update_fire_state(delta)
 	_update_gun_transform()
 	_push_arm_targets(delta)
+	_smg_update_locomotion()
+	_smg_update_muzzle()
 	_sync_subviewport_camera()
 
 
@@ -1783,6 +2062,10 @@ func _build_mega_ak() -> void:
 
 
 func _apply_weapon_shape(res: WeaponResource) -> void:
+	# SMG DIRECT: the rig IS the gun for every weapon; never re-show
+	# the Mega AK / procedural gun or move the muzzle.
+	if _smg_active:
+		return
 	# Mega AK vs procedural: the AK shows the real Mega model, the
 	# MP5 / Glock keep the procedural gun (their Mega models follow
 	# after the AK proves out in the MP4). The magazine root and the

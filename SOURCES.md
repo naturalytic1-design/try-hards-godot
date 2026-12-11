@@ -90,6 +90,19 @@
   All geometry, materials and the concrete ground texture are generated
   in code (seeded, deterministic). No model file, texture, or copied
   mesh is used. No licence needed.
+- **Neon map — the PLAYED map from 2026-12-09 (replaces ArenaPvP;
+  the old procedural arena stays in the repo as fallback/reference
+  only, it is no longer loaded).** "FPS MAP PVP, PVE GAME NEON"
+  (https://skfb.ly/pAKqt) by neosearch, CC-BY 4.0
+  (http://creativecommons.org/licenses/by/4.0/). File:
+  `assets/maps/fps_map_pvp_pve_game_neon.glb` (1,263,132 B, 50
+  meshes, 22,322 tris). Licence confirmed by Patrick 2026-12-09 —
+  cleared for use with attribution. Static only, no armature, no
+  actions. Ground slab 46 x 22 m, 14 big cover blocks + 10 small neon
+  cubes, 2 materials (glossy neon blue; red emissive strips, strength
+  10). No image textures. Wired by `scripts/arena_neon.gd`
+  (runtime GLTFDocument load, box collision from measured AABBs,
+  8 spawns, navmesh bake).
 
 ## Character rig + animation clips (Anim stream, 2026-12-05)
 

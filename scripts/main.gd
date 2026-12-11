@@ -60,9 +60,10 @@ func _ready() -> void:
 	_build_environment()
 
 	# Arena first: built behind the menu so PLAY has nothing to load.
-	# ArenaPvP is the PvP map (Map stream): central fort, cover lanes,
-	# 8 spawns. The old ArenaBuilder courtyard is kept as fallback only.
-	ArenaPvP.build_arena(self)
+	# ArenaNeon is the PvP map (Map stream): Patrick's neon GLB map,
+	# 8 spawns. The old ArenaPvP procedural arena is kept in the repo
+	# as fallback/reference only — it is no longer loaded.
+	ArenaNeon.build_arena(self)
 
 	# Player.
 	_movement = _build_player()
@@ -87,7 +88,7 @@ func _ready() -> void:
 	_match_controller = MatchController.new()
 	_match_controller.name = "MatchController"
 	add_child(_match_controller)
-	_match_controller.spawn_points = ArenaPvP.get_spawn_points()
+	_match_controller.spawn_points = ArenaNeon.get_spawn_points()
 	_match_controller.add_local_player("YOU")
 	_combat.match_controller = _match_controller
 	_combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
