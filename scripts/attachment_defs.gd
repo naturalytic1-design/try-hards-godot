@@ -7,7 +7,9 @@
 ## any other game (CODM's exact attachment values were never a source
 ## here; see SOURCES.md, Gunsmith stream).
 ##
-## Slots: BARREL, OPTIC, STOCK, GRIP, AMMO. One attachment per slot
+## Slots (§4: optic/muzzle/barrel/underbarrel/magazine/stock; the
+## historic keys grip=underbarrel, ammo=magazine are kept so saves
+## and tests hold). One attachment per slot
 ## per weapon. Each attachment is a Dictionary:
 ##   { "id", "name", "desc", "mods": { stat: multiplier, ... } }
 ## Mods multiply the base stat: 0.90 = −10%, 1.10 = +10%. A key ending
@@ -23,12 +25,13 @@
 class_name AttachmentDefs
 extends RefCounted
 
+const SLOT_MUZZLE := "muzzle"
 const SLOT_BARREL := "barrel"
 const SLOT_OPTIC := "optic"
 const SLOT_STOCK := "stock"
 const SLOT_GRIP := "grip"
 const SLOT_AMMO := "ammo"
-const SLOTS: Array[String] = [SLOT_BARREL, SLOT_OPTIC, SLOT_STOCK, SLOT_GRIP, SLOT_AMMO]
+const SLOTS: Array[String] = [SLOT_OPTIC, SLOT_MUZZLE, SLOT_BARREL, SLOT_GRIP, SLOT_AMMO, SLOT_STOCK]
 
 ## Total-multiplier clamp per stat: [min, max]. A stat with no entry
 ## here is unclamped (only used for stats the game actually tunes).
@@ -52,6 +55,18 @@ const CAPS := {
 const NONE := {"id": "none", "name": "NONE", "desc": "No attachment.", "mods": {}}
 
 const ATTACHMENTS := {
+	SLOT_MUZZLE: [
+		NONE,
+		{"id": "suppressor", "name": "SUPPRESSOR",
+			"desc": "Quieter, steadier; slower to aim, shorter reach.",
+			"mods": {"recoil_vertical": 0.92, "recoil_horizontal": 0.95, "ads_time": 1.08, "range": 0.95, "bullet_velocity": 0.95}},
+		{"id": "muzzle_brake", "name": "MUZZLE BRAKE",
+			"desc": "Vents gas sideways; much less climb, wider hip spread.",
+			"mods": {"recoil_vertical": 0.85, "recoil_horizontal": 1.05, "spread_hip": 1.05}},
+		{"id": "flash_hider", "name": "FLASH HIDER",
+			"desc": "Hides the flash; slightly steadier ADS.",
+			"mods": {"spread_ads": 0.97, "recoil_horizontal": 0.97}},
+	],
 	SLOT_BARREL: [
 		NONE,
 		{"id": "long_barrel", "name": "LONG BARREL",

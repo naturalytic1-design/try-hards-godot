@@ -140,13 +140,55 @@ func is_muted() -> bool:
 ## previous shot off; slight random pitch keeps repeats from sounding
 ## identical. 2D (the local player's own gun is always on screen).
 func play_shot() -> void:
-	if _audio_disabled or _shot_stream == null:
+	play_shot_gun(_shot_stream, 1.0)
+
+## Per-gun fire sound (§4 GunData audio): the gun's own stream and
+## pitch, through the same round-robin pool. Null stream = shared.
+func play_shot_gun(stream: AudioStream, pitch: float) -> void:
+	if _audio_disabled:
+		return
+	var use_stream: AudioStream = stream if stream != null else _shot_stream
+	if use_stream == null:
 		return
 	var p := _shot_players[_shot_next]
 	_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
-	p.stream = _shot_stream
+	p.stream = use_stream
+	p.pitch_scale = pitch * randf_range(0.97, 1.03)
+	p.play()
+
+var _dry_fire_stream: AudioStreamWAV = null
+
+## Dry-fire click on an empty trigger pull (§4). Synthesised in code
+## (original, no asset): a 40 ms decaying noise/tone click.
+func play_dry_fire() -> void:
+	if _audio_disabled:
+		return
+	if _dry_fire_stream == null:
+		_dry_fire_stream = _make_dry_fire_stream()
+	var p := _shot_players[_shot_next]
+	_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
+	p.stream = _dry_fire_stream
 	p.pitch_scale = randf_range(0.97, 1.03)
 	p.play()
+
+static func _make_dry_fire_stream() -> AudioStreamWAV:
+	var rate := 22050
+	var frames := int(rate * 0.04)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12345
+	for i in frames:
+		var t := float(i) / rate
+		var env := exp(-t * 140.0)
+		var v := clampf((rng.randf_range(-1.0, 1.0) * 0.6 + sin(TAU * 2400.0 * t) * 0.4) * env, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	return stream
 
 
 ## A footstep at a world position — bot / enemy steps. 3D positional:

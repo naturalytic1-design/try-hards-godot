@@ -845,7 +845,7 @@ const Z_BUS := "zombie-quarantine-streets-overturned-bus-shell-4aed8bc3.glb"
 const Z_CAR := "zombie-quarantine-streets-burned-car-shell-609d7782.glb"
 
 static var _gltf_templates: Dictionary = {} # path -> {scene, aabb}
-static var _asphalt_tex: ImageTexture = null
+static var _asphalt_tex: Texture2D = null
 
 ## Combined AABB of a parsed GLTF scene, with node transforms
 ## composed by hand (global_transform is stale right after
@@ -871,18 +871,27 @@ static func _gltf_scene_aabb(scene: Node3D) -> AABB:
 	return aabb
 
 ## Parse a GLTF/GLB once per process; returns {scene, aabb} or {}.
+## Export-safe (2026-12-11 bug class, ArenaNeon.load_map_visual):
+## exported packs ship no raw .glb/.gltf, only the imported .scn +
+## .import remap — PackedScene via ResourceLoader first, raw
+## GLTFDocument fallback for the source tree.
 static func _gltf_template(path: String) -> Dictionary:
 	if _gltf_templates.has(path):
 		return _gltf_templates[path]
-	var doc := GLTFDocument.new()
-	var state := GLTFState.new()
-	if doc.append_from_file(path, state) != OK:
-		push_error("[ArenaPvP] GLTF load failed: %s" % path)
-		_gltf_templates[path] = {}
-		return {}
-	var scene := doc.generate_scene(state) as Node3D
+	var scene: Node3D = null
+	if ResourceLoader.exists(path, "PackedScene"):
+		var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
+		if packed != null:
+			scene = packed.instantiate() as Node3D
+		if scene == null:
+			push_error("[ArenaPvP] imported PackedScene load failed, trying raw GLB: %s" % path)
 	if scene == null:
-		push_error("[ArenaPvP] GLTF generate_scene failed: %s" % path)
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(path, state) == OK:
+			scene = doc.generate_scene(state) as Node3D
+	if scene == null:
+		push_error("[ArenaPvP] GLTF FAILED TO LOAD (both PackedScene and raw GLB): %s" % path)
 		_gltf_templates[path] = {}
 		return {}
 	var entry := {"scene": scene, "aabb": _gltf_scene_aabb(scene)}
@@ -891,9 +900,14 @@ static func _gltf_template(path: String) -> Dictionary:
 
 ## Poly Haven Clean Asphalt 1K (CC0) via Image.load_from_file — no
 ## .import needed. Cached per process.
-static func _asphalt_texture() -> ImageTexture:
+static func _asphalt_texture() -> Texture2D:
 	if _asphalt_tex != null:
 		return _asphalt_tex
+	# Export-safe: packs ship the imported .ctex, not the raw .jpg.
+	if ResourceLoader.exists(POLYHAVEN_ASPHALT, "Texture2D"):
+		_asphalt_tex = ResourceLoader.load(POLYHAVEN_ASPHALT, "Texture2D") as Texture2D
+		if _asphalt_tex != null:
+			return _asphalt_tex
 	var img := Image.load_from_file(POLYHAVEN_ASPHALT)
 	if img == null:
 		push_error("[ArenaPvP] Poly Haven asphalt missing: %s" % POLYHAVEN_ASPHALT)

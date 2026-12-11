@@ -301,11 +301,11 @@ func test_arms_use_cinevva_rig() -> void:
 
 
 func test_arms_follow_weapon_kind() -> void:
-	var glock := load("res://resources/weapons/glock.tres") as WeaponResource
+	var glock := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.GLOCK)
 	_vm.set_weapon(glock)
 	assert_false(_vm._arms.is_rifle, "the Glock switches the arms to the pistol clip set")
 	assert_true(_vm._arms.player.has_animation("Pistol Aim Neutral"), "the pistol aim clip exists")
-	var ak := load("res://resources/weapons/ak47.tres") as WeaponResource
+	var ak := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.AK)
 	_vm.set_weapon(ak)
 	assert_true(_vm._arms.is_rifle, "switching back restores the rifle clip set")
 

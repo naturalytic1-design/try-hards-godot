@@ -174,7 +174,7 @@ func test_reload_full_hands() -> void:
 # --- MP5: same targets (foregrip under the shorter handguard) ---
 
 func test_mp5_hands_on_gun() -> void:
-	_vm.set_weapon(load("res://resources/weapons/mp5.tres") as WeaponResource)
+	_vm.set_weapon(WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5))
 	_step(_vm, 40)
 	_assert_hand_near(RIGHT_HAND, GRIP, 0.02, "MP5 right hand on the grip")
 	_assert_hand_near(LEFT_HAND, MP5_LEFT_WRIST, 0.02, "MP5 left hand on the foregrip")
@@ -183,7 +183,7 @@ func test_mp5_hands_on_gun() -> void:
 # --- Glock: right hand on the grip, left hand is the support hand ---
 
 func test_glock_hands_on_gun() -> void:
-	_vm.set_weapon(load("res://resources/weapons/glock.tres") as WeaponResource)
+	_vm.set_weapon(WeaponResource.load_for_kind(WeaponDefs.WeaponKind.GLOCK))
 	_step(_vm, 40)
 	assert_false(_vm._arms.is_rifle, "the Glock uses the pistol clip set")
 	_assert_hand_near(RIGHT_HAND, GRIP, 0.02, "Glock right hand on the grip")

@@ -199,7 +199,7 @@ func test_effective_resource_never_mutates_the_stock_tres() -> void:
 	l.set_attachment(AK, "ammo", "hollow_point")
 	var tuned := l.effective_resource(AK)
 	assert_almost_eq(tuned.damage, 34.0 * 1.08, 0.001, "tuned copy carries the boost")
-	var stock_again: WeaponResource = load("res://resources/weapons/ak47.tres")
+	var stock_again: WeaponResource = WeaponResource.load_for_kind(AK)
 	assert_almost_eq(stock_again.damage, 34.0, 0.001, "the shared .tres still has stock damage")
 	assert_eq(stock_again.total_ammo_in_mag, 30, "the shared .tres still has the stock mag")
 

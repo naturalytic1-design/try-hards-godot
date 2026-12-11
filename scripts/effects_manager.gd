@@ -77,6 +77,11 @@ const SPARK_POOL_SIZE := 6
 const TRACER_POOL_SIZE := 6
 const DEATH_POOL_SIZE := 4
 const SMOKE_POOL_SIZE := 4
+const DECAL_POOL_SIZE := 24
+const CASING_POOL_SIZE := 16
+const PROJECTILE_POOL_SIZE := 8
+const DECAL_LIFETIME := 6.0
+const CASING_LIFETIME := 1.6
 
 const FLASH_VISIBLE_SECS := 0.06
 const TRACER_LIFETIME := 0.10
@@ -104,6 +109,21 @@ var _smoke_pool: Array[CPUParticles3D] = []
 var _smoke_timers: Array[float] = []
 var _smoke_next := 0
 
+var _decal_pool: Array[MeshInstance3D] = []
+var _decal_timers: Array[float] = []
+var _decal_next := 0
+var _casing_pool: Array[MeshInstance3D] = []
+var _casing_vel: Array[Vector3] = []
+var _casing_spin: Array[Vector3] = []
+var _casing_timers: Array[float] = []
+var _casing_next := 0
+var _projectile_pool: Array[MeshInstance3D] = []
+var _projectile_state: Array[Dictionary] = []
+var _projectile_next := 0
+## Nodes ever allocated by this manager (pool builds only). The §4
+## pool test asserts this stays flat during sustained fire.
+var allocated_nodes := 0
+
 var _kill_layer: CanvasLayer
 var _kill_label: Label
 var _kill_t := 0.0
@@ -116,7 +136,11 @@ func _ready() -> void:
 	_build_tracer_pool()
 	_build_death_pool()
 	_build_smoke_pool()
+	_build_decal_pool()
+	_build_casing_pool()
+	_build_projectile_pool()
 	_build_kill_confirm()
+	allocated_nodes = find_children("*", "", true, false).size()
 
 
 func _process(delta: float) -> void:
@@ -158,6 +182,26 @@ func _process(delta: float) -> void:
 			_smoke_timers[i] -= delta
 			if _smoke_timers[i] <= 0.0:
 				_smoke_pool[i].visible = false
+	for i in _decal_pool.size():
+		if _decal_timers[i] > 0.0:
+			_decal_timers[i] -= delta
+			if _decal_timers[i] <= 0.0:
+				_decal_pool[i].visible = false
+	for i in _casing_pool.size():
+		if _casing_timers[i] > 0.0:
+			_casing_timers[i] -= delta
+			var casing := _casing_pool[i]
+			_casing_vel[i].y -= 9.8 * delta
+			casing.global_position += _casing_vel[i] * delta
+			casing.rotation += _casing_spin[i] * delta
+			if casing.global_position.y < 0.02 and _casing_vel[i].y < 0.0:
+				casing.global_position.y = 0.02
+				_casing_vel[i].y *= -0.35
+				_casing_vel[i].x *= 0.6
+				_casing_vel[i].z *= 0.6
+			if _casing_timers[i] <= 0.0:
+				casing.visible = false
+	_update_projectiles(delta)
 	if _kill_t > 0.0:
 		_kill_t -= delta
 		_update_kill_confirm(delta)
@@ -283,6 +327,108 @@ func smoke_puff(at: Vector3) -> void:
 	p.visible = true
 	_smoke_timers[idx] = p.lifetime + 0.1
 
+
+## --- 7. Impact decal: pooled quad on the hit surface (§4) ---
+## Compatibility renderer has no Decal node support path we trust,
+## so a pooled oriented quad with a procedural radial scorch
+## texture (original, generated in code) stands in — same pooling
+## contract: no instantiation during fire.
+func impact_decal(at: Vector3, normal: Vector3) -> void:
+	if _decal_pool.is_empty():
+		return
+	var idx: int = _decal_next
+	_decal_next = (_decal_next + 1) % DECAL_POOL_SIZE
+	var d := _decal_pool[idx]
+	var n: Vector3 = normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	d.global_transform = Transform3D(_basis_along(n), at + n * 0.01)
+	d.rotate_object_local(Vector3.FORWARD, randf() * TAU)
+	var sc: float = randf_range(0.8, 1.3)
+	d.scale = Vector3(sc, sc, sc)
+	d.visible = true
+	_decal_timers[idx] = DECAL_LIFETIME
+
+## --- 8. Shell casing: pooled brass, ejected from EjectPort (§4) ---
+func eject_casing(at: Vector3, right: Vector3, up: Vector3) -> void:
+	if _casing_pool.is_empty():
+		return
+	var idx: int = _casing_next
+	_casing_next = (_casing_next + 1) % CASING_POOL_SIZE
+	var c := _casing_pool[idx]
+	c.global_position = at
+	c.rotation = Vector3(randf() * TAU, randf() * TAU, 0.0)
+	c.visible = true
+	_casing_vel[idx] = right.normalized() * randf_range(1.2, 1.8) \
+		+ up.normalized() * randf_range(1.6, 2.2)
+	_casing_spin[idx] = Vector3(randf_range(-14.0, 14.0), randf_range(-10.0, 10.0), 0.0)
+	_casing_timers[idx] = CASING_LIFETIME
+
+## --- 9. Projectile: pooled travelling shot (§4 projectile guns) ---
+## Integrates the same ballistic math as ShotPipeline.
+## projectile_points; raycasts each step segment and calls
+## on_hit(hit_dict) once. State lives in preallocated dictionaries.
+func fire_projectile(origin: Vector3, direction: Vector3, speed_mps: float,
+		gravity: float, range_m: float, exclude: Array, on_hit: Callable) -> void:
+	if _projectile_pool.is_empty():
+		return
+	var idx: int = _projectile_next
+	_projectile_next = (_projectile_next + 1) % PROJECTILE_POOL_SIZE
+	var node := _projectile_pool[idx]
+	node.global_position = origin
+	node.visible = true
+	_projectile_state[idx] = {
+		"active": true, "vel": direction.normalized() * speed_mps,
+		"gravity": gravity, "left": range_m, "exclude": exclude,
+		"on_hit": on_hit,
+	}
+
+func _update_projectiles(delta: float) -> void:
+	for i in _projectile_pool.size():
+		var st: Dictionary = _projectile_state[i]
+		if not bool(st.get("active", false)):
+			continue
+		var node := _projectile_pool[i]
+		var vel: Vector3 = st["vel"]
+		vel.y -= float(st["gravity"]) * delta
+		st["vel"] = vel
+		var from := node.global_position
+		var to := from + vel * delta
+		st["left"] = float(st["left"]) - from.distance_to(to)
+		var space := get_world_3d().direct_space_state
+		var query := PhysicsRayQueryParameters3D.create(from, to)
+		var ex: Array[RID] = []
+		for rid in st["exclude"]:
+			ex.append(rid)
+		query.exclude = ex
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			st["active"] = false
+			node.visible = false
+			node.global_position = hit["position"]
+			var cb: Callable = st["on_hit"]
+			if cb.is_valid():
+				cb.call(hit)
+		elif float(st["left"]) <= 0.0:
+			st["active"] = false
+			node.visible = false
+		else:
+			node.global_position = to
+
+func active_projectile_count() -> int:
+	var n := 0
+	for st in _projectile_state:
+		if bool(st.get("active", false)):
+			n += 1
+	return n
+
+func pool_sizes() -> Dictionary:
+	return {
+		"flash": _flash_pool.size(), "spark": _spark_pool.size(),
+		"tracer": _tracers.size(), "death": _death_pool.size(),
+		"smoke": _smoke_pool.size(), "decal": _decal_pool.size(),
+		"casing": _casing_pool.size(), "projectile": _projectile_pool.size(),
+	}
 
 ## --- Introspection (tests + probes; also the no-GPU-particles proof) ---
 
@@ -550,3 +696,75 @@ func _update_kill_confirm(_delta: float) -> void:
 	var m: Color = _kill_label.modulate
 	m.a = a
 	_kill_label.modulate = m
+
+func _build_decal_pool() -> void:
+	# Procedural scorch texture: dark radial blotch, alpha falloff.
+	var size := 64
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var d := Vector2(x - size / 2, y - size / 2).length() / (size / 2.0)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(0.05, 0.04, 0.03, a * a * 0.85))
+	var tex := ImageTexture.create_from_image(img)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = tex
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.14, 0.14)
+	quad.material = mat
+	for i in DECAL_POOL_SIZE:
+		var d := MeshInstance3D.new()
+		d.name = "ImpactDecal%d" % i
+		d.mesh = quad
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		d.visible = false
+		add_child(d)
+		allocated_nodes += 1
+		_decal_pool.append(d)
+		_decal_timers.append(0.0)
+
+
+func _build_casing_pool() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.85, 0.65, 0.25)
+	mat.metallic = 0.8
+	mat.roughness = 0.35
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.006
+	cyl.bottom_radius = 0.007
+	cyl.height = 0.045
+	cyl.radial_segments = 8
+	cyl.material = mat
+	for i in CASING_POOL_SIZE:
+		var c := MeshInstance3D.new()
+		c.name = "ShellCasing%d" % i
+		c.mesh = cyl
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		c.visible = false
+		add_child(c)
+		allocated_nodes += 1
+		_casing_pool.append(c)
+		_casing_vel.append(Vector3.ZERO)
+		_casing_spin.append(Vector3.ZERO)
+		_casing_timers.append(0.0)
+
+
+func _build_projectile_pool() -> void:
+	var mat := _unshaded(Color(1.0, 0.9, 0.55), Color(1.0, 0.8, 0.35), 2.0)
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.02
+	sphere.height = 0.04
+	sphere.material = mat
+	for i in PROJECTILE_POOL_SIZE:
+		var n := MeshInstance3D.new()
+		n.name = "Projectile%d" % i
+		n.mesh = sphere
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.visible = false
+		add_child(n)
+		allocated_nodes += 1
+		_projectile_pool.append(n)
+		_projectile_state.append({"active": false})

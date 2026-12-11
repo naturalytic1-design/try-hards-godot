@@ -1,4 +1,5 @@
-## WeaponResource — per-weapon data, one .tres per weapon.
+## WeaponResource — viewmodel-facing view DERIVED from GunData
+## (ENGINE-SPEC §4 Step 3). One GunData .tres per gun is the source.
 ##
 ## Group structure follows Jeh3no's Godot-simple-FPS-weapon-system
 ## WeaponResource (MIT licence): General / Type / Animation / Ammunition /
@@ -25,28 +26,35 @@ extends Resource
 
 enum WeaponType { HITSCAN, PROJECTILE }
 
-## Stock .tres per WeaponKind (WeaponDefs.WeaponKind). Same map the
-## viewmodel keeps (viewmodel.gd WEAPON_RESOURCES); duplicated here so
-## the loadout can build a tuned resource without the viewmodel.
-const RESOURCE_PATHS := {
-	WeaponDefs.WeaponKind.AK: "res://resources/weapons/ak47.tres",
-	WeaponDefs.WeaponKind.MP5: "res://resources/weapons/mp5.tres",
-	WeaponDefs.WeaponKind.GLOCK: "res://resources/weapons/glock.tres",
-}
-
-## The stock resource for a weapon kind, or null when the kind has
-## no .tres (knife / grenade). load() respects the export remap.
+## Derived view of GunData (ENGINE-SPEC §4 Step 3): the viewmodel
+## reads this shape; values come from resources/guns/*.tres. The old
+## resources/weapons/*.tres are retired.
 static func load_for_kind(kind: int) -> WeaponResource:
-	if not RESOURCE_PATHS.has(kind):
+	var gun := GunData.load_for_kind(kind)
+	if gun == null:
 		return null
-	return load(RESOURCE_PATHS[kind]) as WeaponResource
+	return from_gun_data(gun, kind)
 
-## A COPY of this resource with a WeaponTuning applied: the fields
-## combat and the viewmodel read (damage, fire rate, mag, reload,
-## draw, recoil, spread) come from the tuning, so a tuned resource
-## IS the weapon the player fires with. The shared .tres is never
-## mutated — the caller gets a duplicate. ads_fov and
-## ads_sensitivity_multiplier are not tuning fields and stay stock.
+static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponResource:
+	var r := WeaponResource.new()
+	r.weapon_name = gun.display_name
+	r.weapon_id = kind
+	r.type = WeaponType.PROJECTILE if gun.hit_type == GunData.HitType.PROJECTILE else WeaponType.HITSCAN
+	r.reload_secs = gun.reload_tactical_secs
+	r.draw_secs = gun.swap_time_secs
+	r.equip_time = gun.swap_time_secs
+	r.total_ammo_in_mag = gun.mag_size
+	r.can_auto_shoot = gun.default_fire_mode() == GunData.FireMode.AUTO
+	r.fire_rate = gun.interval_secs()
+	r.damage = gun.base_damage
+	r.recoil = gun.viewmodel_kick_rot
+	r.spread_degrees = gun.hip_spread_deg
+	r.ads_fov = gun.ads_fov
+	r.ads_sensitivity_multiplier = gun.ads_sensitivity_mult
+	return r
+
+## A COPY with a WeaponTuning applied (legacy gunsmith path; the
+## loadout now tunes GunData directly and derives this view).
 func with_tuning(t: WeaponTuning) -> WeaponResource:
 	var r := duplicate() as WeaponResource
 	r.weapon_name = t.weapon_name

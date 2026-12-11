@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/shot.ogg" id="1_xbgo5"]
+[ext_resource type="AudioStream" path="res://audio/reload.ogg" id="2_5lu8a"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_my7ir"]
+
+[resource]
+script = ExtResource("3_my7ir")
+gun_id = "ak47"
+display_name = "AK"
+fire_modes = Array[int]([0, 1, 2])
+falloff_table = PackedVector2Array(0, 1, 10, 0.98, 20, 0.9604, 30, 0.941192, 45, 0.9130979, 60, 0.8858424, 100, 0.8170728)
+penetration_depth_m = 0.2
+recoil_pattern_pitch_deg = PackedFloat32Array(0.42, 0.48, 0.52, 0.5, 0.46, 0.42, 0.4, 0.38, 0.36, 0.35)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.02, 0.05, 0.08, 0.1, 0.08, 0.04, -0.02, -0.06, -0.08, -0.06)
+fire_near = ExtResource("1_xbgo5")
+fire_far = ExtResource("1_xbgo5")
+fire_pitch = 0.95
+reload_steps = Array[AudioStream]([ExtResource("2_5lu8a")])

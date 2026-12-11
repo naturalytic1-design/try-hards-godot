@@ -567,3 +567,14 @@ it for this game. DeepMotion free is also non-commercial — never use it.
   standing backward locomotion. Ladder down clip is retargeted
   (ladder_down) but playback currently uses ladder_up for both
   directions (direction-aware playback is Step 4 remote-state work).
+
+## GunData / effects (ENGINE-SPEC Step 3, 2026-12-11)
+- No new external assets. GunData .tres (resources/guns/) migrate the
+  existing tuned numbers; per-gun audio fields point at the existing
+  shared shot.ogg/reload.ogg (see audio/README.md) with per-gun pitch.
+- Impact decal texture, shell casing mesh, projectile mesh and the
+  dry-fire click are original and generated in code
+  (scripts/effects_manager.gd, scripts/audio_manager.gd).
+- Attachment meshes: none sourced yet — AttachmentData.mesh_scene is
+  optional data, empty until a CC0/CC-BY mesh is chosen. No
+  placeholder meshes shipped.

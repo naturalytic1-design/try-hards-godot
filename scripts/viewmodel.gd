@@ -190,6 +190,11 @@ const SMOKE_POOL_SIZE := 6
 ## Muzzle tip of the procedural gun; PlayerCombat uses it for grenades.
 ## Built in code in _ready(); main.gd reads it as viewmodel.muzzle.
 @export var muzzle: Node3D
+## §4 marker contract (GunData.REQUIRED_MARKERS): Marker3D nodes
+## under the gun root, synced each frame from the rig. Combat reads
+## eject_port for shell casings; tests validate the full set.
+var markers: Dictionary = {}
+var eject_port: Marker3D
 
 const HIP_POS := Vector3(0.24, -0.27, -0.80) # BUILD 13 Stream V: centred + level.
 # The BUILD 12 hip (0.30/-0.30/-0.68) put the butt plate OFF the bottom
@@ -364,12 +369,8 @@ var _smg_muzzle_use_skin := false
 var _smg_active := false
 var _smg_clip := ""
 
-## WeaponResource path per WeaponKind (WeaponDefs.WeaponKind).
-const WEAPON_RESOURCES := {
-	0: "res://resources/weapons/ak47.tres",
-	1: "res://resources/weapons/mp5.tres",
-	2: "res://resources/weapons/glock.tres",
-}
+## WeaponResource views derive from GunData (Step 3); no per-weapon
+## .tres paths here any more.
 
 var _combat: PlayerCombat
 var _movement: PlayerMovement
@@ -612,6 +613,7 @@ func _ready() -> void:
 	_build_smoke_pool()
 	_build_arms()
 	_build_smg_rig()
+	_build_markers()
 	_apply_render_mode()
 	_build_fill_light()
 
@@ -620,21 +622,45 @@ func _ready() -> void:
 ## old arms / Mega AK / procedural gun are hidden (they stay in the
 ## tree as the fallback if this load fails). The rig's local transform
 ## is the measured render transform (probe_smg_constants.gd).
+## Load a GLB scene export-safely (2026-12-11 bug class, same as
+## ArenaNeon.load_map_visual): an exported pack contains NO raw .glb
+## (only .godot/imported/*.scn + .glb.import remap), so raw-only
+## GLTFDocument.append_from_file() fails err=7 on device — Patrick's
+## phone silently fell back to the old arms/Mega AK viewmodel and
+## never showed the approved SMG rig. PackedScene via ResourceLoader
+## first (export), raw GLB via GLTFDocument fallback (source tree,
+## where no .import exists). Both paths proven equivalent for the
+## SMG rig (same root/meshes 4/29,282 tris/skeleton 83 bones/clips
+## + lengths, 0 unresolved tracks; importer bakes extra bone tracks).
+## Loud push_error if both fail; success log names the path taken.
+static func load_glb_scene(path: String) -> Node3D:
+	if ResourceLoader.exists(path, "PackedScene"):
+		var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
+		if packed != null:
+			var scene := packed.instantiate() as Node3D
+			if scene != null:
+				print("[Viewmodel] GLB loaded via imported PackedScene: %s" % path)
+				return scene
+		push_error("[Viewmodel] imported PackedScene load failed, trying raw GLB: %s" % path)
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(path, state) == OK:
+		var scene := doc.generate_scene(state) as Node3D
+		if scene != null:
+			print("[Viewmodel] GLB loaded via raw GLB (GLTFDocument): %s" % path)
+			return scene
+	push_error("[Viewmodel] GLB FAILED TO LOAD (both PackedScene and raw GLB): %s" % path)
+	return null
+
+static func load_smg_rig() -> Node3D:
+	return load_glb_scene(SMG_RIG_PATH)
+
 func _build_smg_rig() -> void:
 	if _gun_root == null:
 		return
-	# NOTE: no ResourceLoader.exists gate here — the GLB has no .import
-	# file (headless editor import never creates one for it), and
-	# ResourceLoader.exists would return false for it. GLTFDocument
-	# reads the file directly; its return code is the check.
-	var doc := GLTFDocument.new()
-	var state := GLTFState.new()
-	if doc.append_from_file(SMG_RIG_PATH, state) != OK:
-		push_warning("SMG rig import failed, keeping fallback viewmodel")
-		return
-	var rig: Node = doc.generate_scene(state)
-	if rig == null or not (rig is Node3D):
-		push_warning("SMG rig scene empty, keeping fallback viewmodel")
+	var rig: Node3D = load_smg_rig()
+	if rig == null:
+		push_warning("SMG rig load failed, keeping fallback viewmodel")
 		return
 	_smg_rig = rig as Node3D
 	_smg_rig.name = "SMGRig"
@@ -797,11 +823,25 @@ func _smg_play(clip: String) -> void:
 ## AnimationPlayer.play() does NOT restart an already-playing clip,
 ## so the seek(0, true) does the restart (stop() would flash the
 ## bones to rest for a frame).
-func _smg_play_force(clip: String) -> void:
+func _smg_play_force(clip: String, speed: float = 1.0) -> void:
 	_smg_clip = ""
-	_smg_play(clip)
-	if _smg_player != null and _smg_player.current_animation == clip:
-		_smg_player.seek(0.0, true)
+	if not _smg_active or _smg_player == null or not _smg_player.has_animation(clip):
+		return
+	_smg_clip = clip
+	_smg_player.play(clip, -1.0, speed)
+	_smg_player.seek(0.0, true)
+
+## Playback speed that rescales a clip to a data-driven duration
+## (ENGINE-SPEC §4: reload times are GunData). Reload_fast is
+## 3.948 s authored vs 2.3 s AK tactical reload — at speed 1 the
+## mag-seat (0.80 of clip) landed after combat had refilled and the
+## pose snapped when the reload state ended. Rescaled, clip position
+## fraction == reload fraction, so the seat plays inside the window
+## and combat's mag-seat refill (0.80) stays aligned.
+func reload_clip_speed(clip: String, duration_secs: float) -> float:
+	if _smg_player == null or not _smg_player.has_animation(clip) or duration_secs <= 0.0:
+		return 1.0
+	return _smg_player.get_animation(clip).length / duration_secs
 
 
 ## Frame-stepped probe advance for the SMG player — mirror of
@@ -842,6 +882,48 @@ func _smg_update_locomotion() -> void:
 	else:
 		_smg_play(SMG_CLIP_RUN)
 
+
+## §4 markers: Muzzle (the muzzle node), EjectPort (right of the
+## receiver, casing spawn), MagBone (Pmag bone), Grip (right hand
+## bone), Foregrip (left hand bone), Sight (on the muzzle axis).
+func _build_markers() -> void:
+	if _gun_root == null:
+		return
+	for marker_name in GunData.REQUIRED_MARKERS:
+		var m := Marker3D.new()
+		m.name = marker_name
+		_gun_root.add_child(m)
+		markers[marker_name] = m
+	eject_port = markers.get("EjectPort")
+	_sync_markers()
+
+func marker(marker_name: String) -> Marker3D:
+	return markers.get(marker_name)
+
+func _bone_gun_root_pos(bone_name: String) -> Vector3:
+	if _smg_active and _smg_skel != null:
+		var idx := _smg_skel.find_bone(bone_name)
+		if idx >= 0:
+			return _gun_root.to_local(
+				_smg_skel.global_transform * _smg_skel.get_bone_global_pose(idx).origin)
+	return Vector3.ZERO
+
+func _sync_markers() -> void:
+	if markers.is_empty() or _gun_root == null:
+		return
+	var muzzle_pos: Vector3 = muzzle.position if muzzle != null else Vector3(0, 0, -0.46)
+	(markers["Muzzle"] as Marker3D).position = muzzle_pos
+	# Eject port: receiver right side, behind and below the muzzle.
+	(markers["EjectPort"] as Marker3D).position = muzzle_pos + Vector3(0.05, -0.02, 0.28)
+	(markers["Sight"] as Marker3D).position = muzzle_pos + Vector3(0.0, 0.03, 0.18)
+	if _smg_active:
+		(markers["MagBone"] as Marker3D).position = _bone_gun_root_pos("Pmag_061")
+		(markers["Grip"] as Marker3D).position = _bone_gun_root_pos("Hand_R_00")
+		(markers["Foregrip"] as Marker3D).position = _bone_gun_root_pos("Hand_L_016")
+	else:
+		(markers["MagBone"] as Marker3D).position = Vector3(0.0, -0.09, -0.05)
+		(markers["Grip"] as Marker3D).position = _current_grip_pos()
+		(markers["Foregrip"] as Marker3D).position = _current_foregrip_pos()
 
 ## Keep the muzzle node glued to the SMG gun's muzzle. Primary anchor
 ## is Godot's skinning formula (PBody global pose x IBM x muzzle-tip
@@ -1189,7 +1271,7 @@ func play_reload_full(duration_secs: float = -1.0) -> void:
 	current_state = WeaponState.RELOAD_FULL
 	if _arms != null and not _smg_active:
 		_arms.play_reload()
-	_smg_play_force(SMG_CLIP_RELOAD_FULL)
+	_smg_play_force(SMG_CLIP_RELOAD_FULL, reload_clip_speed(SMG_CLIP_RELOAD_FULL, _reload_full_duration))
 
 
 func is_reload_full_anim() -> bool:
@@ -1275,7 +1357,7 @@ func play_reload(duration_secs: float) -> void:
 	current_state = WeaponState.RELOAD
 	if _arms != null and not _smg_active:
 		_arms.play_reload()
-	_smg_play_force(SMG_CLIP_RELOAD_FAST)
+	_smg_play_force(SMG_CLIP_RELOAD_FAST, reload_clip_speed(SMG_CLIP_RELOAD_FAST, _reload_duration))
 
 
 func is_reloading_anim() -> bool:
@@ -1385,6 +1467,7 @@ func _process(delta: float) -> void:
 	_push_arm_targets(delta)
 	_smg_update_locomotion()
 	_smg_update_muzzle()
+	_sync_markers()
 	_sync_subviewport_camera()
 
 
@@ -1454,11 +1537,7 @@ func _on_combat_weapon_changed(kind: int) -> void:
 
 
 func _load_weapon_resource(kind: int) -> WeaponResource:
-	if not WEAPON_RESOURCES.has(kind):
-		return null
-	# load() (not FileAccess) — it respects the export remap, per the
-	# BUILD 7 lesson; a missing resource returns null, never a crash.
-	return load(WEAPON_RESOURCES[kind]) as WeaponResource
+	return WeaponResource.load_for_kind(kind)
 
 # --- FOV: viewmodel is the final writer (see header split) ---
 
@@ -1682,16 +1761,20 @@ func _update_move_sway() -> void:
 
 func _update_reload_state(delta: float) -> void:
 	if _combat != null:
-		if _combat.is_reloading and not _reloading:
+		if _combat.is_reloading and not _reloading and not _reload_full:
+			# Combat normally starts the clip itself with the GunData
+			# tactical/empty time; this poll is the fallback path.
 			var dur: float = _weapon.reload_secs if _weapon != null else 2.3
 			play_reload(dur)
-		elif not _combat.is_reloading and _reloading:
+		elif not _combat.is_reloading and (_reloading or _reload_full):
 			# Combat cancelled the reload (swap / death) — snap the
 			# gun back instead of finishing a reload that no longer
 			# exists. The mag pose resets in _update_gun_transform().
 			_reloading = false
 			_reload_t = 0.0
-			if current_state == WeaponState.RELOAD:
+			_reload_full = false
+			_reload_full_t = 0.0
+			if current_state == WeaponState.RELOAD or current_state == WeaponState.RELOAD_FULL:
 				current_state = WeaponState.IDLE
 	if _reloading:
 		_reload_t += delta
@@ -2356,14 +2439,11 @@ func _build_gun() -> void:
 ## _apply_weapon_shape); a load failure leaves _mega_ak null and the
 ## AK falls back to the procedural gun.
 func _build_mega_ak() -> void:
-	var ak_scene: PackedScene = load(MEGA_AK_PATH) as PackedScene
-	if ak_scene == null:
+	var ak_node: Node3D = load_glb_scene(MEGA_AK_PATH)
+	if ak_node == null:
 		push_warning("[TryHards] Viewmodel: could not load Mega AK " + MEGA_AK_PATH)
 		return
-	_mega_ak = ak_scene.instantiate() as Node3D
-	if _mega_ak == null:
-		push_warning("[TryHards] Viewmodel: Mega AK did not instantiate as Node3D")
-		return
+	_mega_ak = ak_node
 	_mega_ak.name = "MegaAK"
 	_mega_ak.rotation.y = PI
 	_mega_ak.position = MEGA_AK_POS

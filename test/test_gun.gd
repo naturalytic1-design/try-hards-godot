@@ -99,7 +99,7 @@ func test_weapon_switch_changes_shape() -> void:
 	# the shoulder), not at the set_weapon call — so step past the
 	# midpoint (20 frames = 0.33 s clears every weapon's mid-draw)
 	# before asserting the shape.
-	var mp5 := load("res://resources/weapons/mp5.tres") as WeaponResource
+	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
 	assert_true(_vm._gas_tube.visible, "old AK shape still showing at swap start")
 	_step(_vm, 20)
@@ -107,14 +107,14 @@ func test_weapon_switch_changes_shape() -> void:
 	assert_true(_vm._stock.visible, "MP5 keeps its stock")
 	assert_almost_eq((_vm._barrel.mesh as CylinderMesh).height, 0.16, 0.001,
 		"MP5 barrel is shorter than the AK's")
-	var glock := load("res://resources/weapons/glock.tres") as WeaponResource
+	var glock := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.GLOCK)
 	_vm.set_weapon(glock)
 	_step(_vm, 20)
 	assert_false(_vm._stock.visible, "the pistol has no stock")
 	assert_false(_vm._handguard.visible, "the pistol has no handguard")
 	assert_false(_vm._muzzle_brake.visible, "the pistol has no muzzle brake")
 	assert_false(_vm._gas_tube.visible, "the pistol has no gas tube")
-	var ak := load("res://resources/weapons/ak47.tres") as WeaponResource
+	var ak := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.AK)
 	_vm.set_weapon(ak)
 	_step(_vm, 20)
 	assert_true(_vm._stock.visible, "switching back restores the AK stock")
@@ -197,7 +197,7 @@ func test_combat_reload_refills_ammo_after_duration() -> void:
 	c.ammo_in_mag = 0
 	c.start_reload()
 	assert_true(c.is_reloading, "reload starts when the mag is empty")
-	for i in range(150): # 2.5 s > AK reload 2.3 s
+	for i in range(180): # 3.0 s > AK empty reload 2.9 s (GunData, Step 3)
 		c._process(STEP)
 	assert_false(c.is_reloading, "reload ends after its duration")
 	assert_eq(c.ammo_in_mag, 30, "the mag is full again after the reload")

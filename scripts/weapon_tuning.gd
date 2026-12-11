@@ -1,4 +1,8 @@
-## WeaponTuning — data-driven per-weapon tuning as a Resource.
+## WeaponTuning — gunsmith tuning view, DERIVED from GunData
+## (ENGINE-SPEC §4 Step 3). The .tres files in resources/tuning/ are
+## retired; from_weapon_defs()/from_gun_data() build this view from
+## resources/guns/*.tres. Attachment/perk composition still runs
+## over to_stats(), and GunData.from_stats() applies the result.
 ##
 ## The field SHAPE follows the CODM playbook (Skill §5: damage bands,
 ## range bands, head/limb multipliers, fire rate, ADS time,
@@ -73,53 +77,37 @@ extends Resource
 ## same tuning combat reads; 1.0 keeps stock behaviour exactly.
 @export var move_speed_mult := 1.0
 
-## Per-weapon fields WeaponDefs does not have. Own tuning, chosen for
-## feel against the weapon's role (rifle slow/steady, SMG fast,
-## pistol fastest to aim). Indexed by WeaponDefs.WeaponKind.
-const _EXTRA := {
-	WeaponDefs.WeaponKind.AK: {
-		"ads_time_secs": 0.28, "sprint_to_fire_secs": 0.18,
-		"recoil_vertical": 0.05, "recoil_horizontal": 0.02,
-		"bullet_velocity_mps": 650.0,
-	},
-	WeaponDefs.WeaponKind.MP5: {
-		"ads_time_secs": 0.24, "sprint_to_fire_secs": 0.15,
-		"recoil_vertical": 0.035, "recoil_horizontal": 0.015,
-		"bullet_velocity_mps": 420.0,
-	},
-	WeaponDefs.WeaponKind.GLOCK: {
-		"ads_time_secs": 0.20, "sprint_to_fire_secs": 0.12,
-		"recoil_vertical": 0.025, "recoil_horizontal": 0.01,
-		"bullet_velocity_mps": 360.0,
-	},
-}
-
-## Build the stock tuning for a weapon kind from WeaponDefs.
-## Every field WeaponDefs owns matches it exactly; the rest come from
-## _EXTRA (own tuning) or are derived from the def (ADS spread).
+## Build the stock tuning for a weapon kind from its GunData
+## (ENGINE-SPEC §4 Step 3: GunData is the source; this is a derived
+## gunsmith view). Damage bands are GunData.damage_at at 0/25/45 m.
 static func from_weapon_defs(kind: int) -> WeaponTuning:
-	var def: Dictionary = WeaponDefs.for_kind(kind)
+	var gun := GunData.load_for_kind(kind)
+	if gun == null:
+		gun = GunData.load_for_kind(WeaponDefs.WeaponKind.AK)
+	return from_gun_data(gun, kind)
+
+static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponTuning:
 	var t := WeaponTuning.new()
-	t.weapon_name = String(def["name"])
+	t.weapon_name = gun.display_name
 	t.weapon_id = kind
-	t.damage_close = float(def["damage"])
-	# Band anchors: the exponential falloff evaluated at 25 m / 45 m.
-	t.damage_mid = WeaponDefs.damage_at(def, 25.0)
-	t.damage_far = WeaponDefs.damage_at(def, 45.0)
-	t.head_mult = float(def["head_mult"])
-	t.fire_rate = float(def["interval_secs"])
-	t.automatic = bool(def["automatic"])
-	t.mag_size = int(def["mag"])
-	t.reload_secs = float(def["reload_secs"])
-	t.draw_secs = float(def["draw_secs"])
-	t.hip_spread_deg = float(def["spread_stand"])
-	t.ads_spread_deg = t.hip_spread_deg * 0.3
-	var extra: Dictionary = _EXTRA.get(kind, _EXTRA[WeaponDefs.WeaponKind.AK])
-	t.ads_time_secs = float(extra["ads_time_secs"])
-	t.sprint_to_fire_secs = float(extra["sprint_to_fire_secs"])
-	t.recoil_vertical = float(extra["recoil_vertical"])
-	t.recoil_horizontal = float(extra["recoil_horizontal"])
-	t.bullet_velocity_mps = float(extra["bullet_velocity_mps"])
+	t.damage_close = gun.damage_at(0.0)
+	t.damage_mid = gun.damage_at(25.0)
+	t.damage_far = gun.damage_at(45.0)
+	t.head_mult = gun.headshot_mult
+	t.limb_mult = gun.limb_mult
+	t.fire_rate = gun.interval_secs()
+	t.automatic = gun.default_fire_mode() == GunData.FireMode.AUTO
+	t.mag_size = gun.mag_size
+	t.reload_secs = gun.reload_tactical_secs
+	t.draw_secs = gun.swap_time_secs
+	t.hip_spread_deg = gun.hip_spread_deg
+	t.ads_spread_deg = gun.ads_spread_deg
+	t.ads_time_secs = gun.ads_time_secs
+	t.sprint_to_fire_secs = gun.sprint_out_time_secs
+	t.recoil_vertical = gun.viewmodel_kick_rot.x
+	t.recoil_horizontal = gun.viewmodel_kick_rot.y
+	t.bullet_velocity_mps = gun.projectile_speed_mps
+	t.move_speed_mult = gun.move_speed_mult
 	return t
 
 ## Banded damage at a distance, before hit-zone multipliers.

@@ -97,11 +97,22 @@ func toggle_perk(perk_id: String) -> bool:
 
 ## The effective tuning for a weapon in this loadout: stock tuning,
 ## then this weapon's attachments, then the loadout's perks.
+## The effective GunData for a weapon: stock .tres with this
+## loadout's attachments and perks applied (§4). THE plug-in API —
+## combat and the gunsmith read this; tuning/resource are views.
+func effective_gun_data(kind: int) -> GunData:
+	var gun := GunData.load_for_kind(kind)
+	if gun == null:
+		return null
+	gun = gun.with_attachments(attachment_dicts_for(kind))
+	gun = gun.with_perks(perks)
+	return gun
+
 func effective_tuning(kind: int) -> WeaponTuning:
-	var t := WeaponTuning.from_weapon_defs(kind)
-	t = t.with_attachments(attachment_dicts_for(kind))
-	t = t.with_perks(perks)
-	return t
+	var gun := effective_gun_data(kind)
+	if gun == null:
+		return WeaponTuning.from_weapon_defs(kind)
+	return WeaponTuning.from_gun_data(gun, kind)
 
 ## The effective tuning for the primary weapon.
 func effective_primary_tuning() -> WeaponTuning:
@@ -130,10 +141,10 @@ func perk_flags() -> Dictionary:
 ## stock numbers. Null only when the kind has no .tres (never for a
 ## gun kind: the loadout only holds guns).
 func effective_resource(kind: int) -> WeaponResource:
-	var stock := WeaponResource.load_for_kind(kind)
-	if stock == null:
+	var gun := effective_gun_data(kind)
+	if gun == null:
 		return null
-	return stock.with_tuning(effective_tuning(kind))
+	return WeaponResource.from_gun_data(gun, kind)
 
 ## The effective resource for the primary weapon.
 func effective_primary_resource() -> WeaponResource:

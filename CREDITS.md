@@ -78,3 +78,7 @@
   These retargeted clips therefore ship only inside the game build, never
   as a standalone asset pack. Per-clip origin inside the merged libraries
   was not recorded when they were built; this entry does not invent one.
+
+## GunData / effects (ENGINE-SPEC Step 3, 2026-12-11)
+- No new third-party assets. Impact decals, shell casings, projectile
+  visuals and the dry-fire click are original, generated in code.

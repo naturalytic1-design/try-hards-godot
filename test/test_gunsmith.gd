@@ -9,9 +9,9 @@ const KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5, WeaponDefs.WeaponKind.GLOCK,
 ]
 const TUNING_PATHS := {
-	WeaponDefs.WeaponKind.AK: "res://resources/tuning/ak47.tres",
-	WeaponDefs.WeaponKind.MP5: "res://resources/tuning/mp5.tres",
-	WeaponDefs.WeaponKind.GLOCK: "res://resources/tuning/glock.tres",
+	WeaponDefs.WeaponKind.AK: "res://resources/guns/ak47.tres",
+	WeaponDefs.WeaponKind.MP5: "res://resources/guns/mp5.tres",
+	WeaponDefs.WeaponKind.GLOCK: "res://resources/guns/glock.tres",
 }
 
 func after_each() -> void:
@@ -46,9 +46,11 @@ func test_damage_bands_come_from_defs_falloff() -> void:
 		assert_almost_eq(t.damage_for(0.0, "limb"), float(def["damage"]) * t.limb_mult, 0.001, "limb scales by limb mult")
 
 func test_tuning_tres_files_match_the_loader() -> void:
+	# Step 3: the .tres is GunData; the tuning view derives from it.
 	for kind in KINDS:
-		var from_file: WeaponTuning = load(TUNING_PATHS[kind])
-		assert_not_null(from_file, "tuning .tres loads: %s" % TUNING_PATHS[kind])
+		var gun: GunData = load(TUNING_PATHS[kind])
+		assert_not_null(gun, "gun .tres loads: %s" % TUNING_PATHS[kind])
+		var from_file := WeaponTuning.from_gun_data(gun, kind)
 		var from_loader := WeaponTuning.from_weapon_defs(kind)
 		assert_almost_eq(from_file.damage_close, from_loader.damage_close, 0.001, "tres close damage matches loader")
 		assert_almost_eq(from_file.damage_mid, from_loader.damage_mid, 0.001, "tres mid damage matches loader")

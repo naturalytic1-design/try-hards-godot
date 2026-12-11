@@ -61,7 +61,7 @@ func _assert_hand_near(bone_name: String, target: Vector3, tol: float, what: Str
 # --- The swap draw starts high-behind, not at the hip ---
 
 func test_swap_draw_starts_high_behind() -> void:
-	var mp5 := load("res://resources/weapons/mp5.tres") as WeaponResource
+	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
 	_step(_vm, 6) # 0.1 s into the 0.4 s MP5 draw: p = 0.25, mid-stow
 	assert_true(_vm._gun_root.position.y > TryHardsViewmodel.HIP_POS.y + 0.08,
@@ -75,7 +75,7 @@ func test_swap_draw_starts_high_behind() -> void:
 # --- The shape swaps mid-draw, not at the set_weapon call ---
 
 func test_swap_shape_lands_mid_draw() -> void:
-	var mp5 := load("res://resources/weapons/mp5.tres") as WeaponResource
+	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
 	assert_true(_vm._gas_tube.visible, "the old AK shape is still showing at swap start")
 	_step(_vm, 6)
@@ -88,7 +88,7 @@ func test_swap_shape_lands_mid_draw() -> void:
 # --- The draw ends in the proper two-hand hold ---
 
 func test_swap_draw_ends_in_proper_grip() -> void:
-	var mp5 := load("res://resources/weapons/mp5.tres") as WeaponResource
+	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
 	_step(_vm, 40) # past the 0.4 s draw
 	assert_false(_vm.is_drawing_anim(), "the draw finishes on time")
@@ -117,7 +117,7 @@ func test_spawn_draw_is_dip_rise() -> void:
 # --- The arms play the swap clip under the arc (rifles only) ---
 
 func test_rifle_swap_plays_arms_swap_clip() -> void:
-	var mp5 := load("res://resources/weapons/mp5.tres") as WeaponResource
+	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
 	_step(_vm, 2)
 	assert_true(_vm._arms.is_clip_playing(), "the arms play a clip under the swap arc")
@@ -126,7 +126,7 @@ func test_rifle_swap_plays_arms_swap_clip() -> void:
 
 
 func test_pistol_swap_has_no_arms_swap_clip() -> void:
-	var glock := load("res://resources/weapons/glock.tres") as WeaponResource
+	var glock := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.GLOCK)
 	_vm.set_weapon(glock)
 	_step(_vm, 2)
 	assert_false(_vm._arms.is_clip_playing(),

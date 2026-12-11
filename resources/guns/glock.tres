@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/shot.ogg" id="1_ev8dx"]
+[ext_resource type="AudioStream" path="res://audio/reload.ogg" id="2_nxln6"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_aj3i6"]
+
+[resource]
+script = ExtResource("3_aj3i6")
+gun_id = "glock"
+display_name = "Glock"
+category = 5
+fire_modes = Array[int]([2])
+rpm = 461.53846153846155
+mag_size = 20
+reload_tactical_secs = 1.6
+reload_empty_secs = 2.2
+ads_time_secs = 0.2
+swap_time_secs = 0.3
+sprint_out_time_secs = 0.12
+base_damage = 22.0
+falloff_table = PackedVector2Array(0, 1, 10, 0.88, 20, 0.7744, 30, 0.681472, 45, 0.56256413, 60, 0.46440408, 100, 0.27850097)
+headshot_mult = 3.2
+penetration_depth_m = 0.05
+recoil_pattern_pitch_deg = PackedFloat32Array(0.3, 0.32)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.02, -0.02)
+viewmodel_kick_rot = Vector3(0.025, 0.01, 0)
+hip_spread_deg = 0.45
+ads_spread_deg = 0.135
+movement_penalty_deg = 1.35
+jump_penalty_deg = 5.55
+crouch_spread_mult = 0.75
+bloom_per_shot_deg = 0.15
+bloom_max_deg = 1.5
+bloom_recovery_deg_per_sec = 4.0
+sway_amount = 0.7
+projectile_speed_mps = 360.0
+fire_near = ExtResource("1_ev8dx")
+fire_far = ExtResource("1_ev8dx")
+fire_pitch = 1.15
+reload_steps = Array[AudioStream]([ExtResource("2_nxln6")])
