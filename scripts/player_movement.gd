@@ -1,6 +1,35 @@
 ## PlayerMovement — the movement simulation + state machine.
 ## ENGINE-SPEC Step 1: §1 InputFrame seam + §2 movement state machine.
 ##
+## CHARACTER CONTROLLER CORE: Garbaj FPS controller (Patrick order
+## 2026-12-11, "use this direct code as our character controller").
+## Source: https://github.com/GarbajYT/godot_updated_fps_controller
+## FPS_controller_4.0/FPS.gd. The movement logic below (accel
+## selection, direction, gravity_vec, velocity lerp, snap, look
+## clamp) is that code, adapted only where Step 1 architecture or
+## project tuning requires it — each adaptation is marked inline.
+##
+## MIT License
+## Copyright (c) 2021 Garbaj
+## Permission is hereby granted, free of charge, to any person
+## obtaining a copy of this software and associated documentation
+## files (the "Software"), to deal in the Software without
+## restriction, including without limitation the rights to use,
+## copy, modify, merge, publish, distribute, sublicense, and/or
+## sell copies of the Software, and to permit persons to whom the
+## Software is furnished to do so, subject to the following
+## conditions: The above copyright notice and this permission
+## notice shall be included in all copies or substantial portions
+## of the Software.
+## THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+## EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+## OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+## NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+## HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+## WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+## FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+## OTHER DEALINGS IN THE SOFTWARE.
+##
 ## INPUT: the sim reads ONLY InputFrame (scripts/input_frame.gd).
 ## A producer (TouchUI today; bots Step 5, netcode Step 7) enqueues
 ## one frame per physics tick via enqueue_input(); _physics_process
@@ -127,6 +156,19 @@ const TRANSITIONS := {
 
 signal stepped # a footstep (audio hook) — every 2.2 m of ground travel
 signal state_changed(from_state: int, to_state: int)
+
+# --- Garbaj controller core state (FPS.gd, verbatim names/values) ---
+# Garbaj: `var speed = 7` is our per-state target speed (SM-driven,
+# Patrick table walk 4.8/sprint 5.5/tac 7.0 — spec §0 keep tuning);
+# `gravity = 9.8` / `jump = 5` are GameConfig.GRAVITY (29.0) and
+# the jump-height-derived speed (project tuning, spec §0).
+const ACCEL_DEFAULT := 7.0 # Garbaj ACCEL_DEFAULT, verbatim
+const ACCEL_AIR := 1.0 # Garbaj ACCEL_AIR, verbatim
+const GARBAJ_SPEED := 7.0 # Garbaj `var speed = 7` (rate-scaling reference)
+var accel := ACCEL_DEFAULT # Garbaj: ground/air accel selector
+var direction := Vector3.ZERO # Garbaj: wish direction, world space
+var gravity_vec := Vector3.ZERO # Garbaj: vertical velocity vector
+var snap := Vector3.ZERO # Garbaj: floor snap (see _garbaj_snap)
 
 ## References (wired by main.gd).
 @export var view_rig: Node3D # yaw/pitch; the camera is its child
@@ -351,7 +393,11 @@ func revive() -> bool:
 	return request_state(State.IDLE)
 
 # --- Internals ---
-var _vertical_speed := 0.0
+var _vertical_speed: float: # gravity_vec.y (Garbaj storage)
+	get:
+		return gravity_vec.y
+	set(value):
+		gravity_vec.y = value
 var _slide_timer := 0.0
 var _slide_cooldown := 0.0
 var _dive_cooldown := 0.0
@@ -409,6 +455,16 @@ func _consume_input() -> InputFrame:
 	consumed_frames += 1
 	return frame
 
+## Garbaj _input look, adapted: Garbaj rotates on mouse motion
+## (rotate_y/head.rotate_x, pitch clamped +-89 deg, mouse_sense
+## 0.1). Here the producer scales touch/mouse/gyro into
+## frame.look_delta radians (Step 1 seam); the sim applies yaw +
+## the same verbatim +-89 deg pitch clamp to the view rig.
+## Garbaj's _process camera interpolation (cam_accel toplevel
+## smoothing for >60 Hz displays) is NOT taken: our camera carries
+## the viewmodel rig, and Godot 4 physics interpolation is the
+## engine-level equivalent — enabling it is a project-wide feel
+## change, out of this integration's scope (documented deviation).
 func _apply_look(frame: InputFrame) -> void:
 	if view_rig == null or frame.look_delta == Vector2.ZERO:
 		return
@@ -479,10 +535,9 @@ func _physics_process(delta: float) -> void:
 	# the state), exits are DEAD or revive via request_state.
 	if state == State.DOWNED:
 		_want_tac = false
-		var crawl: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-		if is_on_floor():
-			crawl = _apply_ground_friction(crawl, delta)
-		crawl = _accelerate(crawl, wish_dir, GameConfig.DOWNED_CRAWL_SPEED, 1.0, delta)
+		var crawl: Vector3 = _garbaj_core(
+			Vector3(velocity.x, 0.0, velocity.z), wish_dir,
+			GameConfig.DOWNED_CRAWL_SPEED, delta)
 		velocity.x = crawl.x
 		velocity.z = crawl.z
 		_vertical_speed -= GameConfig.GRAVITY * delta
@@ -613,17 +668,13 @@ func _physics_process(delta: float) -> void:
 		else:
 			_crouch_hold_timer = 0.0
 	else:
-		# Quake-style movement: ground friction first, then
-		# addspeed-clamped accelerate along the wish direction.
-		# The clamp caps every state at its target speed; excess
-		# (bhop momentum) is bled by friction, never yanked down.
-		var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-		if is_on_floor():
-			horizontal = _apply_ground_friction(horizontal, delta)
-		var accel_mult: float = GameConfig.MOVE_AIR_ACCEL_MULT if not is_on_floor() \
-			else GameConfig.MOVE_TAC_ACCEL_MULT if _want_tac \
-			else GameConfig.MOVE_SPRINT_ACCEL_MULT if (state in [State.SPRINT, State.TAC_SPRINT] and wish_mag > 0.9) else 1.0
-		horizontal = _accelerate(horizontal, wish_dir, target_speed, accel_mult, delta)
+		# Garbaj core: velocity lerps toward direction * speed at
+		# ACCEL_DEFAULT on the floor, ACCEL_AIR airborne. The lerp
+		# is both acceleration and friction (release the stick and
+		# direction is ZERO, so velocity decays to a stop).
+		var horizontal: Vector3 = _garbaj_core(
+			Vector3(velocity.x, 0.0, velocity.z), wish_dir,
+			target_speed, delta)
 		if not is_on_floor():
 			horizontal = horizontal.limit_length(GameConfig.BHOP_MAX_SPEED)
 		velocity.x = horizontal.x
@@ -639,7 +690,8 @@ func _physics_process(delta: float) -> void:
 		if is_on_floor() and _try_mantle():
 			pass # climbing — the MANTLE branch drives the next frames
 		else:
-			_vertical_speed = _jump_speed(GameConfig.JUMP_HEIGHT)
+			snap = Vector3.ZERO # Garbaj: jump releases the snap
+			gravity_vec = Vector3.UP * _jump_speed(GameConfig.JUMP_HEIGHT)
 			_was_grounded = false
 			_just_jumped = true
 			_coyote_timer = 0.0
@@ -701,6 +753,7 @@ func _physics_process(delta: float) -> void:
 	_just_jumped = false
 	_was_grounded = is_on_floor()
 
+	_garbaj_snap()
 	# --- Footsteps: every 2.2 m of ground travel while moving ---
 	if is_on_floor() and speed > 0.5:
 		_step_accum += speed * delta
@@ -953,24 +1006,63 @@ func _downhill_grade() -> float:
 func _jump_speed(height: float) -> float:
 	return sqrt(2.0 * GameConfig.GRAVITY * height)
 
-func _apply_ground_friction(horizontal: Vector3, delta: float) -> Vector3:
-	var hor_speed: float = horizontal.length()
-	if hor_speed <= 0.0:
-		return horizontal
-	var control: float = maxf(hor_speed, GameConfig.MOVE_DEACCEL)
-	var drop: float = control * GameConfig.MOVE_FRICTION * delta
-	var new_speed: float = maxf(0.0, hor_speed - drop)
-	return horizontal * (new_speed / hor_speed)
+## Garbaj FPS.gd _physics_process movement core, adapted:
+## - Input: Garbaj reads Input actions + h_rot euler and normalizes
+##   `direction`; here the InputFrame wish_dir arrives already
+##   rotated by facing (omnimovement), unit length, with analog
+##   magnitude folded into target_speed by the state machine.
+## - `speed`: Garbaj's single 7 is the SM's per-state target speed.
+## - Air momentum (adaptation, Step 1 bhop/slide-cancel behaviour):
+##   airborne with the stick aligned to travel, the lerp target
+##   keeps the current speed magnitude, so ACCEL_AIR steers the
+##   velocity instead of bleeding slide/bhop momentum toward the
+##   ground target — the landing clamp owns that bleed. Opposed
+##   stick still brakes toward direction * target_speed. No stick
+##   airborne preserves momentum entirely (Garbaj's direction=ZERO
+##   brake would bleed a bhop; grounded, that same brake is the
+##   friction and stays verbatim).
+## - Rate scaling (adaptation): Garbaj tuned accel for his single
+##   speed=7. The SM has five target speeds; unscaled, the lerp
+##   reaches crouch 2.5 so slowly that prone (2.0, reached first)
+##   is briefly FASTER than crouch-walk and §10's 5% window fails
+##   at 0.17 s (measured 1.78 vs 2.5). Scaling the rate by
+##   7/target_speed keeps Garbaj's absolute acceleration
+##   (accel*speed) identical in every state and is verbatim at
+##   tac sprint, where target_speed == Garbaj's 7.
+## Everything else is Garbaj's line:
+##   velocity = velocity.linear_interpolate(direction * speed,
+##       accel * delta)   (Godot 4: Vector3.lerp)
+func _garbaj_core(horizontal: Vector3, wish_dir: Vector3,
+		target_speed: float, delta: float) -> Vector3:
+	direction = wish_dir
+	# Garbaj jumping-and-gravity branch, accel half:
+	#   if is_on_floor(): accel = ACCEL_DEFAULT
+	#   else: accel = ACCEL_AIR
+	accel = ACCEL_DEFAULT if is_on_floor() else ACCEL_AIR
+	if not is_on_floor() and direction.length_squared() < 0.0001:
+		return horizontal # air momentum preserved (see header)
+	var target: Vector3 = direction * target_speed
+	if not is_on_floor() and direction.length_squared() > 0.0001 \
+			and horizontal.dot(direction) > 0.0:
+		target = direction * maxf(target_speed, horizontal.length())
+	var rate: float = accel
+	if direction.length_squared() > 0.0001 and target_speed > 0.01:
+		rate = accel * GARBAJ_SPEED / target_speed
+	return horizontal.lerp(target, clampf(rate * delta, 0.0, 1.0))
 
-func _accelerate(horizontal: Vector3, wish_dir: Vector3, target_speed: float, accel_mult: float, delta: float) -> Vector3:
-	if wish_dir.length_squared() < 0.0001 or target_speed <= 0.0:
-		return horizontal
-	var current_speed: float = horizontal.dot(wish_dir)
-	var add_speed: float = target_speed - current_speed
-	if add_speed <= 0.0:
-		return horizontal
-	var accel_speed: float = minf(GameConfig.MOVE_ACCEL * accel_mult * delta * target_speed, add_speed)
-	return horizontal + wish_dir * accel_speed
+## Garbaj snap handling, adapted to Godot 4 CharacterBody3D:
+## Garbaj sets `snap = -get_floor_normal()` on the floor,
+## `Vector3.DOWN` airborne, `Vector3.ZERO` on jump, and passes it
+## to move_and_slide_with_snap(). Godot 4 replaced that call with
+## floor_snap_length + apply_floor_snap(); the equivalent states:
+## grounded snap length 0.5 (set in _ready), snap released while
+## _vertical_speed > 0 (jump/dive/ladder kick). `snap` is kept
+## updated to Garbaj's values so the state stays inspectable.
+func _garbaj_snap() -> void:
+	if is_on_floor():
+		snap = -get_floor_normal()
+	else:
+		snap = Vector3.DOWN
 
 func _update_pose_height(delta: float) -> void:
 	var target: float = GameConfig.STAND_VIEW_HEIGHT

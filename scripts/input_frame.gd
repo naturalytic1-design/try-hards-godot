@@ -25,6 +25,12 @@
 ## - tick: producer tick number, strictly increasing per producer.
 ##   The sim records the last consumed tick (combat dedupes on it);
 ##   netcode will use it for prediction/reconciliation (§8).
+## - render_tick: the tick whose rendered frame the player was
+##   looking at when this input was produced (lag-compensation
+##   rewind seam, §8: server rewinds hitboxes up to 200 ms).
+##   Producers stamp it with their current tick today (no render
+##   interpolation offset exists yet); the field + wire form land
+##   now so netcode needs no format change. Defaults to tick.
 class_name InputFrame
 extends RefCounted
 
@@ -45,6 +51,7 @@ enum Btn {
 }
 
 var tick: int = 0
+var render_tick: int = 0
 var move: Vector2 = Vector2.ZERO
 var look_delta: Vector2 = Vector2.ZERO
 var buttons: int = 0
@@ -53,8 +60,10 @@ var released: int = 0
 
 func _init(p_tick: int = 0, p_move: Vector2 = Vector2.ZERO,
 		p_look_delta: Vector2 = Vector2.ZERO, p_buttons: int = 0,
-		p_pressed: int = 0, p_released: int = 0) -> void:
+		p_pressed: int = 0, p_released: int = 0,
+		p_render_tick: int = -1) -> void:
 	tick = p_tick
+	render_tick = p_tick if p_render_tick < 0 else p_render_tick
 	move = p_move
 	look_delta = p_look_delta
 	buttons = p_buttons
@@ -74,15 +83,16 @@ func was_released(button: int) -> bool:
 ## producer misses a tick (held state persists, one-shot actions do
 ## not repeat).
 func held_only(p_tick: int) -> InputFrame:
-	return InputFrame.new(p_tick, move, Vector2.ZERO, buttons, 0, 0)
+	return InputFrame.new(p_tick, move, Vector2.ZERO, buttons, 0, 0, render_tick)
 
 func duplicate_frame() -> InputFrame:
-	return InputFrame.new(tick, move, look_delta, buttons, pressed, released)
+	return InputFrame.new(tick, move, look_delta, buttons, pressed, released, render_tick)
 
 ## Wire form for Step 7 netcode / replay files. Plain types only.
 func to_dict() -> Dictionary:
 	return {
 		"tick": tick,
+		"render_tick": render_tick,
 		"move": [move.x, move.y],
 		"look": [look_delta.x, look_delta.y],
 		"buttons": buttons,
@@ -99,4 +109,5 @@ static func from_dict(d: Dictionary) -> InputFrame:
 		Vector2(float(l[0]), float(l[1])),
 		int(d.get("buttons", 0)),
 		int(d.get("pressed", 0)),
-		int(d.get("released", 0)))
+		int(d.get("released", 0)),
+		int(d.get("render_tick", d.get("tick", 0))))

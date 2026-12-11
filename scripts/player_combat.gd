@@ -305,6 +305,11 @@ func _process(delta: float) -> void:
 func _update_sprint_lowered() -> void:
 	if movement == null or is_dead:
 		return
+	if _weapon_locked_by_movement():
+		_cancel_reload()
+		cancel_inspect()
+		if is_ads:
+			toggle_ads(false)
 	var sprinting: bool = movement.state == PlayerMovement.State.SPRINT \
 		or movement.state == PlayerMovement.State.TAC_SPRINT
 	if sprinting and weapon_state == WeaponState.RELOADING \
@@ -317,14 +322,28 @@ func _update_sprint_lowered() -> void:
 		_sprint_out_timer = current_gun().sprint_out_time_secs
 		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
 
+## Ability arbitration (movement x weapon, FPSSample matrix):
+## MANTLE/LADDER = hands on ledge/ladder, DOWNED/DEAD = out of the
+## fight: every weapon action is locked (fire/reload/swap/ADS/
+## inspect/knife), and entering one cancels a reload/inspect/ADS
+## in flight. SPRINT/TAC_SPRINT lower the gun: no fire (checked
+## here directly, not only via SPRINTING_LOWERED, so the physics
+## fire pass cannot beat the _process lowering pass), no ADS in
+## tac. Legal by design: slide+ADS, slide+fire, prone+swap,
+## air+fire, sprint+reload (tac sprint cancels it, §3).
+func _weapon_locked_by_movement() -> bool:
+	return movement != null and movement.state in [
+		PlayerMovement.State.MANTLE, PlayerMovement.State.LADDER,
+		PlayerMovement.State.DOWNED, PlayerMovement.State.DEAD]
+
 func can_fire() -> bool:
 	if weapon_state != WeaponState.READY and weapon_state != WeaponState.FIRING:
 		return false
 	return not is_dead and _sprint_out_timer <= 0.0 and _yy_fire_delay <= 0.0 \
 		and ammo_in_mag > 0 \
-		and movement.state != PlayerMovement.State.DOWNED \
-		and movement.state != PlayerMovement.State.LADDER \
-		and movement.state != PlayerMovement.State.DEAD
+		and not _weapon_locked_by_movement() \
+		and movement.state != PlayerMovement.State.SPRINT \
+		and movement.state != PlayerMovement.State.TAC_SPRINT
 
 func _physics_process(_delta: float) -> void:
 	if movement == null or movement.current_frame == null:
@@ -337,6 +356,14 @@ func _physics_process(_delta: float) -> void:
 	if ads_held != _ads_desired:
 		_ads_desired = ads_held
 		toggle_ads(ads_held)
+	# Arbitration: ADS held into tac sprint drops; when tac ends
+	# with the button still held, ADS returns without a re-press.
+	if is_ads and movement.is_tac_sprinting:
+		toggle_ads(false)
+	elif _ads_desired and not is_ads and not movement.is_tac_sprinting \
+			and not _weapon_locked_by_movement() \
+			and weapon_state != WeaponState.INSPECTING:
+		toggle_ads(true)
 	if frame.was_pressed(InputFrame.Btn.INSPECT):
 		start_inspect()
 	_trigger_held = frame.is_held(InputFrame.Btn.FIRE)
@@ -357,7 +384,7 @@ func _physics_process(_delta: float) -> void:
 		_grenade_press_tick = -1
 
 func start_inspect() -> void:
-	if is_dead or is_ads:
+	if is_dead or is_ads or _weapon_locked_by_movement():
 		return
 	if weapon_state != WeaponState.READY \
 			and not (weapon_state == WeaponState.FIRING and not _trigger_held and _burst_remaining <= 0):
@@ -628,7 +655,8 @@ func _on_kill() -> void:
 ## the mag-seat fraction (0.80, clip rescaled to match). Reserve and
 ## chambered round honoured exactly.
 func start_reload() -> void:
-	if is_dead or weapon_state == WeaponState.RELOADING \
+	if is_dead or _weapon_locked_by_movement() \
+			or weapon_state == WeaponState.RELOADING \
 			or weapon_state == WeaponState.SWAPPING:
 		return
 	cancel_inspect()
@@ -686,7 +714,7 @@ func _cancel_reload() -> void:
 ## flight with exact magazine restore; mag/reserve/fire-mode travel
 ## with each weapon.
 func swap_weapon() -> void:
-	if is_dead:
+	if is_dead or _weapon_locked_by_movement():
 		return
 	cancel_inspect()
 	var now: float = Time.get_ticks_msec() / 1000.0
@@ -721,7 +749,8 @@ func swap_weapon() -> void:
 func toggle_ads(on: bool) -> void:
 	if on:
 		cancel_inspect()
-	is_ads = on and not movement.is_tac_sprinting
+	is_ads = on and not movement.is_tac_sprinting \
+		and not _weapon_locked_by_movement()
 	ads_changed.emit(is_ads)
 	if character_anim != null and character_anim.has_method("set_ads"):
 		character_anim.set_ads(is_ads)
@@ -729,14 +758,14 @@ func toggle_ads(on: bool) -> void:
 		viewmodel.set_ads(is_ads)
 
 func knife_slash() -> void:
-	if is_dead or _melee_timer > 0.0:
+	if is_dead or _melee_timer > 0.0 or _weapon_locked_by_movement():
 		return
 	cancel_inspect()
 	_melee_timer = GameConfig.KNIFE_SLASH_SECS
 	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE)
 
 func knife_stab() -> void:
-	if is_dead or _melee_timer > 0.0:
+	if is_dead or _melee_timer > 0.0 or _weapon_locked_by_movement():
 		return
 	_melee_timer = GameConfig.KNIFE_STAB_SECS
 	_melee_attack(GameConfig.KNIFE_STAB_DAMAGE)

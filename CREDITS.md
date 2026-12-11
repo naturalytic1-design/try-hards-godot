@@ -95,3 +95,15 @@
   `~/workspace/user/files/` (the special-forces operator GLBs there
   have no recorded licence and were not used). The slots stay empty
   in data until a part is sourced — no placeholder meshes.
+
+## Garbaj FPS controller (character controller core — Patrick's order 2026-12-11)
+- Author: **Garbaj** (https://github.com/GarbajYT)
+- License: **MIT** (Copyright (c) 2021 Garbaj) — full notice in the
+  header of `scripts/player_movement.gd`.
+- Source: https://github.com/GarbajYT/godot_updated_fps_controller
+  (`FPS_controller_4.0/FPS.gd`)
+- Use: movement core of `scripts/player_movement.gd` (accel
+  selection ACCEL_DEFAULT=7 / ACCEL_AIR=1, direction, gravity_vec,
+  velocity lerp, floor snap, ±89° pitch clamp), adapted to read
+  InputFrame and driven by the 13-state movement state machine;
+  adaptations documented inline in that file.

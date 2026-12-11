@@ -1275,7 +1275,7 @@ func _physics_process(_delta: float) -> void:
 		_prev_buttons = buttons
 		var edit_buttons: int = InputFrame.Btn.ADS if _ads_held else 0
 		movement.enqueue_input(InputFrame.new(_frame_tick, Vector2.ZERO,
-			Vector2.ZERO, edit_buttons, 0, 0))
+			Vector2.ZERO, edit_buttons, 0, 0, _frame_tick))
 		return
 	# Edges from the held-mask diff. CROUCH pressed is masked out:
 	# the crouch BUTTON never was a crouch tap (only the SLIDE
@@ -1289,7 +1289,7 @@ func _physics_process(_delta: float) -> void:
 	var look := _pending_look
 	_pending_look = Vector2.ZERO
 	movement.enqueue_input(InputFrame.new(_frame_tick, stick, look,
-		buttons, pressed, released))
+		buttons, pressed, released, _frame_tick))
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Desktop mouse look: click to capture, ESC releases. Phone uses touch.

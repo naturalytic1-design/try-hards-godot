@@ -590,3 +590,13 @@ it for this game. DeepMotion free is also non-commercial — never use it.
   ItemDB registry are original code. Gunshot/reload/mantle radii
   (120/40 suppressed/15/12 m) are own tuning; footstep radii are
   the spec's 20/35/8/25 m.
+
+## Garbaj FPS controller (2026-12-11, Patrick's order)
+- **godot_updated_fps_controller** by **Garbaj**, licence **MIT**
+  (Copyright (c) 2021 Garbaj), source
+  https://github.com/GarbajYT/godot_updated_fps_controller.
+  `FPS_controller_4.0/FPS.gd` movement logic integrated direct as
+  the character controller core in `scripts/player_movement.gd`
+  (InputFrame-driven, 13-state SM on top); verbatim-vs-adapted
+  record is in that file's comments. MIT notice in code header +
+  CREDITS.md.

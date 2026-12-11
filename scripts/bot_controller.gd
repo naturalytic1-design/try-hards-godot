@@ -871,7 +871,7 @@ func _make_frame(move: Vector2, look: Vector2, buttons: int,
 	var pressed := ((buttons & ~_prev_buttons) & ~InputFrame.Btn.CROUCH) | pressed_extra
 	var released := _prev_buttons & ~buttons
 	_prev_buttons = buttons
-	return InputFrame.new(_frame_tick, move, look, buttons, pressed, released)
+	return InputFrame.new(_frame_tick, move, look, buttons, pressed, released, _frame_tick)
 
 func _tick_memory(delta: float) -> void:
 	for entry in _opponents:
