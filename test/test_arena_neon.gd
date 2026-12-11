@@ -135,6 +135,27 @@ func test_map_visual_loads_with_measured_triangles() -> void:
 	assert_eq(tris, 22322, "the GLB has 22,322 tris, got %d" % tris)
 	assert_lt(tris, 250000, "map tris %d inside the 250k on-screen budget" % tris)
 
+# --- Regression: 2026-12-11 exported-APK map load ---
+# The shipped APK contains NO raw .glb (only the imported .scn +
+# .glb.import remap), so GLTFDocument.append_from_file() alone fails
+# on device while passing every source-tree test. load_map_visual()
+# must take the ResourceLoader/PackedScene path when the import
+# remap exists and the raw-GLB path when it does not — either way it
+# returns the full 50-mesh visual, never null in a healthy tree.
+func test_load_map_visual_export_safe_path() -> void:
+	var scene := ArenaNeon.load_map_visual()
+	assert_not_null(scene, "load_map_visual returns a scene (PackedScene in export, raw GLB in source tree)")
+	if scene != null:
+		var meshes: Array[Node] = scene.find_children("*", "MeshInstance3D", true, false)
+		assert_eq(meshes.size(), 50, "loaded map visual has 50 meshes, got %d" % meshes.size())
+		scene.free()
+	# Whichever environment this runs in, at least one load path's
+	# precondition must hold — if neither does, the map is missing.
+	assert_true(
+		ResourceLoader.exists(ArenaNeon.MAP_PATH, "PackedScene")
+			or FileAccess.file_exists(ArenaNeon.MAP_PATH),
+		"map reachable via imported PackedScene (export) or raw file (source tree)")
+
 # --- Cover: collision matches the measured blocks, rotated or not ---
 func test_block_tops_read_correctly() -> void:
 	# Ray straight down at each cover block's centre: it reads the

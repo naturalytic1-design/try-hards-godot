@@ -205,21 +205,47 @@ func _bake_navmesh(root: Node3D) -> void:
 	region.navigation_mesh = nav
 	region.bake_navigation_mesh(true)
 
-## Load the map GLB at runtime via GLTFDocument (same pattern as the
-## old arena's KayKit/Zombie props — the headless editor import never
-## writes .import files for .glb in this environment). The visual is
-## lifted +FLOOR_LIFT so the slab's walkable top sits at y = 0.
-## If the GLB fails to load, the arena still builds collision +
-## navmesh so the match can run (a bare floor, not a hole).
-func _add_map_visual(root: Node3D) -> void:
+## Load the map visual. TWO paths, because the file on disk differs
+## between the source tree and an exported pack (this was the
+## 2026-12-11 "neon map did not appear" bug on Patrick's phone):
+## - EXPORTED (Android APK): the raw .glb is NOT in the pack. Godot
+##   imports it to .godot/imported/*.scn and ships only that plus a
+##   .glb.import remap stub, so GLTFDocument.append_from_file()
+##   fails (err 7, "Can't open file") and the old code returned with
+##   no visual — invisible floor/cover under a sky. The imported
+##   PackedScene loads fine via ResourceLoader (verified against
+##   the shipped APK's extracted assets: 50 meshes, 22,322 tris,
+##   identity root — identical to the GLTFDocument result).
+## - SOURCE TREE (headless/editor here): no .import file exists for
+##   the .glb (headless import never writes one in this
+##   environment), so ResourceLoader.exists() is false and the raw
+##   file is parsed with GLTFDocument instead.
+## PackedScene first, raw GLB fallback. If BOTH fail, push_error
+## loudly and return null — collision/navmesh still build so the
+## match runs, but there is deliberately NO placeholder map faking
+## the visual; a missing map must be obvious in the log.
+static func load_map_visual() -> Node3D:
+	if ResourceLoader.exists(MAP_PATH, "PackedScene"):
+		var packed := ResourceLoader.load(MAP_PATH, "PackedScene") as PackedScene
+		if packed != null:
+			var scene := packed.instantiate() as Node3D
+			if scene != null:
+				print("[ArenaNeon] MapVisual loaded via imported PackedScene: %s" % MAP_PATH)
+				return scene
+		push_error("[ArenaNeon] imported PackedScene load failed, trying raw GLB: %s" % MAP_PATH)
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
-	if doc.append_from_file(MAP_PATH, state) != OK:
-		push_error("[ArenaNeon] GLTF load failed: %s" % MAP_PATH)
-		return
-	var scene := doc.generate_scene(state) as Node3D
+	if doc.append_from_file(MAP_PATH, state) == OK:
+		var scene := doc.generate_scene(state) as Node3D
+		if scene != null:
+			print("[ArenaNeon] MapVisual loaded via raw GLB (GLTFDocument): %s" % MAP_PATH)
+			return scene
+	push_error("[ArenaNeon] MAP VISUAL FAILED TO LOAD (both PackedScene and raw GLB): %s" % MAP_PATH)
+	return null
+
+func _add_map_visual(root: Node3D) -> void:
+	var scene := load_map_visual()
 	if scene == null:
-		push_error("[ArenaNeon] GLTF generate_scene failed: %s" % MAP_PATH)
 		return
 	scene.name = "MapVisual"
 	scene.position = Vector3(0.0, FLOOR_LIFT, 0.0)
