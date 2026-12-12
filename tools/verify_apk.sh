@@ -79,7 +79,7 @@ say "== aapt =="
 BADGING=$("$BT/aapt2" dump badging "$APK" 2>/dev/null)
 echo "$BADGING" | grep -E "^package:|^minSdkVersion:|^targetSdkVersion:|^native-code:" | head -5
 PKG=$(echo "$BADGING" | grep -o "package: name='[^']*'" | head -1)
-[ "$PKG" = "package: name='com.tryhards.game'" ] || bad "package name is not com.tryhards.game (got: $PKG)"
+[ "$PKG" = "package: name='com.tryhards.chafmere'" ] || bad "package name is not com.tryhards.chafmere (got: $PKG)"
 MIN=$(echo "$BADGING" | grep -o "minSdkVersion:'[^']*'" | head -1)
 if [ "$MIN" = "minSdkVersion:'26'" ]; then
   say "  minSdk: 26 (as asked)"
