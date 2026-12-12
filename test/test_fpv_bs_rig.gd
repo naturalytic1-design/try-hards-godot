@@ -14,10 +14,13 @@ const STEP := 1.0 / 60.0
 func _make_rig() -> Array:
 	var gun_root := Node3D.new()
 	add_child_autofree(gun_root)
-	gun_root.position = TryHardsViewmodel.HIP_POS
-	gun_root.rotation = TryHardsViewmodel.HIP_ROT_EULER
+	gun_root.position = CodVmVariant.MOD_HIP_POS
+	gun_root.rotation = Vector3.ZERO
 	var rig := TryHardsFpvBsRig.new()
+	rig.position = CodVmVariant.MOD_RIG_OFFSET
 	gun_root.add_child(rig)
+	rig.auto_advance = false
+	rig.set_process(false)
 	return [gun_root, rig]
 
 
@@ -26,8 +29,16 @@ func _step(rig: TryHardsFpvBsRig, frames: int) -> void:
 		rig.advance(STEP)
 
 
+## SkeletonIK/BoneAttachment global transforms settle on physics
+## frames; manual advance alone leaves them a frame behind.
+func _settle(rig: TryHardsFpvBsRig) -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	rig.advance(0.0)
+
+
 func _vm_frac(world_pos: Vector3) -> Vector2:
-	var tan_half := tan(deg_to_rad(TryHardsViewmodel.VM_FOV * 0.5))
+	var tan_half := tan(deg_to_rad(52.0 * 0.5))
 	var aspect := 1280.0 / 720.0
 	return Vector2(
 		0.5 + (world_pos.x / -world_pos.z) / (tan_half * aspect) * 0.5,
@@ -46,6 +57,21 @@ func test_rig_builds_with_part_rigs_and_hardpoints() -> void:
 	for clip in ["idle", "walk", "run", "shot", "reload",
 			"reload_full", "draw", "inspect"]:
 		assert_gt(rig.clip_length(clip), 0.0, "clip %s authored" % clip)
+	# Grip diagnostic hierarchy: weapon on right hand bone via
+	# BoneAttachment3D + WeaponGripOffset; SkeletonIK3D both arms
+	# with exact DJMaesen bone names.
+	assert_eq(rig.weapon_attachment.bone_name, "R_wrist_027",
+		"weapon attached to right wrist bone")
+	assert_eq(rig.weapon_grip_offset.get_parent(), rig.weapon_attachment,
+		"WeaponGripOffset under BoneAttachment3D")
+	assert_eq(rig.gun_parts.get_parent(), rig.weapon_grip_offset,
+		"GunParts under WeaponGripOffset")
+	assert_eq(rig.left_arm_ik.root_bone, "L_arm_02", "left IK root")
+	assert_eq(rig.left_arm_ik.tip_bone, "L_wrist_04", "left IK tip")
+	assert_eq(rig.right_arm_ik.root_bone, "R_arm_025", "right IK root")
+	assert_eq(rig.right_arm_ik.tip_bone, "R_wrist_027", "right IK tip")
+	assert_eq(rig.left_hand_grip_marker.get_parent(), rig.gun_parts,
+		"LeftHandGripMarker on the gun (handguard)")
 
 
 func test_hands_on_grips_idle_walk_run() -> void:
@@ -94,6 +120,7 @@ func test_tactical_reload_hand_contacts_and_follows_magazine() -> void:
 	var target_move: Vector3 = rig.interaction_targets()["left_magazine"] - target_at_contact
 	assert_lt(hand_move.distance_to(target_move), 0.012,
 		"tactical: hand displacement matches magazine displacement")
+	await _settle(rig)
 	var mesh := rig.mesh_contact_metrics()
 	assert_true(mesh["L_palm->magazine"]["available"],
 		"tactical: magazine mesh metrics available")
@@ -116,30 +143,29 @@ func test_hip_pose_measurements() -> void:
 	var rig: TryHardsFpvBsRig = made[1]
 	rig.force_clip("idle")
 	_step(rig, 10)
+	await _settle(rig)
 	var tip: Vector3 = rig.hardpoints["HP_tip"].global_position
 	var frac := _vm_frac(tip)
-	# Phase 4 Warzone framing (Patrick, 2026-12-12: gun too small).
-	# Muzzle band moved right/up; barrel-line tradeoff is measured
-	# (~65 px) because muzzle-right framing + grip lower-right is
-	# geometrically incompatible with a crosshair-true barrel line.
-	# This is a framing design-target change, not a contact
-	# threshold change. See out/fpv-phase4/PHASE4-REPORT.md.
-	assert_between(frac.x, 0.48, 0.53, "hip muzzle x in Warzone band (%.3f)" % frac.x)
-	assert_between(frac.y, 0.33, 0.38, "hip muzzle y in Warzone band (%.3f)" % frac.y)
+	# Diagnostic hip (Patrick 2026-12-12 20:31): GunRoot
+	# (0.09,-0.12,-0.10), grip at z=-0.22 via MOD_RIG_OFFSET,
+	# stock past bottom-right, barrel axis line through crosshair.
+	assert_between(frac.x, 0.55, 0.65, "hip muzzle x right of centre (%.3f)" % frac.x)
+	assert_between(frac.y, 0.50, 0.58, "hip muzzle y below centre (%.3f)" % frac.y)
 	var a := _vm_frac(rig.hardpoints["HP_barrel_base"].global_position) * Vector2(1280, 720)
 	var b := frac * Vector2(1280, 720)
 	var dist: float = absf((b - a).cross(Vector2(640, 360) - a)) / (b - a).length()
-	assert_lt(dist, 80.0, "hip barrel line measured tradeoff (%.1f px)" % dist)
+	assert_lt(dist, 5.0, "hip barrel line through crosshair (%.1f px)" % dist)
 
 
 func test_ads_sight_centre() -> void:
 	var made := _make_rig()
 	var gun_root: Node3D = made[0]
 	var rig: TryHardsFpvBsRig = made[1]
-	gun_root.position = TryHardsViewmodel.ADS_POS
-	gun_root.rotation = TryHardsViewmodel.ADS_ROT_EULER
+	gun_root.position = CodVmVariant.MOD_ADS_POS
+	gun_root.rotation = Vector3.ZERO
 	rig.force_clip("idle")
 	_step(rig, 10)
+	await _settle(rig)
 	var frac := _vm_frac(rig.hardpoints["HP_sight"].global_position)
 	assert_almost_eq(frac.x, 0.5, 0.01, "ADS sight centred x (%.3f)" % frac.x)
 	assert_almost_eq(frac.y, 0.5, 0.01, "ADS sight centred y (%.3f)" % frac.y)
@@ -155,6 +181,7 @@ func test_palm_contact_and_index_at_trigger() -> void:
 	for clip in ["idle", "walk", "run"]:
 		rig.force_clip(clip)
 		_step(rig, 30)
+		await _settle(rig)
 		var palm := rig.palm_contact_errors()
 		assert_lt(palm.x, 0.005, "%s: right palm on grip contact (%.4f m)" % [clip, palm.x])
 		assert_lt(palm.y, 0.005, "%s: left palm on handguard contact (%.4f m)" % [clip, palm.y])
@@ -214,6 +241,7 @@ func test_empty_reload_left_mag_right_hand_racks_charging_handle() -> void:
 	var target_move: Vector3 = rig.interaction_targets()["right_charge"] - target_at_contact
 	assert_lt(hand_move.distance_to(target_move), 0.012,
 		"empty: hand displacement matches charging-handle displacement")
+	await _settle(rig)
 	var mesh := rig.mesh_contact_metrics()
 	assert_lt(mesh["R_palm->charge"]["min_m"], 0.004,
 		"empty: rendered right palm mesh contacts charging handle")

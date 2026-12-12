@@ -13,7 +13,7 @@
 - Source: https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987
 - Title: "First Person arms"
 - File: `first_person_arms.glb` (3,958,804 B)
-- Use: ACTIVE since the 2026-12-11 FPV rebuild (scripts/fpv_bs_rig.gd): hands are children of forearms, two-bone IK solves arm chain + hand together onto the gun hardpoints. REVIVAL FLAG: Patrick set this rig aside 2026-12-10 for the SMG-direct path, then rejected that FPV 2026-12-11; the BS architecture needs a clean hands-child-of-forearm chain, which this rig has. File in repo: `assets/viewmodel/first-person-arms.glb`.
+- Use: ACTIVE since the 2026-12-11 FPV rebuild (scripts/fpv_bs_rig.gd): modular part-rig in the CoD viewmodel (2026-12-12): SkeletonIK3D arms to grip/handguard markers, gun part kit on BoneAttachment3D (R_wrist_027) + WeaponGripOffset. REVIVAL FLAG: Patrick set this rig aside 2026-12-10 for the SMG-direct path, then rejected that FPV 2026-12-11; the BS architecture needs a clean hands-child-of-forearm chain, which this rig has. File in repo: `assets/viewmodel/first-person-arms.glb`.
 - ⚠️ AUTHOR DISCREPANCY — FLAG: Patrick said this rig has the SAME licence/author as the SMG animation (Cransh, CC-BY-4.0), but the file's own embedded metadata names **DJMaesen** as author, with its own Sketchfab source URL (above). The licence TYPE matches (CC-BY-4.0), so it is still cleared for use with attribution — but attribution must go to **DJMaesen, not Cransh**, unless Patrick confirms otherwise. Recorded here as the file says; do NOT silently overwrite with Cransh.
 
 ## SMG FPS Animations — see ACTIVE section above (Cransh, CC-BY-4.0).

@@ -1,15 +1,33 @@
-## CoD VM variant (Patrick 2026-12-12): separate side-render variant.
-## Replaces TryHardsViewmodel node; same interface combat/main use.
-## Tree: CanvasLayer(5) > SubViewportContainer(full rect, stretch,
-## mouse ignore) > SubViewport(transparent, always, input local false)
-## > ViewModelCamera(FOV52, near .01, layer2 only) > ViewModelPivot
-## (viewmodel_controller.gd) > AK74U rig (layer2, shadows off).
+## CoD VM (Patrick 2026-12-12 20:50 "CoD variant it is"): main
+## viewmodel. Tree: CanvasLayer(5) > SubViewportContainer(full
+## rect, stretch, mouse ignore) > SubViewport(transparent, always,
+## input local false) > ViewModelCamera(FOV52, near .01, layer2
+## only) > ViewModelPivot (viewmodel_controller.gd spring sway /
+## bob / stance / ADS / recoil) > weapon rigs (layer2, shadows off):
+##  - AK slot: AK74U external rig, untouched (grips perfectly).
+##  - Other guns: MODULAR part-rig (TryHardsFpvBsRig) — DJMaesen
+##    arms reusable across weapons, guns as part kits at measured
+##    hardpoints, attachment slots (optic/muzzle/foregrip/laser),
+##    BoneAttachment3D on R_wrist_027 + WeaponGripOffset, left arm
+##    SkeletonIK3D L_arm_02->L_wrist_04 to LeftHandGripMarker.
+##    Adding a weapon = part kit + pose targets + GunData, no code.
 ## Main camera cull mask excludes layer 2. No crosshair in ADS.
 class_name CodVmVariant
 extends Node3D
 
 const AK_PATH := "res://assets/viewmodel/ak74u-viewmodel.glb"
 const RIG_OFFSET := Vector3(-0.095, -1.42, 0.0) # rig authored y~1.45
+## Modular rig framing (Patrick diagnostic hip 2026-12-12 20:31):
+## pivot hip (0.09,-0.12,-0.10), stock past bottom-right corner;
+## rig sits 0.12 m forward of pivot so the grip itself is at
+## z=-0.22 (literal grip z=-0.10 clips the near plane, measured).
+const MOD_RIG_OFFSET := Vector3(0.0, 0.0, -0.12)
+const MOD_HIP_POS := Vector3(0.09, -0.12, -0.10)
+const MOD_HIP_POS_PISTOL := Vector3(0.09, -0.12, -0.20)
+const MOD_ADS_POS := Vector3(0.0, -0.178, -0.16) # sight y=0.175 centred
+const AK_HIP_POS := Vector3(0.09, -0.12, -0.10)
+const AK_HIP_ROT := Vector3(2.5, 5.5, -3.0)
+const AK_ADS_POS := Vector3(0.03, -0.16, -0.10)
 
 var muzzle: Node3D
 var eject_port: Marker3D
@@ -26,6 +44,10 @@ var _prev_yaw := 0.0
 var _prev_pitch := 0.0
 var _crosshair: Control
 var _ads := false
+var _ak_rig: Node3D
+var _mod_rig: TryHardsFpvBsRig
+var _using_ak := true
+var _weapon_id := "mega_ak"
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, camera: Camera3D) -> void:
 	_combat = combat
@@ -43,8 +65,8 @@ func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, came
 	_build()
 	if _combat:
 		_combat.fired.connect(_on_fired)
-		_combat.weapon_changed.connect(func(_k): _play("DRAW"))
-	_play("DRAW")
+		_combat.weapon_changed.connect(func(_k): _play_draw())
+	_play_draw()
 
 func _build() -> void:
 	var layer := CanvasLayer.new()
@@ -86,6 +108,13 @@ func _build() -> void:
 	rig.name = "WeaponAndArmsRig"
 	rig.position = RIG_OFFSET
 	_pivot.add_child(rig)
+	_ak_rig = rig
+	# Modular part-rig for our guns, same pivot/controller.
+	_mod_rig = TryHardsFpvBsRig.new()
+	_mod_rig.name = "ModularRig"
+	_mod_rig.position = MOD_RIG_OFFSET
+	_mod_rig.visible = false
+	_pivot.add_child(_mod_rig)
 	for mi in rig.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
 		m.layers = 2
@@ -119,6 +148,22 @@ func _play(clip: String, speed := 1.0) -> void:
 		_player.play(clip, -1.0, speed)
 		_player.seek(0.0, true)
 
+
+func _play_draw() -> void:
+	if _using_ak:
+		_play("DRAW")
+	elif _mod_rig:
+		_mod_rig.force_clip("draw")
+
+
+## Attachment swap passthrough (modular rig; optic is a real
+## separable part on the CAR-15, other slots record state +
+## expose slot positions — no fake meshes).
+func set_attachment(slot: String, on: bool) -> bool:
+	if _using_ak or _mod_rig == null:
+		return false
+	return _mod_rig.set_attachment(slot, on)
+
 func _process(delta: float) -> void:
 	if _container:
 		_container.visible = visible
@@ -141,7 +186,10 @@ func _process(delta: float) -> void:
 		_crosshair.visible = not _ads
 
 func _on_fired() -> void:
-	_play("SHOOT")
+	if _using_ak:
+		_play("SHOOT")
+	elif _mod_rig:
+		_mod_rig.force_clip("shot")
 	if _pivot:
 		_pivot.add_recoil_impulse(
 			Vector3(randf_range(-0.004, 0.004), 0.003, 0.025),
@@ -156,20 +204,66 @@ func is_ads() -> bool:
 	return _ads
 
 func play_reload(duration: float) -> void:
-	_play("RELOAD1", 2.23 / maxf(duration, 0.1))
+	if _using_ak:
+		_play("RELOAD1", 2.23 / maxf(duration, 0.1))
+	elif _mod_rig:
+		_mod_rig.force_clip("reload",
+			_mod_rig.clip_length("reload") / maxf(duration, 0.1))
 
 func play_reload_full(duration: float = -1.0) -> void:
-	_play("RELOAD2", 3.47 / maxf(duration, 0.1))
+	if _using_ak:
+		_play("RELOAD2", 3.47 / maxf(duration, 0.1))
+	elif _mod_rig:
+		var d := duration if duration > 0.0 else _mod_rig.clip_length("reload_full")
+		_mod_rig.force_clip("reload_full",
+			_mod_rig.clip_length("reload_full") / maxf(d, 0.1))
 
 func play_inspect() -> float:
-	_play("INSPEC")
-	return 4.63
+	if _using_ak:
+		_play("INSPEC")
+		return 4.63
+	if _mod_rig:
+		_mod_rig.force_clip("inspect")
+		return _mod_rig.clip_length("inspect")
+	return 0.0
 
 func cancel_inspect() -> void:
-	_play("IDLE")
+	if _using_ak:
+		_play("IDLE")
+	elif _mod_rig:
+		_mod_rig.force_clip("idle")
 
-func set_weapon(_res: Resource) -> void:
-	_play("DRAW")
+## Weapon switch: AK kind keeps the AK74U external rig untouched;
+## every other gun runs on the modular part-rig. Controller hip/
+## ADS framing is per-rig (AK74U tuned rotation vs modular level
+## barrel-line geometry); stance/spring/bob stay shared.
+func set_weapon(res: Resource) -> void:
+	var vid := "mega_ak"
+	if res != null:
+		vid = String(res.get("viewmodel_id"))
+	_weapon_id = vid
+	# GunData carries viewmodel_id only (no weapon_id); AK kind's
+	# viewmodel_id is mega_ak, which the AK74U rig replaces.
+	_using_ak = vid == "mega_ak"
+	if _ak_rig:
+		_ak_rig.visible = _using_ak
+	if _mod_rig:
+		_mod_rig.visible = not _using_ak
+		_mod_rig.active = not _using_ak
+		if not _using_ak:
+			_mod_rig.set_weapon_viewmodel(vid)
+	if _pivot:
+		if _using_ak:
+			_pivot.hip_position = AK_HIP_POS
+			_pivot.hip_rotation_deg = AK_HIP_ROT
+			_pivot.ads_position = AK_ADS_POS
+		else:
+			var pistol := vid in ["madson_d9", "colt_1911"]
+			_pivot.hip_position = MOD_HIP_POS_PISTOL if pistol else MOD_HIP_POS
+			_pivot.hip_rotation_deg = Vector3.ZERO
+			_pivot.ads_position = MOD_ADS_POS
+		_pivot.ads_rotation_deg = Vector3.ZERO
+	_play_draw()
 
 func get_ads_sensitivity_multiplier() -> float:
 	return 0.75

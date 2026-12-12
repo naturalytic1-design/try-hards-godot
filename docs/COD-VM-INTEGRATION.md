@@ -87,3 +87,23 @@ ADS: combat `toggle_ads()` → `viewmodel.set_ads(is_ads)` →
 controller `set_aiming()`; crosshair hides in ADS (iron sight aims).
 Reload: combat → `play_reload(secs)` / `play_reload_full(secs)`,
 clip speed rescaled to GunData time.
+
+## 4. Modular part-rig inside the CoD controller (2026-12-12)
+
+`CodVmVariant` hosts two rigs under the same `ViewModelPivot`:
+AK slot keeps the AK74U external rig untouched; CAR-15 (MP5 slot),
+Madson D9 (Glock slot) and Colt 1911 run on the modular part-rig
+(`scripts/fpv_bs_rig.gd`): DJMaesen arms reusable across weapons,
+gun part kits at measured hardpoints, attachment slots
+(optic/muzzle/foregrip/laser — optic swap is a real separable
+CAR-15 part, other slots record state + slot positions, no fake
+meshes). Grip architecture: `BoneAttachment3D` on `R_wrist_027` +
+`WeaponGripOffset` (rotate the offset only, never skeleton bones),
+left arm `SkeletonIK3D` `L_arm_02 -> L_wrist_04` targeting
+`LeftHandGripMarker` on the handguard, palm up/inward. Adding a
+weapon = part kit + pose targets + GunData, no code changes.
+Controller hip/ADS framing is per-rig: AK74U hip rot (2.5,5.5,-3),
+ADS (0.03,-0.16,-0.10); modular hip (0.09,-0.12,-0.10) rot 0
+(pistols z=-0.20), ADS (0,-0.178,-0.16), rig 0.12 m forward of
+pivot so the grip sits at z=-0.22 (literal grip z=-0.10 clips the
+near plane, measured). Stance/spring/bob/recoil stay shared.
