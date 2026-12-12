@@ -10,19 +10,28 @@
 // (no extra render pass). The shader meshes do not cast shadows,
 // so the E19 reversed-shadow issue cannot appear and no
 // dummy-shadow mesh is needed.
+//
+// SIGN RULE (2026-12-12 phone playtest, Patrick's screenshot): Godot's
+// shader-space PROJECTION_MATRIX[1][1] is NEGATIVE (the Y-flipped
+// clip convention; measured headless GLES3: [0][0] > 0, [1][1] < 0).
+// k must therefore divide by abs(f_world): with the signed value k
+// went negative, flipping BOTH projection axes and rendering the
+// whole viewmodel rotated 180 degrees on screen (arms from the top,
+// gun inverted). The Phase 4 captures never caught it — they set the
+// camera FOV to VM_FOV directly and never applied this shader.
 shader_type spatial;
 
 uniform float fov = 77.0;
 uniform float depth_scale = 0.5;
 uniform vec4 albedo_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
-uniform sampler2D albedo_texture;
+uniform sampler2D albedo_texture : source_color, hint_default_white;
 uniform float roughness : hint_range(0.0, 1.0) = 1.0;
 uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 
 void vertex() {
 	float f_world = PROJECTION_MATRIX[1][1];
 	float f_own = 1.0 / tan(radians(fov) * 0.5);
-	float k = f_own / f_world;
+	float k = f_own / abs(f_world);
 	PROJECTION_MATRIX[0][0] *= k;
 	PROJECTION_MATRIX[1][1] *= k;
 	PROJECTION_MATRIX[2][2] *= depth_scale;

@@ -75,3 +75,32 @@ beside the main Try Hards build. Renderer `gl_compatibility`.
   Exceptions still running from our code: TryHardsFpvBsRig +
   TryHardsViewmodel.load_glb_scene (hands), ArenaNeon (map),
   AudioManager/ItemDB autoloads (project-level, unused by variant).
+
+## 2026-12-12 fix + complete pass (LAN / training / rendering)
+
+- Map rendering: environment now matches the main game (procedural
+  sky + sky ambient 0.7, ArenaNeon's single warm sun). The previous
+  dark-blue background + blue ambient + second sun rendered the
+  glossy neon-blue map as flat solid blue.
+- Hip/ADS: measured Phase 4 poses (hip 0.09/-0.12/-0.44 rot
+  0.40/0.16/0.14; ADS 0/-0.175/-0.40 so the optic axis at rig
+  y=0.175 sits on the camera axis). Pose node and weapon-clip anim
+  node are separate, so shoot/reload clips cannot drag the gun out
+  of ADS. Spawns are ArenaNeon spawns facing centre, fall-reset to
+  a neon spawn (3c10be1 spawn fix); viewmodel shader sign fix from
+  3c10be1 applied (abs(f_world) + hint_default_white) even though
+  this variant does not apply the shader to the rig.
+- Menu (variant/menu.gd, built once, never rebuilt on resize so
+  typing is never interrupted): TRAINING / HOST LAN / JOIN LAN.
+  Join panel: discovered hosts (tap), room code, direct IP.
+- LAN (variant/net_lan.gd): ENet UDP 7777, discovery broadcast UDP
+  7778 magic TRYHARDS, room code = host IPv4 base32-encoded (works
+  even if broadcast is blocked). Host-authoritative health/death/
+  respawn, 15 Hz position/yaw/pitch sync, remote avatars
+  (variant/remote_player.gd, group Target so chafmere hitscan
+  damages them), shot tracers + positional audio, kill feed, HP HUD.
+- Training: 6 patrol dummies that strafe, flash/stagger on hit,
+  fall on death, respawn in 3 s; score HUD.
+- Chafmere core files (Player_Controller/**) are UNMODIFIED in this
+  pass; all new code is integration in variant/ + the shader fix.
+  Changed-vs-upstream list: see the commit message / report.
