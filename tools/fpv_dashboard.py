@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 3 FPV calibration dashboard.
+"""Phase 4 FPV calibration dashboard.
 
 Merges inspector + honest IK/mesh validation JSON into
 out/fpv-repair/DASHBOARD.md. Separates automated PASS/FAIL from
@@ -29,9 +29,10 @@ def fmt_mesh(m, keys):
     for key in keys:
         d = m.get("mesh", {}).get(key, {})
         if d.get("available"):
-            parts.append("%s min=%.4f patch3=%d patch5=%d behind95=%.4f" % (
+            parts.append("%s min=%.4f patch3=%d patch5=%d pen95=%.4f parity=%d/%d" % (
                 key, d["min_m"], d["patch_3mm"], d["patch_5mm"],
-                d["behind_p95_m"]))
+                d.get("pen_p95_m", 0.0), d.get("parity_inside", 0),
+                d.get("parity_checked", 0)))
         else:
             parts.append(key + " UNAVAILABLE")
     return "; ".join(parts)
@@ -40,7 +41,7 @@ def fmt_mesh(m, keys):
 def main():
     insp = load("inspector-report.json")
     val = load("ik-validation.json")
-    lines = ["# FPV calibration dashboard — Phase 3", ""]
+    lines = ["# FPV calibration dashboard — Phase 4", ""]
     if insp:
         w = insp["weapon"]
         lines += ["## Weapon asset (CAR-15, measured)",
@@ -87,18 +88,23 @@ def main():
                 "L_thumb->handguard", "R_palm->grip",
                 "R_middle->grip", "R_ring->grip", "R_pink->grip",
                 "R_thumb->grip", "R_point->trigger"]))
-    lines += ["", "## Manual / visually unverified (Patrick's eye is the gate)",
-              "- Naturalness of grip/finger wrap/wrist anatomy in renders/video",
-              "- Signed mesh penetration (open/duplicated CAR-15 shells)",
-              "- Left sleeve cuff presentation",
+    lines += ["", "## Phase 4 evidence",
+              "- Walk/run mesh contact sampled at 8 bob phases each (see checks).",
+              "- Signed penetration: closest-triangle normal vs measured interior reference + ray-parity cross-check (see mesh_penetration_signed check).",
+              "- Anatomy: wrist bend, finger-wrap coverage, right-thumb opposition measured; left-thumb opposition UNVERIFIED (no mesh patch).",
+              "- Gun screen size before/after and barrel-line tradeoff: out/fpv-phase4/PHASE4-REPORT.md.",
+              "- Hand poses authored in Blender: blender/fpv/car15-arms-hands.blend + author_hands.py -> resources/fpv_hand_poses.json + assets/viewmodel/fpv-arms-poses.glb.",
+              "", "## Manual / visually unverified (Patrick's eye is the gate)",
+              "- Silhouette naturalness / forearm entry angle in renders/video",
+              "- Left sleeve cuff open tube at bottom edge",
+              "- Left thumb opposition (no mesh patch within 5 mm)",
               "- ADS thumb naturalness",
-              "- Framing taste (Warzone-style presentation)",
+              "- Warzone framing taste (gun bigger; barrel line 65 px off crosshair)",
               "", "## Diagnostic renders",
-              "- out/fpv-phase3/before/ (Phase 1+2 frames + old dashboard)",
-              "- out/fpv-phase3/contact/ (left/right/top technical contact views)",
-              "- out/fpv-phase3/after/01..08 (hip, close-up, ADS, walk, "
+              "- out/fpv-phase4/before/ (Phase 3 after frames)",
+              "- out/fpv-phase4/after/01..08 (hip, close-up, ADS, walk, "
               "sprint, firing, tactical reload, empty reload)",
-              "- Preview video path is reported with the Phase 3 delivery; "
+              "- Preview video out/fpv-phase4-preview.mp4; "
               "no APK before Patrick approves it."]
     out = os.path.join(D, "DASHBOARD.md")
     open(out, "w").write("\n".join(lines) + "\n")

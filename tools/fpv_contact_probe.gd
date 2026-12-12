@@ -48,6 +48,8 @@ func _run() -> void:
 							break
 				print("  ", side, "_", finger, " ", pts)
 		print("CUFF ", rig._cuff_local)
+		print("ANATOMY ", rig.anatomy_metrics())
+		print("POSE_DATA loaded=", rig.pose_data_loaded)
 		print("\nSTATE ", spec[0], " weights=", rig.interaction_weights(),
 			" palm_errors=", rig.palm_contact_errors(),
 			" mag_offset=", rig.mag_offset, " charge_offset=", rig.charge_offset)
@@ -59,7 +61,8 @@ func _run() -> void:
 			if not m.get("available", false):
 				print("  ", key, " UNAVAILABLE")
 				continue
-			print("  %-22s min=%.4f p10=%.4f patch3=%d patch5=%d behind95=%.4f behindmax=%.4f" % [
+			print("  %-22s min=%.4f p10=%.4f patch3=%d patch5=%d behind95=%.4f pen95=%.4f penmax=%.4f pen2mm=%d parity=%d/%d" % [
 				key, m["min_m"], m["p10_m"], m["patch_3mm"], m["patch_5mm"],
-				m["behind_p95_m"], m["behind_max_m"]])
+				m["behind_p95_m"], m.get("pen_p95_m", -1.0), m.get("pen_max_m", -1.0),
+				m.get("pen_count_2mm", -1), m.get("parity_inside", -1), m.get("parity_checked", -1)])
 	quit(0)

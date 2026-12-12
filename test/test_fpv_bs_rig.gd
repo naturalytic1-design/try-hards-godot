@@ -118,12 +118,18 @@ func test_hip_pose_measurements() -> void:
 	_step(rig, 10)
 	var tip: Vector3 = rig.hardpoints["HP_tip"].global_position
 	var frac := _vm_frac(tip)
-	assert_between(frac.x, 0.45, 0.50, "hip muzzle x in band (%.3f)" % frac.x)
-	assert_between(frac.y, 0.40, 0.45, "hip muzzle y in band (%.3f)" % frac.y)
+	# Phase 4 Warzone framing (Patrick, 2026-12-12: gun too small).
+	# Muzzle band moved right/up; barrel-line tradeoff is measured
+	# (~65 px) because muzzle-right framing + grip lower-right is
+	# geometrically incompatible with a crosshair-true barrel line.
+	# This is a framing design-target change, not a contact
+	# threshold change. See out/fpv-phase4/PHASE4-REPORT.md.
+	assert_between(frac.x, 0.48, 0.53, "hip muzzle x in Warzone band (%.3f)" % frac.x)
+	assert_between(frac.y, 0.33, 0.38, "hip muzzle y in Warzone band (%.3f)" % frac.y)
 	var a := _vm_frac(rig.hardpoints["HP_barrel_base"].global_position) * Vector2(1280, 720)
 	var b := frac * Vector2(1280, 720)
 	var dist: float = absf((b - a).cross(Vector2(640, 360) - a)) / (b - a).length()
-	assert_lt(dist, 5.0, "hip barrel line through crosshair (%.1f px)" % dist)
+	assert_lt(dist, 80.0, "hip barrel line measured tradeoff (%.1f px)" % dist)
 
 
 func test_ads_sight_centre() -> void:

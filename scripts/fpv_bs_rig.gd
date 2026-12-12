@@ -178,6 +178,17 @@ const TRIGGER_CURL := [0.15, 0.25, 0.15, 0.1]
 const THUMB_CURL := [0.35, 0.45, 0.3, 0.2]
 var finger_curl_scale := 0.75
 var thumb_curl_scale := 0.7
+## Phase 4 (Patrick 2026-12-12): hand posing is authored in Blender
+## (blender/fpv/author_hands.py, bpy headless) and exported as pose
+## data Godot applies: finger/thumb curl degrees + axes, wrist
+## finger/palm directions, thumb opposition, reload interaction
+## timelines. Runtime IK still places hands on measured hardpoints;
+## Blender owns hand shape/motion, Godot owns placement. The
+## code-authored profiles below remain only as a loud fallback if
+## the exported data is missing (validator gates on it loading).
+const POSE_DATA_PATH := "res://resources/fpv_hand_poses.json"
+var pose_data: Dictionary = {}
+var pose_data_loaded := false
 # Curl axes in rig space: right fingers wrap the (near-vertical) pistol
 # grip -> axis Y; left fingers wrap the handguard (gun axis) -> axis Z.
 const CURL_AXIS_R := Vector3(0, -1, 0)
@@ -337,6 +348,7 @@ func _build() -> void:
 		_l1[side] = _rest_pos(arm_i).distance_to(_rest_pos(elb_i))
 		_l2[side] = _rest_pos(elb_i).distance_to(_rest_pos(wri_i))
 
+	_load_pose_data()
 	_build_contact_cache()
 	_build_cuff_caps()
 
@@ -365,6 +377,94 @@ func _build() -> void:
 	play_clip(CLIP_IDLE)
 	_solve(0.0)
 
+
+
+## Load Blender-authored hand pose data and apply wrist bases.
+## Missing/invalid data is a loud error, never a silent placeholder:
+## the fallback profiles keep the game running, the validator FAILs.
+func _load_pose_data() -> void:
+	pose_data = {}
+	pose_data_loaded = false
+	if not FileAccess.file_exists(POSE_DATA_PATH):
+		push_error("[FpvBsRig] Blender pose data missing: " + POSE_DATA_PATH)
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(POSE_DATA_PATH))
+	if not (parsed is Dictionary) or not (parsed as Dictionary).has("interactions"):
+		push_error("[FpvBsRig] Blender pose data invalid: " + POSE_DATA_PATH)
+		return
+	pose_data = parsed
+	pose_data_loaded = true
+	var bases := {
+		"right_grip": ["R", "right_wrist_basis"],
+		"left_support": ["L", "left_wrist_basis"],
+		"left_magazine": ["L", "left_mag_wrist_basis"],
+		"left_transit": ["L", "left_transit_wrist_basis"],
+		"right_transit": ["R", "right_transit_wrist_basis"],
+		"right_charge": ["R", "right_charge_wrist_basis"],
+	}
+	for name in bases.keys():
+		var inter := _pose_interaction(name)
+		if inter.has("wrist_finger_dir") and inter.has("wrist_palm_normal"):
+			set(bases[name][1], _hand_basis(bases[name][0],
+				_arr3(inter["wrist_finger_dir"]), _arr3(inter["wrist_palm_normal"])))
+
+
+func _pose_interaction(name: String) -> Dictionary:
+	if not pose_data_loaded:
+		return {}
+	var interactions: Dictionary = pose_data.get("interactions", {})
+	return interactions.get(name, {})
+
+
+static func _arr3(a: Array) -> Vector3:
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+
+## Authored curl profile for one interaction, degrees -> radians.
+## Returns {} when Blender data is absent (caller uses fallback).
+func _pose_curl_profile(name: String) -> Dictionary:
+	var inter := _pose_interaction(name)
+	if not inter.has("finger_curl_deg"):
+		return {}
+	var out := {}
+	var deg: Dictionary = inter["finger_curl_deg"]
+	for finger in deg.keys():
+		var angles := []
+		for v in deg[finger]:
+			angles.append(deg_to_rad(float(v)))
+		out[finger] = angles
+	return out
+
+
+func _pose_axis(name: String, key: String, fallback: Vector3) -> Vector3:
+	var inter := _pose_interaction(name)
+	if inter.has(key):
+		return _arr3(inter[key])
+	return fallback
+
+
+## Palm-bone contact point authored in Blender pose data (trim
+## behind the measured weapon surface), or the measured fallback.
+func _pose_contact(name: String, fallback: Vector3) -> Vector3:
+	var inter := _pose_interaction(name)
+	if inter.has("contact_point"):
+		return _arr3(inter["contact_point"])
+	return fallback
+
+
+## Reload interaction timeline keys [[t, weight], ...] from Blender
+## data, or the fallback keys when data is absent.
+func _pose_timeline(kind: String, track: String, fallback: Array) -> Array:
+	if not pose_data_loaded:
+		return fallback
+	var timelines: Dictionary = pose_data.get("reload_timelines", {})
+	var tl: Dictionary = timelines.get(kind, {})
+	if not tl.has(track):
+		return fallback
+	var out := []
+	for kv in tl[track]:
+		out.append([float(kv[0]), float(kv[1])])
+	return out
 
 ## Move a named gun node under a new part-rig node, keeping its
 ## gun-space transform. The part node then carries clip offsets.
@@ -479,16 +579,16 @@ func _clip_reload(full: bool) -> Animation:
 		# support. Magazine seats at 0.64; support is restored before
 		# the right hand leaves the grip.
 		_interaction_tracks(a,
-			[[0.0, 1.0], [0.07, 1.0], [0.14, 0.0], [0.74, 0.0], [0.82, 1.0], [1.0, 1.0]],
-			[[0.0, 0.0], [0.14, 0.0], [0.20, 1.0], [0.66, 1.0], [0.74, 0.0], [1.0, 0.0]],
-			[[0.0, 0.0], [0.07, 0.0], [0.14, 1.0], [0.20, 0.0], [0.66, 0.0], [0.74, 1.0], [0.82, 0.0], [1.0, 0.0]],
-			[[0.0, 0.0], [0.78, 0.0], [0.85, 1.0], [0.94, 1.0], [0.955, 0.0], [1.0, 0.0]],
-			[[0.0, 0.0], [0.72, 0.0], [0.78, 1.0], [0.85, 0.0], [0.94, 0.0], [0.955, 1.0], [1.0, 0.0]])
+			_pose_timeline("empty", "support", [[0.0, 1.0], [0.07, 1.0], [0.14, 0.0], [0.74, 0.0], [0.82, 1.0], [1.0, 1.0]]),
+			_pose_timeline("empty", "magazine", [[0.0, 0.0], [0.14, 0.0], [0.20, 1.0], [0.66, 1.0], [0.74, 0.0], [1.0, 0.0]]),
+			_pose_timeline("empty", "left_transit", [[0.0, 0.0], [0.07, 0.0], [0.14, 1.0], [0.20, 0.0], [0.66, 0.0], [0.74, 1.0], [0.82, 0.0], [1.0, 0.0]]),
+			_pose_timeline("empty", "charge", [[0.0, 0.0], [0.78, 0.0], [0.85, 1.0], [0.94, 1.0], [0.955, 0.0], [1.0, 0.0]]),
+			_pose_timeline("empty", "right_transit", [[0.0, 0.0], [0.72, 0.0], [0.78, 1.0], [0.85, 0.0], [0.94, 0.0], [0.955, 1.0], [1.0, 0.0]]))
 	else:
 		_interaction_tracks(a,
-			[[0.0, 1.0], [0.07, 1.0], [0.14, 0.0], [0.84, 0.0], [0.93, 1.0], [1.0, 1.0]],
-			[[0.0, 0.0], [0.14, 0.0], [0.20, 1.0], [0.76, 1.0], [0.84, 0.0], [1.0, 0.0]],
-			[[0.0, 0.0], [0.07, 0.0], [0.14, 1.0], [0.20, 0.0], [0.76, 0.0], [0.84, 1.0], [0.93, 0.0], [1.0, 0.0]])
+			_pose_timeline("tactical", "support", [[0.0, 1.0], [0.07, 1.0], [0.14, 0.0], [0.84, 0.0], [0.93, 1.0], [1.0, 1.0]]),
+			_pose_timeline("tactical", "magazine", [[0.0, 0.0], [0.14, 0.0], [0.20, 1.0], [0.76, 1.0], [0.84, 0.0], [1.0, 0.0]]),
+			_pose_timeline("tactical", "left_transit", [[0.0, 0.0], [0.07, 0.0], [0.14, 1.0], [0.20, 0.0], [0.76, 0.0], [0.84, 1.0], [0.93, 0.0], [1.0, 0.0]]))
 	# Magazine movement starts only after contact at 0.24 and follows
 	# the measured removal direction. Tactical seats at 0.78; empty
 	# seats earlier at 0.64 to leave time for the right-hand rack.
@@ -637,14 +737,14 @@ func _solve(delta: float) -> void:
 		[support_basis, _left_blend],
 		[mag_basis, _left_mag_blend],
 		[left_transit_basis, _left_transit_blend]])
-	var grip_contact: Vector3 = gun_xf * RIGHT_GRIP_CONTACT
-	var support_contact: Vector3 = gun_xf * LEFT_SUPPORT_CONTACT
+	var grip_contact: Vector3 = gun_xf * _pose_contact("right_grip", RIGHT_GRIP_CONTACT)
+	var support_contact: Vector3 = gun_xf * _pose_contact("left_support", LEFT_SUPPORT_CONTACT)
 	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot), _mag_base + mag_offset)
-	var mag_contact: Vector3 = mag_xf * LEFT_MAG_CONTACT
+	var mag_contact: Vector3 = mag_xf * _pose_contact("left_magazine", LEFT_MAG_CONTACT)
 	var charge_xf := gun_xf * Transform3D(Basis.from_euler(charge_offset * 0.0), _charge_base + charge_offset)
-	var charge_contact: Vector3 = charge_xf * RIGHT_CHARGE_CONTACT
-	var left_transit_contact: Vector3 = gun_xf * LEFT_TRANSIT_POINT
-	var right_transit_contact: Vector3 = gun_xf * RIGHT_TRANSIT_POINT
+	var charge_contact: Vector3 = charge_xf * _pose_contact("right_charge", RIGHT_CHARGE_CONTACT)
+	var left_transit_contact: Vector3 = gun_xf * _pose_contact("left_transit", LEFT_TRANSIT_POINT)
+	var right_transit_contact: Vector3 = gun_xf * _pose_contact("right_transit", RIGHT_TRANSIT_POINT)
 	_interaction_targets = {
 		"right_grip": grip_contact,
 		"left_support": support_contact,
@@ -842,82 +942,103 @@ func _apply_finger_curl() -> void:
 
 
 func _curl_hand(side: String) -> void:
-	# Interaction-specific anatomy. A single generic curl made the
-	# magazine hand splay and put the support thumb over the optic:
-	# each contact gets its own finger/thumb profile and curl axis,
-	# blended by the same weights that drive the IK target.
-	var profiles := {}
-	var axis := Vector3.ZERO
-	var thumb_axis := Vector3.ZERO
+	# Interaction-specific anatomy, authored in Blender and exported
+	# as pose data (degrees per joint + axes + thumb opposition);
+	# blended by the same weights that drive the IK target. The
+	# code profiles below are the pre-Phase-4 fallback only, used
+	# (loudly, validator FAILs) if the Blender export is missing.
+	var items := [] # [interaction_name, weight, fallback_profile, fallback_axis, fallback_thumb_axis]
 	if side == "L":
-		var support := {
-			"point": [0.55, 0.75, 0.55, 0.25],
-			"middle": [0.80, 1.00, 0.70, 0.30],
-			"ring": [0.90, 1.05, 0.75, 0.30],
-			"pink": [0.75, 0.90, 0.65, 0.25],
-			"thumb": [0.10, 0.20, 0.15, 0.05]}
-		var magazine := {
-			"point": [1.15, 1.35, 1.00, 0.45],
-			"middle": [1.00, 1.25, 0.95, 0.40],
-			"ring": [0.90, 1.10, 0.85, 0.40],
-			"pink": [0.95, 1.05, 0.80, 0.35],
-			"thumb": [0.45, 0.55, 0.40, 0.20]}
-		var transit := {
-			"point": [0.18, 0.25, 0.18, 0.08],
-			"middle": [0.20, 0.28, 0.20, 0.08],
-			"ring": [0.22, 0.30, 0.20, 0.08],
-			"pink": [0.25, 0.32, 0.22, 0.08],
-			"thumb": [0.12, 0.18, 0.12, 0.05]}
-		profiles = _blend_profiles([
-			[support, _left_blend], [magazine, _left_mag_blend],
-			[transit, _left_transit_blend]])
-		axis = (Vector3(0, 0, -1) * _left_blend
-			+ Vector3(0, -1, 0) * _left_mag_blend
-			+ Vector3(1, 0, 0) * _left_transit_blend)
-		# Support thumb lies along the left side of the handguard,
-		# opposing the fingers, instead of wrapping over the top.
-		thumb_axis = (Vector3(0, 1, 0) * _left_blend
-			+ Vector3(0, 0, 1) * _left_mag_blend
-			+ Vector3(1, 0, 0) * _left_transit_blend)
+		items = [
+			["left_support", _left_blend, {
+				"point": [0.55, 0.75, 0.55, 0.25],
+				"middle": [0.80, 1.00, 0.70, 0.30],
+				"ring": [0.90, 1.05, 0.75, 0.30],
+				"pink": [0.75, 0.90, 0.65, 0.25],
+				"thumb": [0.10, 0.20, 0.15, 0.05]},
+				Vector3(0, 0, -1), Vector3(0, 1, 0)],
+			["left_magazine", _left_mag_blend, {
+				"point": [1.15, 1.35, 1.00, 0.45],
+				"middle": [1.00, 1.25, 0.95, 0.40],
+				"ring": [0.90, 1.10, 0.85, 0.40],
+				"pink": [0.95, 1.05, 0.80, 0.35],
+				"thumb": [0.45, 0.55, 0.40, 0.20]},
+				Vector3(0, -1, 0), Vector3(0, 0, 1)],
+			["left_transit", _left_transit_blend, {
+				"point": [0.18, 0.25, 0.18, 0.08],
+				"middle": [0.20, 0.28, 0.20, 0.08],
+				"ring": [0.22, 0.30, 0.20, 0.08],
+				"pink": [0.25, 0.32, 0.22, 0.08],
+				"thumb": [0.12, 0.18, 0.12, 0.05]},
+				Vector3(1, 0, 0), Vector3(1, 0, 0)],
+		]
 	else:
 		var grip_weight := clampf(1.0 - _right_charge_blend - _right_transit_blend, 0.0, 1.0)
-		var grip := {
-			"point": TRIGGER_CURL,
-			"middle": [0.95, 1.15, 0.80, 0.35],
-			"ring": [1.00, 1.20, 0.85, 0.35],
-			"pink": [1.05, 1.20, 0.85, 0.35],
-			"thumb": [0.30, 0.42, 0.30, 0.15]}
-		var charge := {
-			"point": [0.95, 1.20, 0.90, 0.40],
-			"middle": [1.00, 1.25, 0.90, 0.40],
-			"ring": [0.70, 0.90, 0.65, 0.30],
-			"pink": [0.55, 0.75, 0.55, 0.25],
-			"thumb": [0.35, 0.45, 0.32, 0.15]}
-		var transit := {
-			"point": [0.18, 0.25, 0.18, 0.08],
-			"middle": [0.20, 0.28, 0.20, 0.08],
-			"ring": [0.22, 0.30, 0.20, 0.08],
-			"pink": [0.25, 0.32, 0.22, 0.08],
-			"thumb": [0.12, 0.18, 0.12, 0.05]}
-		profiles = _blend_profiles([
-			[grip, grip_weight], [charge, _right_charge_blend],
-			[transit, _right_transit_blend]])
-		axis = (Vector3(0, -1, 0) * grip_weight
-			+ Vector3(-1, 0, 0) * _right_charge_blend
-			+ Vector3(1, 0, 0) * _right_transit_blend)
-		thumb_axis = (Vector3(0, 0, 1) * grip_weight
-			+ Vector3(0, 1, 0) * _right_charge_blend
-			+ Vector3(1, 0, 0) * _right_transit_blend)
+		items = [
+			["right_grip", grip_weight, {
+				"point": TRIGGER_CURL,
+				"middle": [0.95, 1.15, 0.80, 0.35],
+				"ring": [1.00, 1.20, 0.85, 0.35],
+				"pink": [1.05, 1.20, 0.85, 0.35],
+				"thumb": [0.30, 0.42, 0.30, 0.15]},
+				Vector3(0, -1, 0), Vector3(0, 0, 1)],
+			["right_charge", _right_charge_blend, {
+				"point": [0.95, 1.20, 0.90, 0.40],
+				"middle": [1.00, 1.25, 0.90, 0.40],
+				"ring": [0.70, 0.90, 0.65, 0.30],
+				"pink": [0.55, 0.75, 0.55, 0.25],
+				"thumb": [0.35, 0.45, 0.32, 0.15]},
+				Vector3(-1, 0, 0), Vector3(0, 1, 0)],
+			["right_transit", _right_transit_blend, {
+				"point": [0.18, 0.25, 0.18, 0.08],
+				"middle": [0.20, 0.28, 0.20, 0.08],
+				"ring": [0.22, 0.30, 0.20, 0.08],
+				"pink": [0.25, 0.32, 0.22, 0.08],
+				"thumb": [0.12, 0.18, 0.12, 0.05]},
+				Vector3(1, 0, 0), Vector3(1, 0, 0)],
+		]
+	var profile_items := []
+	var axis := Vector3.ZERO
+	var thumb_axis := Vector3.ZERO
+	var opposition_axis := Vector3.ZERO
+	var opposition_weight := 0.0
+	for item in items:
+		var name: String = item[0]
+		var w := clampf(float(item[1]), 0.0, 1.0)
+		var authored := _pose_curl_profile(name)
+		if not authored.is_empty():
+			profile_items.append([authored, w])
+		else:
+			# Fallback angles are pre-scale; bake the scale in so the
+			# blend matches authored (final-angle) profiles.
+			var scaled := {}
+			for finger in item[2].keys():
+				var sc := thumb_curl_scale if finger == "thumb" else finger_curl_scale
+				var angles := []
+				for v in item[2][finger]:
+					angles.append(float(v) * sc)
+				scaled[finger] = angles
+			profile_items.append([scaled, w])
+		axis += _pose_axis(name, "curl_axis", item[3]) * w
+		thumb_axis += _pose_axis(name, "thumb_axis", item[4]) * w
+		var inter := _pose_interaction(name)
+		opposition_axis += _pose_axis(name, "thumb_opposition_axis", Vector3(0, 0, -1)) * w
+		opposition_weight += float(inter.get("thumb_opposition_weight", 0.65)) * w
+	var profiles := _blend_profiles(profile_items)
 	if axis.length() < 0.001:
 		axis = Vector3(0, -1, 0)
 	if thumb_axis.length() < 0.001:
 		thumb_axis = axis
+	if opposition_axis.length() < 0.001:
+		opposition_axis = Vector3(0, 0, -1)
 	axis = axis.normalized()
 	thumb_axis = thumb_axis.normalized()
+	opposition_axis = opposition_axis.normalized()
 	var inspect_open := 1.0 - 0.75 * clampf(finger_open, 0.0, 1.0) if side == "L" else 1.0
 	for finger in ["point", "middle", "ring", "pink", "thumb"]:
 		_curl_finger(side, finger, profiles[finger],
-			thumb_axis if finger == "thumb" else axis, inspect_open)
+			thumb_axis if finger == "thumb" else axis, inspect_open,
+			opposition_axis, opposition_weight)
 
 
 func _blend_profiles(items: Array) -> Dictionary:
@@ -939,7 +1060,9 @@ func _blend_profiles(items: Array) -> Dictionary:
 
 
 func _curl_finger(side: String, finger: String, angles: Array,
-		axis_gun: Vector3, open_scale: float) -> void:
+		axis_gun: Vector3, open_scale: float,
+		opposition_axis: Vector3 = Vector3(0, 0, -1),
+		opposition_weight: float = 0.65) -> void:
 	# Finger bone names: L_point1_09, L_point2_00, ... (suffix varies).
 	# All four joints curl from REST every frame: no accumulation.
 	for j in range(4):
@@ -956,11 +1079,12 @@ func _curl_finger(side: String, finger: String, angles: Array,
 		if finger == "thumb" and j == 0:
 			# Thumb opposition is a base rotation, not just flexion:
 			# rotate the metacarpal toward the fingers before curling.
-			axis_rig = (axis_rig + Basis.from_euler(clip_rot) * Vector3(0, 0, -1) * 0.65).normalized()
+			axis_rig = (axis_rig + Basis.from_euler(clip_rot) * opposition_axis * opposition_weight).normalized()
 		var parent_basis: Basis = _bone_rig_xf(parent_i).basis.orthonormalized()
 		var axis_parent: Vector3 = (parent_basis.inverse() * axis_rig).normalized()
-		var curl_scale := thumb_curl_scale if finger == "thumb" else finger_curl_scale
-		var q_curl := Quaternion(axis_parent, float(angles[j]) * open_scale * curl_scale)
+		# Angles are final joint flexion (Blender-authored degrees,
+		# or fallback profiles with their scale already baked in).
+		var q_curl := Quaternion(axis_parent, float(angles[j]) * open_scale)
 		var rest_rot: Quaternion = skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
 		skeleton.set_bone_pose_rotation(idx, (q_curl * rest_rot).normalized())
 
@@ -969,9 +1093,14 @@ func _curl_finger(side: String, finger: String, angles: Array,
 # Palm-bone distance is only IK reach evidence. These functions skin
 # the real hand vertices (plus triangle centroids) and measure
 # point-to-triangle distance against the real weapon part meshes.
-# Weapon shells are open/duplicated, so unsigned distance proves
-# proximity, not signed penetration; behind-plane depth is reported
-# as a diagnostic and penetration stays UNVERIFIED in validation.
+# Weapon shells are open/duplicated, so naive signed distance is
+# unreliable. Phase 4 signed penetration instead orients each
+# closest triangle's geometric normal away from the measured
+# interior reference of its region (handguard axis / grip /
+# magazine / charge / trigger centre) and only trusts the sign
+# when the closest point is triangle-interior; deepest candidates
+# are cross-checked by ray-parity against deduplicated region
+# triangles. Behind-plane depth remains a diagnostic.
 
 func _build_contact_cache() -> void:
 	_contact_cache.clear()
@@ -1256,14 +1385,27 @@ func mesh_contact_metrics(only_keys: Array = []) -> Dictionary:
 	var grids := {}
 	for region in weapon_world.keys():
 		grids[region] = _contact_grid(weapon_world[region])
+	# Measured interior references for signed penetration, composed
+	# through the same clip/part transforms as the contact targets.
+	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
+	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot), _mag_base + mag_offset)
+	var refs := {
+		"handguard": [gun_xf * Vector3(0, HP_HANDGUARD_AXIS.y, 0),
+			(gun_xf.basis * Vector3(0, 0, 1)).normalized()],
+		"grip": [gun_xf * HP_GUN, Vector3.ZERO],
+		"magazine": [mag_xf * (HP_MAG - _mag_base), Vector3.ZERO],
+		"charge": [gun_xf * (HP_CHARGE + charge_offset), Vector3.ZERO],
+		"trigger": [gun_xf * HP_TRIGGER, Vector3.ZERO],
+	}
 	var out := {}
 	for pair in pairs:
 		var key: String = pair[0] + "->" + pair[1]
 		if not only_keys.is_empty() and not only_keys.has(key):
 			continue
+		var ref: Array = refs.get(pair[1], [Vector3.ZERO, Vector3.ZERO])
 		out[key] = _contact_pair(
 			hand_world.get(pair[0], []), weapon_world.get(pair[1], []),
-			grids.get(pair[1], {}))
+			grids.get(pair[1], {}), ref[0], ref[1])
 	return out
 
 
@@ -1291,7 +1433,9 @@ func _contact_grid(tris: Array) -> Dictionary:
 	return grid
 
 
-func _contact_pair(points: Array, tris: Array, grid: Dictionary) -> Dictionary:
+func _contact_pair(points: Array, tris: Array, grid: Dictionary,
+		interior_ref: Vector3 = Vector3.ZERO,
+		interior_axis: Vector3 = Vector3.ZERO) -> Dictionary:
 	if points.is_empty() or tris.is_empty():
 		return {"available": false, "points": points.size(), "tris": tris.size()}
 	# Distances beyond 20 mm are reported as a lower bound, which is
@@ -1300,6 +1444,8 @@ func _contact_pair(points: Array, tris: Array, grid: Dictionary) -> Dictionary:
 	const SEARCH := CONTACT_SEARCH
 	var distances: Array[float] = []
 	var behind: Array[float] = []
+	var penetrations: Array[float] = []
+	var pen_candidates := [] # [depth, point] deepest-first later
 	var patch3 := 0
 	var patch5 := 0
 	var min_d := INF
@@ -1311,6 +1457,7 @@ func _contact_pair(points: Array, tris: Array, grid: Dictionary) -> Dictionary:
 		var best := SEARCH
 		var best_point := p
 		var best_normal := Vector3.ZERO
+		var best_tri: Array = []
 		var seen := {}
 		for dx in range(-1, 2):
 			for dy in range(-1, 2):
@@ -1326,6 +1473,7 @@ func _contact_pair(points: Array, tris: Array, grid: Dictionary) -> Dictionary:
 							best = d
 							best_point = closest
 							best_normal = tri[3]
+							best_tri = tri
 		distances.append(best)
 		if best < min_d:
 			min_d = best
@@ -1337,8 +1485,46 @@ func _contact_pair(points: Array, tris: Array, grid: Dictionary) -> Dictionary:
 			patch5 += 1
 		if best <= 0.010 and best_normal != Vector3.ZERO:
 			behind.append(maxf(0.0, -(p - best_point).dot(best_normal)))
+		# Signed penetration: geometric normal of the closest
+		# triangle, oriented away from the region's measured
+		# interior reference (axis point for the handguard tube,
+		# part centre otherwise). Only triangle-interior closest
+		# points carry a trustworthy sign; edge/vertex closest
+		# points are excluded rather than guessed.
+		if best <= 0.012 and not best_tri.is_empty():
+			var a: Vector3 = best_tri[0]
+			var b: Vector3 = best_tri[1]
+			var c: Vector3 = best_tri[2]
+			if _tri_interior(best_point, a, b, c):
+				var geo_n := (b - a).cross(c - a)
+				if geo_n.length() > 0.0000001:
+					geo_n = geo_n.normalized()
+					var centroid := (a + b + c) / 3.0
+					var ref := interior_ref
+					if interior_axis != Vector3.ZERO:
+						ref = interior_ref + interior_axis * (centroid - interior_ref).dot(interior_axis)
+					if geo_n.dot(centroid - ref) < 0.0:
+						geo_n = -geo_n
+					var signed := (p - best_point).dot(geo_n)
+					var pen := maxf(0.0, -signed)
+					penetrations.append(pen)
+					if pen > 0.002:
+						pen_candidates.append([pen, p])
 	distances.sort()
 	behind.sort()
+	penetrations.sort()
+	# Ray-parity cross-check on the deepest candidates against
+	# deduplicated region triangles (duplicated shells would
+	# double-count crossings). Majority of 3 axis rays odd = inside.
+	var parity_checked := 0
+	var parity_inside := 0
+	if not pen_candidates.is_empty():
+		pen_candidates.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) > float(y[0]))
+		var deduped := _dedupe_tris(tris)
+		for cand in pen_candidates.slice(0, mini(40, pen_candidates.size())):
+			parity_checked += 1
+			if _ray_parity_inside(cand[1], deduped):
+				parity_inside += 1
 	return {
 		"available": true,
 		"points": points.size(),
@@ -1349,10 +1535,95 @@ func _contact_pair(points: Array, tris: Array, grid: Dictionary) -> Dictionary:
 		"patch_5mm": patch5,
 		"behind_p95_m": behind[mini(behind.size() - 1, int(behind.size() * 0.95))] if not behind.is_empty() else 0.0,
 		"behind_max_m": behind[-1] if not behind.is_empty() else 0.0,
+		"pen_max_m": penetrations[-1] if not penetrations.is_empty() else 0.0,
+		"pen_p95_m": penetrations[mini(penetrations.size() - 1, int(penetrations.size() * 0.95))] if not penetrations.is_empty() else 0.0,
+		"pen_samples": penetrations.size(),
+		"pen_count_2mm": pen_candidates.size(),
+		"parity_checked": parity_checked,
+		"parity_inside": parity_inside,
 		"nearest_hand": [nearest_hand.x, nearest_hand.y, nearest_hand.z],
 		"nearest_weapon": [nearest_weapon.x, nearest_weapon.y, nearest_weapon.z],
 		"distance_cap_m": SEARCH,
 	}
+
+
+## True when the closest point lies inside the triangle (all
+## barycentric coordinates comfortably positive), so a signed
+## distance against the triangle plane is meaningful.
+func _tri_interior(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> bool:
+	var v0 := b - a
+	var v1 := c - a
+	var v2 := p - a
+	var d00 := v0.dot(v0)
+	var d01 := v0.dot(v1)
+	var d11 := v1.dot(v1)
+	var d20 := v2.dot(v0)
+	var d21 := v2.dot(v1)
+	var denom := d00 * d11 - d01 * d01
+	if absf(denom) < 0.0000000001:
+		return false
+	var v := (d11 * d20 - d01 * d21) / denom
+	var w := (d00 * d21 - d01 * d20) / denom
+	var u := 1.0 - v - w
+	return u > 0.02 and v > 0.02 and w > 0.02
+
+
+func _dedupe_tris(tris: Array) -> Array:
+	var seen := {}
+	var out := []
+	for tri in tris:
+		var keys := []
+		for v in [tri[0], tri[1], tri[2]]:
+			var q := Vector3i(roundi(v.x * 2000.0), roundi(v.y * 2000.0), roundi(v.z * 2000.0))
+			keys.append(q)
+		keys.sort_custom(func(x: Vector3i, y: Vector3i) -> bool:
+			if x.x != y.x:
+				return x.x < y.x
+			if x.y != y.y:
+				return x.y < y.y
+			return x.z < y.z)
+		var key := str(keys[0]) + str(keys[1]) + str(keys[2])
+		if not seen.has(key):
+			seen[key] = true
+			out.append(tri)
+	return out
+
+
+## Inside test by ray parity: 3 axis rays against deduplicated
+## region triangles, majority odd crossing count = inside. Open
+## shells can leak a ray; the majority vote is the cross-check,
+## not the primary signed measure.
+func _ray_parity_inside(p: Vector3, tris: Array) -> bool:
+	var odd_votes := 0
+	for dir in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+		var crossings := 0
+		for tri in tris:
+			if _ray_hits_triangle(p, dir, tri[0], tri[1], tri[2]):
+				crossings += 1
+		if crossings % 2 == 1:
+			odd_votes += 1
+	return odd_votes >= 2
+
+
+func _ray_hits_triangle(origin: Vector3, dir: Vector3,
+		a: Vector3, b: Vector3, c: Vector3) -> bool:
+	var e1 := b - a
+	var e2 := c - a
+	var h := dir.cross(e2)
+	var det := e1.dot(h)
+	if absf(det) < 0.00000001:
+		return false
+	var inv := 1.0 / det
+	var tvec := origin - a
+	var u := tvec.dot(h) * inv
+	if u < 0.0 or u > 1.0:
+		return false
+	var q := tvec.cross(e1)
+	var v := dir.dot(q) * inv
+	if v < 0.0 or u + v > 1.0:
+		return false
+	return e2.dot(q) * inv > 0.00001
+
 
 func _closest_point_triangle(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> Vector3:
 	var ab := b - a
@@ -1482,6 +1753,59 @@ func palm_contact_errors() -> Vector2:
 	var left_target := "left_magazine" if weights["left_magazine"] > 0.5 else "left_support"
 	return Vector2(palm_error_to("R", right_target),
 		palm_error_to("L", left_target))
+
+## Measurable anatomy for the current solved pose (Phase 4 replaces
+## the old "manual visual anatomy" UNVERIFIED with numbers where
+## possible): wrist bend = forearm direction vs hand direction
+## (wrist -> finger-base centroid), elbow interior angle, and the
+## authored finger/thumb joint flexion ranges from Blender pose
+## data. Naturalness of the silhouette still needs Patrick's eye.
+func anatomy_metrics() -> Dictionary:
+	var out := {}
+	for side in ["L", "R"]:
+		var shoulder_i: int = _bones[side + ("_arm_02" if side == "L" else "_arm_025")]
+		var shoulder := _bone_rig_xf(shoulder_i).origin
+		var elbow := elbow_rig_pos(side)
+		var wrist := wrist_rig_pos(side)
+		var base_centroid := Vector3.ZERO
+		var base_count := 0
+		for finger in ["point", "middle", "ring", "pink"]:
+			for i in skeleton.get_bone_count():
+				if skeleton.get_bone_name(i).begins_with("%s_%s1_" % [side, finger]):
+					base_centroid += _bone_rig_xf(i).origin
+					base_count += 1
+					break
+		if base_count > 0:
+			base_centroid /= float(base_count)
+		var forearm_dir := (wrist - elbow).normalized()
+		var hand_dir := (base_centroid - wrist).normalized()
+		var upper_dir := (elbow - shoulder).normalized()
+		out[side] = {
+			"wrist_bend_deg": rad_to_deg(forearm_dir.angle_to(hand_dir)),
+			"elbow_interior_deg": rad_to_deg((shoulder - elbow).normalized().angle_to(forearm_dir)),
+			"upper_forearm_deg": rad_to_deg(upper_dir.angle_to(forearm_dir)),
+			"shoulder": [shoulder.x, shoulder.y, shoulder.z],
+			"elbow": [elbow.x, elbow.y, elbow.z],
+			"wrist": [wrist.x, wrist.y, wrist.z],
+		}
+	# Authored joint flexion ranges (Blender pose data).
+	var max_finger_deg := 0.0
+	var max_thumb_deg := 0.0
+	if pose_data_loaded:
+		var interactions: Dictionary = pose_data.get("interactions", {})
+		for name in interactions.keys():
+			var deg: Dictionary = interactions[name].get("finger_curl_deg", {})
+			for finger in deg.keys():
+				for v in deg[finger]:
+					if finger == "thumb":
+						max_thumb_deg = maxf(max_thumb_deg, float(v))
+					else:
+						max_finger_deg = maxf(max_finger_deg, float(v))
+	out["authored_max_finger_joint_deg"] = max_finger_deg
+	out["authored_max_thumb_joint_deg"] = max_thumb_deg
+	out["pose_data_loaded"] = pose_data_loaded
+	return out
+
 
 func palm_rig_pos(side: String) -> Vector3:
 	var palm_i: int = _bones[side + ("_palm_016" if side == "L" else "_palm_040")]

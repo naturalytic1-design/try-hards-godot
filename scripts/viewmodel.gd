@@ -199,13 +199,20 @@ var eject_port: Marker3D
 # FPV REBUILD (2026-12-11, Patrick: "hands twisted gun not properly
 # holding"): BS-architecture rig (scripts/fpv_bs_rig.gd) - DJMaesen
 # arms (hands children of forearms, two-bone IK) + CAR-15 part rigs.
-# Hip pose re-solved in the 2026-12-12 targeted repair (Patrick:
-# "almost close" + Phase 4 framing): roll cut 0.24 -> 0.06 so the
-# rifle reads lower-right and less vertical, yaw 0.34 keeps the
-# barrel line through the crosshair (0.0 px idle, 2.8 px walk),
-# muzzle VM frac (0.468, 0.436), gun silhouette 0.307W, both palms
-# on measured contacts (error 0.0000 m). Rig origin = grip centre.
-const HIP_POS := Vector3(0.07, -0.18, -0.51)
+# Hip pose re-solved Phase 4 (Patrick 2026-12-12 16:17: "gun view
+# is not like wz yet it's still too small on screen"): rig closer,
+# right and higher, yaw cut 0.34 -> 0.16 and VM_FOV 77 -> 69 so the
+# rifle dominates the lower-right like Warzone. Measured before ->
+# after (tools/fpv_phase4_capture.gd, idle): gun silhouette
+# 0.307W x 0.696H -> 0.390W x 1.014H, muzzle VM frac
+# (0.468, 0.436) -> (0.503, 0.355). Honest tradeoff: the barrel
+# line no longer passes the crosshair (1 px -> 65 px at 720p);
+# muzzle-right Warzone framing and a crosshair-true barrel line
+# are geometrically incompatible with the grip in the lower-right
+# (sweep evidence in out/fpv-phase4/PHASE4-REPORT.md). Both palms
+# stay on measured contacts (error 0.0000 m; rig-space contact is
+# unchanged by GunRoot pose / VM FOV). Rig origin = grip centre.
+const HIP_POS := Vector3(0.09, -0.12, -0.44)
 # The BUILD 12 hip (0.30/-0.30/-0.68) put the butt plate OFF the bottom
 # of the frame (measured y frac 1.13) and the gun's axis at ~47 deg from
 # horizontal — the stock sat in the bottom-right corner while the muzzle
@@ -217,9 +224,9 @@ const HIP_POS := Vector3(0.07, -0.18, -0.51)
 ## the right of the crosshair and its screen axis stays steep; yawing
 ## the muzzle left by atan(x/depth) centres the barrel and flattens the
 ## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
-const HIP_YAW := 0.34
-const HIP_ROT_EULER := Vector3(0.36, 0.34, 0.06) # full hip rotation (pitch/yaw/roll)
-const ADS_POS := Vector3(0.0, -0.175, -0.345) # optic axis (rig 0,0.175,-0.076, measured) on camera axis, gun low
+const HIP_YAW := 0.16
+const HIP_ROT_EULER := Vector3(0.40, 0.16, 0.14) # full hip rotation (pitch/yaw/roll), Phase 4 Warzone framing
+const ADS_POS := Vector3(0.0, -0.175, -0.40) # optic axis (rig 0,0.175,-0.076, measured) on camera axis, gun low; pulled back Phase 4 so VM_FOV 69 does not balloon the stock tube (nearest gun depth 0.069 -> ~0.12 m)
 ## ADS rotation (YXZ euler, rad): aligns the SKINNED sight line with the
 ## camera axis. Measured in tools/probe_ads_skin.gd from the skinned
 ## rear/front sight tops (Object_93): sight line 146 deg off-axis, up
@@ -357,7 +364,7 @@ const SMG_SPARE_MAG_NODE := "Object_96"
 ## not cast shadows, so the E19 reversed-shadow issue cannot appear and
 ## no dummy-shadow mesh is needed. Viewmodel points project with VM_FOV,
 ## not the camera FOV — use vm_screen_frac(), not unproject_position().
-const VM_FOV := 77.0
+const VM_FOV := 69.0 # Phase 4: was 77; narrower VM FOV magnifies gun+arms together, preserving hand contact
 const VM_DEPTH_SCALE := 0.5
 const VM_FOV_SHADER_PATH := "res://shaders/viewmodel_fov.gdshader"
 # Muzzle tip in the SMG gun's rest geometry (skeleton space).
