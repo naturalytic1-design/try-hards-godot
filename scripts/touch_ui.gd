@@ -59,8 +59,8 @@ const BUTTON_ICONS := {
 	"NADES": preload("res://assets/ui/icons/nades.svg"),
 }
 
-const JOYSTICK_RADIUS := 150.0 # px in the 1920x1080 reference space (was 110: the stick hit full deflection on ~73 screen px, so a small thumb move was full speed — twitchy / uncontrollable)
-const STICK_DEADZONE := 0.12 # ignore tiny thumb offsets so the player does not drift
+const JOYSTICK_RADIUS := 140.0 # = base radius (280/2): knob travel matches visual base # px in the 1920x1080 reference space (was 110: the stick hit full deflection on ~73 screen px, so a small thumb move was full speed — twitchy / uncontrollable)
+const STICK_DEADZONE := 0.18 # research: 0.15-0.2 + rescale ramp (Patrick: analog unpredictable) # ignore tiny thumb offsets so the player does not drift
 const STICK_TAC := 1.15 # past the edge = tac sprint
 const LOOK_SENS_RAD := 0.0012 # per px, mouse; touch multiplies by TOUCH_AIM_GAIN
 const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
@@ -119,6 +119,7 @@ var _aim_last := Vector2.ZERO
 var _prev_r := false
 var _prev_i := false # inspect key edge (Step 2)
 var _prev_q := false
+var _stick_centre := Vector2.ZERO # viewport px, exact thumb landing point
 var _stick_base_pos := Vector2(-780.0, 360.0) # centre-relative, reference space — BOTTOM-left (Review F1: -360 was the TOP row, under the KILLS label).
 var _scale := 1.0
 
@@ -191,12 +192,24 @@ func rebuild_hud() -> void:
 	_aim_last = Vector2.ZERO
 	_build_hud()
 
+## Pure stick mapping (screen-space normalised offset -> move vector).
+## Up = forward (+y), right = +x, deadzone rescaled, tac past 1.15.
+static func stick_vector(local: Vector2) -> Vector2:
+	var mag := local.length()
+	if mag < STICK_DEADZONE:
+		return Vector2.ZERO
+	var t := clampf((mag - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.16)
+	if mag > STICK_TAC:
+		t = STICK_TAC + 0.01
+	var dir := local / mag
+	return Vector2(dir.x, -dir.y) * t
+
 func _on_viewport_size_changed() -> void:
 	# Keep the layout honest if the window size settles or changes
 	# after startup (gesture bar, split-screen). Only while the HUD
 	# is up — rebuilding in the menu would fight the menu's layout.
-	if visible:
-		rebuild_hud()
+	if visible and _stick_touch == -1 and _aim_touch == -1:
+		rebuild_hud() # never mid-drag: rebuild killed the stick touch
 
 ## Hitmarker (one-frame hit feedback, Ask 12): visible for 0.12 s after
 ## a confirmed hit, red on a kill. Damage flash (Pass 3): fades out
@@ -873,13 +886,18 @@ func _begin_stick(screen_pos: Vector2, index: int) -> void:
 	if _stick_touch != -1:
 		return
 	_stick_touch = index
+	# Centre = exact thumb landing point. Old code clamped the base
+	# centre to a box, so a thumb landing outside it started with a
+	# phantom offset — player moved before the thumb dragged, in a
+	# direction the thumb never chose (Patrick: "go right, goes
+	# left or up"). Visual base clamps on-screen; math centre does not.
+	_stick_centre = screen_pos
 	var vp: Vector2 = get_viewport().get_visible_rect().size
-	var ref := Vector2((screen_pos.x - vp.x / 2.0) / _scale, (screen_pos.y - vp.y / 2.0) / _scale)
-	ref.x = clampf(ref.x, -820.0, -140.0)
-	ref.y = clampf(ref.y, -400.0, 400.0)
-	_stick_base_pos = ref
-	_stick_base.position = _to_screen(ref) - _stick_base.size / 2.0
-	_update_stick(screen_pos)
+	var vis := Vector2(clampf(screen_pos.x, _stick_base.size.x / 2.0, vp.x / 2.0),
+		clampf(screen_pos.y, _stick_base.size.y / 2.0, vp.y - _stick_base.size.y / 2.0))
+	_stick_base.position = vis - _stick_base.size / 2.0
+	_stick = Vector2.ZERO
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
 
 func _end_stick() -> void:
 	_stick_touch = -1
@@ -909,10 +927,8 @@ func _base_local_to_viewport(base_local: Vector2) -> Vector2:
 	return _stick_base.get_global_rect().position + base_local
 
 func _update_stick(screen_pos: Vector2) -> void:
-	var centre: Vector2 = _stick_base.position + _stick_base.size / 2.0
-	var local: Vector2 = (screen_pos - centre) / (_scale * JOYSTICK_RADIUS)
+	var local: Vector2 = (screen_pos - _stick_centre) / (_scale * JOYSTICK_RADIUS)
 	var mag: float = local.length()
-	# Dead zone: tiny thumb offsets (resting thumb, jitter) do not move the player.
 	if mag < STICK_DEADZONE:
 		_stick = Vector2.ZERO
 		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
@@ -926,8 +942,10 @@ func _update_stick(screen_pos: Vector2) -> void:
 		# false with >= only). 1.16 vs 1.15 is invisible downstream:
 		# wish_mag clamps to 1.0 in PlayerMovement either way.
 		local = local.normalized() * (STICK_TAC + 0.01)
-	# Screen y is down; stick up = forward (move_input.y = +1 forward).
-	_stick = Vector2(local.x, -local.y)
+	# Screen y is down; stick up = forward. Deadzone rescale: speed
+	# ramps smoothly 0->1 from deadzone edge to full deflection, so
+	# direction is exactly the thumb direction at every magnitude.
+	_stick = stick_vector(local)
 	var knob_local: Vector2 = Vector2(local.x, local.y) * JOYSTICK_RADIUS * _scale
 	knob_local = knob_local.limit_length(JOYSTICK_RADIUS * _scale)
 	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0 + knob_local

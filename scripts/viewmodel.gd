@@ -225,7 +225,7 @@ const HIP_POS := Vector3(0.09, -0.12, -0.44)
 ## the muzzle left by atan(x/depth) centres the barrel and flattens the
 ## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
 const HIP_YAW := 0.16
-const HIP_ROT_EULER := Vector3(0.40, 0.16, 0.14) # full hip rotation (pitch/yaw/roll), Phase 4 Warzone framing
+const HIP_ROT_EULER := Vector3(0.06, 0.20, 0.04) # pitch 0.40->0.06: gun facing up / nozzle off crosshair (Patrick playtest); yaw aligns barrel line
 const ADS_POS := Vector3(0.0, -0.175, -0.40) # optic axis (rig 0,0.175,-0.076, measured) on camera axis, gun low; pulled back Phase 4 so VM_FOV 69 does not balloon the stock tube (nearest gun depth 0.069 -> ~0.12 m)
 ## ADS rotation (YXZ euler, rad): aligns the SKINNED sight line with the
 ## camera axis. Measured in tools/probe_ads_skin.gd from the skinned
@@ -257,9 +257,9 @@ const RECOIL_MAX_PITCH := 0.25
 ## 2x the lateral frequency, velocity-scaled, snap-back to exactly 0.
 ## STEP_LENGTH_M (1.5 m/step) is the cadence-derived value (4.8 m/s ->
 ## ~3.2 steps/s, one vertical dip per footfall).
-const BOB_AMP_WALK := 0.019
-const BOB_AMP_RUN := 0.022
-const BOB_AMP_SPRINT := 0.028
+const BOB_AMP_WALK := 0.027 # raised: body stiff (Patrick)
+const BOB_AMP_RUN := 0.031
+const BOB_AMP_SPRINT := 0.039
 const STEP_LENGTH_M := 1.5
 ## Gun kick on fire: the gun itself jumps back toward the camera and
 ## pitches up, on top of the camera recoil. 1.0 on the shot, decays
@@ -364,7 +364,9 @@ const SMG_SPARE_MAG_NODE := "Object_96"
 ## not cast shadows, so the E19 reversed-shadow issue cannot appear and
 ## no dummy-shadow mesh is needed. Viewmodel points project with VM_FOV,
 ## not the camera FOV — use vm_screen_frac(), not unproject_position().
-const VM_FOV := 69.0 # Phase 4: was 77; narrower VM FOV magnifies gun+arms together, preserving hand contact
+const VM_FOV := 69.0
+const VM_FOV_ADS := 52.0 # ADS magnifies gun+sight too (Patrick: ADS zoom not big)
+var _vm_shader_mats: Array = [] # Phase 4: was 77; narrower VM FOV magnifies gun+arms together, preserving hand contact
 const VM_DEPTH_SCALE := 0.5
 const VM_FOV_SHADER_PATH := "res://shaders/viewmodel_fov.gdshader"
 # Muzzle tip in the SMG gun's rest geometry (skeleton space).
@@ -484,8 +486,8 @@ var _move_sway := Vector3.ZERO
 ## GUT test can still drive them to prove the strafe -> sway direction
 ## wiring; the SHIPPED values are these, and the test now asserts on
 ## them directly instead of overriding them.
-var move_sway_roll_gain := 0.025
-var move_sway_yaw_gain := 0.012
+var move_sway_roll_gain := 0.040 # strafe lean up (stiffness)
+var move_sway_yaw_gain := 0.020
 ## Tac-sprint raise lift (m): pulls the gun back up into frame as the
 ## raise pitches it. TUNED 0.0 (A2b, 2026-12-08): the GUT tac-sprint
 ## framing test (hands in frame at _tac_blend > 0.8) passes with the
@@ -838,6 +840,7 @@ func _apply_vm_fov_shader() -> void:
 				shmat.set_shader_parameter("roughness", sm.roughness)
 				shmat.set_shader_parameter("metallic", sm.metallic)
 			mi.set_surface_override_material(s, shmat)
+			_vm_shader_mats.append(shmat)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
@@ -1693,6 +1696,10 @@ func _update_fov(delta: float) -> void:
 	if _weapon != null:
 		ads = _weapon.ads_fov
 	_camera.fov = lerpf(hip, ads, _ads_blend) + _fov_kick
+	var vm_fov_now := lerpf(VM_FOV, VM_FOV_ADS, clampf(_ads_blend, 0.0, 1.0))
+	for m in _vm_shader_mats:
+		if is_instance_valid(m):
+			m.set_shader_parameter("fov", vm_fov_now)
 
 
 # --- Recoil: Jeh3no two-phase (target decays, current chases target) ---

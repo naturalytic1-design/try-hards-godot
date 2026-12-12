@@ -133,7 +133,7 @@ static func load_path(path: String) -> GunData:
 @export var move_speed_mult := 1.0
 @export var ads_move_speed_mult := 0.55
 @export var sway_amount := 1.0
-@export var ads_fov := 60.0
+@export var ads_fov := 48.0 # was 60: ADS zoom too weak (Patrick playtest)
 @export var ads_sensitivity_mult := 0.75
 
 @export_group("Hit type")

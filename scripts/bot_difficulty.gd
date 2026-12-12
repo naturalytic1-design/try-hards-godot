@@ -27,10 +27,10 @@ enum Tier { EASY, NORMAL, HARD }
 const TIERS := {
 	Tier.EASY: {
 		"name": "easy",
-		"reaction_secs": 0.8,
-		"aim_error_deg": 0.9,
+		"reaction_secs": 1.0,
+		"aim_error_deg": 1.3,
 		"burst_rounds": 3,
-		"burst_pause_secs": 1.1,
+		"burst_pause_secs": 1.3,
 		"turn_rate_deg": 140.0,
 		"cover_use": 0,
 		"hearing_error_deg": 35.0,
@@ -39,10 +39,10 @@ const TIERS := {
 	},
 	Tier.NORMAL: {
 		"name": "normal",
-		"reaction_secs": 0.55,
-		"aim_error_deg": 0.5,
-		"burst_rounds": 4,
-		"burst_pause_secs": 0.75,
+		"reaction_secs": 0.75,
+		"aim_error_deg": 0.85,
+		"burst_rounds": 3,
+		"burst_pause_secs": 1.0,
 		"turn_rate_deg": 220.0,
 		"cover_use": 1,
 		"hearing_error_deg": 22.0,
@@ -76,4 +76,4 @@ static func recognition_delay(base_secs: float, dist_m: float,
 		target_speed: float) -> float:
 	var dist_factor := 0.45 + 0.55 * clampf(dist_m / 60.0, 0.0, 1.0)
 	var move_factor := 1.0 / (1.0 + maxf(target_speed, 0.0) * 0.16)
-	return clampf(base_secs * dist_factor * move_factor, 0.1, base_secs)
+	return clampf(base_secs * dist_factor * move_factor, 0.35, base_secs) # floor 0.1->0.35: Patrick playtest bots too toxic

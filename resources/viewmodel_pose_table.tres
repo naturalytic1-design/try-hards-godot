@@ -21,7 +21,7 @@ poses = {
 "fov_delta": 0.0,
 "lerp_rate": 8.0,
 "position": Vector3(0.09, -0.12, -0.44),
-"rotation": Vector3(0.4, 0.16, 0.14)
+"rotation": Vector3(0.06, 0.20, 0.04)
 },
 "inspect": {
 "fov_delta": 0.0,
@@ -39,7 +39,7 @@ poses = {
 "fov_delta": 0.0,
 "lerp_rate": 8.0,
 "position": Vector3(0.09, -0.12, -0.44),
-"rotation": Vector3(0.4, 0.16, 0.14)
+"rotation": Vector3(0.06, 0.20, 0.04)
 },
 "reload": {
 "dip": 0.13,
