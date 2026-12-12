@@ -391,6 +391,20 @@ var _smg_clip := ""
 # rebuild; SMG rig code above is dormant fallback, not built).
 var _bs_rig: TryHardsFpvBsRig
 var _bs_active := false
+# AK74U animated viewmodel (BURNER CC-BY, Patrick 2026-12-12): replaces
+# BS rig for AK kind. Rig authored at y~1.45, gun along -Z.
+var _ak_rig: Node3D
+var _ak_player: AnimationPlayer
+var _ak_active := false
+const AK74U_PATH := "res://assets/viewmodel/ak74u-viewmodel.glb"
+const AK74U_HIP := Vector3(-0.075, -1.44, 0.18)
+const AK74U_ADS := Vector3(-0.062, -1.402, 0.10)
+const AK74U_CLIP_MAP := {
+	SMG_CLIP_IDLE: "IDLE", SMG_CLIP_WALK: "IDLE", SMG_CLIP_RUN: "IDLE",
+	SMG_CLIP_DRAW: "DRAW", SMG_CLIP_SHOT: "SHOOT",
+	SMG_CLIP_RELOAD_FAST: "RELOAD1", SMG_CLIP_RELOAD_FULL: "RELOAD2",
+	SMG_CLIP_INSPECT: "INSPEC",
+}
 const BS_CLIP_MAP := {
 	SMG_CLIP_IDLE: "idle", SMG_CLIP_WALK: "walk", SMG_CLIP_RUN: "run",
 	SMG_CLIP_DRAW: "draw", SMG_CLIP_SHOT: "shot",
@@ -648,6 +662,7 @@ func _ready() -> void:
 	_build_smoke_pool()
 	_build_arms()
 	_build_bs_rig()
+	_build_ak74u()
 	_build_markers()
 	_apply_render_mode()
 	_build_fill_light()
@@ -720,6 +735,38 @@ func _build_bs_rig() -> void:
 	_bs_rig.play_clip("idle")
 	_apply_vm_fov_shader()
 
+
+func _build_ak74u() -> void:
+	if _gun_root == null:
+		return
+	var rig := load_glb_scene(AK74U_PATH)
+	if rig == null:
+		push_warning("AK74U rig load failed, keeping BS viewmodel")
+		return
+	_ak_rig = rig
+	_ak_rig.name = "AK74URig"
+	_ak_rig.position = AK74U_HIP
+	_gun_root.add_child(_ak_rig)
+	_ak_player = _smg_find(_ak_rig, "AnimationPlayer") as AnimationPlayer
+	if _ak_player == null:
+		_ak_rig.queue_free(); _ak_rig = null
+		return
+	# Roblox FPS viewmodel pattern (Patrick 2026-12-12): rig parented
+	# to camera (via _gun_root), shadows/collisions off, per-frame
+	# camera*offset transform in _update_gun_transform, sway/bob from
+	# existing velocity-driven gun-root motion.
+	for mi in _ak_rig.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ak_player.animation_finished.connect(_on_ak_animation_finished)
+	_ak_active = true
+	_ak_player.play("IDLE")
+
+func _ak_showing() -> bool:
+	return _ak_active and _ak_rig != null and _ak_rig.visible
+
+func _on_ak_animation_finished(anim_name: String) -> void:
+	if anim_name in ["SHOOT", "DRAW", "RELOAD1", "RELOAD2", "INSPEC"]:
+		_ak_player.play("IDLE")
 
 func _build_smg_rig() -> void:
 	if _gun_root == null:
@@ -874,6 +921,11 @@ static func _smg_find_named(n: Node, node_name: String) -> Node:
 ## Play an SMG clip (no-op when the SMG rig is not active). Does not
 ## restart the clip if it is already playing.
 func _smg_play(clip: String) -> void:
+	if _ak_showing():
+		var ac: String = String(AK74U_CLIP_MAP.get(clip, "IDLE"))
+		if _ak_player.current_animation != ac:
+			_ak_player.play(ac)
+		return
 	if _bs_active:
 		_bs_rig.play_clip(String(BS_CLIP_MAP.get(clip, clip)))
 		return
@@ -896,6 +948,11 @@ func _smg_play(clip: String) -> void:
 ## bones to rest for a frame).
 func _smg_play_force(clip: String, speed: float = 1.0) -> void:
 	_smg_clip = ""
+	if _ak_showing():
+		var ac2: String = String(AK74U_CLIP_MAP.get(clip, "IDLE"))
+		_ak_player.play(ac2, -1.0, speed)
+		_ak_player.seek(0.0, true)
+		return
 	if _bs_active:
 		# One-shots force-restart (rapid fire replays the shot clip).
 		_bs_rig.force_clip(String(BS_CLIP_MAP.get(clip, clip)), speed)
@@ -916,6 +973,10 @@ func _smg_play_force(clip: String, speed: float = 1.0) -> void:
 func reload_clip_speed(clip: String, duration_secs: float) -> float:
 	if duration_secs <= 0.0:
 		return 1.0
+	if _ak_showing():
+		var acl: String = String(AK74U_CLIP_MAP.get(clip, "RELOAD1"))
+		var alen := _ak_player.get_animation(acl).length
+		return alen / duration_secs if alen > 0.0 else 1.0
 	if _bs_active:
 		# BS reload clip is normalized (1.0 s, mag seats at 0.80);
 		# rescale so clip fraction == GunData reload fraction.
@@ -950,6 +1011,8 @@ func _on_smg_animation_finished(anim_name: String) -> void:
 ## runs while the weapon state is IDLE; one-shot clips are left to
 ## finish (animation_finished re-picks the locomotion clip).
 func _smg_update_locomotion() -> void:
+	if _ak_showing():
+		return
 	if _bs_active:
 		if _movement == null:
 			return
@@ -1313,7 +1376,9 @@ func is_hidden() -> bool:
 func play_inspect() -> float:
 	if _inspecting or _reloading or _reload_full or _drawing or _melee or _hidden:
 		return 0.0
-	if _bs_active:
+	if _ak_showing():
+		_inspect_duration = _ak_player.get_animation("INSPEC").length
+	elif _bs_active:
 		_inspect_duration = _bs_rig.clip_length("inspect")
 		if _inspect_duration <= 0.0:
 			return 0.0
@@ -2035,6 +2100,8 @@ static func _trapezoid(t: float, a: float, b: float, c: float, d: float) -> floa
 func _update_gun_transform() -> void:
 	if _gun_root == null:
 		return
+	if _ak_showing():
+		_ak_rig.position = AK74U_HIP.lerp(AK74U_ADS, _ads_blend)
 	_arc_offset = Vector3.ZERO # only a swap draw sets it, below
 	var dip := 0.0
 	var pitch := 0.0
@@ -2610,6 +2677,15 @@ func _apply_weapon_shape(res: WeaponResource) -> void:
 	# 1911) with its measured hardpoints, and the flash/smoke
 	# muzzle anchor follows the active gun's HP_tip. The old
 	# Mega AK / procedural gun stay hidden fallback only.
+	if _ak_active and _ak_rig != null:
+		var show_ak: bool = res.weapon_id == WeaponDefs.WeaponKind.AK
+		_ak_rig.visible = show_ak
+		if _bs_rig != null:
+			_bs_rig.visible = not show_ak
+		if show_ak:
+			if muzzle != null:
+				muzzle.position = Vector3(0.0, 0.03, -0.62)
+			return
 	if _bs_active and _bs_rig != null:
 		var gun := GunData.load_for_kind(res.weapon_id)
 		var vid: String = gun.viewmodel_id if gun != null else "car15"

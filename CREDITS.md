@@ -112,3 +112,8 @@
   velocity lerp, floor snap, ±89° pitch clamp), adapted to read
   InputFrame and driven by the 13-state movement state machine;
   adaptations documented inline in that file.
+
+## AK74U animated viewmodel (2026-12-12)
+- "AK74U | FREE ANIMATION" composite by BURNER (@Alexander_Ovelar), CC Attribution — https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569
+- Gun model "Krinkov - AKS-74u" by N-GONE (@fdfxd2), CC Attribution — https://sketchfab.com/3d-models/krinkov-aks-74u-9f88c016b5524e36850e1961a249dbf1
+- Arms "FREE ARMS AND HANDS RIG" by BURNER (@Alexander_Ovelar) — https://sketchfab.com/3d-models/free-arms-and-hands-rig-b7b5691030b44a74ad11ac191771ac02
