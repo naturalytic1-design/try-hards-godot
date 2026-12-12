@@ -6,6 +6,7 @@
 
 [resource]
 script = ExtResource("3_aj3i6")
+viewmodel_id = "madson_d9"
 gun_id = "glock"
 display_name = "Glock"
 category = 5

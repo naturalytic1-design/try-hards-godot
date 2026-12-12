@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/shot.ogg" id="1_1911a"]
+[ext_resource type="AudioStream" path="res://audio/reload.ogg" id="2_1911b"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_1911c"]
+
+[resource]
+script = ExtResource("3_1911c")
+viewmodel_id = "colt_1911"
+gun_id = "colt1911"
+display_name = "1911"
+category = 5
+fire_modes = Array[int]([2])
+rpm = 352.94117647058823
+mag_size = 7
+reload_tactical_secs = 1.8
+reload_empty_secs = 2.4
+ads_time_secs = 0.22
+swap_time_secs = 0.35
+sprint_out_time_secs = 0.12
+base_damage = 34.0
+falloff_table = PackedVector2Array(0, 1, 10, 0.9, 20, 0.81, 30, 0.729, 45, 0.6561, 60, 0.59049, 100, 0.43046721)
+headshot_mult = 3.0
+penetration_depth_m = 0.08
+recoil_pattern_pitch_deg = PackedFloat32Array(0.55, 0.58)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.03, -0.03)
+viewmodel_kick_rot = Vector3(0.045, 0.015, 0)
+hip_spread_deg = 0.4
+ads_spread_deg = 0.12
+movement_penalty_deg = 1.35
+jump_penalty_deg = 5.55
+crouch_spread_mult = 0.75
+bloom_per_shot_deg = 0.2
+bloom_max_deg = 1.8
+bloom_recovery_deg_per_sec = 3.5
+sway_amount = 0.75
+projectile_speed_mps = 320.0
+fire_near = ExtResource("1_1911a")
+fire_far = ExtResource("1_1911a")
+fire_pitch = 0.9
+reload_steps = Array[AudioStream]([ExtResource("2_1911b")])

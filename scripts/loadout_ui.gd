@@ -3,7 +3,7 @@
 ## Standalone screen built in code like the other UI screens
 ## (settings_panel.gd pattern): viewport-scaled from the live size,
 ## rebuilt on size_changed, industrial-terminal look via TryHardsUiKit.
-## Pick primary / secondary (AK / MP5 / Glock), cycle one attachment
+## Pick primary / secondary (AK / MP5 / Glock / 1911), cycle one attachment
 ## per slot (barrel / optic / stock / grip / ammo) on the primary, and
 ## toggle up to 2 perks. A live stats readout shows the primary's
 ## effective tuning (damage bands, ADS time, recoil, spread, range,
@@ -29,9 +29,11 @@ const WEAPON_NAMES := {
 	WeaponDefs.WeaponKind.AK: "AK",
 	WeaponDefs.WeaponKind.MP5: "MP5",
 	WeaponDefs.WeaponKind.GLOCK: "GLOCK",
+	WeaponDefs.WeaponKind.COLT1911: "1911",
 }
 const GUN_KINDS: Array[int] = [
-	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5, WeaponDefs.WeaponKind.GLOCK,
+	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5,
+	WeaponDefs.WeaponKind.GLOCK, WeaponDefs.WeaponKind.COLT1911,
 ]
 
 var loadout: Loadout

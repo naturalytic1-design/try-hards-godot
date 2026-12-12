@@ -6,7 +6,8 @@
 class_name WeaponDefs
 extends RefCounted
 
-enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE }
+## COLT1911 appended last so saved kind ints never shift.
+enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911 }
 
 static var _cache: Dictionary = {}
 

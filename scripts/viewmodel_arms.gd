@@ -255,7 +255,7 @@ func _rest_segment(a_idx: int, b_idx: int) -> float:
 ## target (foregrip vs support hand); the viewmodel may override
 ## both targets per frame via set_hand_targets().
 func set_weapon_kind(kind: int) -> void:
-	is_rifle = kind != WeaponDefs.WeaponKind.GLOCK
+	is_rifle = kind != WeaponDefs.WeaponKind.GLOCK and kind != WeaponDefs.WeaponKind.COLT1911
 	_aim_clip = "weapon/ads_idle" if is_rifle else "Pistol Aim Neutral"
 	right_hand_target = DEFAULT_RIGHT_TARGET
 	left_hand_target = DEFAULT_LEFT_TARGET if is_rifle else PISTOL_LEFT_TARGET

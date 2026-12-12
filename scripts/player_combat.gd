@@ -676,7 +676,10 @@ func start_reload() -> void:
 	_burst_remaining = 0
 	_set_weapon_state(WeaponState.RELOADING)
 	if character_anim != null and character_anim.has_method("play_reload"):
-		character_anim.play_reload(current_weapon != WeaponDefs.WeaponKind.GLOCK, _reload_secs_total)
+		character_anim.play_reload(
+			current_weapon != WeaponDefs.WeaponKind.GLOCK
+			and current_weapon != WeaponDefs.WeaponKind.COLT1911,
+			_reload_secs_total)
 	if viewmodel != null:
 		if ammo_in_mag > 0:
 			viewmodel.play_reload(_reload_secs_total)

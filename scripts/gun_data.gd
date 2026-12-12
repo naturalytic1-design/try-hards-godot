@@ -39,6 +39,7 @@ const GUN_PATHS := {
 	WeaponDefs.WeaponKind.AK: "res://resources/guns/ak47.tres",
 	WeaponDefs.WeaponKind.MP5: "res://resources/guns/mp5.tres",
 	WeaponDefs.WeaponKind.GLOCK: "res://resources/guns/glock.tres",
+	WeaponDefs.WeaponKind.COLT1911: "res://resources/guns/colt1911.tres",
 }
 
 static func load_for_kind(kind: int) -> GunData:
@@ -54,9 +55,13 @@ static func load_path(path: String) -> GunData:
 @export var display_name := ""
 @export var category: Category = Category.AR
 @export var rarity: Rarity = Rarity.COMMON
-## World/viewmodel scene for this gun. Empty = the shared SMG
-## viewmodel rig (Patrick's standing decision: same rig, data differs).
+## World-model scene for this gun (Step 4 world models).
 @export var model_scene: PackedScene
+## First-person viewmodel profile id (step 1 per-weapon
+## viewmodels): fpv_bs_rig builds that gun's real model with
+## measured hardpoints. AK=mega_ak, MP5=car15, Glock=madson_d9,
+## 1911=colt_1911.
+@export var viewmodel_id := "car15"
 @export var icon: Texture2D
 
 @export_group("Fire")

@@ -6,6 +6,7 @@
 
 [resource]
 script = ExtResource("3_my7ir")
+viewmodel_id = "mega_ak"
 gun_id = "ak47"
 display_name = "AK"
 fire_modes = Array[int]([0, 1, 2])

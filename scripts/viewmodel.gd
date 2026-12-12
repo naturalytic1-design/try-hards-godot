@@ -614,15 +614,19 @@ func _pose_rot(state_name: String, fallback: Vector3) -> Vector3:
 func _pose_extra(state_name: String, key: String, fallback: float) -> float:
 	return pose_table().pose_extra(state_name, key, fallback)
 
-## Base hip pose: pistol entry for the Glock, hip otherwise. Both
-## equal HIP_POS today (same SMG rig for every gun — Patrick).
+static func _is_pistol_kind(kind: int) -> bool:
+	return kind == WeaponDefs.WeaponKind.GLOCK \
+		or kind == WeaponDefs.WeaponKind.COLT1911
+
+
+## Base hip pose: pistol entry for the pistols, hip otherwise.
 func _hip_pose_pos() -> Vector3:
-	if _weapon != null and _weapon.weapon_id == WeaponDefs.WeaponKind.GLOCK:
+	if _weapon != null and _is_pistol_kind(_weapon.weapon_id):
 		return _pose_pos("pistol", HIP_POS)
 	return _pose_pos("hip", HIP_POS)
 
 func _hip_pose_yaw() -> float:
-	if _weapon != null and _weapon.weapon_id == WeaponDefs.WeaponKind.GLOCK:
+	if _weapon != null and _is_pistol_kind(_weapon.weapon_id):
 		return _pose_rot("pistol", Vector3(0.0, HIP_YAW, 0.0)).y
 	return _pose_rot("hip", Vector3(0.0, HIP_YAW, 0.0)).y
 
@@ -662,7 +666,20 @@ func _ready() -> void:
 ## SMG rig (same root/meshes 4/29,282 tris/skeleton 83 bones/clips
 ## + lengths, 0 unresolved tracks; importer bakes extra bone tracks).
 ## Loud push_error if both fail; success log names the path taken.
+## Order (2026-12-12): raw GLB first when the raw file is present
+## (source tree / tests — the .godot/imported cache may not exist
+## there, and probing the missing .scn spams engine errors GUT
+## counts as test failures); in an exported pack the raw file is
+## absent (import remap), so the PackedScene path runs there.
 static func load_glb_scene(path: String) -> Node3D:
+	if FileAccess.file_exists(path):
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(path, state) == OK:
+			var raw_scene := doc.generate_scene(state) as Node3D
+			if raw_scene != null:
+				print("[Viewmodel] GLB loaded via raw GLB (GLTFDocument): %s" % path)
+				return raw_scene
 	if ResourceLoader.exists(path, "PackedScene"):
 		var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
 		if packed != null:
@@ -670,14 +687,6 @@ static func load_glb_scene(path: String) -> Node3D:
 			if scene != null:
 				print("[Viewmodel] GLB loaded via imported PackedScene: %s" % path)
 				return scene
-		push_error("[Viewmodel] imported PackedScene load failed, trying raw GLB: %s" % path)
-	var doc := GLTFDocument.new()
-	var state := GLTFState.new()
-	if doc.append_from_file(path, state) == OK:
-		var scene := doc.generate_scene(state) as Node3D
-		if scene != null:
-			print("[Viewmodel] GLB loaded via raw GLB (GLTFDocument): %s" % path)
-			return scene
 	push_error("[Viewmodel] GLB FAILED TO LOAD (both PackedScene and raw GLB): %s" % path)
 	return null
 
@@ -1121,7 +1130,7 @@ func _push_arm_targets(delta: float) -> void:
 		return
 	var right_target: Vector3 = _current_grip_pos()
 	var left_target: Vector3
-	if _weapon != null and _weapon.weapon_id == WeaponDefs.WeaponKind.GLOCK:
+	if _weapon != null and _is_pistol_kind(_weapon.weapon_id):
 		# Support hand under the trigger hand (no foregrip on a pistol).
 		left_target = _current_grip_pos() + Vector3(0.0, -0.03, -0.06)
 	elif _foregrip != null and (_reloading or _reload_full):
@@ -2588,9 +2597,19 @@ func _build_mega_ak() -> void:
 
 
 func _apply_weapon_shape(res: WeaponResource) -> void:
-	# BS/SMG rig IS the gun for every weapon; never re-show the
-	# Mega AK / procedural gun or move the muzzle.
-	if _bs_active or _smg_active:
+	# Per-weapon viewmodels (step 1): the BS rig builds each
+	# GunData gun's real model; switching shows that gun (AK =
+	# Mega AK, MP5 = CAR-15, Glock = Madson D9, 1911 = Colt
+	# 1911) with its measured hardpoints, and the flash/smoke
+	# muzzle anchor follows the active gun's HP_tip. The old
+	# Mega AK / procedural gun stay hidden fallback only.
+	if _bs_active and _bs_rig != null:
+		var gun := GunData.load_for_kind(res.weapon_id)
+		var vid: String = gun.viewmodel_id if gun != null else "car15"
+		if _bs_rig.set_weapon_viewmodel(vid) and muzzle != null:
+			muzzle.position = _bs_rig.hp_tip
+		return
+	if _smg_active:
 		return
 	# Mega AK vs procedural: the AK shows the real Mega model, the
 	# MP5 / Glock keep the procedural gun (their Mega models follow

@@ -77,12 +77,14 @@ func test_swap_draw_starts_high_behind() -> void:
 func test_swap_shape_lands_mid_draw() -> void:
 	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
-	assert_true(_vm._gas_tube.visible, "the old AK shape is still showing at swap start")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"the old AK model is still showing at swap start")
 	_step(_vm, 6)
-	assert_true(_vm._gas_tube.visible, "the old AK shape is still showing mid-stow")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"the old AK model is still showing mid-stow")
 	_step(_vm, 14) # 0.33 s total: past the 0.2 s mid-draw
-	assert_false(_vm._gas_tube.visible, "the MP5 shape lands after the mid-draw point")
-	assert_true(_vm._stock.visible, "MP5 keeps its stock")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "car15",
+		"the MP5 model (CAR-15) lands after the mid-draw point")
 
 
 # --- The draw ends in the proper two-hand hold ---
@@ -96,9 +98,10 @@ func test_swap_draw_ends_in_proper_grip() -> void:
 		"the draw ends back in IDLE")
 	assert_almost_eq(_vm._gun_root.position.y, TryHardsViewmodel.HIP_POS.y, 0.01,
 		"the gun settles back to the hip height")
-	_assert_hand_near(RIGHT_HAND, GRIP, 0.02, "right hand on the pistol grip after the draw")
-	var left_target: Vector3 = FOREGRIP + TryHardsViewmodelArms.LEFT_WRIST_OFFSET
-	_assert_hand_near(LEFT_HAND, left_target, 0.02, "left hand on the foregrip after the draw")
+	# BS rig palms on the CAR-15 hardpoints after the draw.
+	var palm := _vm._bs_rig.palm_contact_errors()
+	assert_lt(palm.x, 0.01, "right palm on the grip after the draw (%.4f m)" % palm.x)
+	assert_lt(palm.y, 0.01, "left palm on the foregrip after the draw (%.4f m)" % palm.y)
 
 
 # --- The spawn take is still the old dip-rise, not the arc ---
@@ -120,17 +123,19 @@ func test_rifle_swap_plays_arms_swap_clip() -> void:
 	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
 	_step(_vm, 2)
-	assert_true(_vm._arms.is_clip_playing(), "the arms play a clip under the swap arc")
-	assert_eq(_vm._arms.player.current_animation, "weapon/weapon_swap",
-		"the clip under the arc is the swap clip")
+	# BS rig: the draw clip plays under the swap arc (the old
+	# Cinevva arms swap clip is dormant fallback since the FPV
+	# rebuild).
+	assert_eq(_vm._bs_rig.current_clip(), "draw",
+		"the BS rig draw clip plays under the swap arc")
 
 
 func test_pistol_swap_has_no_arms_swap_clip() -> void:
 	var glock := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.GLOCK)
 	_vm.set_weapon(glock)
 	_step(_vm, 2)
-	assert_false(_vm._arms.is_clip_playing(),
-		"the Glock has no swap clip — the procedural arc carries its take alone")
+	assert_eq(_vm._bs_rig.current_clip(), "draw",
+		"the pistol swap also plays the BS rig draw clip")
 	# The arc still runs for the pistol: the gun rises over the shoulder.
 	_step(_vm, 4)
 	assert_true(_vm._gun_root.position.y > TryHardsViewmodel.HIP_POS.y + 0.05,

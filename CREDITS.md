@@ -18,26 +18,31 @@
 
 ## SMG FPS Animations — see ACTIVE section above (Cransh, CC-BY-4.0).
 
-## Colt 1911 (pistol mesh — swap test)
-- Author: **hungdo** — https://sketchfab.com/hungdo
-- License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
-- Source model URL: **not recorded** — only the author profile (https://sketchfab.com/hungdo) is known; the GLB embeds a Sketchfab generator string but no model URL. Do NOT invent one.
-- File: `assets/weapons/colt-1911.glb` (4,858,928 B; source `colt_1911.glb`)
-- Static mesh only (no armature, no actions). 12,266 tris.
+## Colt 1911 (ACTIVE viewmodel gun — 1911 slot, per-weapon viewmodels 2026-12-12)
+- Author: **Hung Do (hungdo)** — https://sketchfab.com/hungdo
+- License: **CC-BY-4.0** — embedded in the GLB asset extras; confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
+- Source: https://sketchfab.com/3d-models/colt-1911-e9c4fa703b6f4b388d84068c417da642 (embedded in the GLB; corrected 2026-12-12 — earlier note wrongly said no URL was embedded)
+- File: `assets/weapons/colt-1911.glb` (4,858,700 B; source `colt_1911.glb` 4,858,928 B — material converted KHR_materials_pbrSpecularGlossiness -> pbrMetallicRoughness 2026-12-12 because Godot does not support spec-gloss; geometry/textures untouched)
+- Static mesh only (no armature, no actions). 12,266 tris. Use: 1911 GunData gun viewmodel in scripts/fpv_bs_rig.gd (merged meshes — no separate magazine part).
 
-## Madson D9 (pistol mesh)
-- Author: **hungdo** — https://sketchfab.com/hungdo
-- License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
-- Source model URL: **not recorded** — only the author profile (https://sketchfab.com/hungdo) is known; the GLB embeds a Sketchfab generator string but no model URL. Do NOT invent one.
+## Madson D9 (ACTIVE viewmodel gun — Glock slot, per-weapon viewmodels 2026-12-12)
+- Author: **DJMaesen** — https://sketchfab.com/bumstrum (embedded in the GLB asset extras; corrected 2026-12-12 — earlier note wrongly credited hungdo)
+- License: **CC-BY-4.0** — embedded in the GLB asset extras. Commercial use OK provided the author is credited.
+- Source: https://sketchfab.com/3d-models/madson-d9-9fb9416c995949d68115ba7298a668ee (embedded in the GLB)
 - File: `assets/weapons/madson-d9.glb` (4,101,468 B; source `madson_d9.glb`)
-- Static meshes only (no armature, no actions). One copy 2,768 tris (base, mag, slide, trigger, bullet, shell); the file contains a second identical copy, use one.
+- Static meshes only (no armature, no actions). One copy 2,768 tris (base, mag, slide, trigger, bullet, shell); the file contains a second identical copy, use one. Use: Glock GunData gun viewmodel in scripts/fpv_bs_rig.gd (second copy hidden at build; mag part rigged for reload).
 
-## Delta CAR-15 (ACTIVE viewmodel gun — FPV rebuild 2026-12-11)
-- Author: **hungdo** — https://sketchfab.com/hungdo
-- License: **CC-BY (CC Attribution)** — confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
-- Source model URL: **not recorded** — only the author profile (https://sketchfab.com/hungdo) is known; the GLB embeds a Sketchfab generator string but no model URL. Do NOT invent one.
+## Delta CAR-15 (ACTIVE viewmodel gun — MP5 slot since per-weapon viewmodels 2026-12-12; FPV rebuild 2026-12-11)
+- Author: **Hung Do (hungdo)** — https://sketchfab.com/hungdo
+- License: **CC-BY-4.0** — embedded in the GLB asset extras; confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
+- Source: https://sketchfab.com/3d-models/delta-car-15-10eed9cddc1e49c490e5c0b55426af3f (embedded in the GLB; corrected 2026-12-12)
 - File: `assets/weapons/delta-car-15.glb` (14,943,888 B; source `delta_car-15_2_4wfd.glb`)
 - Static rifle mesh only (no armature, no actions). 72,754 tris source; decimated in Blender to 21,818 tris and split into part rigs (PartMag/PartTrigger/PartCharge/PartReceiver), normalized to meters with grip at origin, muzzle -Z: `assets/weapons/car15-fpv.glb`. Still over the 8,000-tri spec budget — flagged, not hidden.
+
+## Mega AK wood-stock rifle (ACTIVE viewmodel gun — AK slot, per-weapon viewmodels 2026-12-12)
+- Source: 3dassets.dev Mega Weapon Pack, **CC0** (see SOURCES.md).
+- File: `assets/weapons/mega-ak-wood-stock-rifle.glb` (Blender re-export of the pack model; 44,564 tris — over the mobile budget, flagged in SOURCES.md).
+- Use: AK GunData gun viewmodel in scripts/fpv_bs_rig.gd (magazine/charge part rigs).
 
 ## SET ASIDE (do not use yet — Patrick's order)
 - SMG FPS Animations rig (Cransh) — set aside 2026-12-11 by Patrick's FPV verdict (see top).

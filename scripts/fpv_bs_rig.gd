@@ -165,6 +165,144 @@ const LEFT_MAG_CONTACT := Vector3(-0.035, -0.060, -0.090)
 const RIGHT_CHARGE_CONTACT := Vector3(0.014, 0.142, 0.058)
 const LEFT_TRANSIT_POINT := Vector3(-0.17, -0.25, -0.08)
 const RIGHT_TRANSIT_POINT := Vector3(0.18, -0.18, 0.10)
+
+## --- Per-weapon viewmodels (step 1, 2026-12-12) ---
+## Every GunData gun carries a viewmodel_id (resources/guns/*.tres);
+## the rig builds each gun's real model once under GunParts and
+## set_weapon_viewmodel() shows exactly one, swapping hardpoints,
+## palm contacts and part rigs (mag/charge) with it. The CAR-15
+## profile is the Phase 4 rig above, unchanged (MP5 slot);
+## AK = Mega AK (3dassets.dev CC0), Glock = DJMaesen Madson D9
+## (CC-BY-4.0, second copy in the file hidden), 1911 = hungdo Colt
+## 1911 (CC-BY, merged meshes: no separate magazine part, so its
+## reload is gun roll + hand travel with no visible mag drop).
+## Transforms/hardpoints below are MEASURED from each GLB's world
+## geometry (vertex bounds/centroids per region, 2026-12-12):
+## every gun is placed grip-at-origin, muzzle -Z, sight line at
+## rig y=0.175 so the shared ADS pose centres every sight.
+## Palm contacts reuse the CAR-15 surface->palm-bone deltas
+## (right grip +0.027/-0.007/-0.007, left support
+## -0.048/+0.008/+0.009, left mag -0.029/-0.035/-0.006,
+## right charge +0.014/+0.017/+0.010) on each gun's measured
+## surface points. Blender pose contacts are CAR-15-authored and
+## only apply to that profile.
+var weapon_viewmodel_id := "car15"
+var _weapon_roots: Dictionary = {} # id -> {root, mag, charge, mag_base, charge_base}
+var _use_pose_contacts := true
+var hp_gun := HP_GUN
+var hp_foregrip := HP_FOREGRIP
+var hp_tip := HP_TIP
+var hp_mag := HP_MAG
+var hp_sight := HP_SIGHT
+var hp_sight_front := HP_SIGHT_FRONT
+var hp_eject := HP_EJECT
+var hp_trigger := HP_TRIGGER
+var hp_charge := HP_CHARGE
+var contact_right_grip := RIGHT_GRIP_CONTACT
+var contact_left_support := LEFT_SUPPORT_CONTACT
+var contact_left_mag := LEFT_MAG_CONTACT
+var contact_right_charge := RIGHT_CHARGE_CONTACT
+## Componentwise scale on the shared clip mag/charge offsets:
+## pistols drop the mag down the grip (back, not forward).
+var mag_offset_scale := Vector3.ONE
+var charge_offset_scale := Vector3.ONE
+
+
+static func weapon_profile(viewmodel_id: String) -> Dictionary:
+	match viewmodel_id:
+		"mega_ak":
+			# Local: muzzle z+0.385/y0.164, grip z-0.10/y0.06,
+			# mag centre z0.0/y0.064, handguard underside
+			# z0.17/y0.13, sight line y0.19, stock z-0.385.
+			# Scaled 0.85 + yaw PI + t(0,0.0135,-0.16): full
+			# size put the stock butt 0.115 m from the ADS
+			# camera, filling the frame (render-checked).
+			return {
+				"path": "res://assets/weapons/mega-ak-wood-stock-rifle.glb",
+				"xf": Transform3D(
+					Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.85),
+					Vector3(0.0, 0.0135, -0.16)),
+				"mag_node": "magazine", "charge_node": "charge",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"hp_gun": Vector3(0.0, 0.064, -0.075),
+				"hp_foregrip": Vector3(0.0, 0.120, -0.250),
+				"hp_tip": Vector3(0.0, 0.153, -0.487),
+				"hp_mag": Vector3(0.0, 0.068, -0.160),
+				"hp_sight": Vector3(0.0, 0.175, -0.160),
+				"hp_sight_front": Vector3(0.0, 0.175, -0.458),
+				"hp_eject": Vector3(0.024, 0.150, -0.200),
+				"hp_trigger": Vector3(0.0, 0.107, -0.194),
+				"hp_charge": Vector3(0.0, 0.170, -0.043),
+				"contact_right_grip": Vector3(0.027, 0.057, -0.082),
+				"contact_left_support": Vector3(-0.048, 0.116, -0.231),
+				"contact_left_mag": Vector3(-0.029, 0.033, -0.166),
+				"contact_right_charge": Vector3(0.014, 0.187, -0.033),
+				"mag_offset_scale": Vector3(1.0, 0.9, 1.2),
+				"charge_offset_scale": Vector3.ONE,
+			}
+		"madson_d9":
+			# Local (first copy): muzzle z+52.8/y17.3, grip
+			# z-7.6/y-15.3, trigger z14.7/y8.2, slide top
+			# y24.7, body length 69.1 -> 0.21 m (s=0.00304).
+			# Mag is authored dropped below the grip; mag_seat
+			# raises it into the grip along its axis. The file's
+			# second copy (MAdsonD9_1, incl. shell) is hidden.
+			var ms := 0.00304
+			return {
+				"path": "res://assets/weapons/madson-d9.glb",
+				"xf": Transform3D(
+					Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * ms),
+					Vector3(0.0, 0.0999, -0.003)),
+				"mag_node": "mag", "charge_node": "",
+				"hide_node": "MAdsonD9_1",
+				"mag_seat": Vector3(0.0, 18.0 * ms, -9.0 * ms),
+				"hp_gun": Vector3(0.0, 0.053, 0.020),
+				"hp_foregrip": Vector3(0.0, 0.058, -0.010),
+				"hp_tip": Vector3(0.0, 0.152, -0.163),
+				"hp_mag": Vector3(0.0, 0.054, 0.008),
+				"hp_sight": Vector3(0.0, 0.175, -0.012),
+				"hp_sight_front": Vector3(0.0, 0.172, -0.150),
+				"hp_eject": Vector3(0.020, 0.155, -0.050),
+				"hp_trigger": Vector3(0.0, 0.125, -0.048),
+				"hp_charge": Vector3(0.0, 0.165, -0.010),
+				"contact_right_grip": Vector3(0.027, 0.046, 0.013),
+				"contact_left_support": Vector3(-0.048, 0.066, -0.001),
+				"contact_left_mag": Vector3(-0.029, 0.019, 0.002),
+				"contact_right_charge": Vector3(0.014, 0.182, 0.0),
+				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
+				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
+			}
+		"colt_1911":
+			# Local: muzzle x-328/y247, grip centre x67/y72,
+			# trigger x-20/y164, slide top y294, length 462.6
+			# -> 0.216 m (s=0.000467). Basis maps local +X
+			# (rear) to rig +Z, +Y up, +Z to rig -X.
+			var cs := 0.000467
+			return {
+				"path": "res://assets/weapons/colt-1911.glb",
+				"xf": Transform3D(
+					Basis(Vector3(0, 0, 1), Vector3(0, 1, 0),
+						Vector3(-1, 0, 0)).scaled(Vector3.ONE * cs),
+					Vector3(0.0, 0.0377, -0.0113)),
+				"mag_node": "", "charge_node": "",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"hp_gun": Vector3(0.0, 0.071, 0.020),
+				"hp_foregrip": Vector3(0.0, 0.066, -0.010),
+				"hp_tip": Vector3(0.0, 0.153, -0.164),
+				"hp_mag": Vector3(0.0, 0.045, 0.025),
+				"hp_sight": Vector3(0.0, 0.175, 0.020),
+				"hp_sight_front": Vector3(0.0, 0.172, -0.155),
+				"hp_eject": Vector3(0.020, 0.155, -0.020),
+				"hp_trigger": Vector3(0.0, 0.114, -0.021),
+				"hp_charge": Vector3(0.0, 0.160, 0.045),
+				"contact_right_grip": Vector3(0.027, 0.064, 0.013),
+				"contact_left_support": Vector3(-0.048, 0.074, -0.001),
+				"contact_left_mag": Vector3(-0.029, 0.010, 0.019),
+				"contact_right_charge": Vector3(0.014, 0.177, 0.055),
+				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
+				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
+			}
+	return {}
 ## Desired dorsal (back-of-arm) directions in rig space. Position IK
 ## alone leaves roll around each arm segment unconstrained; aligning
 ## the bones' local +Y (dorsal in the rest pose) to these directions
@@ -311,6 +449,15 @@ func _build() -> void:
 	(hardpoints["HP_barrel_base"] as Marker3D).position = Vector3(0.0, HP_TIP.y, -0.16)
 	(hardpoints["HP_trigger"] as Marker3D).position = HP_TRIGGER
 	(hardpoints["HP_charge"] as Marker3D).position = HP_CHARGE
+	# Per-weapon viewmodels: register the CAR-15 (Phase 4 rig,
+	# MP5 slot) and build the other guns' real models alongside,
+	# hidden until set_weapon_viewmodel() selects one.
+	_weapon_roots["car15"] = {
+		"root": _gun_root, "mag": part_mag, "charge": part_charge,
+		"mag_base": _mag_base, "charge_base": _charge_base,
+	}
+	for alt_id in ["mega_ak", "madson_d9", "colt_1911"]:
+		_build_alt_gun(alt_id)
 
 	# --- Hands rig ---
 	var arms_scene: Node3D = TryHardsViewmodel.load_glb_scene(ARMS_PATH)
@@ -377,6 +524,141 @@ func _build() -> void:
 	play_clip(CLIP_IDLE)
 	_solve(0.0)
 
+
+
+## Build one alternate gun's real model under GunParts (hidden):
+## model node at the profile transform, magazine/charge nodes
+## reparented into part rigs so the shared clips move them.
+func _build_alt_gun(viewmodel_id: String) -> void:
+	var prof := weapon_profile(viewmodel_id)
+	if prof.is_empty():
+		push_warning("[FpvBsRig] no weapon profile: " + viewmodel_id)
+		return
+	var scene: Node3D = TryHardsViewmodel.load_glb_scene(prof["path"])
+	if scene == null:
+		push_warning("[FpvBsRig] weapon model load failed: " + viewmodel_id)
+		return
+	var root := Node3D.new()
+	root.name = "Gun_" + viewmodel_id
+	gun_parts.add_child(root)
+	scene.name = "Model_" + viewmodel_id
+	scene.transform = prof["xf"]
+	root.add_child(scene)
+	var hide_name: String = prof["hide_node"]
+	if hide_name != "":
+		var dup := _find_named(scene, hide_name) as Node3D
+		if dup != null:
+			dup.visible = false
+		else:
+			push_warning("[FpvBsRig] duplicate node not found: " + hide_name)
+	var mag_root := Node3D.new()
+	mag_root.name = "MagRig_" + viewmodel_id
+	gun_parts.add_child(mag_root)
+	var charge_root := Node3D.new()
+	charge_root.name = "ChargeRig_" + viewmodel_id
+	gun_parts.add_child(charge_root)
+	_reparent_part(scene, prof["mag_node"], mag_root)
+	_reparent_part(scene, prof["charge_node"], charge_root)
+	# Seat offset AFTER reparenting: _reparent_part preserves the
+	# global transform, so a pre-set seat would be cancelled.
+	mag_root.position = prof["mag_seat"]
+	root.visible = false
+	mag_root.visible = false
+	charge_root.visible = false
+	_weapon_roots[viewmodel_id] = {
+		"root": root, "mag": mag_root, "charge": charge_root,
+		"mag_base": mag_root.position, "charge_base": charge_root.position,
+	}
+
+
+## Move a named model node into a part rig, preserving its
+## GunParts-space transform (the part rig then carries clip
+## offsets on top). Empty name = the model has no such part
+## (Colt merged meshes, pistol slides): the empty part rig
+## still carries the hand targets, it just moves no mesh.
+func _reparent_part(scene: Node3D, node_name: String, part: Node3D) -> void:
+	if node_name == "":
+		return
+	var node := _find_named(scene, node_name) as Node3D
+	if node == null:
+		push_warning("[FpvBsRig] part node not found: " + node_name)
+		return
+	var xf: Transform3D = part.global_transform.affine_inverse() \
+		* node.global_transform
+	node.get_parent().remove_child(node)
+	part.add_child(node)
+	node.transform = xf
+
+
+## Show one weapon's viewmodel: swap visible model, part rigs,
+## hardpoints and palm contacts together. Unknown id keeps the
+## current gun and warns (never a placeholder swap).
+func set_weapon_viewmodel(viewmodel_id: String) -> bool:
+	if not _weapon_roots.has(viewmodel_id):
+		push_warning("[FpvBsRig] unknown weapon viewmodel: " + viewmodel_id)
+		return false
+	weapon_viewmodel_id = viewmodel_id
+	mag_offset = Vector3.ZERO
+	mag_rot = Vector3.ZERO
+	charge_offset = Vector3.ZERO
+	for id in _weapon_roots.keys():
+		var entry: Dictionary = _weapon_roots[id]
+		var on: bool = id == viewmodel_id
+		(entry["root"] as Node3D).visible = on
+		(entry["mag"] as Node3D).visible = on
+		(entry["charge"] as Node3D).visible = on
+	var active_entry: Dictionary = _weapon_roots[viewmodel_id]
+	part_mag = active_entry["mag"]
+	part_charge = active_entry["charge"]
+	_mag_base = active_entry["mag_base"]
+	_charge_base = active_entry["charge_base"]
+	_use_pose_contacts = viewmodel_id == "car15"
+	if viewmodel_id == "car15":
+		hp_gun = HP_GUN
+		hp_foregrip = HP_FOREGRIP
+		hp_tip = HP_TIP
+		hp_mag = HP_MAG
+		hp_sight = HP_SIGHT
+		hp_sight_front = HP_SIGHT_FRONT
+		hp_eject = HP_EJECT
+		hp_trigger = HP_TRIGGER
+		hp_charge = HP_CHARGE
+		contact_right_grip = RIGHT_GRIP_CONTACT
+		contact_left_support = LEFT_SUPPORT_CONTACT
+		contact_left_mag = LEFT_MAG_CONTACT
+		contact_right_charge = RIGHT_CHARGE_CONTACT
+		mag_offset_scale = Vector3.ONE
+		charge_offset_scale = Vector3.ONE
+	else:
+		var prof := weapon_profile(viewmodel_id)
+		hp_gun = prof["hp_gun"]
+		hp_foregrip = prof["hp_foregrip"]
+		hp_tip = prof["hp_tip"]
+		hp_mag = prof["hp_mag"]
+		hp_sight = prof["hp_sight"]
+		hp_sight_front = prof["hp_sight_front"]
+		hp_eject = prof["hp_eject"]
+		hp_trigger = prof["hp_trigger"]
+		hp_charge = prof["hp_charge"]
+		contact_right_grip = prof["contact_right_grip"]
+		contact_left_support = prof["contact_left_support"]
+		contact_left_mag = prof["contact_left_mag"]
+		contact_right_charge = prof["contact_right_charge"]
+		mag_offset_scale = prof["mag_offset_scale"]
+		charge_offset_scale = prof["charge_offset_scale"]
+	(hardpoints["HP_gun"] as Marker3D).position = hp_gun
+	(hardpoints["HP_Hand_Left_IK"] as Marker3D).position = hp_foregrip
+	(hardpoints["HP_tip"] as Marker3D).position = hp_tip
+	(hardpoints["HP_mag"] as Marker3D).position = hp_mag
+	(hardpoints["HP_sight"] as Marker3D).position = hp_sight
+	(hardpoints["HP_sight_front"] as Marker3D).position = hp_sight_front
+	(hardpoints["HP_eject"] as Marker3D).position = hp_eject
+	(hardpoints["HP_barrel_base"] as Marker3D).position = Vector3(0.0, hp_tip.y, hp_tip.z * 0.35)
+	(hardpoints["HP_trigger"] as Marker3D).position = hp_trigger
+	(hardpoints["HP_charge"] as Marker3D).position = hp_charge
+	if active:
+		_solve(0.0)
+	return true
 
 
 ## Load Blender-authored hand pose data and apply wrist bases.
@@ -452,6 +734,15 @@ func _pose_contact(name: String, fallback: Vector3) -> Vector3:
 	return fallback
 
 
+## Contact for the ACTIVE weapon: Blender pose contacts are
+## CAR-15-authored, so other guns use their measured profile
+## contacts (the fallback) instead of the CAR-15 points.
+func _contact(name: String, fallback: Vector3) -> Vector3:
+	if not _use_pose_contacts:
+		return fallback
+	return _pose_contact(name, fallback)
+
+
 ## Reload interaction timeline keys [[t, weight], ...] from Blender
 ## data, or the fallback keys when data is absent.
 func _pose_timeline(kind: String, track: String, fallback: Array) -> Array:
@@ -518,6 +809,15 @@ func _track(a: Animation, prop: String, keys: Array) -> void:
 		a.track_insert_key(t, float(k[0]), k[1])
 
 
+## Non-reload clips seat the magazine/charge: without these
+## tracks a weapon swap mid-reload left the new gun's mag
+## dropped (clip properties persist across clip changes).
+func _seat_parts(a: Animation) -> void:
+	_track(a, "mag_offset", [[0.0, Vector3.ZERO]])
+	_track(a, "mag_rot", [[0.0, Vector3.ZERO]])
+	_track(a, "charge_offset", [[0.0, Vector3.ZERO]])
+
+
 func _interaction_tracks(a: Animation, support: Array, mag: Array = [[0.0, 0.0]], left_transit: Array = [[0.0, 0.0]], charge: Array = [[0.0, 0.0]], right_transit: Array = [[0.0, 0.0]]) -> void:
 	_track(a, "left_blend_target", support)
 	_track(a, "left_mag_blend_target", mag)
@@ -530,6 +830,7 @@ func _clip_idle() -> Animation:
 	var a := _anim(2.4, true)
 	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [1.2, Vector3(0, 0.004, 0)], [2.4, Vector3.ZERO]])
 	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [1.2, Vector3(0.008, 0.006, 0)], [2.4, Vector3.ZERO]])
+	_seat_parts(a)
 	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
 
@@ -542,6 +843,7 @@ func _clip_loco(period: float, bob: float, sway: float) -> Animation:
 		[period, Vector3.ZERO]])
 	_track(a, "clip_rot", [
 		[0.0, Vector3(0, 0, sway)], [period * 0.5, Vector3(0, 0, -sway)], [period, Vector3(0, 0, sway)]])
+	_seat_parts(a)
 	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
 
@@ -626,6 +928,7 @@ func _clip_draw() -> Animation:
 		[0.0, Vector3(0.05, -0.22, 0.10)], [0.6, Vector3.ZERO]])
 	_track(a, "clip_rot", [
 		[0.0, Vector3(0.55, -0.25, 0.2)], [0.6, Vector3.ZERO]])
+	_seat_parts(a)
 	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
 
@@ -640,6 +943,7 @@ func _clip_inspect() -> Animation:
 		[1.6, Vector3(0.1, -1.25, 0.75)], [2.4, Vector3(0.3, -0.6, 0.4)],
 		[INSPECT_SECS, Vector3.ZERO]])
 	_interaction_tracks(a, [[0.0, 1.0], [0.5, 0.0], [2.6, 0.0], [3.0, 1.0]], [[0.0, 0.0]], [[0.0, 0.0], [0.5, 1.0], [2.6, 1.0], [3.0, 0.0]])
+	_seat_parts(a)
 	_track(a, "finger_open", [[0.0, 0.0], [0.6, 0.7], [2.6, 0.7], [INSPECT_SECS, 0.0]])
 	return a
 
@@ -698,10 +1002,10 @@ func _solve(delta: float) -> void:
 	gun_parts.position = clip_pos
 	gun_parts.rotation = clip_rot
 	if part_mag != null:
-		part_mag.position = _mag_base + mag_offset
+		part_mag.position = _mag_base + mag_offset * mag_offset_scale
 		part_mag.rotation = mag_rot
 	if part_charge != null:
-		part_charge.position = _charge_base + charge_offset
+		part_charge.position = _charge_base + charge_offset * charge_offset_scale
 	# Interaction weights come from the clip timeline itself (release,
 	# transit and contact are authored phases). A short 40 ms ramp
 	# only prevents a pop when clips are interrupted; it must not lag
@@ -737,12 +1041,18 @@ func _solve(delta: float) -> void:
 		[support_basis, _left_blend],
 		[mag_basis, _left_mag_blend],
 		[left_transit_basis, _left_transit_blend]])
-	var grip_contact: Vector3 = gun_xf * _pose_contact("right_grip", RIGHT_GRIP_CONTACT)
-	var support_contact: Vector3 = gun_xf * _pose_contact("left_support", LEFT_SUPPORT_CONTACT)
-	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot), _mag_base + mag_offset)
-	var mag_contact: Vector3 = mag_xf * _pose_contact("left_magazine", LEFT_MAG_CONTACT)
-	var charge_xf := gun_xf * Transform3D(Basis.from_euler(charge_offset * 0.0), _charge_base + charge_offset)
-	var charge_contact: Vector3 = charge_xf * _pose_contact("right_charge", RIGHT_CHARGE_CONTACT)
+	var grip_contact: Vector3 = gun_xf * _contact("right_grip", contact_right_grip)
+	var support_contact: Vector3 = gun_xf * _contact("left_support", contact_left_support)
+	# Magazine contact is authored in gun space; the part rig
+	# carries only the clip offset (plus the Madson seat raise,
+	# which is already inside contact_left_mag), so compose the
+	# offset/rotation about the contact, not _mag_base.
+	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot),
+		mag_offset * mag_offset_scale)
+	var mag_contact: Vector3 = mag_xf * _contact("left_magazine", contact_left_mag)
+	var charge_xf := gun_xf * Transform3D(Basis.IDENTITY,
+		charge_offset * charge_offset_scale)
+	var charge_contact: Vector3 = charge_xf * _contact("right_charge", contact_right_charge)
 	var left_transit_contact: Vector3 = gun_xf * _pose_contact("left_transit", LEFT_TRANSIT_POINT)
 	var right_transit_contact: Vector3 = gun_xf * _pose_contact("right_transit", RIGHT_TRANSIT_POINT)
 	_interaction_targets = {
@@ -818,7 +1128,7 @@ func _aim_index_at_trigger(gun_xf: Transform3D) -> void:
 			mid_i = i
 	if base_i < 0 or mid_i < 0:
 		return
-	var trigger: Vector3 = gun_xf * HP_TRIGGER
+	var trigger: Vector3 = gun_xf * hp_trigger
 	_aim_bone(base_i, _bone_rig_xf(mid_i).origin, trigger)
 
 
@@ -1388,14 +1698,15 @@ func mesh_contact_metrics(only_keys: Array = []) -> Dictionary:
 	# Measured interior references for signed penetration, composed
 	# through the same clip/part transforms as the contact targets.
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
-	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot), _mag_base + mag_offset)
+	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot),
+		mag_offset * mag_offset_scale)
 	var refs := {
 		"handguard": [gun_xf * Vector3(0, HP_HANDGUARD_AXIS.y, 0),
 			(gun_xf.basis * Vector3(0, 0, 1)).normalized()],
-		"grip": [gun_xf * HP_GUN, Vector3.ZERO],
-		"magazine": [mag_xf * (HP_MAG - _mag_base), Vector3.ZERO],
-		"charge": [gun_xf * (HP_CHARGE + charge_offset), Vector3.ZERO],
-		"trigger": [gun_xf * HP_TRIGGER, Vector3.ZERO],
+		"grip": [gun_xf * hp_gun, Vector3.ZERO],
+		"magazine": [mag_xf * hp_mag, Vector3.ZERO],
+		"charge": [gun_xf * (hp_charge + charge_offset * charge_offset_scale), Vector3.ZERO],
+		"trigger": [gun_xf * hp_trigger, Vector3.ZERO],
 	}
 	var out := {}
 	for pair in pairs:

@@ -68,7 +68,9 @@ func test_ads_blends_and_narrows_fov() -> void:
 	_vm.set_ads(false)
 	_step(_vm, 30)
 	assert_false(_vm.is_ads(), "leaving ADS drops the blend back")
-	assert_almost_eq(_camera.fov, 80.0, 1.0, "hip FOV returns to 80")
+	# Hip FOV is the feel preset's (90 today), not a hardcoded 80.
+	assert_almost_eq(_camera.fov, FeelPreset.new().hip_fov, 1.0,
+		"hip FOV returns to the preset hip FOV")
 
 
 # --- Reload: visible motion, not just an ammo number ---
@@ -98,33 +100,49 @@ func test_reload_anim_dips_gun_and_drops_mag() -> void:
 # --- Weapon switching: the shape follows the weapon ---
 
 func test_weapon_switch_changes_shape() -> void:
-	# BUILD 13 Stream V: on a swap the new weapon's shape lands
-	# MID-DRAW (at 50% of draw_secs, while the gun is high behind
-	# the shoulder), not at the set_weapon call — so step past the
-	# midpoint (20 frames = 0.33 s clears every weapon's mid-draw)
-	# before asserting the shape.
+	# Per-weapon viewmodels (step 1): each GunData gun shows its
+	# own real model in the BS rig (AK = Mega AK, MP5 = CAR-15,
+	# Glock = Madson D9, 1911 = Colt 1911). On a swap the new
+	# gun lands MID-DRAW (50% of draw_secs), not at the
+	# set_weapon call — step past the midpoint before asserting.
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"starts on the AK's Mega AK viewmodel")
 	var mp5 := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.MP5)
 	_vm.set_weapon(mp5)
-	assert_true(_vm._gas_tube.visible, "old AK shape still showing at swap start")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"old AK model still showing at swap start")
 	_step(_vm, 20)
-	assert_false(_vm._gas_tube.visible, "MP5 has no gas tube")
-	assert_true(_vm._stock.visible, "MP5 keeps its stock")
-	assert_almost_eq((_vm._barrel.mesh as CylinderMesh).height, 0.16, 0.001,
-		"MP5 barrel is shorter than the AK's")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "car15",
+		"MP5 shows the CAR-15 viewmodel")
+	assert_almost_eq(_vm._bs_rig.hp_tip.z, -0.505, 0.001,
+		"CAR-15 muzzle hardpoint at the measured tip")
+	assert_almost_eq(_vm.muzzle.position.z,
+		_vm._bs_rig.hardpoint_rig_pos("HP_tip").z, 0.001,
+		"flash muzzle anchor follows the CAR-15 tip hardpoint")
 	var glock := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.GLOCK)
 	_vm.set_weapon(glock)
 	_step(_vm, 20)
-	assert_false(_vm._stock.visible, "the pistol has no stock")
-	assert_false(_vm._handguard.visible, "the pistol has no handguard")
-	assert_false(_vm._muzzle_brake.visible, "the pistol has no muzzle brake")
-	assert_false(_vm._gas_tube.visible, "the pistol has no gas tube")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "madson_d9",
+		"Glock shows the Madson D9 viewmodel")
+	assert_true(_vm._bs_rig.hp_tip.z > -0.20,
+		"pistol muzzle is far closer than a rifle's")
+	var colt := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.COLT1911)
+	assert_not_null(colt, "1911 GunData loads")
+	_vm.set_weapon(colt)
+	_step(_vm, 20)
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "colt_1911",
+		"1911 shows the Colt 1911 viewmodel")
 	var ak := WeaponResource.load_for_kind(WeaponDefs.WeaponKind.AK)
 	_vm.set_weapon(ak)
 	_step(_vm, 20)
-	assert_true(_vm._stock.visible, "switching back restores the AK stock")
-	assert_true(_vm._gas_tube.visible, "switching back restores the gas tube")
-	assert_almost_eq((_vm._barrel.mesh as CylinderMesh).height, 0.24, 0.001,
-		"AK barrel is back to full length")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"switching back restores the Mega AK")
+	# Exactly one gun model visible at a time.
+	var visible_count := 0
+	for id in _vm._bs_rig._weapon_roots.keys():
+		if (_vm._bs_rig._weapon_roots[id]["root"] as Node3D).visible:
+			visible_count += 1
+	assert_eq(visible_count, 1, "exactly one weapon model visible")
 
 
 func test_combat_weapon_changed_swaps_viewmodel_shape() -> void:
@@ -144,14 +162,18 @@ func test_combat_weapon_changed_swaps_viewmodel_shape() -> void:
 	# Re-wire the viewmodel to this combat (setup already ran with null
 	# combat in _make_viewmodel).
 	_vm.setup(c, null, FeelPreset.new(), _camera)
-	assert_true(_vm._gas_tube.visible, "starts as the AK, gas tube visible")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"starts as the AK (Mega AK viewmodel)")
 	c.swap_weapon() # AK -> MP5
-	assert_true(_vm._gas_tube.visible, "old AK shape still showing at swap start")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"old AK model still showing at swap start")
 	_step(_vm, 20) # past the MP5 mid-draw (0.2 s): shape lands
-	assert_false(_vm._gas_tube.visible, "the swap signal reshapes the viewmodel to the MP5")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "car15",
+		"the swap signal reshapes the viewmodel to the MP5 (CAR-15)")
 	c.swap_weapon() # MP5 -> AK
 	_step(_vm, 20) # past the AK mid-draw (0.25 s)
-	assert_true(_vm._gas_tube.visible, "swapping back restores the AK shape")
+	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
+		"swapping back restores the AK (Mega AK)")
 
 
 # --- Muzzle flash: shows on the shot, hides right after ---
