@@ -21,6 +21,7 @@ extends RefCounted
 enum Stance { STAND, CROUCH, PRONE, SLIDE }
 
 var time := 0.0 # sender clock, seconds (monotonic per stream)
+var tick := 0 # authoritative sim tick this snapshot describes (§8)
 var position := Vector3.ZERO
 var yaw := 0.0 # body yaw, radians
 var pitch := 0.0 # aim pitch, radians (+ = looking up)
@@ -35,10 +36,14 @@ var lean := 0.0 # -1..1
 var ladder_dir := 0 # -1 down, 0 idle/none, +1 up
 var outfit_id := "default"
 var alive := true
+var ammo := 0 # rounds in magazine (§8 replicated set)
+var health := 100
+var armor := 0
 
 func duplicate_snapshot() -> PlayerSnapshot:
 	var s := PlayerSnapshot.new()
 	s.time = time
+	s.tick = tick
 	s.position = position
 	s.yaw = yaw
 	s.pitch = pitch
@@ -53,6 +58,9 @@ func duplicate_snapshot() -> PlayerSnapshot:
 	s.ladder_dir = ladder_dir
 	s.outfit_id = outfit_id
 	s.alive = alive
+	s.ammo = ammo
+	s.health = health
+	s.armor = armor
 	return s
 
 ## Interpolated copy between a (older) and b (newer) at t in 0..1.
@@ -73,17 +81,19 @@ static func lerp_snapshot(a: PlayerSnapshot, b: PlayerSnapshot, t: float) -> Pla
 ## names; missing keys keep defaults so an older sender still parses.
 func to_dict() -> Dictionary:
 	return {
-		"time": time, "position": position, "yaw": yaw, "pitch": pitch,
+		"time": time, "tick": tick, "position": position, "yaw": yaw, "pitch": pitch,
 		"movement_state": movement_state, "weapon_id": weapon_id,
 		"weapon_state": weapon_state, "stance": stance, "speed": speed,
 		"move_dir": move_dir,
 		"ads": ads, "lean": lean, "ladder_dir": ladder_dir,
 		"outfit_id": outfit_id, "alive": alive,
+		"ammo": ammo, "health": health, "armor": armor,
 	}
 
 static func from_dict(d: Dictionary) -> PlayerSnapshot:
 	var s := PlayerSnapshot.new()
 	s.time = float(d.get("time", 0.0))
+	s.tick = int(d.get("tick", 0))
 	s.position = d.get("position", Vector3.ZERO)
 	s.yaw = float(d.get("yaw", 0.0))
 	s.pitch = float(d.get("pitch", 0.0))
@@ -98,6 +108,9 @@ static func from_dict(d: Dictionary) -> PlayerSnapshot:
 	s.ladder_dir = int(d.get("ladder_dir", 0))
 	s.outfit_id = String(d.get("outfit_id", "default"))
 	s.alive = bool(d.get("alive", true))
+	s.ammo = int(d.get("ammo", 0))
+	s.health = int(d.get("health", 100))
+	s.armor = int(d.get("armor", 0))
 	return s
 
 ## §6 interpolation buffer. Feed push() as snapshots arrive (any

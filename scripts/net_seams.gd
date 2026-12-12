@@ -1,0 +1,351 @@
+## NetSeams — ENGINE-SPEC §8 networking seams (transport-free).
+##
+## Patrick lifted the FPV gate Dec 12 17:00 WAT and ordered the
+## remaining features built; §8 is first. LAN itself stays PARKED:
+## nothing here opens a socket, starts discovery, or changes the
+## existing TryHardsNetManager behaviour. These are the pure,
+## testable pieces a server-authoritative transport will plug into:
+##
+## - Fixed tick clock (60 Hz sim) + snapshot cadence (20 Hz, inside
+##   the spec's 20-30 Hz band).
+## - InputBuffer: client command redundancy (each packet carries the
+##   last 3 InputFrames, so one dropped packet loses no input),
+##   server-side dedupe/out-of-order rejection, and held-only fill
+##   for a tick whose frame never arrived (edges never repeat).
+## - Snapshot wire packing with quantized position (1 cm) and
+##   angles (0.001 rad) per §8 "position (quantized)".
+## - History: per-peer snapshot ring for lag compensation. Rewind
+##   is capped at 200 ms (12 ticks @60 Hz); a render_tick from the
+##   future or older than the cap is rejected/clamped explicitly,
+##   never silently trusted (anti-cheat seam).
+## - Predictor: client prediction bookkeeping + reconciliation.
+##   The movement step itself is injected as a Callable so the
+##   exact PlayerMovement step can be replayed later; this class
+##   owns only the ack/error/replay accounting.
+## - Loopback: in-process client<->server queues with simulated
+##   latency in ticks, so offline mode runs the same input/snapshot
+##   loop §8 requires ("Net as a local loopback") and tests can
+##   prove the loop without a network.
+## - Room codes: 6-character unambiguous join codes (Armour study
+##   lesson: room-code join UX over raw IP). Codec/validation only;
+##   wiring it to discovery is LAN work and stays parked.
+##
+## Three-way state split (FPSSample lesson): authoritative state is
+## what the server snapshot says (PlayerSnapshot from the wire),
+## predicted state is Predictor's local replay, rendered state is
+## PlayerSnapshot.Buffer's interpolated sample. They are separate
+## objects on purpose; never write rendered state back into either
+## of the other two.
+##
+## devloglogan's MultiplayerFPSTutorial (MIT) was reviewed for this
+## step: its MultiplayerSpawner/Synchronizer model is owner-
+## authoritative and does not fit §8 server-authoritative input, so
+## no code was taken; nothing to credit for this file.
+class_name NetSeams
+extends RefCounted
+
+const TICK_RATE := 60
+const SNAPSHOT_RATE := 20 # Hz; spec band 20-30
+const SNAPSHOT_EVERY_TICKS := TICK_RATE / SNAPSHOT_RATE # 3
+const MAX_REWIND_TICKS := 12 # 200 ms @ 60 Hz (spec cap)
+const INPUT_REDUNDANCY := 3 # frames per input packet
+const POS_QUANTUM := 0.01 # metres
+const ANGLE_QUANTUM := 0.001 # radians
+const ROOM_CODE_LENGTH := 6
+const ROOM_CODE_ALPHABET := "ABCDEFGHJKMNPQRSTUVWXYZ23456789" # no 0/O/1/I/L
+
+static func should_snapshot(tick: int) -> bool:
+	return tick >= 0 and tick % SNAPSHOT_EVERY_TICKS == 0
+
+static func tick_to_seconds(tick: int) -> float:
+	return float(tick) / float(TICK_RATE)
+
+# --- Quantized snapshot wire form -----------------------------------
+
+static func quantize(value: float, quantum: float) -> int:
+	return int(round(value / quantum))
+
+static func dequantize(value: int, quantum: float) -> float:
+	return float(value) * quantum
+
+## PlayerSnapshot -> compact wire Dictionary (ints for position and
+## angles; discrete state verbatim). Includes the full §8 replicated
+## set: position, yaw, pitch, movement state, weapon id/state,
+## ammo, health, armor, outfit id, alive.
+static func pack_snapshot(s: PlayerSnapshot) -> Dictionary:
+	return {
+		"tick": s.tick,
+		"pos": [quantize(s.position.x, POS_QUANTUM),
+			quantize(s.position.y, POS_QUANTUM),
+			quantize(s.position.z, POS_QUANTUM)],
+		"yaw": quantize(s.yaw, ANGLE_QUANTUM),
+		"pitch": quantize(s.pitch, ANGLE_QUANTUM),
+		"movement_state": s.movement_state,
+		"weapon_id": s.weapon_id,
+		"weapon_state": s.weapon_state,
+		"stance": s.stance,
+		"speed": quantize(s.speed, POS_QUANTUM),
+		"move_dir": [quantize(s.move_dir.x, ANGLE_QUANTUM),
+			quantize(s.move_dir.y, ANGLE_QUANTUM)],
+		"ads": s.ads,
+		"lean": quantize(s.lean, ANGLE_QUANTUM),
+		"ladder_dir": s.ladder_dir,
+		"ammo": s.ammo,
+		"health": s.health,
+		"armor": s.armor,
+		"outfit_id": s.outfit_id,
+		"alive": s.alive,
+	}
+
+static func unpack_snapshot(d: Dictionary) -> PlayerSnapshot:
+	var s := PlayerSnapshot.new()
+	s.tick = int(d.get("tick", 0))
+	s.time = tick_to_seconds(s.tick)
+	var p: Array = d.get("pos", [0, 0, 0])
+	s.position = Vector3(
+		dequantize(int(p[0]), POS_QUANTUM),
+		dequantize(int(p[1]), POS_QUANTUM),
+		dequantize(int(p[2]), POS_QUANTUM))
+	s.yaw = dequantize(int(d.get("yaw", 0)), ANGLE_QUANTUM)
+	s.pitch = dequantize(int(d.get("pitch", 0)), ANGLE_QUANTUM)
+	s.movement_state = int(d.get("movement_state", 0))
+	s.weapon_id = String(d.get("weapon_id", ""))
+	s.weapon_state = int(d.get("weapon_state", 0))
+	s.stance = int(d.get("stance", PlayerSnapshot.Stance.STAND))
+	s.speed = dequantize(int(d.get("speed", 0)), POS_QUANTUM)
+	var md: Array = d.get("move_dir", [0, 1000])
+	s.move_dir = Vector2(
+		dequantize(int(md[0]), ANGLE_QUANTUM),
+		dequantize(int(md[1]), ANGLE_QUANTUM))
+	s.ads = bool(d.get("ads", false))
+	s.lean = dequantize(int(d.get("lean", 0)), ANGLE_QUANTUM)
+	s.ladder_dir = int(d.get("ladder_dir", 0))
+	s.ammo = int(d.get("ammo", 0))
+	s.health = int(d.get("health", 100))
+	s.armor = int(d.get("armor", 0))
+	s.outfit_id = String(d.get("outfit_id", "default"))
+	s.alive = bool(d.get("alive", true))
+	return s
+
+# --- Room codes ------------------------------------------------------
+
+## Deterministic from a seed so tests/hosts can reproduce a code;
+## hosts seed it from a random source in real use.
+static func make_room_code(seed_value: int) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var code := ""
+	for i in ROOM_CODE_LENGTH:
+		code += ROOM_CODE_ALPHABET[rng.randi_range(0, ROOM_CODE_ALPHABET.length() - 1)]
+	return code
+
+static func normalize_room_code(raw: String) -> String:
+	return raw.strip_edges().to_upper().replace("-", "").replace(" ", "")
+
+static func valid_room_code(raw: String) -> bool:
+	var code := normalize_room_code(raw)
+	if code.length() != ROOM_CODE_LENGTH:
+		return false
+	for i in code.length():
+		if not ROOM_CODE_ALPHABET.contains(code[i]):
+			return false
+	return true
+
+# --- Input command buffer (redundancy + dedupe + held fill) ---------
+
+class InputBuffer:
+	extends RefCounted
+
+	var _frames: Dictionary = {} # tick -> InputFrame
+	var _highest_tick := -1
+	var last_consumed_tick := -1
+
+	## Record a locally produced frame (client side) or a received
+	## frame (server side). Returns false for duplicates and for
+	## frames at/behind the consumed tick (stale replays).
+	func push(frame: InputFrame) -> bool:
+		if frame == null or frame.tick <= last_consumed_tick:
+			return false
+		if _frames.has(frame.tick):
+			return false
+		_frames[frame.tick] = frame.duplicate_frame()
+		_highest_tick = maxi(_highest_tick, frame.tick)
+		return true
+
+	## Client packet: the newest INPUT_REDUNDANCY frames as dicts,
+	## oldest first. One lost packet still delivers every input.
+	func build_packet() -> Array:
+		var ticks: Array = _frames.keys()
+		ticks.sort()
+		var out: Array = []
+		for t in ticks.slice(maxi(0, ticks.size() - NetSeams.INPUT_REDUNDANCY)):
+			out.append((_frames[t] as InputFrame).to_dict())
+		return out
+
+	## Server side: ingest a packet, returns how many frames were
+	## new (duplicates from redundancy are expected and dropped).
+	func receive_packet(packet: Array) -> int:
+		var added := 0
+		for d in packet:
+			if d is Dictionary and push(InputFrame.from_dict(d)):
+				added += 1
+		return added
+
+	## The frame the server sim consumes for `tick`: the exact frame
+	## if it arrived, else a held-only fill from `previous` (held
+	## buttons persist, edges/look do not repeat), else null before
+	## any input exists. Consuming advances the ack watermark.
+	func pop_for_tick(tick: int, previous: InputFrame) -> InputFrame:
+		last_consumed_tick = maxi(last_consumed_tick, tick)
+		if _frames.has(tick):
+			var f: InputFrame = _frames[tick]
+			_frames.erase(tick)
+			return f
+		if previous != null:
+			return previous.held_only(tick)
+		return null
+
+	func highest_tick() -> int:
+		return _highest_tick
+
+	func pending_count() -> int:
+		return _frames.size()
+
+	## Drop everything at/behind an ack (client trimming history
+	## the server has confirmed).
+	func trim_through(tick: int) -> void:
+		for t in _frames.keys():
+			if int(t) <= tick:
+				_frames.erase(t)
+
+# --- Lag-compensation history ---------------------------------------
+
+class History:
+	extends RefCounted
+
+	const MAX_HISTORY_TICKS := 60 # keep 1 s; rewind cap is tighter
+
+	var _by_peer: Dictionary = {} # peer_id -> Array[PlayerSnapshot]
+
+	func record(peer_id: int, snap: PlayerSnapshot) -> void:
+		if snap == null:
+			return
+		if not _by_peer.has(peer_id):
+			_by_peer[peer_id] = []
+		var ring: Array = _by_peer[peer_id]
+		if not ring.is_empty() and snap.tick <= (ring[-1] as PlayerSnapshot).tick:
+			return # out-of-order/duplicate tick cannot be rewound to
+		ring.append(snap.duplicate_snapshot())
+		while ring.size() > MAX_HISTORY_TICKS:
+			ring.pop_front()
+
+	## Rewind a peer to what the shooter saw at `render_tick`, as of
+	## server tick `server_tick`. Returns {ok, reason, snapshot,
+	## used_tick}. Future render ticks are rejected outright; ticks
+	## older than the 200 ms cap clamp to the cap and say so.
+	func rewind(peer_id: int, render_tick: int, server_tick: int) -> Dictionary:
+		if render_tick > server_tick:
+			return {"ok": false, "reason": "future_render_tick",
+				"snapshot": null, "used_tick": -1}
+		if not _by_peer.has(peer_id) or (_by_peer[peer_id] as Array).is_empty():
+			return {"ok": false, "reason": "no_history",
+				"snapshot": null, "used_tick": -1}
+		var clamped := false
+		var want := render_tick
+		if server_tick - want > NetSeams.MAX_REWIND_TICKS:
+			want = server_tick - NetSeams.MAX_REWIND_TICKS
+			clamped = true
+		var ring: Array = _by_peer[peer_id]
+		var best: PlayerSnapshot = null
+		for s in ring:
+			if (s as PlayerSnapshot).tick <= want:
+				best = s
+			else:
+				break
+		if best == null:
+			return {"ok": false, "reason": "before_history",
+				"snapshot": null, "used_tick": -1}
+		return {"ok": true,
+			"reason": "clamped_to_200ms" if clamped else "exact",
+			"snapshot": best.duplicate_snapshot(),
+			"used_tick": best.tick}
+
+	func forget(peer_id: int) -> void:
+		_by_peer.erase(peer_id)
+
+# --- Client prediction / reconciliation ------------------------------
+
+class Predictor:
+	extends RefCounted
+
+	var _predicted: Dictionary = {} # tick -> Vector3
+	var last_acked_tick := -1
+
+	func record_prediction(tick: int, position: Vector3) -> void:
+		_predicted[tick] = position
+
+	## Server confirmed authoritative position at `auth_tick`.
+	## Replays every still-unacked input after it through `step`
+	## (Callable(position: Vector3, frame: InputFrame) -> Vector3)
+	## and returns {error_m, corrected_position, replayed_ticks}.
+	## error_m is how far prediction had drifted at the ack tick.
+	func reconcile(auth_tick: int, auth_position: Vector3,
+			unacked_inputs: Array, step: Callable) -> Dictionary:
+		var error_m := 0.0
+		if _predicted.has(auth_tick):
+			error_m = (_predicted[auth_tick] as Vector3).distance_to(auth_position)
+		last_acked_tick = maxi(last_acked_tick, auth_tick)
+		for t in _predicted.keys():
+			if int(t) <= auth_tick:
+				_predicted.erase(t)
+		var pos := auth_position
+		var replayed := 0
+		var sorted := unacked_inputs.duplicate()
+		sorted.sort_custom(func(a: InputFrame, b: InputFrame) -> bool:
+			return a.tick < b.tick)
+		for f in sorted:
+			if (f as InputFrame).tick <= auth_tick:
+				continue
+			pos = step.call(pos, f)
+			_predicted[(f as InputFrame).tick] = pos
+			replayed += 1
+		return {"error_m": error_m, "corrected_position": pos,
+			"replayed_ticks": replayed}
+
+# --- Offline loopback transport --------------------------------------
+
+class Loopback:
+	extends RefCounted
+
+	var latency_ticks: int
+	var _to_server: Array = [] # {deliver_tick, packet}
+	var _to_client: Array = [] # {deliver_tick, snapshot}
+
+	func _init(p_latency_ticks: int = 0) -> void:
+		latency_ticks = maxi(0, p_latency_ticks)
+
+	func send_input_packet(now_tick: int, packet: Array) -> void:
+		_to_server.append({"deliver_tick": now_tick + latency_ticks,
+			"packet": packet})
+
+	func send_snapshot(now_tick: int, packed: Dictionary) -> void:
+		_to_client.append({"deliver_tick": now_tick + latency_ticks,
+			"snapshot": packed})
+
+	func poll_server(now_tick: int) -> Array:
+		return _drain(_to_server, now_tick, "packet")
+
+	func poll_client(now_tick: int) -> Array:
+		return _drain(_to_client, now_tick, "snapshot")
+
+	func _drain(queue: Array, now_tick: int, key: String) -> Array:
+		var out: Array = []
+		var keep: Array = []
+		for item in queue:
+			if int(item["deliver_tick"]) <= now_tick:
+				out.append(item[key])
+			else:
+				keep.append(item)
+		queue.clear()
+		queue.append_array(keep)
+		return out
