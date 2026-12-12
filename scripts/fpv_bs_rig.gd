@@ -62,22 +62,56 @@ const HP_EJECT := Vector3(0.04, 0.11, -0.04) # receiver right side
 ## +Z as authored; the gun faces -Z), shoulders below/behind the gun
 ## so only forearms + gloved hands enter the frame (BS construction:
 ## no torso, sleeve stubs from the bottom edge).
-const ARMS_SCALE := 0.01
-const ARMS_POS := Vector3(0.02, -0.27, 0.03)
-const ARMS_YAW := 0.38 # bladed torso: left shoulder forward
+const ARMS_SCALE := 0.0085 # 0.85x: authored sleeves dwarfed the CAR-15
+const ARMS_POS := Vector3(-0.01, -0.37, 0.16) # low/back: elbows + cuffs stay below frame
+const ARMS_YAW := 0.12 # slight blade: left shoulder forward
+## Runtime-tunable copies of the placement constants. The probe uses
+## these to test a hold before a value is baked back into the defaults.
+var arms_scale := ARMS_SCALE
+var arms_pos := ARMS_POS
+var arms_yaw := ARMS_YAW
 ## Wrist targets sit off the hardpoints so the PALM, not the wrist
 ## bone origin, lies on the grip/foregrip.
-const RIGHT_WRIST_OFFSET := Vector3(0.045, -0.03, 0.055)
-const LEFT_WRIST_OFFSET := Vector3(-0.01, -0.055, 0.02)
-## Wrist orientation offsets (euler, rig space) on top of the rest
-## wrist orientation — tuned on renders so fingers wrap the grips.
-var right_wrist_euler := Vector3(0.0, -0.15, 0.0)
-var left_wrist_euler := Vector3(1.15, 0.0, -0.2)
+const RIGHT_WRIST_OFFSET := Vector3(0.02, 0.035, 0.055)
+const LEFT_WRIST_OFFSET := Vector3(0.02, -0.05, -0.05)
+var right_wrist_offset := RIGHT_WRIST_OFFSET
+var left_wrist_offset := LEFT_WRIST_OFFSET
+## Desired elbow anchor positions in rig space. A direction pole is
+## not enough here: when the right hand target is up-left of its
+## shoulder, projecting a nominal down-right pole onto the IK plane
+## flips it down-left and drags the elbow across the body (the
+## rejected preview's twisted right arm). Anchoring the pole to a
+## point out/down/back keeps elbows outside the gun silhouette.
+var pole_anchor_l := Vector3(-0.45, -0.55, 0.20)
+var pole_anchor_r := Vector3(0.50, -0.55, 0.28)
+## Wrist orientation offsets (euler, rig space) on top of authored hold
+## bases below. The old code pinned wrists to REST orientation plus an
+## euler; rest orientation depends on where the arms root sits, so the
+## hands changed their grip whenever the arms placement changed. These
+## bases are authored in gun/rig space from the hand geometry itself:
+## wrist local -Z is finger length, local X runs across the knuckles,
+## local Y is the palm-normal axis (measured from finger/palm bone
+## offsets in the GLB). Right: fingers across the pistol grip (-X),
+## knuckles stacked down the grip. Left: fingers up the near side of
+## the handguard (+Y), knuckles along the gun axis, palm toward +X.
+var right_wrist_euler := Vector3(0.0, -0.5, 0.0)
+var left_wrist_euler := Vector3(0.0, -0.4, 0.0)
+var right_wrist_basis := Basis(Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0))
+var left_wrist_basis := Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0))
+var left_mag_wrist_basis := Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0))
+## Desired dorsal (back-of-arm) directions in rig space. Position IK
+## alone leaves roll around each arm segment unconstrained; aligning
+## the bones' local +Y (dorsal in the rest pose) to these directions
+## is what stops forearms reading twisted around the gun.
+var dorsal_l := Vector3(-0.55, 0.80, 0.30)
+var dorsal_r := Vector3(0.55, 0.80, 0.30)
 ## Finger curl added on top of the rest curl (rad per joint,
 ## proximal/middle/distal), about the wrist-local axis below.
 const FINGER_CURL := [0.7, 0.9, 0.6]
 const TRIGGER_CURL := [0.15, 0.25, 0.15]
 const THUMB_CURL := [0.35, 0.45, 0.3]
+var finger_curl_scale := 0.75
+var thumb_curl_scale := 0.7
 # Curl axes in rig space: right fingers wrap the (near-vertical) pistol
 # grip -> axis Y; left fingers wrap the handguard (gun axis) -> axis Z.
 const CURL_AXIS_R := Vector3(0, -1, 0)
@@ -86,9 +120,13 @@ const CURL_AXIS_L := Vector3(0, 0, -1)
 ## within reach (the left arm cannot reach the foregrip from a
 ## natural shoulder — same layer as the Cinevva arms, capped and
 ## smoothed; shoulders sit below frame so the shift is invisible).
-const SHOULDER_REACH := 0.42
-const SHOULDER_MAX_SHIFT := 0.16
+const SHOULDER_REACH := 0.30
+const SHOULDER_MAX_SHIFT := 0.32
 const SHOULDER_SHIFT_RATE := 20.0
+var shoulder_reach := SHOULDER_REACH
+var shoulder_reach_l := SHOULDER_REACH
+var shoulder_reach_r := 0.34
+var shoulder_max_shift := SHOULDER_MAX_SHIFT
 ## Left-hand IK blend ramp time (BS BlendRatio transitions).
 const BLEND_RAMP_SECS := 0.15
 
@@ -125,7 +163,6 @@ var _gun_root: Node3D
 var _clip := ""
 var _left_blend := 1.0
 var _bones := {} # name -> idx
-var _rest_wrist_basis := {} # side -> Basis (rig space)
 var _l1 := {}
 var _l2 := {}
 var _shoulder_shift := {"L": Vector3.ZERO, "R": Vector3.ZERO}
@@ -181,11 +218,11 @@ func _build() -> void:
 		return
 	_arms_root = Node3D.new()
 	_arms_root.name = "ArmsRig"
-	_arms_root.position = ARMS_POS
-	_arms_root.rotation.y = ARMS_YAW
+	_arms_root.position = arms_pos
+	_arms_root.rotation.y = arms_yaw
 	add_child(_arms_root)
 	arms_scene.name = "ArmsDJMaesen"
-	arms_scene.scale = Vector3.ONE * ARMS_SCALE
+	arms_scene.scale = Vector3.ONE * arms_scale
 	arms_scene.rotation.y = PI
 	_arms_root.add_child(arms_scene)
 	skeleton = _find(arms_scene, "Skeleton3D") as Skeleton3D
@@ -201,7 +238,6 @@ func _build() -> void:
 		var wri_i: int = _bones[side + ("_wrist_04" if side == "L" else "_wrist_027")]
 		_l1[side] = _rest_pos(arm_i).distance_to(_rest_pos(elb_i))
 		_l2[side] = _rest_pos(elb_i).distance_to(_rest_pos(wri_i))
-		_rest_wrist_basis[side] = _bone_rig_xf(wri_i).basis.orthonormalized()
 
 	# --- Clips ---
 	player = AnimationPlayer.new()
@@ -428,14 +464,16 @@ func _solve(delta: float) -> void:
 	# Targets in rig space. Right rides HP_gun; left blends between
 	# the foregrip hardpoint and the magazine (reload/inspect hand).
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
-	var right_target: Vector3 = gun_xf * HP_GUN + RIGHT_WRIST_OFFSET
-	var fore_target: Vector3 = gun_xf * HP_FOREGRIP + LEFT_WRIST_OFFSET
+	var right_target: Vector3 = gun_xf * HP_GUN + right_wrist_offset
+	var fore_target: Vector3 = gun_xf * HP_FOREGRIP + left_wrist_offset
 	var mag_target: Vector3 = gun_xf * (HP_MAG + mag_offset) + Vector3(-0.01, -0.02, 0.02)
 	var left_target: Vector3 = mag_target.lerp(fore_target, _left_blend)
 	_solve_arm("R", right_target, delta)
 	_solve_arm("L", left_target, delta)
-	_pin_wrist("R", right_wrist_euler)
-	_pin_wrist("L", Vector3(0.3, 0.0, -0.4).lerp(left_wrist_euler, _left_blend))
+	_pin_wrist("R", right_wrist_basis, right_wrist_euler)
+	var left_basis := Basis(left_mag_wrist_basis.get_rotation_quaternion().slerp(
+		left_wrist_basis.get_rotation_quaternion(), _left_blend))
+	_pin_wrist("L", left_basis, left_wrist_euler)
 	_apply_finger_curl()
 
 
@@ -449,8 +487,9 @@ func _solve_arm(side: String, target_rig: Vector3, delta: float) -> void:
 	var shoulder: Vector3 = _bone_rig_xf(arm_i).origin
 	var to_target := target_rig - shoulder
 	var want := Vector3.ZERO
-	if to_target.length() > SHOULDER_REACH:
-		want = to_target.normalized() * minf(to_target.length() - SHOULDER_REACH, SHOULDER_MAX_SHIFT)
+	var reach := shoulder_reach_l if side == "L" else shoulder_reach_r
+	if to_target.length() > reach:
+		want = to_target.normalized() * minf(to_target.length() - reach, shoulder_max_shift)
 	var k := 1.0 - exp(-SHOULDER_SHIFT_RATE * maxf(delta, 0.0)) if delta > 0.0 else 1.0
 	_shoulder_shift[side] = (_shoulder_shift[side] as Vector3).lerp(want, k)
 	var parent_i := skeleton.get_bone_parent(arm_i)
@@ -464,7 +503,7 @@ func _solve_arm(side: String, target_rig: Vector3, delta: float) -> void:
 	var d := clampf(shoulder.distance_to(target_rig), absf(l1 - l2) + 0.001, l1 + l2 - 0.001)
 	var axis := (target_rig - shoulder).normalized()
 	# Pole: elbows point down-and-out (natural FPS carry).
-	var pole := Vector3(-0.55 if side == "L" else 0.55, -1.0, 0.35)
+	var pole := (pole_anchor_l if side == "L" else pole_anchor_r) - shoulder
 	pole -= axis * pole.dot(axis)
 	if pole.length() < 0.001:
 		pole = Vector3.DOWN - axis * Vector3.DOWN.dot(axis)
@@ -473,8 +512,11 @@ func _solve_arm(side: String, target_rig: Vector3, delta: float) -> void:
 	var h := sqrt(maxf(l1 * l1 - x * x, 0.0))
 	var elbow_target := shoulder + axis * x + pole * h
 	_aim_bone(arm_i, elbow, elbow_target)
+	var dorsal := dorsal_l if side == "L" else dorsal_r
+	_roll_bone_dorsal(arm_i, (elbow_target - shoulder).normalized(), dorsal)
 	var wrist_now: Vector3 = _bone_rig_xf(wri_i).origin
 	_aim_bone(elb_i, wrist_now, target_rig)
+	_roll_bone_dorsal(elb_i, (target_rig - elbow_target).normalized(), dorsal)
 
 
 ## Rotate a bone so the vector joint->from_pos lands on joint->to_pos
@@ -500,12 +542,40 @@ func _aim_bone(idx: int, from_pos: Vector3, to_pos: Vector3) -> void:
 	skeleton.set_bone_pose_rotation(idx, (q_delta * cur).normalized())
 
 
+## Roll a bone around its segment axis until its local +Y (dorsal
+## side in rest pose) faces `desired_dir` as closely as the segment
+## allows. Rolling around the segment cannot move the child joint,
+## so hand/elbow targets stay exact while sleeve/forearm twist is
+## brought under anatomical control.
+func _roll_bone_dorsal(idx: int, segment_dir: Vector3, desired_dir: Vector3) -> void:
+	if segment_dir.length() < 0.001:
+		return
+	var axis := segment_dir.normalized()
+	var cur: Vector3 = _bone_rig_xf(idx).basis.y.normalized()
+	cur -= axis * cur.dot(axis)
+	var want := desired_dir.normalized()
+	want -= axis * want.dot(axis)
+	if cur.length() < 0.001 or want.length() < 0.001:
+		return
+	cur = cur.normalized()
+	want = want.normalized()
+	var angle := cur.signed_angle_to(want, axis)
+	if absf(angle) < 0.0001:
+		return
+	var q_world := Quaternion(axis, angle)
+	var parent_i := skeleton.get_bone_parent(idx)
+	var q_parent: Quaternion = _bone_rig_xf(parent_i).basis.orthonormalized().get_rotation_quaternion()
+	var q_delta: Quaternion = (q_parent.inverse() * q_world * q_parent).normalized()
+	var cur_local: Quaternion = skeleton.get_bone_pose(idx).basis.get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(idx, (q_delta * cur_local).normalized())
+
+
 ## Pin wrist orientation to the authored hold (rest orientation +
 ## tuned euler, in rig space, following the gun clip rotation so the
 ## hand rides the gun through reload/inspect rolls).
-func _pin_wrist(side: String, euler: Vector3) -> void:
+func _pin_wrist(side: String, hold_basis: Basis, euler: Vector3) -> void:
 	var wri_i: int = _bones[side + ("_wrist_04" if side == "L" else "_wrist_027")]
-	var desired: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(euler) * (_rest_wrist_basis[side] as Basis)
+	var desired: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(euler) * hold_basis
 	var cur_global: Quaternion = _bone_rig_xf(wri_i).basis.orthonormalized().get_rotation_quaternion()
 	var q_des: Quaternion = desired.orthonormalized().get_rotation_quaternion()
 	var q_world: Quaternion = (q_des * cur_global.inverse()).normalized()
@@ -546,7 +616,8 @@ func _curl_finger(side: String, wri_i: int, finger: String, angles: Array, open_
 		var axis_rig: Vector3 = Basis.from_euler(clip_rot) * (CURL_AXIS_R if side == "R" else CURL_AXIS_L)
 		var parent_basis: Basis = _bone_rig_xf(parent_i).basis.orthonormalized()
 		var axis_parent: Vector3 = (parent_basis.inverse() * axis_rig).normalized()
-		var q_curl := Quaternion(axis_parent, float(angles[j]) * open_scale)
+		var curl_scale := thumb_curl_scale if finger == "thumb" else finger_curl_scale
+		var q_curl := Quaternion(axis_parent, float(angles[j]) * open_scale * curl_scale)
 		var rest_rot: Quaternion = skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
 		skeleton.set_bone_pose_rotation(idx, (q_curl * rest_rot).normalized())
 
@@ -578,8 +649,8 @@ func hardpoint_rig_pos(hp_name: String) -> Vector3:
 ## left wrist->foregrip target. Palm offsets included in targets.
 func hand_distances() -> Vector2:
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
-	var rt: Vector3 = gun_xf * HP_GUN + RIGHT_WRIST_OFFSET
-	var lt: Vector3 = gun_xf * HP_FOREGRIP + LEFT_WRIST_OFFSET
+	var rt: Vector3 = gun_xf * HP_GUN + right_wrist_offset
+	var lt: Vector3 = gun_xf * HP_FOREGRIP + left_wrist_offset
 	return Vector2(wrist_rig_pos("R").distance_to(rt), wrist_rig_pos("L").distance_to(lt))
 
 

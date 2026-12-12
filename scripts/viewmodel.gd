@@ -199,10 +199,13 @@ var eject_port: Marker3D
 # FPV REBUILD (2026-12-11, Patrick: "hands twisted gun not properly
 # holding"): BS-architecture rig (scripts/fpv_bs_rig.gd) - DJMaesen
 # arms (hands children of forearms, two-bone IK) + CAR-15 part rigs.
-# Hip pose solved + render-verified (out/fpv-rebuild/renders/hip19):
-# muzzle VM frac (0.463, 0.420), barrel line 2.2 px, silhouette
-# 0.324W, both hands visibly gripping. Gun root = grip (HP_gun).
-const HIP_POS := Vector3(0.075, -0.189, -0.454)
+# Hip pose re-solved after Patrick rejected the first preview
+# (2026-12-12, "arms twisted around the guns"): more roll shows the
+# CAR-15 side profile instead of the stock tube, and the arms solver
+# now controls elbow anchors + forearm roll + authored wrist bases.
+# Walk-frame render: muzzle VM frac (0.474, 0.432), barrel line
+# 0.9 px, gun silhouette 0.314W. Gun root = grip (HP_gun).
+const HIP_POS := Vector3(0.0805, -0.1819, -0.4703)
 # The BUILD 12 hip (0.30/-0.30/-0.68) put the butt plate OFF the bottom
 # of the frame (measured y frac 1.13) and the gun's axis at ~47 deg from
 # horizontal — the stock sat in the bottom-right corner while the muzzle
@@ -214,8 +217,8 @@ const HIP_POS := Vector3(0.075, -0.189, -0.454)
 ## the right of the crosshair and its screen axis stays steep; yawing
 ## the muzzle left by atan(x/depth) centres the barrel and flattens the
 ## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
-const HIP_YAW := 0.365
-const HIP_ROT_EULER := Vector3(0.393, 0.365, 0.095) # full hip rotation (pitch/yaw/roll)
+const HIP_YAW := 0.28
+const HIP_ROT_EULER := Vector3(0.39, 0.28, 0.24) # full hip rotation (pitch/yaw/roll)
 const ADS_POS := Vector3(0.0, -0.184, -0.345) # scope centre (rig 0,0.184,-0.075) on camera axis, gun low; render ads1 sight frac (0.500,0.493)
 ## ADS rotation (YXZ euler, rad): aligns the SKINNED sight line with the
 ## camera axis. Measured in tools/probe_ads_skin.gd from the skinned

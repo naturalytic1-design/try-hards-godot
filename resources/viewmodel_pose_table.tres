@@ -20,8 +20,8 @@ poses = {
 "hip": {
 "fov_delta": 0.0,
 "lerp_rate": 8.0,
-"position": Vector3(0.075, -0.189, -0.454),
-"rotation": Vector3(0.393, 0.365, 0.095)
+"position": Vector3(0.0805, -0.1819, -0.4703),
+"rotation": Vector3(0.39, 0.28, 0.24)
 },
 "inspect": {
 "fov_delta": 0.0,
@@ -38,8 +38,8 @@ poses = {
 "pistol": {
 "fov_delta": 0.0,
 "lerp_rate": 8.0,
-"position": Vector3(0.075, -0.189, -0.454),
-"rotation": Vector3(0.393, 0.365, 0.095)
+"position": Vector3(0.0805, -0.1819, -0.4703),
+"rotation": Vector3(0.39, 0.28, 0.24)
 },
 "reload": {
 "dip": 0.13,
