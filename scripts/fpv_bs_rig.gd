@@ -14,11 +14,12 @@
 ##   FLAG: this revives the arms rig Patrick set aside 2026-12-10 —
 ##   justified by his FPV verdict + the BS architecture; the SMG rig's
 ##   split IK-control chains are why its hands read twisted.
-## - GUN as PART RIGS: Mega Weapon Pack AK (3dassets.dev, CC0 — already
-##   in the repo, meter scale, 0.77 m long so the side profile can hit
-##   >=0.30W where the short SMG could not). Receiver/barrel/stock/
-##   sights/mag/charge are separate part nodes under GunParts, each
-##   with its own clip tracks (mag + charge move on reload/shot).
+## - GUN as PART RIGS: hungdo Delta CAR-15 (CC-BY, credit in
+##   CREDITS.md), decimated and split into part rigs by
+##   tools/car15_fpv_build.py -> assets/weapons/car15-fpv.glb
+##   (21,818 tris, 0.78 m, grip at origin, muzzle -Z).
+##   Receiver/barrel/stock/sights/mag/charge are separate part nodes
+##   under GunParts; mag + charge move on reload/shot clip tracks.
 ## - HARDPOINTS: HP_gun (grip attach, rig origin — the standardized
 ##   grip offset: every gun attaches with its grip here), HP_Hand_Left_IK
 ##   (foregrip), HP_tip (muzzle), HP_mag, HP_sight. Right hand rides
@@ -44,19 +45,27 @@ extends Node3D
 const ARMS_PATH := "res://assets/viewmodel/first-person-arms.glb"
 const GUN_PATH := "res://assets/weapons/car15-fpv.glb"
 
-## Standardized grip offset: AK scene placement so the pistol grip
-## centre sits exactly on HP_gun (rig origin). Measured from the old
-## Mega placement (grip (0,-0.09,0.12) at AK pos (0,-0.166,0.007),
-## rotY PI): grip rel AK origin = (0, 0.076, 0.113).
-const GUN_POS := Vector3.ZERO # grip at origin in the export
-## Hardpoints in rig space (measured on the AK geometry).
-const HP_GUN := Vector3.ZERO
-const HP_FOREGRIP := Vector3(0.0, 0.055, -0.23) # handguard bottom
-const HP_TIP := Vector3(0.0, 0.105, -0.505) # muzzle tip
-const HP_MAG := Vector3(0.0, -0.03, -0.083) # magazine centre
-const HP_SIGHT := Vector3(0.0, 0.184, -0.075) # scope centre (ADS)
-const HP_SIGHT_FRONT := Vector3(0.0, 0.16, -0.36) # front sight top
-const HP_EJECT := Vector3(0.04, 0.11, -0.04) # receiver right side
+## Hardpoints in rig space, MEASURED from the actual CAR-15 geometry
+## (tools/fpv_car15_measure.gd vertex dump, 2026-12-12 repair; the
+## previous values were AK-geometry leftovers). Rig origin = grip
+## centre by export construction; muzzle -Z, +Y up, metres.
+## Grip mesh: x +-0.012, y -0.040..0.024, z 0.000..0.069.
+const GUN_POS := Vector3.ZERO # grip centre at origin in the export
+const HP_GUN := Vector3(0.0, -0.010, 0.034) # pistol grip contact centre
+## Handguard tube (Object_10): y 0.025..0.081, z -0.357..-0.158,
+## x +-0.028. Support palm contacts the underside at z=-0.26.
+const HP_FOREGRIP := Vector3(0.0, 0.028, -0.260) # support palm contact
+const HP_HANDGUARD_AXIS := Vector3(0.0, 0.053, -0.260) # tube centre
+const HP_TIP := Vector3(0.0, 0.098, -0.505) # muzzle / bore centre
+const HP_MAG := Vector3(-0.006, -0.025, -0.084) # magazine centre
+## Mag axis from measured top centroid (-0.002,0.023,-0.071) to
+## bottom centroid (-0.007,-0.079,-0.099): removal is down+forward.
+const MAG_REMOVE_DIR := Vector3(-0.05, -0.96, -0.27)
+const HP_SIGHT := Vector3(0.0, 0.175, -0.076) # optic axis centre
+const HP_SIGHT_FRONT := Vector3(0.0, 0.162, -0.333) # front post top
+const HP_EJECT := Vector3(0.028, 0.095, -0.075) # ejection port, right wall
+const HP_TRIGGER := Vector3(0.0, 0.048, -0.032) # trigger blade centre
+const HP_CHARGE := Vector3(0.0, 0.125, 0.048) # charging handle rear face
 
 ## Arms placement: cm rig scaled to meters, rotated PI (it reaches
 ## +Z as authored; the gun faces -Z), shoulders below/behind the gun
@@ -70,12 +79,20 @@ const ARMS_YAW := 0.12 # slight blade: left shoulder forward
 var arms_scale := ARMS_SCALE
 var arms_pos := ARMS_POS
 var arms_yaw := ARMS_YAW
-## Wrist targets sit off the hardpoints so the PALM, not the wrist
-## bone origin, lies on the grip/foregrip.
-const RIGHT_WRIST_OFFSET := Vector3(0.02, 0.035, 0.055)
-const LEFT_WRIST_OFFSET := Vector3(0.02, -0.05, -0.05)
-var right_wrist_offset := RIGHT_WRIST_OFFSET
-var left_wrist_offset := LEFT_WRIST_OFFSET
+## Hand contact is PALM-based (2026-12-12 repair): the wrist target
+## is derived so the palm bone lands on the measured grip/handguard
+## contact point, using the palm offset in wrist-local space measured
+## from the skeleton rest pose at build time (_palm_offset). These
+## vars are small visual trim offsets on top (probe-tunable).
+var right_wrist_offset := Vector3.ZERO
+var left_wrist_offset := Vector3.ZERO
+## Palm-bone offset from wrist, in wrist-local axes (metres), filled
+## in _build from the actual skeleton. Palm surface sits ~1 cm from
+## the bone toward the gun; contact points are on the gun surface,
+## so the bone target is pulled back along the palm normal by
+## PALM_SURFACE_M in _wrist_target_for_contact().
+const PALM_SURFACE_M := 0.010
+var _palm_offset := {"L": Vector3.ZERO, "R": Vector3.ZERO}
 ## Desired elbow anchor positions in rig space. A direction pole is
 ## not enough here: when the right hand target is up-left of its
 ## shoulder, projecting a nominal down-right pole onto the IK plane
@@ -107,9 +124,9 @@ var dorsal_l := Vector3(-0.55, 0.80, 0.30)
 var dorsal_r := Vector3(0.55, 0.80, 0.30)
 ## Finger curl added on top of the rest curl (rad per joint,
 ## proximal/middle/distal), about the wrist-local axis below.
-const FINGER_CURL := [0.7, 0.9, 0.6]
-const TRIGGER_CURL := [0.15, 0.25, 0.15]
-const THUMB_CURL := [0.35, 0.45, 0.3]
+const FINGER_CURL := [0.7, 0.9, 0.6, 0.35]
+const TRIGGER_CURL := [0.15, 0.25, 0.15, 0.1]
+const THUMB_CURL := [0.35, 0.45, 0.3, 0.2]
 var finger_curl_scale := 0.75
 var thumb_curl_scale := 0.7
 # Curl axes in rig space: right fingers wrap the (near-vertical) pistol
@@ -124,9 +141,9 @@ const SHOULDER_REACH := 0.30
 const SHOULDER_MAX_SHIFT := 0.32
 const SHOULDER_SHIFT_RATE := 20.0
 var shoulder_reach := SHOULDER_REACH
-var shoulder_reach_l := SHOULDER_REACH
+var shoulder_reach_l := 0.34
 var shoulder_reach_r := 0.34
-var shoulder_max_shift := SHOULDER_MAX_SHIFT
+var shoulder_max_shift := 0.38
 ## Left-hand IK blend ramp time (BS BlendRatio transitions).
 const BLEND_RAMP_SECS := 0.15
 
@@ -155,6 +172,7 @@ var mag_offset := Vector3.ZERO # magazine part offset (reload)
 var mag_rot := Vector3.ZERO
 var charge_offset := Vector3.ZERO # charging handle offset
 var left_blend_target := 1.0 # 1 = foregrip, 0 = clip/mag hand
+var left_charge_blend := 0.0 # free hand: 0 = magazine, 1 = charging handle
 var left_hand_free := Vector3.ZERO # where the left hand goes at blend 0 (rig space, mag-relative handled in _solve)
 var finger_open := 0.0 # 0 curled on grip, 1 open (inspect)
 
@@ -185,11 +203,11 @@ func _build() -> void:
 	gun_parts.name = "GunParts"
 	add_child(gun_parts)
 	_gun_root = gun_scene
-	_gun_root.name = "GunAK"
+	_gun_root.name = "GunCAR15"
 	_gun_root.position = GUN_POS
 	gun_parts.add_child(_gun_root)
 	# Reparent the moving parts into named part rigs, preserving their
-	# transforms: magazine + charge are the AK's own pivot nodes; the
+	# transforms: magazine + charge are the CAR-15's own part nodes; the
 	# body meshes stay as the receiver/barrel/stock/sights part.
 	part_mag = _make_part("MagRig", "PartMag")
 	part_charge = _make_part("ChargeRig", "PartCharge")
@@ -197,7 +215,7 @@ func _build() -> void:
 	receiver.name = "PartReceiver"
 	gun_parts.add_child(receiver)
 	# Hardpoints ride GunParts so they follow every clip.
-	for hp_name in ["HP_gun", "HP_Hand_Left_IK", "HP_tip", "HP_mag", "HP_sight", "HP_sight_front", "HP_eject", "HP_barrel_base"]:
+	for hp_name in ["HP_gun", "HP_Hand_Left_IK", "HP_tip", "HP_mag", "HP_sight", "HP_sight_front", "HP_eject", "HP_barrel_base", "HP_trigger", "HP_charge"]:
 		var m := Marker3D.new()
 		m.name = hp_name
 		gun_parts.add_child(m)
@@ -209,7 +227,9 @@ func _build() -> void:
 	(hardpoints["HP_sight"] as Marker3D).position = HP_SIGHT
 	(hardpoints["HP_sight_front"] as Marker3D).position = HP_SIGHT_FRONT
 	(hardpoints["HP_eject"] as Marker3D).position = HP_EJECT
-	(hardpoints["HP_barrel_base"] as Marker3D).position = Vector3(0.0, 0.105, 0.0)
+	(hardpoints["HP_barrel_base"] as Marker3D).position = Vector3(0.0, HP_TIP.y, -0.16)
+	(hardpoints["HP_trigger"] as Marker3D).position = HP_TRIGGER
+	(hardpoints["HP_charge"] as Marker3D).position = HP_CHARGE
 
 	# --- Hands rig ---
 	var arms_scene: Node3D = TryHardsViewmodel.load_glb_scene(ARMS_PATH)
@@ -229,9 +249,17 @@ func _build() -> void:
 	if skeleton == null:
 		push_warning("[FpvBsRig] arms skeleton missing")
 		return
-	for bn in ["chest_01", "L_arm_02", "L_elbow_03", "L_wrist_04",
-			"R_arm_025", "R_elbow_026", "R_wrist_027"]:
+	for bn in ["chest_01", "L_arm_02", "L_elbow_03", "L_wrist_04", "L_palm_016",
+			"R_arm_025", "R_elbow_026", "R_wrist_027", "R_palm_040"]:
 		_bones[bn] = skeleton.find_bone(bn)
+	# Palm offset in wrist-local axes, measured from the rest pose:
+	# palm bone origin relative to wrist, expressed in the wrist's
+	# own frame so any authored wrist basis can place the palm.
+	for side in ["L", "R"]:
+		var wri_i: int = _bones[side + ("_wrist_04" if side == "L" else "_wrist_027")]
+		var palm_i: int = _bones[side + ("_palm_016" if side == "L" else "_palm_040")]
+		var wrist_basis: Basis = _rest_xf(wri_i).basis.orthonormalized()
+		_palm_offset[side] = wrist_basis.transposed() * (_rest_pos(palm_i) - _rest_pos(wri_i))
 	for side in ["L", "R"]:
 		var arm_i: int = _bones[side + ("_arm_02" if side == "L" else "_arm_025")]
 		var elb_i: int = _bones[side + ("_elbow_03" if side == "L" else "_elbow_026")]
@@ -304,7 +332,7 @@ func _anim(length: float, loop: bool) -> Animation:
 func _track(a: Animation, prop: String, keys: Array) -> void:
 	var t := a.add_track(Animation.TYPE_VALUE)
 	a.track_set_path(t, NodePath(".:%s" % prop))
-	a.track_set_interpolation_type(t, Animation.INTERPOLATION_LINEAR if prop in ["left_blend_target", "finger_open"] else Animation.INTERPOLATION_CUBIC)
+	a.track_set_interpolation_type(t, Animation.INTERPOLATION_LINEAR if prop in ["left_blend_target", "left_charge_blend", "finger_open"] else Animation.INTERPOLATION_CUBIC)
 	for k in keys:
 		a.track_insert_key(t, float(k[0]), k[1])
 
@@ -354,20 +382,36 @@ func _clip_reload(full: bool) -> Animation:
 	_track(a, "clip_pos", [
 		[0.0, Vector3.ZERO], [0.3, Vector3(0, 0.03, 0.02)],
 		[0.7, Vector3(0, 0.035, 0.02)], [1.0, Vector3.ZERO]])
-	_track(a, "left_blend_target", [
-		[0.0, 1.0], [0.12, 0.0], [0.80, 0.0], [0.95, 1.0], [1.0, 1.0]])
-	# Mag leaves the well down/back into the left hand, returns, seats.
+	if full:
+		# Empty reload: blend stays 0 (free hand) through the rack.
+		_track(a, "left_blend_target", [
+			[0.0, 1.0], [0.12, 0.0], [0.97, 0.0], [1.0, 1.0]])
+	else:
+		_track(a, "left_blend_target", [
+			[0.0, 1.0], [0.12, 0.0], [0.80, 0.0], [0.95, 1.0], [1.0, 1.0]])
+	# Mag leaves the well along the measured removal direction
+	# (down+forward, MAG_REMOVE_DIR) into the left hand, returns, seats.
+	var out1: Vector3 = MAG_REMOVE_DIR * 0.05
+	var out2: Vector3 = MAG_REMOVE_DIR * 0.16 + Vector3(-0.015, 0.0, 0.01)
 	_track(a, "mag_offset", [
-		[0.0, Vector3.ZERO], [0.22, Vector3(0, -0.02, 0)],
-		[0.42, Vector3(-0.02, -0.14, 0.04)], [0.58, Vector3(-0.02, -0.15, 0.04)],
+		[0.0, Vector3.ZERO], [0.22, out1],
+		[0.42, out2], [0.58, out2 + Vector3(0, -0.01, 0)],
 		[0.80, Vector3.ZERO], [1.0, Vector3.ZERO]])
 	_track(a, "mag_rot", [
 		[0.0, Vector3.ZERO], [0.42, Vector3(0.5, 0, 0.25)],
 		[0.58, Vector3(0.5, 0, 0.25)], [0.80, Vector3.ZERO], [1.0, Vector3.ZERO]])
 	if full:
+		# Empty reload: after the mag seats, the left hand travels to
+		# the charging handle and racks it, then returns to the
+		# foregrip.
+		_track(a, "left_charge_blend", [
+			[0.0, 0.0], [0.80, 0.0], [0.88, 1.0], [0.96, 1.0], [1.0, 0.0]])
 		_track(a, "charge_offset", [
-			[0.0, Vector3.ZERO], [0.82, Vector3.ZERO],
-			[0.90, Vector3(0, 0, 0.06)], [1.0, Vector3.ZERO]])
+			[0.0, Vector3.ZERO], [0.88, Vector3.ZERO],
+			[0.93, Vector3(0, 0, 0.055)], [0.97, Vector3.ZERO],
+			[1.0, Vector3.ZERO]])
+	else:
+		_track(a, "left_charge_blend", [[0.0, 0.0]])
 	return a
 
 
@@ -461,20 +505,57 @@ func _solve(delta: float) -> void:
 		for suffix in (["_arm_02", "_elbow_03", "_wrist_04"] if side == "L" else ["_arm_025", "_elbow_026", "_wrist_027"]):
 			var idx: int = _bones[side + suffix]
 			skeleton.set_bone_pose(idx, skeleton.get_bone_rest(idx))
-	# Targets in rig space. Right rides HP_gun; left blends between
-	# the foregrip hardpoint and the magazine (reload/inspect hand).
+	# Targets in rig space, PALM-based: wrist targets are derived so
+	# the palm bone lands on the measured contact points (grip
+	# backstrap / handguard underside / magazine / charging handle).
+	# Right rides HP_gun; left blends foregrip <-> free hand, and the
+	# free hand blends magazine <-> charging handle (empty reload).
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
-	var right_target: Vector3 = gun_xf * HP_GUN + right_wrist_offset
-	var fore_target: Vector3 = gun_xf * HP_FOREGRIP + left_wrist_offset
-	var mag_target: Vector3 = gun_xf * (HP_MAG + mag_offset) + Vector3(-0.01, -0.02, 0.02)
-	var left_target: Vector3 = mag_target.lerp(fore_target, _left_blend)
+	var right_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(right_wrist_euler) * right_wrist_basis
+	var left_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(left_wrist_euler) * Basis(
+		left_mag_wrist_basis.get_rotation_quaternion().slerp(
+			left_wrist_basis.get_rotation_quaternion(), _left_blend))
+	var right_contact: Vector3 = gun_xf * (HP_GUN + Vector3(0.010, -0.005, 0.021))
+	var right_target: Vector3 = _wrist_target_for_contact("R", right_contact, right_basis) + right_wrist_offset
+	var fore_contact: Vector3 = gun_xf * (HP_FOREGRIP + Vector3(-0.012, -0.014, 0.0))
+	var fore_target: Vector3 = _wrist_target_for_contact("L", fore_contact, left_basis) + left_wrist_offset
+	var mag_contact: Vector3 = gun_xf * (HP_MAG + mag_offset + Vector3(-0.016, -0.01, 0.0))
+	var mag_target: Vector3 = _wrist_target_for_contact("L", mag_contact, left_basis)
+	var charge_contact: Vector3 = gun_xf * (HP_CHARGE + charge_offset + Vector3(-0.01, 0.012, 0.012))
+	var charge_target: Vector3 = _wrist_target_for_contact("L", charge_contact, left_basis)
+	var free_target: Vector3 = mag_target.lerp(charge_target, clampf(left_charge_blend, 0.0, 1.0))
+	var left_target: Vector3 = free_target.lerp(fore_target, _left_blend)
 	_solve_arm("R", right_target, delta)
 	_solve_arm("L", left_target, delta)
-	_pin_wrist("R", right_wrist_basis, right_wrist_euler)
-	var left_basis := Basis(left_mag_wrist_basis.get_rotation_quaternion().slerp(
-		left_wrist_basis.get_rotation_quaternion(), _left_blend))
-	_pin_wrist("L", left_basis, left_wrist_euler)
+	_pin_wrist("R", right_basis)
+	_pin_wrist("L", left_basis)
 	_apply_finger_curl()
+	_aim_index_at_trigger(gun_xf)
+
+
+## Right index finger rests at the trigger: aim the proximal index
+## bone at the measured trigger blade instead of wrapping it around
+## the grip with the other fingers. Distal joints keep their light
+## curl, so the fingertip lands on/near the blade.
+func _aim_index_at_trigger(gun_xf: Transform3D) -> void:
+	var base_i := -1
+	var mid_i := -1
+	for i in skeleton.get_bone_count():
+		var bn := skeleton.get_bone_name(i)
+		if bn.begins_with("R_point1_"):
+			base_i = i
+		elif bn.begins_with("R_point2_"):
+			mid_i = i
+	if base_i < 0 or mid_i < 0:
+		return
+	var trigger: Vector3 = gun_xf * HP_TRIGGER
+	_aim_bone(base_i, _bone_rig_xf(mid_i).origin, trigger)
+
+
+## Wrist position that puts the palm bone on `contact` (rig space)
+## when the wrist is pinned to `desired_basis`.
+func _wrist_target_for_contact(side: String, contact: Vector3, desired_basis: Basis) -> Vector3:
+	return contact - desired_basis * (_palm_offset[side] as Vector3)
 
 
 func _solve_arm(side: String, target_rig: Vector3, delta: float) -> void:
@@ -570,12 +651,11 @@ func _roll_bone_dorsal(idx: int, segment_dir: Vector3, desired_dir: Vector3) -> 
 	skeleton.set_bone_pose_rotation(idx, (q_delta * cur_local).normalized())
 
 
-## Pin wrist orientation to the authored hold (rest orientation +
-## tuned euler, in rig space, following the gun clip rotation so the
-## hand rides the gun through reload/inspect rolls).
-func _pin_wrist(side: String, hold_basis: Basis, euler: Vector3) -> void:
+## Pin wrist orientation to the authored hold basis (rig space,
+## following the gun clip rotation so the hand rides the gun through
+## reload/inspect rolls).
+func _pin_wrist(side: String, desired: Basis) -> void:
 	var wri_i: int = _bones[side + ("_wrist_04" if side == "L" else "_wrist_027")]
-	var desired: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(euler) * hold_basis
 	var cur_global: Quaternion = _bone_rig_xf(wri_i).basis.orthonormalized().get_rotation_quaternion()
 	var q_des: Quaternion = desired.orthonormalized().get_rotation_quaternion()
 	var q_world: Quaternion = (q_des * cur_global.inverse()).normalized()
@@ -602,7 +682,10 @@ func _curl_hand(side: String, is_trigger: bool) -> void:
 
 func _curl_finger(side: String, wri_i: int, finger: String, angles: Array, open_scale: float) -> void:
 	# Finger bone names: L_point1_09, L_point2_00, ... (suffix varies).
-	for j in range(3):
+	# All four joints curl (the tip joint was previously left at rest,
+	# leaving fingertips straight while the rest of the finger wrapped).
+	# Curl is set from REST every frame: no accumulation across frames.
+	for j in range(4):
 		var idx := -1
 		for i in skeleton.get_bone_count():
 			var bn := skeleton.get_bone_name(i)
@@ -645,13 +728,36 @@ func hardpoint_rig_pos(hp_name: String) -> Vector3:
 	return global_transform.affine_inverse() * m.global_position
 
 
-## Hand-to-hardpoint distances (m): right wrist->HP_gun target,
-## left wrist->foregrip target. Palm offsets included in targets.
-func hand_distances() -> Vector2:
+## Palm-bone contact errors (m): right palm -> grip contact point,
+## left palm -> handguard contact point. This is the grip proof;
+## wrist-origin distance alone does not prove hand contact.
+func palm_contact_errors() -> Vector2:
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
-	var rt: Vector3 = gun_xf * HP_GUN + right_wrist_offset
-	var lt: Vector3 = gun_xf * HP_FOREGRIP + left_wrist_offset
-	return Vector2(wrist_rig_pos("R").distance_to(rt), wrist_rig_pos("L").distance_to(lt))
+	var rc: Vector3 = gun_xf * (HP_GUN + Vector3(0.010, -0.005, 0.021))
+	var lc: Vector3 = gun_xf * (HP_FOREGRIP + Vector3(-0.012, -0.014, 0.0))
+	return Vector2(palm_rig_pos("R").distance_to(rc),
+		palm_rig_pos("L").distance_to(lc))
+
+
+func palm_rig_pos(side: String) -> Vector3:
+	var palm_i: int = _bones[side + ("_palm_016" if side == "L" else "_palm_040")]
+	return _bone_rig_xf(palm_i).origin
+
+
+## Distance (m) from a fingertip bone to a rig-space point, e.g.
+## right index tip -> HP_TRIGGER (index rests at the trigger).
+func fingertip_distance(side: String, finger: String, point_rig: Vector3) -> float:
+	for j in range(4, 0, -1):
+		for i in skeleton.get_bone_count():
+			if skeleton.get_bone_name(i).begins_with("%s_%s%d_" % [side, finger, j]):
+				return _bone_rig_xf(i).origin.distance_to(point_rig)
+	return -1.0
+
+
+## Hand-to-hardpoint distances (m): palm-based (see
+## palm_contact_errors). Kept as the test/probe API.
+func hand_distances() -> Vector2:
+	return palm_contact_errors()
 
 
 # --- Helpers ---
@@ -670,7 +776,7 @@ func _bone_rig_xf(idx: int) -> Transform3D:
 	return xf
 
 
-func _rest_pos(idx: int) -> Vector3:
+func _rest_xf(idx: int) -> Transform3D:
 	var chain: Array[int] = []
 	var p := idx
 	while p >= 0:
@@ -679,7 +785,11 @@ func _rest_pos(idx: int) -> Vector3:
 	var xf := global_transform.affine_inverse() * skeleton.global_transform
 	for b in chain:
 		xf = xf * skeleton.get_bone_rest(b)
-	return xf.origin
+	return xf
+
+
+func _rest_pos(idx: int) -> Vector3:
+	return _rest_xf(idx).origin
 
 
 func _find(n: Node, cls: String) -> Node:
