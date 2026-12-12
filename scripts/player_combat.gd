@@ -44,7 +44,7 @@ signal damage_taken(amount: float, from_pos: Vector3)
 		movement = value
 		_bind_movement_signals()
 @export var character_anim: Node
-@export var viewmodel: TryHardsViewmodel
+@export var viewmodel: Node3D # CoD VM variant
 @export var muzzle: Node3D
 @export var fps_camera: Camera3D
 ## §6 own WorldModel (hitbox exclusion + stance), wired by main.

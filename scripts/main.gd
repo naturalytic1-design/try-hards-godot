@@ -26,7 +26,7 @@ const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
 const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
 const WEAPON_LIBRARY_PATH := ""
 const FEEL_PATH := "res://resources/feel_arcade.tres"
-const VIEWMODEL_SCRIPT_PATH := "res://scripts/viewmodel.gd"
+const VIEWMODEL_SCRIPT_PATH := "res://scripts/cod_vm_variant.gd" # CoD VM variant
 ## Player start spawn: ArenaNeon south-mid-east spawn (SPAWNS[6]),
 ## lifted 1.2 m to drop in like the old spawn did, facing the arena
 ## centre. The previous start (0, 1.2, 27) was the OLD ArenaPvP south
@@ -770,7 +770,7 @@ func _build_player() -> PlayerMovement:
 	_viewmodel = _build_viewmodel(camera, combat, player)
 	if _viewmodel != null:
 		player.viewmodel = _viewmodel
-	if _viewmodel != null and _viewmodel is TryHardsViewmodel:
+	if _viewmodel != null:
 		combat.viewmodel = _viewmodel
 	if _viewmodel != null and _viewmodel.get("muzzle") != null:
 		combat.muzzle = _viewmodel.get("muzzle") as Node3D
