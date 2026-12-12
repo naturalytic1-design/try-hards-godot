@@ -1,5 +1,10 @@
 # Credits — third-party assets (Try Hards, smg-hands branch)
 
+## Chafmere Godot4-FPS-Template (ACTIVE game code — chafmere variant, 2026-12-12)
+- Author: **Chaff Games** (Isaac) — https://github.com/chafmere/Godot4-FPS-Template
+- License: **MIT** — Copyright (c) 2023 Chaff Games; full text in `Player_Controller/LICENSE-CHAFFMERE-MIT.txt`.
+- Use: player controller, weapon state machine, hitscan projectile, spray profile, HUD (`Player_Controller/`). Kenney Blaster Kit example models from the template are NOT shipped (asset licence not stated in template files) — replaced by our CAR-15 (hungdo CC-BY), DJMaesen arms (CC-BY-4.0) and neon map (neosearch CC-BY 4.0) below. Audit: `variant/CHAFFMERE-VARIANT.md`.
+
 ## SMG FPS Animations (SET ASIDE 2026-12-11 — Patrick rejected its FPV: "hands twisted gun not properly holding"; replaced by the BS-architecture rig below)
 - Author: **Cransh**
 - License: **CC-BY-4.0**
