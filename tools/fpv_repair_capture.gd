@@ -56,6 +56,12 @@ func _init() -> void:
 	_root.add_child(_gun_root)
 	_apply_pose("hip")
 	_rig = TryHardsFpvBsRig.new()
+	var arms_env := OS.get_environment("ARMS")
+	if arms_env != "":
+		var ap := arms_env.split(",")
+		_rig.arms_pos = Vector3(float(ap[0]), float(ap[1]), float(ap[2]))
+		if ap.size() > 3:
+			_rig.arms_scale = float(ap[3])
 	_gun_root.add_child(_rig)
 	await process_frame
 	await process_frame

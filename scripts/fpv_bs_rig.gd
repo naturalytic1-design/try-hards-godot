@@ -116,6 +116,9 @@ var left_wrist_euler := Vector3(0.0, -0.4, 0.0)
 var right_wrist_basis := Basis(Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0))
 var left_wrist_basis := Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0))
 var left_mag_wrist_basis := Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0))
+## Charging-handle grip: fingers point down/back hooking the handle
+## wings, palm down toward the receiver.
+var left_charge_wrist_basis := Basis(Vector3(-1, 0, 0), Vector3(0, 0.6, 0.8), Vector3(0, 0.8, -0.6))
 ## Desired dorsal (back-of-arm) directions in rig space. Position IK
 ## alone leaves roll around each arm segment unconstrained; aligning
 ## the bones' local +Y (dorsal in the rest pose) to these directions
@@ -512,8 +515,11 @@ func _solve(delta: float) -> void:
 	# free hand blends magazine <-> charging handle (empty reload).
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
 	var right_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(right_wrist_euler) * right_wrist_basis
+	var free_basis := Basis(left_mag_wrist_basis.get_rotation_quaternion().slerp(
+		left_charge_wrist_basis.get_rotation_quaternion(),
+		clampf(left_charge_blend, 0.0, 1.0)))
 	var left_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(left_wrist_euler) * Basis(
-		left_mag_wrist_basis.get_rotation_quaternion().slerp(
+		free_basis.get_rotation_quaternion().slerp(
 			left_wrist_basis.get_rotation_quaternion(), _left_blend))
 	var right_contact: Vector3 = gun_xf * (HP_GUN + Vector3(0.010, -0.005, 0.021))
 	var right_target: Vector3 = _wrist_target_for_contact("R", right_contact, right_basis) + right_wrist_offset
@@ -674,6 +680,9 @@ func _apply_finger_curl() -> void:
 func _curl_hand(side: String, is_trigger: bool) -> void:
 	var wri_i: int = _bones[side + ("_wrist_04" if side == "L" else "_wrist_027")]
 	var open_scale := 1.0 - (0.75 * clampf(finger_open, 0.0, 1.0) if side == "L" else 0.0)
+	if side == "L":
+		# Hook the charging handle harder than the handguard grip.
+		open_scale *= 1.0 + 0.35 * clampf(left_charge_blend, 0.0, 1.0) * (1.0 - _left_blend)
 	for finger in ["point", "middle", "ring", "pink"]:
 		var angles: Array = TRIGGER_CURL if (is_trigger and finger == "point") else FINGER_CURL
 		_curl_finger(side, wri_i, finger, angles, open_scale)

@@ -199,13 +199,13 @@ var eject_port: Marker3D
 # FPV REBUILD (2026-12-11, Patrick: "hands twisted gun not properly
 # holding"): BS-architecture rig (scripts/fpv_bs_rig.gd) - DJMaesen
 # arms (hands children of forearms, two-bone IK) + CAR-15 part rigs.
-# Hip pose re-solved after Patrick rejected the first preview
-# (2026-12-12, "arms twisted around the guns"): more roll shows the
-# CAR-15 side profile instead of the stock tube, and the arms solver
-# now controls elbow anchors + forearm roll + authored wrist bases.
-# Walk-frame render: muzzle VM frac (0.474, 0.432), barrel line
-# 0.9 px, gun silhouette 0.314W. Gun root = grip (HP_gun).
-const HIP_POS := Vector3(0.0805, -0.1819, -0.4703)
+# Hip pose re-solved in the 2026-12-12 targeted repair (Patrick:
+# "almost close" + Phase 4 framing): roll cut 0.24 -> 0.06 so the
+# rifle reads lower-right and less vertical, yaw 0.34 keeps the
+# barrel line through the crosshair (0.0 px idle, 2.8 px walk),
+# muzzle VM frac (0.468, 0.436), gun silhouette 0.307W, both palms
+# on measured contacts (error 0.0000 m). Rig origin = grip centre.
+const HIP_POS := Vector3(0.07, -0.18, -0.51)
 # The BUILD 12 hip (0.30/-0.30/-0.68) put the butt plate OFF the bottom
 # of the frame (measured y frac 1.13) and the gun's axis at ~47 deg from
 # horizontal — the stock sat in the bottom-right corner while the muzzle
@@ -217,9 +217,9 @@ const HIP_POS := Vector3(0.0805, -0.1819, -0.4703)
 ## the right of the crosshair and its screen axis stays steep; yawing
 ## the muzzle left by atan(x/depth) centres the barrel and flattens the
 ## axis to ~33 deg. Blended out in ADS (ADS_POS is already centred).
-const HIP_YAW := 0.28
-const HIP_ROT_EULER := Vector3(0.39, 0.28, 0.24) # full hip rotation (pitch/yaw/roll)
-const ADS_POS := Vector3(0.0, -0.184, -0.345) # scope centre (rig 0,0.184,-0.075) on camera axis, gun low; render ads1 sight frac (0.500,0.493)
+const HIP_YAW := 0.34
+const HIP_ROT_EULER := Vector3(0.36, 0.34, 0.06) # full hip rotation (pitch/yaw/roll)
+const ADS_POS := Vector3(0.0, -0.175, -0.345) # optic axis (rig 0,0.175,-0.076, measured) on camera axis, gun low
 ## ADS rotation (YXZ euler, rad): aligns the SKINNED sight line with the
 ## camera axis. Measured in tools/probe_ads_skin.gd from the skinned
 ## rear/front sight tops (Object_93): sight line 146 deg off-axis, up
