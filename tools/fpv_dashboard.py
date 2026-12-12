@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""FPV calibration dashboard: merges inspector + IK validation JSON
-into out/fpv-repair/DASHBOARD.md with PASS / FAIL / MANUAL sections.
-Correction loop: run inspector -> validator -> capture -> dashboard,
-compare check results vs previous run (stored in dashboard-prev.json),
-adjust calibration constants in scripts/fpv_bs_rig.gd, rerun.
-Pure stdlib. Usage: python3 tools/fpv_dashboard.py
+"""Phase 3 FPV calibration dashboard.
+
+Merges inspector + honest IK/mesh validation JSON into
+out/fpv-repair/DASHBOARD.md. Separates automated PASS/FAIL from
+UNVERIFIED/manual visual approval. Pure stdlib.
+Usage: python3 tools/fpv_dashboard.py
 """
-import json, os, shutil
+import json, os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 D = os.path.join(ROOT, "out/fpv-repair")
@@ -17,11 +17,30 @@ def load(name):
     return json.load(open(p)) if os.path.exists(p) else None
 
 
+def fmt_weights(w):
+    return ("support=%.2f mag=%.2f Ltransit=%.2f grip=%.2f "
+            "charge=%.2f Rtransit=%.2f" % (
+                w["left_support"], w["left_magazine"], w["left_transit"],
+                w["right_grip"], w["right_charge"], w["right_transit"]))
+
+
+def fmt_mesh(m, keys):
+    parts = []
+    for key in keys:
+        d = m.get("mesh", {}).get(key, {})
+        if d.get("available"):
+            parts.append("%s min=%.4f patch3=%d patch5=%d behind95=%.4f" % (
+                key, d["min_m"], d["patch_3mm"], d["patch_5mm"],
+                d["behind_p95_m"]))
+        else:
+            parts.append(key + " UNAVAILABLE")
+    return "; ".join(parts)
+
+
 def main():
     insp = load("inspector-report.json")
     val = load("ik-validation.json")
-    prev = load("dashboard-prev.json")
-    lines = ["# FPV calibration dashboard", ""]
+    lines = ["# FPV calibration dashboard — Phase 3", ""]
     if insp:
         w = insp["weapon"]
         lines += ["## Weapon asset (CAR-15, measured)",
@@ -37,37 +56,50 @@ def main():
                       len(insp["arms"]["hand_bones"]["L"]),
                       len(insp["arms"]["hand_bones"]["R"])), ""]
     if val:
-        lines += ["## IK validation checks", ""]
+        summary = val.get("summary", {})
+        lines += ["## Root cause of old false positives", "",
+                  val.get("root_cause", ""), "",
+                  "## Automated summary", "",
+                  "- PASS: %s" % summary.get("pass", "?"),
+                  "- FAIL: %s" % summary.get("fail", "?"),
+                  "- UNVERIFIED: %s" % summary.get("unverified", "?"), "",
+                  "## Automated checks", ""]
         for c in val["checks"]:
-            lines.append("- %s **%s** — %s" % (
-                "PASS" if c["pass"] else "FAIL", c["name"], c["detail"]))
-        lines += ["", "## Per-state measurements", ""]
-        for name, m in val["states"].items():
-            lines.append("- %s: palm R=%.4f L=%.4f m, blend=%.2f, charge=%.2f, "
-                         "mag_off=%.3f, index->trigger=%.3f m, reach margin "
-                         "L=%.3f R=%.3f m, elbow bend L=%.0f R=%.0f deg" % (
-                             name, m["palm_error_r_m"], m["palm_error_l_m"],
-                             m["left_blend"], m["left_charge_blend"],
-                             m["mag_offset_m"], m["index_tip_to_trigger_m"],
-                             m["reach_margin_l_m"], m["reach_margin_r_m"],
-                             m["elbow_bend_deg_l"], m["elbow_bend_deg_r"]))
-        if prev:
-            old = {c["name"]: c["pass"] for c in prev.get("checks", [])}
-            changed = [c["name"] for c in val["checks"]
-                       if old.get(c["name"]) not in (None, c["pass"])]
-            lines += ["", "## Correction-loop comparison vs previous run",
-                      "- Checks changed state: %s" % (changed or "none")]
-        shutil.copy(os.path.join(D, "ik-validation.json"),
-                    os.path.join(D, "dashboard-prev.json"))
+            lines.append("- **%s** %s — %s" % (c["status"], c["name"], c["detail"]))
+        lines += ["", "## Reload timeline measurements", ""]
+        for m in val.get("timeline", []):
+            lines.append(
+                "- %s frac=%.3f weights[%s] palm_err Lmag=%.4f Rcharge=%.4f "
+                "mag_off=%.4f charge_off_z=%.4f" % (
+                    m["kind"], m["fraction"], fmt_weights(m["weights"]),
+                    m["palm_error_left_magazine_m"],
+                    m["palm_error_right_charge_m"], m["mag_offset_m"],
+                    m["charge_offset"][2]))
+        lines += ["", "## State mesh-contact measurements", ""]
+        for name in ["idle", "walking", "running", "ads", "firing", "sprint"]:
+            m = val["states"].get(name)
+            if not m:
+                continue
+            lines.append("- %s weights[%s]" % (name, fmt_weights(m["weights"])))
+            lines.append("  - %s" % fmt_mesh(m, [
+                "L_palm->handguard", "L_point->handguard",
+                "L_middle->handguard", "L_ring->handguard",
+                "L_thumb->handguard", "R_palm->grip",
+                "R_middle->grip", "R_ring->grip", "R_pink->grip",
+                "R_thumb->grip", "R_point->trigger"]))
     lines += ["", "## Manual / visually unverified (Patrick's eye is the gate)",
-              "- Naturalness of grip/finger wrap/wrist anatomy in renders",
-              "- Left sleeve cuff flare at bottom edge (asset geometry)",
-              "- ADS thumb beside optic",
+              "- Naturalness of grip/finger wrap/wrist anatomy in renders/video",
+              "- Signed mesh penetration (open/duplicated CAR-15 shells)",
+              "- Left sleeve cuff presentation",
+              "- ADS thumb naturalness",
               "- Framing taste (Warzone-style presentation)",
               "", "## Diagnostic renders",
-              "- out/fpv-repair/after/01..08 (hip, close-up, ADS, walk, "
+              "- out/fpv-phase3/before/ (Phase 1+2 frames + old dashboard)",
+              "- out/fpv-phase3/contact/ (left/right/top technical contact views)",
+              "- out/fpv-phase3/after/01..08 (hip, close-up, ADS, walk, "
               "sprint, firing, tactical reload, empty reload)",
-              "- out/fpv-repair/before/ (0809913 frames for comparison)"]
+              "- Preview video path is reported with the Phase 3 delivery; "
+              "no APK before Patrick approves it."]
     out = os.path.join(D, "DASHBOARD.md")
     open(out, "w").write("\n".join(lines) + "\n")
     print("wrote", out)

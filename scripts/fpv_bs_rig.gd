@@ -71,8 +71,8 @@ const HP_CHARGE := Vector3(0.0, 0.125, 0.048) # charging handle rear face
 ## +Z as authored; the gun faces -Z), shoulders below/behind the gun
 ## so only forearms + gloved hands enter the frame (BS construction:
 ## no torso, sleeve stubs from the bottom edge).
-const ARMS_SCALE := 0.0085 # 0.85x: authored sleeves dwarfed the CAR-15
-const ARMS_POS := Vector3(-0.01, -0.37, 0.16) # low/back: elbows + cuffs stay below frame
+const ARMS_SCALE := 0.0080 # 0.80x: authored sleeves dwarfed the CAR-15
+const ARMS_POS := Vector3(-0.01, -0.44, 0.18) # low/back: elbows + open cuffs stay below frame
 const ARMS_YAW := 0.12 # slight blade: left shoulder forward
 ## Runtime-tunable copies of the placement constants. The probe uses
 ## these to test a hold before a value is baked back into the defaults.
@@ -111,14 +111,60 @@ var pole_anchor_r := Vector3(0.50, -0.55, 0.28)
 ## offsets in the GLB). Right: fingers across the pistol grip (-X),
 ## knuckles stacked down the grip. Left: fingers up the near side of
 ## the handguard (+Y), knuckles along the gun axis, palm toward +X.
-var right_wrist_euler := Vector3(0.0, -0.5, 0.0)
-var left_wrist_euler := Vector3(0.0, -0.4, 0.0)
-var right_wrist_basis := Basis(Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0))
-var left_wrist_basis := Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0))
-var left_mag_wrist_basis := Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0))
-## Charging-handle grip: fingers point down/back hooking the handle
-## wings, palm down toward the receiver.
-var left_charge_wrist_basis := Basis(Vector3(-1, 0, 0), Vector3(0, 0.6, 0.8), Vector3(0, 0.8, -0.6))
+var right_wrist_euler := Vector3.ZERO
+var left_wrist_euler := Vector3.ZERO
+## Anatomical hand axes measured from the DJMaesen bind geometry:
+## fingers run +Z in bind space, palm surface faces -Y, knuckles
+## spread point->pink diagonally. Expressed in wrist-bone local
+## coordinates those directions are the constants below. Authoring
+## a wrist Basis directly from guessed local axes put palms beside
+## the gun with fingers pointing away; instead each contact now
+## specifies desired finger direction + palm normal in gun space
+## and _hand_basis() solves the wrist rotation that produces them.
+const HAND_FINGER_LOCAL_L := Vector3(-0.793, 0.385, -0.471)
+const HAND_FINGER_LOCAL_R := Vector3(0.793, 0.385, -0.471)
+const HAND_PALM_LOCAL_L := Vector3(-0.560, -0.766, 0.317)
+const HAND_PALM_LOCAL_R := Vector3(0.560, -0.766, 0.317)
+
+static func _hand_basis(side: String, finger_dir: Vector3, palm_normal: Vector3) -> Basis:
+	var local_f := (HAND_FINGER_LOCAL_L if side == "L" else HAND_FINGER_LOCAL_R).normalized()
+	var local_p := (HAND_PALM_LOCAL_L if side == "L" else HAND_PALM_LOCAL_R).normalized()
+	var local_s := local_f.cross(local_p).normalized()
+	local_p = local_s.cross(local_f).normalized()
+	var want_f := finger_dir.normalized()
+	var want_p := palm_normal.normalized()
+	var want_s := want_f.cross(want_p).normalized()
+	want_p = want_s.cross(want_f).normalized()
+	var local_frame := Basis(local_f, local_p, local_s)
+	var want_frame := Basis(want_f, want_p, want_s)
+	return (want_frame * local_frame.transposed()).orthonormalized()
+
+# Right grip: fingers across the grip toward -X/forward, palm
+# surface facing forward-left into the backstrap.
+var right_wrist_basis := _hand_basis("R", Vector3(-0.85, -0.10, -0.52), Vector3(-0.52, 0.05, 0.85))
+# Left support: palm on left underside, fingers wrapping up/right
+# around the handguard tube, palm normal toward tube centre.
+var left_wrist_basis := _hand_basis("L", Vector3(0.55, 0.83, -0.08), Vector3(0.83, -0.55, 0.08))
+# Left magazine: palm on left/rear face, fingers crossing the
+# magazine toward +X/front so curl wraps the front edge.
+var left_mag_wrist_basis := _hand_basis("L", Vector3(0.80, -0.35, -0.49), Vector3(0.49, 0.05, 0.80))
+# Open transit hands: fingers up, palms forward.
+var left_transit_wrist_basis := _hand_basis("L", Vector3(-0.15, 0.98, -0.10), Vector3(0.10, 0.10, -0.99))
+var right_transit_wrist_basis := _hand_basis("R", Vector3(0.15, 0.98, -0.10), Vector3(-0.10, 0.10, -0.99))
+# Right charging handle: fingers forward/down over the wings,
+# palm surface facing down onto the handle.
+var right_charge_wrist_basis := _hand_basis("R", Vector3(0.05, -0.35, -0.94), Vector3(0.0, -0.94, 0.35))
+## Palm-BONE targets in gun-local space. The palm surface sits
+## ~33 mm from the palm bone along the palm normal (measured on
+## skinned verts), so bone targets are offset behind the measured
+## weapon surface points; placing the bone itself on the surface
+## buried the palm mesh. Mesh contact is measured separately.
+const RIGHT_GRIP_CONTACT := Vector3(0.027, -0.017, 0.027)
+const LEFT_SUPPORT_CONTACT := Vector3(-0.048, 0.036, -0.251)
+const LEFT_MAG_CONTACT := Vector3(-0.035, -0.060, -0.090)
+const RIGHT_CHARGE_CONTACT := Vector3(0.014, 0.142, 0.058)
+const LEFT_TRANSIT_POINT := Vector3(-0.17, -0.25, -0.08)
+const RIGHT_TRANSIT_POINT := Vector3(0.18, -0.18, 0.10)
 ## Desired dorsal (back-of-arm) directions in rig space. Position IK
 ## alone leaves roll around each arm segment unconstrained; aligning
 ## the bones' local +Y (dorsal in the rest pose) to these directions
@@ -142,7 +188,7 @@ const CURL_AXIS_L := Vector3(0, 0, -1)
 ## smoothed; shoulders sit below frame so the shift is invisible).
 const SHOULDER_REACH := 0.30
 const SHOULDER_MAX_SHIFT := 0.32
-const SHOULDER_SHIFT_RATE := 20.0
+const SHOULDER_SHIFT_RATE := 60.0
 var shoulder_reach := SHOULDER_REACH
 var shoulder_reach_l := 0.34
 var shoulder_reach_r := 0.34
@@ -174,19 +220,40 @@ var clip_rot := Vector3.ZERO # GunParts euler offset
 var mag_offset := Vector3.ZERO # magazine part offset (reload)
 var mag_rot := Vector3.ZERO
 var charge_offset := Vector3.ZERO # charging handle offset
-var left_blend_target := 1.0 # 1 = foregrip, 0 = clip/mag hand
-var left_charge_blend := 0.0 # free hand: 0 = magazine, 1 = charging handle
-var left_hand_free := Vector3.ZERO # where the left hand goes at blend 0 (rig space, mag-relative handled in _solve)
+## Interaction weights are explicit and separately measurable. The
+## old single left_blend only meant "support-hand weight", so 0.00
+## during reload was misread as failed IK while the validator never
+## measured the magazine target. Phase 3 names every contact:
+## left support / magazine / transit and right grip / charge /
+## transit. A contact phase is only valid when its own weight is ~1
+## AND the rendered palm/finger mesh is at that moving part.
+var left_blend_target := 1.0 # left support-hand (handguard) weight
+var left_mag_blend_target := 0.0 # left magazine-contact weight
+var left_transit_blend_target := 0.0 # left open-hand travel weight
+var right_charge_blend_target := 0.0 # right charging-handle weight
+var right_transit_blend_target := 0.0 # right open-hand travel weight
+# Compatibility for older probes: this used to mean left hand had
+# travelled from magazine to charging handle. The right hand racks
+# now, so expose the right charge weight under the old name too.
+var left_charge_blend := 0.0
 var finger_open := 0.0 # 0 curled on grip, 1 open (inspect)
 
 var _arms_root: Node3D
 var _gun_root: Node3D
 var _clip := ""
-var _left_blend := 1.0
+var _left_blend := 1.0 # actual smoothed left support weight
+var _left_mag_blend := 0.0 # actual smoothed left magazine weight
+var _left_transit_blend := 0.0
+var _right_charge_blend := 0.0 # actual smoothed right charge weight
+var _right_transit_blend := 0.0
+var _interaction_targets := {} # last solved rig-space contact points
 var _bones := {} # name -> idx
 var _l1 := {}
 var _l2 := {}
 var _shoulder_shift := {"L": Vector3.ZERO, "R": Vector3.ZERO}
+var _cuff_caps := {}
+var _contact_cache := {}
+var _cuff_local := {}
 var _mag_base := Vector3.ZERO
 var _charge_base := Vector3.ZERO
 
@@ -270,8 +337,16 @@ func _build() -> void:
 		_l1[side] = _rest_pos(arm_i).distance_to(_rest_pos(elb_i))
 		_l2[side] = _rest_pos(elb_i).distance_to(_rest_pos(wri_i))
 
+	_build_contact_cache()
+	_build_cuff_caps()
+
 	# --- Clips ---
 	player = AnimationPlayer.new()
+	# Manual advance only: viewmodel/tools call advance(delta).
+	# Auto process + manual advance double-stepped clips, so reload
+	# phases ran ~2x fast and validator mesh sampling (real seconds)
+	# could finish a clip mid-measurement.
+	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	player.name = "ClipPlayer"
 	add_child(player)
 	player.root_node = player.get_path_to(self)
@@ -335,16 +410,27 @@ func _anim(length: float, loop: bool) -> Animation:
 func _track(a: Animation, prop: String, keys: Array) -> void:
 	var t := a.add_track(Animation.TYPE_VALUE)
 	a.track_set_path(t, NodePath(".:%s" % prop))
-	a.track_set_interpolation_type(t, Animation.INTERPOLATION_LINEAR if prop in ["left_blend_target", "left_charge_blend", "finger_open"] else Animation.INTERPOLATION_CUBIC)
+	# Part offsets must never cubic-overshoot: the old charge track
+	# interpolated to z=-0.112 before the rack phase. Only gun pose
+	# tracks use cubic smoothing; contacts/parts are linear.
+	a.track_set_interpolation_type(t, Animation.INTERPOLATION_CUBIC if prop in ["clip_pos", "clip_rot"] else Animation.INTERPOLATION_LINEAR)
 	for k in keys:
 		a.track_insert_key(t, float(k[0]), k[1])
+
+
+func _interaction_tracks(a: Animation, support: Array, mag: Array = [[0.0, 0.0]], left_transit: Array = [[0.0, 0.0]], charge: Array = [[0.0, 0.0]], right_transit: Array = [[0.0, 0.0]]) -> void:
+	_track(a, "left_blend_target", support)
+	_track(a, "left_mag_blend_target", mag)
+	_track(a, "left_transit_blend_target", left_transit)
+	_track(a, "right_charge_blend_target", charge)
+	_track(a, "right_transit_blend_target", right_transit)
 
 
 func _clip_idle() -> Animation:
 	var a := _anim(2.4, true)
 	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [1.2, Vector3(0, 0.004, 0)], [2.4, Vector3.ZERO]])
 	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [1.2, Vector3(0.008, 0.006, 0)], [2.4, Vector3.ZERO]])
-	_track(a, "left_blend_target", [[0.0, 1.0]])
+	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
 
 
@@ -356,7 +442,7 @@ func _clip_loco(period: float, bob: float, sway: float) -> Animation:
 		[period, Vector3.ZERO]])
 	_track(a, "clip_rot", [
 		[0.0, Vector3(0, 0, sway)], [period * 0.5, Vector3(0, 0, -sway)], [period, Vector3(0, 0, sway)]])
-	_track(a, "left_blend_target", [[0.0, 1.0]])
+	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
 
 
@@ -367,56 +453,72 @@ func _clip_shot() -> Animation:
 	_track(a, "charge_offset", [
 		[0.0, Vector3.ZERO], [0.05, Vector3(0, 0, 0.045)],
 		[0.14, Vector3(0, 0, 0.045)], [0.28, Vector3.ZERO]])
-	_track(a, "left_blend_target", [[0.0, 1.0]])
+	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
 
 
-## Reload: left blend drops to 0 while the mag is handled (the hand
-## follows HP_mag via left_hand_free), mag part drops out with the
-## hand, fresh mag seats at t=0.80, blend returns to 1. Full reload
-## adds the charge rack at the end. Clip length 1.0 = normalized;
-## the viewmodel rescales playback speed to the GunData time.
+## Reload timelines are contact-first. The left hand releases the
+## handguard, travels through an open transit target, establishes
+## magazine contact, and only then does the magazine move. It stays
+## attached through removal/insertion, releases after seating, and
+## returns to support. Empty reload then transfers support to the
+## left hand while the RIGHT hand leaves the grip, travels to the
+## charging handle, pulls it, releases, and returns. Normalized
+## 1.0 s clip; viewmodel rescales to GunData reload time.
 func _clip_reload(full: bool) -> Animation:
 	var a := _anim(1.0, false)
 	_track(a, "clip_rot", [
-		[0.0, Vector3.ZERO], [0.18, Vector3(0.10, -0.12, -0.38)],
-		[0.55, Vector3(0.12, -0.10, -0.42)], [0.85, Vector3(0.04, 0, -0.12)],
-		[1.0, Vector3.ZERO]])
+		[0.0, Vector3.ZERO], [0.16, Vector3(0.10, -0.12, -0.38)],
+		[0.52, Vector3(0.12, -0.10, -0.42)], [0.76, Vector3(0.05, -0.03, -0.14)],
+		[0.88, Vector3(0.02, 0.0, -0.05)], [1.0, Vector3.ZERO]])
 	_track(a, "clip_pos", [
-		[0.0, Vector3.ZERO], [0.3, Vector3(0, 0.03, 0.02)],
-		[0.7, Vector3(0, 0.035, 0.02)], [1.0, Vector3.ZERO]])
+		[0.0, Vector3.ZERO], [0.24, Vector3(0, 0.03, 0.02)],
+		[0.66, Vector3(0, 0.035, 0.02)], [1.0, Vector3.ZERO]])
 	if full:
-		# Empty reload: blend stays 0 (free hand) through the rack.
-		_track(a, "left_blend_target", [
-			[0.0, 1.0], [0.12, 0.0], [0.97, 0.0], [1.0, 1.0]])
+		# Left hand: support -> transit -> magazine -> transit ->
+		# support. Magazine seats at 0.64; support is restored before
+		# the right hand leaves the grip.
+		_interaction_tracks(a,
+			[[0.0, 1.0], [0.07, 1.0], [0.14, 0.0], [0.74, 0.0], [0.82, 1.0], [1.0, 1.0]],
+			[[0.0, 0.0], [0.14, 0.0], [0.20, 1.0], [0.66, 1.0], [0.74, 0.0], [1.0, 0.0]],
+			[[0.0, 0.0], [0.07, 0.0], [0.14, 1.0], [0.20, 0.0], [0.66, 0.0], [0.74, 1.0], [0.82, 0.0], [1.0, 0.0]],
+			[[0.0, 0.0], [0.78, 0.0], [0.85, 1.0], [0.94, 1.0], [0.955, 0.0], [1.0, 0.0]],
+			[[0.0, 0.0], [0.72, 0.0], [0.78, 1.0], [0.85, 0.0], [0.94, 0.0], [0.955, 1.0], [1.0, 0.0]])
 	else:
-		_track(a, "left_blend_target", [
-			[0.0, 1.0], [0.12, 0.0], [0.80, 0.0], [0.95, 1.0], [1.0, 1.0]])
-	# Mag leaves the well along the measured removal direction
-	# (down+forward, MAG_REMOVE_DIR) into the left hand, returns, seats.
+		_interaction_tracks(a,
+			[[0.0, 1.0], [0.07, 1.0], [0.14, 0.0], [0.84, 0.0], [0.93, 1.0], [1.0, 1.0]],
+			[[0.0, 0.0], [0.14, 0.0], [0.20, 1.0], [0.76, 1.0], [0.84, 0.0], [1.0, 0.0]],
+			[[0.0, 0.0], [0.07, 0.0], [0.14, 1.0], [0.20, 0.0], [0.76, 0.0], [0.84, 1.0], [0.93, 0.0], [1.0, 0.0]])
+	# Magazine movement starts only after contact at 0.24 and follows
+	# the measured removal direction. Tactical seats at 0.78; empty
+	# seats earlier at 0.64 to leave time for the right-hand rack.
 	var out1: Vector3 = MAG_REMOVE_DIR * 0.05
 	var out2: Vector3 = MAG_REMOVE_DIR * 0.16 + Vector3(-0.015, 0.0, 0.01)
-	_track(a, "mag_offset", [
-		[0.0, Vector3.ZERO], [0.22, out1],
-		[0.42, out2], [0.58, out2 + Vector3(0, -0.01, 0)],
-		[0.80, Vector3.ZERO], [1.0, Vector3.ZERO]])
-	_track(a, "mag_rot", [
-		[0.0, Vector3.ZERO], [0.42, Vector3(0.5, 0, 0.25)],
-		[0.58, Vector3(0.5, 0, 0.25)], [0.80, Vector3.ZERO], [1.0, Vector3.ZERO]])
 	if full:
-		# Empty reload: after the mag seats, the left hand travels to
-		# the charging handle and racks it, then returns to the
-		# foregrip.
-		_track(a, "left_charge_blend", [
-			[0.0, 0.0], [0.80, 0.0], [0.88, 1.0], [0.96, 1.0], [1.0, 0.0]])
+		_track(a, "mag_offset", [
+			[0.0, Vector3.ZERO], [0.24, Vector3.ZERO], [0.36, out1],
+			[0.48, out2], [0.54, out2 + Vector3(0, -0.01, 0)],
+			[0.60, Vector3.ZERO], [1.0, Vector3.ZERO]])
+		_track(a, "mag_rot", [
+			[0.0, Vector3.ZERO], [0.24, Vector3.ZERO],
+			[0.48, Vector3(0.5, 0, 0.25)], [0.54, Vector3(0.5, 0, 0.25)],
+			[0.60, Vector3.ZERO], [1.0, Vector3.ZERO]])
+		# Charging handle moves only while right charge weight is 1.
 		_track(a, "charge_offset", [
-			[0.0, Vector3.ZERO], [0.88, Vector3.ZERO],
-			[0.93, Vector3(0, 0, 0.055)], [0.97, Vector3.ZERO],
-			[1.0, Vector3.ZERO]])
+			[0.0, Vector3.ZERO], [0.87, Vector3.ZERO],
+			[0.925, Vector3(0, 0, 0.055)], [0.94, Vector3(0, 0, 0.055)],
+			[0.97, Vector3.ZERO], [1.0, Vector3.ZERO]])
 	else:
-		_track(a, "left_charge_blend", [[0.0, 0.0]])
+		_track(a, "mag_offset", [
+			[0.0, Vector3.ZERO], [0.24, Vector3.ZERO], [0.38, out1],
+			[0.54, out2], [0.62, out2 + Vector3(0, -0.01, 0)],
+			[0.76, Vector3.ZERO], [1.0, Vector3.ZERO]])
+		_track(a, "mag_rot", [
+			[0.0, Vector3.ZERO], [0.24, Vector3.ZERO],
+			[0.54, Vector3(0.5, 0, 0.25)], [0.62, Vector3(0.5, 0, 0.25)],
+			[0.76, Vector3.ZERO], [1.0, Vector3.ZERO]])
+		_track(a, "charge_offset", [[0.0, Vector3.ZERO]])
 	return a
-
 
 func _clip_draw() -> Animation:
 	var a := _anim(0.6, false)
@@ -424,7 +526,7 @@ func _clip_draw() -> Animation:
 		[0.0, Vector3(0.05, -0.22, 0.10)], [0.6, Vector3.ZERO]])
 	_track(a, "clip_rot", [
 		[0.0, Vector3(0.55, -0.25, 0.2)], [0.6, Vector3.ZERO]])
-	_track(a, "left_blend_target", [[0.0, 1.0]])
+	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
 
 
@@ -437,7 +539,7 @@ func _clip_inspect() -> Animation:
 		[0.0, Vector3.ZERO], [0.7, Vector3(0.25, -0.85, 0.55)],
 		[1.6, Vector3(0.1, -1.25, 0.75)], [2.4, Vector3(0.3, -0.6, 0.4)],
 		[INSPECT_SECS, Vector3.ZERO]])
-	_track(a, "left_blend_target", [[0.0, 1.0], [0.5, 0.0], [2.6, 0.0], [3.0, 1.0]])
+	_interaction_tracks(a, [[0.0, 1.0], [0.5, 0.0], [2.6, 0.0], [3.0, 1.0]], [[0.0, 0.0]], [[0.0, 0.0], [0.5, 1.0], [2.6, 1.0], [3.0, 0.0]])
 	_track(a, "finger_open", [[0.0, 0.0], [0.6, 0.7], [2.6, 0.7], [INSPECT_SECS, 0.0]])
 	return a
 
@@ -500,43 +602,105 @@ func _solve(delta: float) -> void:
 		part_mag.rotation = mag_rot
 	if part_charge != null:
 		part_charge.position = _charge_base + charge_offset
-	# Blend ratio ramp (~0.15 s).
-	var rate := delta / BLEND_RAMP_SECS if delta > 0.0 else 1.0
+	# Interaction weights come from the clip timeline itself (release,
+	# transit and contact are authored phases). A short 40 ms ramp
+	# only prevents a pop when clips are interrupted; it must not lag
+	# behind a moving magazine/charging handle.
+	var rate := delta / 0.008 if delta > 0.0 else 1.0
 	_left_blend = clampf(move_toward(_left_blend, clampf(left_blend_target, 0.0, 1.0), rate), 0.0, 1.0)
+	_left_mag_blend = clampf(move_toward(_left_mag_blend, clampf(left_mag_blend_target, 0.0, 1.0), rate), 0.0, 1.0)
+	_left_transit_blend = clampf(move_toward(_left_transit_blend, clampf(left_transit_blend_target, 0.0, 1.0), rate), 0.0, 1.0)
+	_right_charge_blend = clampf(move_toward(_right_charge_blend, clampf(right_charge_blend_target, 0.0, 1.0), rate), 0.0, 1.0)
+	_right_transit_blend = clampf(move_toward(_right_transit_blend, clampf(right_transit_blend_target, 0.0, 1.0), rate), 0.0, 1.0)
+	left_charge_blend = _right_charge_blend # legacy probe compatibility
 	# Reset arm bones to rest, then solve (idempotent, no accumulation).
 	for side in ["L", "R"]:
 		for suffix in (["_arm_02", "_elbow_03", "_wrist_04"] if side == "L" else ["_arm_025", "_elbow_026", "_wrist_027"]):
 			var idx: int = _bones[side + suffix]
 			skeleton.set_bone_pose(idx, skeleton.get_bone_rest(idx))
-	# Targets in rig space, PALM-based: wrist targets are derived so
-	# the palm bone lands on the measured contact points (grip
-	# backstrap / handguard underside / magazine / charging handle).
-	# Right rides HP_gun; left blends foregrip <-> free hand, and the
-	# free hand blends magazine <-> charging handle (empty reload).
+	# Palm-surface targets in rig space. Moving contacts are composed
+	# through the actual part-rig transforms (including magazine
+	# rotation), so the hand follows the part it is holding.
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
-	var right_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(right_wrist_euler) * right_wrist_basis
-	var free_basis := Basis(left_mag_wrist_basis.get_rotation_quaternion().slerp(
-		left_charge_wrist_basis.get_rotation_quaternion(),
-		clampf(left_charge_blend, 0.0, 1.0)))
-	var left_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(left_wrist_euler) * Basis(
-		free_basis.get_rotation_quaternion().slerp(
-			left_wrist_basis.get_rotation_quaternion(), _left_blend))
-	var right_contact: Vector3 = gun_xf * (HP_GUN + Vector3(0.010, -0.005, 0.021))
-	var right_target: Vector3 = _wrist_target_for_contact("R", right_contact, right_basis) + right_wrist_offset
-	var fore_contact: Vector3 = gun_xf * (HP_FOREGRIP + Vector3(-0.012, -0.014, 0.0))
-	var fore_target: Vector3 = _wrist_target_for_contact("L", fore_contact, left_basis) + left_wrist_offset
-	var mag_contact: Vector3 = gun_xf * (HP_MAG + mag_offset + Vector3(-0.016, -0.01, 0.0))
-	var mag_target: Vector3 = _wrist_target_for_contact("L", mag_contact, left_basis)
-	var charge_contact: Vector3 = gun_xf * (HP_CHARGE + charge_offset + Vector3(-0.01, 0.012, 0.012))
-	var charge_target: Vector3 = _wrist_target_for_contact("L", charge_contact, left_basis)
-	var free_target: Vector3 = mag_target.lerp(charge_target, clampf(left_charge_blend, 0.0, 1.0))
-	var left_target: Vector3 = free_target.lerp(fore_target, _left_blend)
+	var right_grip_weight := clampf(1.0 - _right_charge_blend - _right_transit_blend, 0.0, 1.0)
+	var grip_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(right_wrist_euler) * right_wrist_basis
+	var charge_basis: Basis = Basis.from_euler(clip_rot) * right_charge_wrist_basis
+	var right_transit_basis: Basis = Basis.from_euler(clip_rot) * right_transit_wrist_basis
+	var right_basis := _blend_basis([
+		[grip_basis, right_grip_weight],
+		[charge_basis, _right_charge_blend],
+		[right_transit_basis, _right_transit_blend]])
+	var support_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(left_wrist_euler) * left_wrist_basis
+	var mag_basis: Basis = Basis.from_euler(clip_rot) * Basis.from_euler(mag_rot) * left_mag_wrist_basis
+	var left_transit_basis: Basis = Basis.from_euler(clip_rot) * left_transit_wrist_basis
+	var left_basis := _blend_basis([
+		[support_basis, _left_blend],
+		[mag_basis, _left_mag_blend],
+		[left_transit_basis, _left_transit_blend]])
+	var grip_contact: Vector3 = gun_xf * RIGHT_GRIP_CONTACT
+	var support_contact: Vector3 = gun_xf * LEFT_SUPPORT_CONTACT
+	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot), _mag_base + mag_offset)
+	var mag_contact: Vector3 = mag_xf * LEFT_MAG_CONTACT
+	var charge_xf := gun_xf * Transform3D(Basis.from_euler(charge_offset * 0.0), _charge_base + charge_offset)
+	var charge_contact: Vector3 = charge_xf * RIGHT_CHARGE_CONTACT
+	var left_transit_contact: Vector3 = gun_xf * LEFT_TRANSIT_POINT
+	var right_transit_contact: Vector3 = gun_xf * RIGHT_TRANSIT_POINT
+	_interaction_targets = {
+		"right_grip": grip_contact,
+		"left_support": support_contact,
+		"left_magazine": mag_contact,
+		"right_charge": charge_contact,
+		"left_transit": left_transit_contact,
+		"right_transit": right_transit_contact,
+	}
+	var right_target := _weighted_point([
+		[_wrist_target_for_contact("R", grip_contact, grip_basis) + right_wrist_offset, right_grip_weight],
+		[_wrist_target_for_contact("R", charge_contact, charge_basis), _right_charge_blend],
+		[_wrist_target_for_contact("R", right_transit_contact, right_transit_basis), _right_transit_blend]])
+	var left_target := _weighted_point([
+		[_wrist_target_for_contact("L", support_contact, support_basis) + left_wrist_offset, _left_blend],
+		[_wrist_target_for_contact("L", mag_contact, mag_basis), _left_mag_blend],
+		[_wrist_target_for_contact("L", left_transit_contact, left_transit_basis), _left_transit_blend]])
 	_solve_arm("R", right_target, delta)
 	_solve_arm("L", left_target, delta)
 	_pin_wrist("R", right_basis)
 	_pin_wrist("L", left_basis)
 	_apply_finger_curl()
-	_aim_index_at_trigger(gun_xf)
+	if right_grip_weight > 0.65:
+		_aim_index_at_trigger(gun_xf)
+	_update_cuff_caps()
+
+func _weighted_point(items: Array) -> Vector3:
+	var total := 0.0
+	var out := Vector3.ZERO
+	for item in items:
+		var w := clampf(float(item[1]), 0.0, 1.0)
+		total += w
+		out += (item[0] as Vector3) * w
+	return out / total if total > 0.0001 else Vector3.ZERO
+
+
+func _blend_basis(items: Array) -> Basis:
+	var total := 0.0
+	var acc := Quaternion(0, 0, 0, 0)
+	var reference := Quaternion.IDENTITY
+	var have_reference := false
+	for item in items:
+		var w := clampf(float(item[1]), 0.0, 1.0)
+		if w <= 0.0001:
+			continue
+		var q: Quaternion = (item[0] as Basis).orthonormalized().get_rotation_quaternion()
+		if not have_reference:
+			reference = q
+			have_reference = true
+		elif q.dot(reference) < 0.0:
+			q = Quaternion(-q.x, -q.y, -q.z, -q.w)
+		acc = Quaternion(acc.x + q.x * w, acc.y + q.y * w,
+			acc.z + q.z * w, acc.w + q.w * w)
+		total += w
+	if total <= 0.0001 or acc.length() < 0.0001:
+		return Basis.IDENTITY
+	return Basis(acc.normalized())
 
 
 ## Right index finger rests at the trigger: aim the proximal index
@@ -673,27 +837,111 @@ func _pin_wrist(side: String, desired: Basis) -> void:
 
 
 func _apply_finger_curl() -> void:
-	_curl_hand("L", false)
-	_curl_hand("R", true)
+	_curl_hand("L")
+	_curl_hand("R")
 
 
-func _curl_hand(side: String, is_trigger: bool) -> void:
-	var wri_i: int = _bones[side + ("_wrist_04" if side == "L" else "_wrist_027")]
-	var open_scale := 1.0 - (0.75 * clampf(finger_open, 0.0, 1.0) if side == "L" else 0.0)
+func _curl_hand(side: String) -> void:
+	# Interaction-specific anatomy. A single generic curl made the
+	# magazine hand splay and put the support thumb over the optic:
+	# each contact gets its own finger/thumb profile and curl axis,
+	# blended by the same weights that drive the IK target.
+	var profiles := {}
+	var axis := Vector3.ZERO
+	var thumb_axis := Vector3.ZERO
 	if side == "L":
-		# Hook the charging handle harder than the handguard grip.
-		open_scale *= 1.0 + 0.35 * clampf(left_charge_blend, 0.0, 1.0) * (1.0 - _left_blend)
-	for finger in ["point", "middle", "ring", "pink"]:
-		var angles: Array = TRIGGER_CURL if (is_trigger and finger == "point") else FINGER_CURL
-		_curl_finger(side, wri_i, finger, angles, open_scale)
-	_curl_finger(side, wri_i, "thumb", THUMB_CURL, open_scale)
+		var support := {
+			"point": [0.55, 0.75, 0.55, 0.25],
+			"middle": [0.80, 1.00, 0.70, 0.30],
+			"ring": [0.90, 1.05, 0.75, 0.30],
+			"pink": [0.75, 0.90, 0.65, 0.25],
+			"thumb": [0.10, 0.20, 0.15, 0.05]}
+		var magazine := {
+			"point": [1.15, 1.35, 1.00, 0.45],
+			"middle": [1.00, 1.25, 0.95, 0.40],
+			"ring": [0.90, 1.10, 0.85, 0.40],
+			"pink": [0.95, 1.05, 0.80, 0.35],
+			"thumb": [0.45, 0.55, 0.40, 0.20]}
+		var transit := {
+			"point": [0.18, 0.25, 0.18, 0.08],
+			"middle": [0.20, 0.28, 0.20, 0.08],
+			"ring": [0.22, 0.30, 0.20, 0.08],
+			"pink": [0.25, 0.32, 0.22, 0.08],
+			"thumb": [0.12, 0.18, 0.12, 0.05]}
+		profiles = _blend_profiles([
+			[support, _left_blend], [magazine, _left_mag_blend],
+			[transit, _left_transit_blend]])
+		axis = (Vector3(0, 0, -1) * _left_blend
+			+ Vector3(0, -1, 0) * _left_mag_blend
+			+ Vector3(1, 0, 0) * _left_transit_blend)
+		# Support thumb lies along the left side of the handguard,
+		# opposing the fingers, instead of wrapping over the top.
+		thumb_axis = (Vector3(0, 1, 0) * _left_blend
+			+ Vector3(0, 0, 1) * _left_mag_blend
+			+ Vector3(1, 0, 0) * _left_transit_blend)
+	else:
+		var grip_weight := clampf(1.0 - _right_charge_blend - _right_transit_blend, 0.0, 1.0)
+		var grip := {
+			"point": TRIGGER_CURL,
+			"middle": [0.95, 1.15, 0.80, 0.35],
+			"ring": [1.00, 1.20, 0.85, 0.35],
+			"pink": [1.05, 1.20, 0.85, 0.35],
+			"thumb": [0.30, 0.42, 0.30, 0.15]}
+		var charge := {
+			"point": [0.95, 1.20, 0.90, 0.40],
+			"middle": [1.00, 1.25, 0.90, 0.40],
+			"ring": [0.70, 0.90, 0.65, 0.30],
+			"pink": [0.55, 0.75, 0.55, 0.25],
+			"thumb": [0.35, 0.45, 0.32, 0.15]}
+		var transit := {
+			"point": [0.18, 0.25, 0.18, 0.08],
+			"middle": [0.20, 0.28, 0.20, 0.08],
+			"ring": [0.22, 0.30, 0.20, 0.08],
+			"pink": [0.25, 0.32, 0.22, 0.08],
+			"thumb": [0.12, 0.18, 0.12, 0.05]}
+		profiles = _blend_profiles([
+			[grip, grip_weight], [charge, _right_charge_blend],
+			[transit, _right_transit_blend]])
+		axis = (Vector3(0, -1, 0) * grip_weight
+			+ Vector3(-1, 0, 0) * _right_charge_blend
+			+ Vector3(1, 0, 0) * _right_transit_blend)
+		thumb_axis = (Vector3(0, 0, 1) * grip_weight
+			+ Vector3(0, 1, 0) * _right_charge_blend
+			+ Vector3(1, 0, 0) * _right_transit_blend)
+	if axis.length() < 0.001:
+		axis = Vector3(0, -1, 0)
+	if thumb_axis.length() < 0.001:
+		thumb_axis = axis
+	axis = axis.normalized()
+	thumb_axis = thumb_axis.normalized()
+	var inspect_open := 1.0 - 0.75 * clampf(finger_open, 0.0, 1.0) if side == "L" else 1.0
+	for finger in ["point", "middle", "ring", "pink", "thumb"]:
+		_curl_finger(side, finger, profiles[finger],
+			thumb_axis if finger == "thumb" else axis, inspect_open)
 
 
-func _curl_finger(side: String, wri_i: int, finger: String, angles: Array, open_scale: float) -> void:
+func _blend_profiles(items: Array) -> Dictionary:
+	var out := {}
+	var total := 0.0
+	for item in items:
+		total += clampf(float(item[1]), 0.0, 1.0)
+	if total < 0.0001:
+		total = 1.0
+	for finger in ["point", "middle", "ring", "pink", "thumb"]:
+		var angles := [0.0, 0.0, 0.0, 0.0]
+		for item in items:
+			var w := clampf(float(item[1]), 0.0, 1.0) / total
+			var src: Array = item[0][finger]
+			for j in range(4):
+				angles[j] += float(src[j]) * w
+		out[finger] = angles
+	return out
+
+
+func _curl_finger(side: String, finger: String, angles: Array,
+		axis_gun: Vector3, open_scale: float) -> void:
 	# Finger bone names: L_point1_09, L_point2_00, ... (suffix varies).
-	# All four joints curl (the tip joint was previously left at rest,
-	# leaving fingertips straight while the rest of the finger wrapped).
-	# Curl is set from REST every frame: no accumulation across frames.
+	# All four joints curl from REST every frame: no accumulation.
 	for j in range(4):
 		var idx := -1
 		for i in skeleton.get_bone_count():
@@ -704,8 +952,11 @@ func _curl_finger(side: String, wri_i: int, finger: String, angles: Array, open_
 		if idx < 0:
 			continue
 		var parent_i := skeleton.get_bone_parent(idx)
-		# Curl axis in wrist space -> parent space.
-		var axis_rig: Vector3 = Basis.from_euler(clip_rot) * (CURL_AXIS_R if side == "R" else CURL_AXIS_L)
+		var axis_rig: Vector3 = Basis.from_euler(clip_rot) * axis_gun
+		if finger == "thumb" and j == 0:
+			# Thumb opposition is a base rotation, not just flexion:
+			# rotate the metacarpal toward the fingers before curling.
+			axis_rig = (axis_rig + Basis.from_euler(clip_rot) * Vector3(0, 0, -1) * 0.65).normalized()
 		var parent_basis: Basis = _bone_rig_xf(parent_i).basis.orthonormalized()
 		var axis_parent: Vector3 = (parent_basis.inverse() * axis_rig).normalized()
 		var curl_scale := thumb_curl_scale if finger == "thumb" else finger_curl_scale
@@ -714,10 +965,492 @@ func _curl_finger(side: String, wri_i: int, finger: String, angles: Array, open_
 		skeleton.set_bone_pose_rotation(idx, (q_curl * rest_rot).normalized())
 
 
+# --- Actual rendered-mesh contact sampling ---
+# Palm-bone distance is only IK reach evidence. These functions skin
+# the real hand vertices (plus triangle centroids) and measure
+# point-to-triangle distance against the real weapon part meshes.
+# Weapon shells are open/duplicated, so unsigned distance proves
+# proximity, not signed penetration; behind-plane depth is reported
+# as a diagnostic and penetration stays UNVERIFIED in validation.
+
+func _build_contact_cache() -> void:
+	_contact_cache.clear()
+	var arms_mi := _find_skinned_mesh(_arms_root)
+	if arms_mi == null or arms_mi.skin == null or arms_mi.mesh == null:
+		push_warning("[FpvBsRig] skinned arms mesh missing for contact sampling")
+		return
+	var skin := arms_mi.skin
+	var slot_bone: Array[int] = []
+	var slot_bind: Array[Transform3D] = []
+	for slot in skin.get_bind_count():
+		var bone := skin.get_bind_bone(slot)
+		if bone < 0:
+			bone = skeleton.find_bone(skin.get_bind_name(slot))
+		slot_bone.append(bone)
+		slot_bind.append(skin.get_bind_pose(slot))
+	var hand_points := {} # "L_palm" -> Array of [pos, normal, bones, weights]
+	var cuff_points := {"L": [], "R": []}
+	for surface in arms_mi.mesh.get_surface_count():
+		var arrays := arms_mi.mesh.surface_get_arrays(surface)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if verts.is_empty() or bones.is_empty() or weights.is_empty():
+			continue
+		var per := bones.size() / verts.size()
+		var dominant: Array[String] = []
+		for v in verts.size():
+			var best_slot := -1
+			var best_w := -1.0
+			for k in per:
+				var w := weights[v * per + k]
+				if w > best_w:
+					best_w = w
+					best_slot = bones[v * per + k]
+			var bone_idx := slot_bone[best_slot] if best_slot >= 0 and best_slot < slot_bone.size() else -1
+			var bone_name := skeleton.get_bone_name(bone_idx) if bone_idx >= 0 else ""
+			dominant.append(bone_name)
+			var group := _hand_group(bone_name)
+			if group != "":
+				if not hand_points.has(group):
+					hand_points[group] = []
+				hand_points[group].append([verts[v], normals[v],
+					_vertex_slots(bones, v, per), _vertex_weights(weights, v, per)])
+			# Sleeve-end ring is arm-weighted, not elbow-weighted:
+			# collect arm+elbow verts raw and transform to elbow-local
+			# after the loop.
+			if (bone_name.begins_with("L_arm") or bone_name.begins_with("L_elbow")
+					or bone_name.begins_with("R_arm") or bone_name.begins_with("R_elbow")):
+				cuff_points[bone_name.substr(0, 1)].append(verts[v])
+		# Triangle centroids close the gaps between sparse vertices.
+		var tri_count := indices.size() / 3 if not indices.is_empty() else verts.size() / 3
+		for t in tri_count:
+			var ids := [0, 0, 0]
+			for k in 3:
+				ids[k] = indices[t * 3 + k] if not indices.is_empty() else t * 3 + k
+			var groups := [_hand_group(dominant[ids[0]]),
+				_hand_group(dominant[ids[1]]), _hand_group(dominant[ids[2]])]
+			var group := ""
+			for g in groups:
+				if g != "" and groups.count(g) >= 2:
+					group = g
+					break
+			if group == "":
+				continue
+			var pos := (verts[ids[0]] + verts[ids[1]] + verts[ids[2]]) / 3.0
+			var normal := (normals[ids[0]] + normals[ids[1]] + normals[ids[2]]).normalized()
+			# Skin centroid with the first corner's weights; all three
+			# corners belong to the same hand region by majority vote.
+			hand_points[group].append([pos, normal,
+				_vertex_slots(bones, ids[0], per), _vertex_weights(weights, ids[0], per)])
+	for side in ["L", "R"]:
+		var elbow_name: String = side + ("_elbow_03" if side == "L" else "_elbow_026")
+		var elbow_slot := -1
+		for slot in slot_bone.size():
+			if slot_bone[slot] >= 0 and skeleton.get_bone_name(slot_bone[slot]) == elbow_name:
+				elbow_slot = slot
+				break
+		var local_points := []
+		if elbow_slot >= 0:
+			for point in cuff_points[side]:
+				local_points.append(slot_bind[elbow_slot] * point)
+		_cuff_local[side] = _fit_cuff_ring(local_points)
+	var weapon_tris := {} # region -> Array of [a,b,c,normal,node]
+	var mesh_instances: Array = []
+	_collect_mesh_instances(gun_parts, mesh_instances)
+	for mi_v in mesh_instances:
+		var mi := mi_v as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for surface in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(surface)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var tri_count := indices.size() / 3 if not indices.is_empty() else verts.size() / 3
+			for t in tri_count:
+				var ids := [0, 0, 0]
+				for k in 3:
+					ids[k] = indices[t * 3 + k] if not indices.is_empty() else t * 3 + k
+				var a: Vector3 = verts[ids[0]]
+				var b: Vector3 = verts[ids[1]]
+				var c: Vector3 = verts[ids[2]]
+				var region := _weapon_region(String(mi.name), a, b, c)
+				if region == "":
+					continue
+				if not weapon_tris.has(region):
+					weapon_tris[region] = []
+				var normal := (normals[ids[0]] + normals[ids[1]] + normals[ids[2]]).normalized()
+				weapon_tris[region].append([a, b, c, normal, mi])
+	_contact_cache = {
+		"slot_bone": slot_bone,
+		"slot_bind": slot_bind,
+		"hand_points": hand_points,
+		"weapon_tris": weapon_tris,
+	}
+
+
+func _find_skinned_mesh(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D and (n as MeshInstance3D).skin != null:
+		return n
+	for ch in n.get_children():
+		var found := _find_skinned_mesh(ch)
+		if found != null:
+			return found
+	return null
+
+
+func _collect_mesh_instances(n: Node, out: Array) -> void:
+	if n is MeshInstance3D:
+		out.append(n)
+	for ch in n.get_children():
+		_collect_mesh_instances(ch, out)
+
+
+func _vertex_slots(bones: PackedInt32Array, v: int, per: int) -> Array:
+	var out := []
+	for k in per:
+		out.append(bones[v * per + k])
+	return out
+
+
+func _vertex_weights(weights: PackedFloat32Array, v: int, per: int) -> Array:
+	var out := []
+	for k in per:
+		out.append(weights[v * per + k])
+	return out
+
+
+func _hand_group(bone_name: String) -> String:
+	if bone_name.length() < 3 or bone_name[1] != "_":
+		return ""
+	var side := bone_name.substr(0, 1)
+	if side != "L" and side != "R":
+		return ""
+	if bone_name.contains("_wrist_") or bone_name.contains("_palm_"):
+		return side + "_palm"
+	for finger in ["thumb", "point", "middle", "ring", "pink"]:
+		for j in range(1, 4):
+			if bone_name.begins_with("%s_%s%d_" % [side, finger, j]):
+				return side + "_" + finger
+	return ""
+
+
+func _weapon_region(node_name: String, a: Vector3, b: Vector3, c: Vector3) -> String:
+	var centroid := (a + b + c) / 3.0
+	if node_name.begins_with("PartMag"):
+		return "magazine" if centroid.y <= 0.035 else ""
+	if node_name.begins_with("PartCharge"):
+		return "charge"
+	if node_name.begins_with("PartTrigger"):
+		return "trigger"
+	if node_name == "PartReceiver_Object_10":
+		if centroid.z >= -0.34 and centroid.z <= -0.18 and absf(centroid.x) <= 0.035:
+			return "handguard"
+		return ""
+	if node_name in ["PartReceiver_Object_6", "PartReceiver_Object_7",
+			"PartReceiver_Object_8", "PartReceiver_Object_9"]:
+		var in_box := centroid.x >= -0.02 and centroid.x <= 0.02 \
+			and centroid.y >= -0.045 and centroid.y <= 0.03 \
+			and centroid.z >= -0.005 and centroid.z <= 0.075
+		var max_edge := maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a)))
+		if in_box and max_edge < 0.035:
+			return "grip"
+	return ""
+
+
+func _fit_cuff_ring(points: Array) -> Dictionary:
+	if points.is_empty():
+		return {}
+	# Elbow-local forearm direction is -Z (wrist child translation).
+	# The sleeve opening is the proximal (+Z) end of elbow-weighted
+	# geometry; fit centre/radius from the most proximal decile.
+	var sorted := points.duplicate()
+	sorted.sort_custom(func(x: Vector3, y: Vector3) -> bool: return x.z > y.z)
+	var take := maxi(12, sorted.size() / 50)
+	var centre := Vector3.ZERO
+	for i in mini(take, sorted.size()):
+		centre += sorted[i]
+	centre /= float(mini(take, sorted.size()))
+	var radius := 0.0
+	for i in mini(take, sorted.size()):
+		var d: Vector3 = sorted[i] - centre
+		radius = maxf(radius, Vector2(d.x, d.y).length())
+	return {"centre_cm": centre, "radius_m": radius * arms_scale}
+
+
+func mesh_contact_metrics(only_keys: Array = []) -> Dictionary:
+	if _contact_cache.is_empty():
+		_build_contact_cache()
+	if _contact_cache.is_empty():
+		return {}
+	var slot_bone: Array = _contact_cache["slot_bone"]
+	var slot_bind: Array = _contact_cache["slot_bind"]
+	var rig_inv := global_transform.affine_inverse()
+	var skin_mats: Array[Transform3D] = []
+	for slot in slot_bone.size():
+		var bone_idx: int = slot_bone[slot]
+		if bone_idx < 0:
+			skin_mats.append(Transform3D.IDENTITY)
+		else:
+			skin_mats.append(_bone_rig_xf(bone_idx) * (slot_bind[slot] as Transform3D))
+	var wanted_groups := {}
+	var wanted_regions := {}
+	if not only_keys.is_empty():
+		for key in only_keys:
+			var bits := String(key).split("->")
+			if bits.size() == 2:
+				wanted_groups[bits[0]] = true
+				wanted_regions[bits[1]] = true
+	var hand_world := {}
+	for group in _contact_cache["hand_points"].keys():
+		if not wanted_groups.is_empty() and not wanted_groups.has(group):
+			continue
+		var pts := []
+		var samples: Array = _contact_cache["hand_points"][group]
+		# Stride-2 subsample: patch counts are comparative, and full
+		# density made timeline validation impractical in GDScript.
+		for sample_i in range(0, samples.size(), 2):
+			var sample: Array = samples[sample_i]
+			var pos := Vector3.ZERO
+			var normal := Vector3.ZERO
+			var slots: Array = sample[2]
+			var weights: Array = sample[3]
+			for k in slots.size():
+				var w := float(weights[k])
+				if w <= 0.0:
+					continue
+				var m: Transform3D = skin_mats[int(slots[k])]
+				pos += w * (m * (sample[0] as Vector3))
+				normal += w * (m.basis * (sample[1] as Vector3))
+			pts.append([pos, normal.normalized()])
+		hand_world[group] = pts
+	var weapon_world := {}
+	for region in _contact_cache["weapon_tris"].keys():
+		if not wanted_regions.is_empty() and not wanted_regions.has(region):
+			continue
+		var tris := []
+		for tri in _contact_cache["weapon_tris"][region]:
+			var mi := tri[4] as MeshInstance3D
+			var xf := rig_inv * mi.global_transform
+			tris.append([xf * (tri[0] as Vector3), xf * (tri[1] as Vector3),
+				xf * (tri[2] as Vector3), (xf.basis * (tri[3] as Vector3)).normalized()])
+		weapon_world[region] = tris
+	var pairs := [
+		["L_palm", "handguard"], ["L_point", "handguard"],
+		["L_middle", "handguard"], ["L_ring", "handguard"],
+		["L_pink", "handguard"], ["L_thumb", "handguard"],
+		["L_palm", "magazine"], ["L_point", "magazine"],
+		["L_middle", "magazine"], ["L_ring", "magazine"],
+		["L_pink", "magazine"], ["L_thumb", "magazine"],
+		["R_palm", "grip"], ["R_point", "grip"],
+		["R_middle", "grip"], ["R_ring", "grip"],
+		["R_pink", "grip"], ["R_thumb", "grip"],
+		["R_palm", "charge"], ["R_point", "charge"],
+		["R_middle", "charge"], ["R_ring", "charge"],
+		["R_pink", "charge"], ["R_thumb", "charge"],
+		["R_point", "trigger"],
+	]
+	var grids := {}
+	for region in weapon_world.keys():
+		grids[region] = _contact_grid(weapon_world[region])
+	var out := {}
+	for pair in pairs:
+		var key: String = pair[0] + "->" + pair[1]
+		if not only_keys.is_empty() and not only_keys.has(key):
+			continue
+		out[key] = _contact_pair(
+			hand_world.get(pair[0], []), weapon_world.get(pair[1], []),
+			grids.get(pair[1], {}))
+	return out
+
+
+const CONTACT_CELL := 0.02
+const CONTACT_SEARCH := 0.02
+
+
+func _contact_grid(tris: Array) -> Dictionary:
+	# Uniform grid over triangle AABBs, built once per weapon region
+	# per state and shared by every hand group measured against it.
+	var grid := {}
+	for ti in tris.size():
+		var tri: Array = tris[ti]
+		var tri_min: Vector3 = (tri[0] as Vector3).min(tri[1]).min(tri[2]) - Vector3.ONE * CONTACT_SEARCH
+		var tri_max: Vector3 = (tri[0] as Vector3).max(tri[1]).max(tri[2]) + Vector3.ONE * CONTACT_SEARCH
+		var lo := Vector3i(floori(tri_min.x / CONTACT_CELL), floori(tri_min.y / CONTACT_CELL), floori(tri_min.z / CONTACT_CELL))
+		var hi := Vector3i(floori(tri_max.x / CONTACT_CELL), floori(tri_max.y / CONTACT_CELL), floori(tri_max.z / CONTACT_CELL))
+		for x in range(lo.x, hi.x + 1):
+			for y in range(lo.y, hi.y + 1):
+				for z in range(lo.z, hi.z + 1):
+					var key := Vector3i(x, y, z)
+					if not grid.has(key):
+						grid[key] = []
+					grid[key].append(ti)
+	return grid
+
+
+func _contact_pair(points: Array, tris: Array, grid: Dictionary) -> Dictionary:
+	if points.is_empty() or tris.is_empty():
+		return {"available": false, "points": points.size(), "tris": tris.size()}
+	# Distances beyond 20 mm are reported as a lower bound, which is
+	# enough to fail a contact check honestly.
+	const CELL := CONTACT_CELL
+	const SEARCH := CONTACT_SEARCH
+	var distances: Array[float] = []
+	var behind: Array[float] = []
+	var patch3 := 0
+	var patch5 := 0
+	var min_d := INF
+	var nearest_hand := Vector3.ZERO
+	var nearest_weapon := Vector3.ZERO
+	for sample in points:
+		var p: Vector3 = sample[0]
+		var key := Vector3i(floori(p.x / CELL), floori(p.y / CELL), floori(p.z / CELL))
+		var best := SEARCH
+		var best_point := p
+		var best_normal := Vector3.ZERO
+		var seen := {}
+		for dx in range(-1, 2):
+			for dy in range(-1, 2):
+				for dz in range(-1, 2):
+					for ti in grid.get(key + Vector3i(dx, dy, dz), []):
+						if seen.has(ti):
+							continue
+						seen[ti] = true
+						var tri: Array = tris[ti]
+						var closest := _closest_point_triangle(p, tri[0], tri[1], tri[2])
+						var d := p.distance_to(closest)
+						if d < best:
+							best = d
+							best_point = closest
+							best_normal = tri[3]
+		distances.append(best)
+		if best < min_d:
+			min_d = best
+			nearest_hand = p
+			nearest_weapon = best_point
+		if best <= 0.003 and (sample[1] as Vector3).dot(best_normal) < -0.3:
+			patch3 += 1
+		if best <= 0.005:
+			patch5 += 1
+		if best <= 0.010 and best_normal != Vector3.ZERO:
+			behind.append(maxf(0.0, -(p - best_point).dot(best_normal)))
+	distances.sort()
+	behind.sort()
+	return {
+		"available": true,
+		"points": points.size(),
+		"tris": tris.size(),
+		"min_m": min_d,
+		"p10_m": distances[mini(distances.size() - 1, int(distances.size() * 0.10))],
+		"patch_3mm": patch3,
+		"patch_5mm": patch5,
+		"behind_p95_m": behind[mini(behind.size() - 1, int(behind.size() * 0.95))] if not behind.is_empty() else 0.0,
+		"behind_max_m": behind[-1] if not behind.is_empty() else 0.0,
+		"nearest_hand": [nearest_hand.x, nearest_hand.y, nearest_hand.z],
+		"nearest_weapon": [nearest_weapon.x, nearest_weapon.y, nearest_weapon.z],
+		"distance_cap_m": SEARCH,
+	}
+
+func _closest_point_triangle(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	var ab := b - a
+	var ac := c - a
+	var ap := p - a
+	var d1 := ab.dot(ap)
+	var d2 := ac.dot(ap)
+	if d1 <= 0.0 and d2 <= 0.0:
+		return a
+	var bp := p - b
+	var d3 := ab.dot(bp)
+	var d4 := ac.dot(bp)
+	if d3 >= 0.0 and d4 <= d3:
+		return b
+	var vc := d1 * d4 - d3 * d2
+	if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+		return a + ab * (d1 / (d1 - d3))
+	var cp := p - c
+	var d5 := ab.dot(cp)
+	var d6 := ac.dot(cp)
+	if d6 >= 0.0 and d5 <= d6:
+		return c
+	var vb := d5 * d2 - d1 * d6
+	if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+		return a + ac * (d2 / (d2 - d6))
+	var va := d3 * d6 - d5 * d4
+	if va <= 0.0 and (d4 - d3) >= 0.0 and (d5 - d6) >= 0.0:
+		return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))
+	var denom := 1.0 / (va + vb + vc)
+	return a + ab * (vb * denom) + ac * (vc * denom)
+
+
+## The DJMaesen sleeve ends in an open truncated tube. A fitted,
+## slightly domed dark cap at each forearm opening stops it reading
+## as a hollow pipe without modifying the source arm model. Caps
+## follow the solved elbow->wrist axis every frame.
+func _build_cuff_caps() -> void:
+	for side in ["L", "R"]:
+		var cap := MeshInstance3D.new()
+		cap.name = "SleeveCuffCap" + side
+		var mesh := CylinderMesh.new()
+		var fitted: Dictionary = _cuff_local.get(side, {})
+		var radius := clampf(float(fitted.get("radius_m", 0.045)), 0.035, 0.055)
+		mesh.top_radius = radius * 0.96
+		mesh.bottom_radius = radius
+		mesh.height = 0.016
+		mesh.radial_segments = 28
+		cap.mesh = mesh
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.030, 0.033, 0.037)
+		mat.roughness = 0.95
+		cap.material_override = mat
+		cap.visible = false # fitted cap still detached in FPV; cuff is pushed below frame instead
+		add_child(cap)
+		_cuff_caps[side] = cap
+
+
+func _update_cuff_caps() -> void:
+	for side in ["L", "R"]:
+		var cap: MeshInstance3D = _cuff_caps.get(side)
+		var fitted: Dictionary = _cuff_local.get(side, {})
+		if cap == null or fitted.is_empty():
+			continue
+		var elb_i: int = _bones[side + ("_elbow_03" if side == "L" else "_elbow_026")]
+		var elbow_xf := _bone_rig_xf(elb_i)
+		var centre: Vector3 = elbow_xf * (fitted["centre_cm"] as Vector3)
+		# Cylinder axis aligns elbow->opening centre (proximal arm axis).
+		var axis := (elbow_xf.basis * (fitted["centre_cm"] as Vector3)).normalized()
+		var helper := Vector3.UP if absf(axis.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+		var x_axis := helper.cross(axis).normalized()
+		var z_axis := x_axis.cross(axis).normalized()
+		cap.transform = Transform3D(Basis(x_axis, axis, z_axis), centre)
+
 # --- Measurement API (tests / probes) ---
 
 func left_blend() -> float:
 	return _left_blend
+
+
+func interaction_weights() -> Dictionary:
+	return {
+		"left_support": _left_blend,
+		"left_magazine": _left_mag_blend,
+		"left_transit": _left_transit_blend,
+		"right_grip": clampf(1.0 - _right_charge_blend - _right_transit_blend, 0.0, 1.0),
+		"right_charge": _right_charge_blend,
+		"right_transit": _right_transit_blend,
+	}
+
+
+func interaction_targets() -> Dictionary:
+	return _interaction_targets.duplicate()
+
+
+func palm_error_to(side: String, target_name: String) -> float:
+	if not _interaction_targets.has(target_name):
+		return -1.0
+	return palm_rig_pos(side).distance_to(_interaction_targets[target_name])
 
 
 func wrist_rig_pos(side: String) -> Vector3:
@@ -737,16 +1470,18 @@ func hardpoint_rig_pos(hp_name: String) -> Vector3:
 	return global_transform.affine_inverse() * m.global_position
 
 
-## Palm-bone contact errors (m): right palm -> grip contact point,
-## left palm -> handguard contact point. This is the grip proof;
-## wrist-origin distance alone does not prove hand contact.
+## Palm-bone errors against the CURRENT intended contacts. During
+## reload the left reference is the moving magazine, not the
+## handguard; during the rack the right reference is the moving
+## charging handle, not the grip. The old implementation always
+## measured left palm -> handguard, producing 0.2622/0.3925 m
+## "errors" during reload while the validator ignored them.
 func palm_contact_errors() -> Vector2:
-	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
-	var rc: Vector3 = gun_xf * (HP_GUN + Vector3(0.010, -0.005, 0.021))
-	var lc: Vector3 = gun_xf * (HP_FOREGRIP + Vector3(-0.012, -0.014, 0.0))
-	return Vector2(palm_rig_pos("R").distance_to(rc),
-		palm_rig_pos("L").distance_to(lc))
-
+	var weights := interaction_weights()
+	var right_target := "right_charge" if weights["right_charge"] > 0.5 else "right_grip"
+	var left_target := "left_magazine" if weights["left_magazine"] > 0.5 else "left_support"
+	return Vector2(palm_error_to("R", right_target),
+		palm_error_to("L", left_target))
 
 func palm_rig_pos(side: String) -> Vector3:
 	var palm_i: int = _bones[side + ("_palm_016" if side == "L" else "_palm_040")]

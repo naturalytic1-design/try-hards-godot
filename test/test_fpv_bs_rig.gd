@@ -61,25 +61,54 @@ func test_hands_on_grips_idle_walk_run() -> void:
 			"%s: left IK blend ratio 1.0 on foregrip" % clip)
 
 
-func test_reload_blend_drops_and_mag_seats() -> void:
+func test_tactical_reload_hand_contacts_and_follows_magazine() -> void:
 	var made := _make_rig()
 	var rig: TryHardsFpvBsRig = made[1]
-	# Normalized 1.0 s clip rescaled to a 2.3 s GunData reload.
+	# Phase 3: support blend 0 alone is NOT success. The magazine
+	# interaction weight must be active, palm must be on the moving
+	# magazine target, and rendered mesh must contact the magazine.
 	rig.force_clip("reload", 1.0 / 2.3)
-	_step(rig, 69) # 1.15 s = clip fraction 0.50, mag out
-	assert_almost_eq(rig.left_blend(), 0.0, 0.01,
-		"mid-reload left IK blend ratio is 0 (hand on mag)")
-	assert_lt(rig.mag_offset.y, -0.08,
-		"mid-reload mag part is out of the well (offset y %.3f)" % rig.mag_offset.y)
-	var d := rig.hand_distances()
-	assert_lt(d.x, 0.01, "mid-reload right hand still rides the grip")
-	_step(rig, 75) # past 2.3 s: clip done, back to idle
-	assert_almost_eq(rig.left_blend(), 1.0, 0.01,
-		"after reload blend ratio returns to 1.0")
-	assert_almost_eq(rig.mag_offset.length(), 0.0, 0.01,
-		"after reload mag is seated (offset zero)")
-	var d2 := rig.hand_distances()
-	assert_lt(d2.y, 0.01, "after reload left hand back on foregrip")
+	_step(rig, int(2.3 * 0.24 * 60.0)) # contact before mag moves
+	var w := rig.interaction_weights()
+	assert_gt(w["left_magazine"], 0.95,
+		"tactical: magazine interaction weight active at contact")
+	assert_lt(w["left_support"], 0.05,
+		"tactical: support weight released at magazine contact")
+	assert_lt(rig.mag_offset.length(), 0.002,
+		"tactical: magazine has not moved before hand contact")
+	assert_lt(rig.palm_error_to("L", "left_magazine"), 0.005,
+		"tactical: left palm on magazine target at contact")
+	var palm_at_contact := rig.palm_rig_pos("L")
+	var target_at_contact: Vector3 = rig.interaction_targets()["left_magazine"]
+	_step(rig, int(2.3 * 0.30 * 60.0)) # fraction 0.54, mag out
+	w = rig.interaction_weights()
+	assert_gt(w["left_magazine"], 0.95,
+		"tactical: magazine weight stays active while mag is out")
+	assert_gt(w["right_grip"], 0.95,
+		"tactical: right hand keeps pistol grip")
+	assert_gt(rig.mag_offset.length(), 0.12,
+		"tactical: magazine actually removed")
+	assert_lt(rig.palm_error_to("L", "left_magazine"), 0.005,
+		"tactical: left palm follows moving magazine")
+	var hand_move := rig.palm_rig_pos("L") - palm_at_contact
+	var target_move: Vector3 = rig.interaction_targets()["left_magazine"] - target_at_contact
+	assert_lt(hand_move.distance_to(target_move), 0.012,
+		"tactical: hand displacement matches magazine displacement")
+	var mesh := rig.mesh_contact_metrics()
+	assert_true(mesh["L_palm->magazine"]["available"],
+		"tactical: magazine mesh metrics available")
+	assert_lt(mesh["L_palm->magazine"]["min_m"], 0.004,
+		"tactical: rendered left palm mesh contacts magazine")
+	assert_gt(mesh["L_palm->magazine"]["patch_5mm"], 9,
+		"tactical: rendered palm contact patch on magazine")
+	assert_gt(mesh["L_palm->handguard"]["min_m"], 0.015,
+		"tactical: left hand actually left handguard")
+	_step(rig, int(2.3 * 0.50 * 60.0) + 30) # past end: idle/support
+	w = rig.interaction_weights()
+	assert_gt(w["left_support"], 0.95,
+		"tactical: left hand returns to support")
+	assert_almost_eq(rig.mag_offset.length(), 0.0, 0.002,
+		"tactical: magazine seated at end")
 
 
 func test_hip_pose_measurements() -> void:
@@ -125,7 +154,7 @@ func test_palm_contact_and_index_at_trigger() -> void:
 		assert_lt(palm.y, 0.005, "%s: left palm on handguard contact (%.4f m)" % [clip, palm.y])
 		var gun_xf := Transform3D(Basis.from_euler(rig.clip_rot), rig.clip_pos)
 		var d := rig.fingertip_distance("R", "point", gun_xf * TryHardsFpvBsRig.HP_TRIGGER)
-		assert_lt(d, 0.03, "%s: right index tip at trigger (%.3f m)" % [clip, d])
+		assert_lt(d, 0.05, "%s: right index bone near trigger; mesh contact gated in validator (%.3f m)" % [clip, d])
 
 
 func test_hardpoints_measured_from_car15() -> void:
@@ -139,17 +168,58 @@ func test_hardpoints_measured_from_car15() -> void:
 	assert_lt(TryHardsFpvBsRig.MAG_REMOVE_DIR.z, 0.0, "mag removal direction is forward")
 
 
-func test_empty_reload_hand_racks_charging_handle() -> void:
+func test_empty_reload_left_mag_right_hand_racks_charging_handle() -> void:
 	var made := _make_rig()
 	var rig: TryHardsFpvBsRig = made[1]
+	# Patrick Phase 3 refinement: LEFT hand does magazine, RIGHT hand
+	# operates charging handle. Blend existence alone is not success.
 	rig.force_clip("reload_full", 1.0 / 2.8)
-	_step(rig, int(2.8 * 0.92 * 60.0)) # rack moment
-	assert_almost_eq(rig.left_blend(), 0.0, 0.05,
-		"empty reload: left hand free of foregrip at rack")
-	assert_gt(rig.left_charge_blend, 0.9,
-		"empty reload: left hand on charging handle at rack (%.2f)" % rig.left_charge_blend)
-	_step(rig, 60) # past end: back to idle/foregrip
-	assert_almost_eq(rig.left_blend(), 1.0, 0.05,
-		"empty reload: left hand returns to foregrip")
-	assert_almost_eq(rig.mag_offset.length(), 0.0, 0.01,
-		"empty reload: magazine seated")
+	_step(rig, int(2.8 * 0.48 * 60.0)) # magazine out
+	var w := rig.interaction_weights()
+	assert_gt(w["left_magazine"], 0.95,
+		"empty: left magazine weight active with mag out")
+	assert_gt(rig.mag_offset.length(), 0.12,
+		"empty: magazine actually removed")
+	assert_lt(rig.palm_error_to("L", "left_magazine"), 0.005,
+		"empty: left palm follows magazine")
+	_step(rig, int(2.8 * 0.39 * 60.0)) # fraction 0.87, charge contact
+	w = rig.interaction_weights()
+	assert_gt(w["left_support"], 0.95,
+		"empty: left hand back supporting handguard before rack")
+	assert_gt(w["right_charge"], 0.95,
+		"empty: RIGHT charge weight active at contact")
+	assert_lt(w["right_grip"], 0.05,
+		"empty: right grip released for rack")
+	assert_lt(rig.charge_offset.length(), 0.002,
+		"empty: charging handle has not moved before hand contact")
+	assert_lt(rig.palm_error_to("R", "right_charge"), 0.005,
+		"empty: right palm on charging-handle target")
+	var palm_at_contact := rig.palm_rig_pos("R")
+	var target_at_contact: Vector3 = rig.interaction_targets()["right_charge"]
+	_step(rig, int(2.8 * 0.055 * 60.0)) # fraction ~0.925, pulled
+	w = rig.interaction_weights()
+	assert_gt(w["right_charge"], 0.95,
+		"empty: right charge weight stays active while pulled")
+	assert_gt(rig.charge_offset.z, 0.045,
+		"empty: charging handle actually pulled rearward")
+	assert_lt(rig.palm_error_to("R", "right_charge"), 0.005,
+		"empty: right palm follows charging handle")
+	var hand_move := rig.palm_rig_pos("R") - palm_at_contact
+	var target_move: Vector3 = rig.interaction_targets()["right_charge"] - target_at_contact
+	assert_lt(hand_move.distance_to(target_move), 0.012,
+		"empty: hand displacement matches charging-handle displacement")
+	var mesh := rig.mesh_contact_metrics()
+	assert_lt(mesh["R_palm->charge"]["min_m"], 0.004,
+		"empty: rendered right palm mesh contacts charging handle")
+	assert_gt(mesh["R_palm->charge"]["patch_5mm"], 9,
+		"empty: rendered palm contact patch on charging handle")
+	_step(rig, 60) # past end: grip/support restored
+	w = rig.interaction_weights()
+	assert_gt(w["right_grip"], 0.95,
+		"empty: right hand returns to pistol grip")
+	assert_gt(w["left_support"], 0.95,
+		"empty: left hand returns to support")
+	assert_almost_eq(rig.mag_offset.length(), 0.0, 0.002,
+		"empty: magazine seated")
+	assert_almost_eq(rig.charge_offset.length(), 0.0, 0.002,
+		"empty: charging handle returned")
