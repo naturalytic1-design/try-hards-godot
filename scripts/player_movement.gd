@@ -787,7 +787,9 @@ func _clamp_to_arena() -> void:
 	global_position.x = clampf(global_position.x, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)
 	global_position.z = clampf(global_position.z, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)
 	if global_position.y < GameConfig.KILL_HEIGHT:
-		global_position = Vector3(0.0, 1.2, -27.0)
+		# Fell out of the world: back to a neon-slab spawn (the old
+		# (0, 1.2, -27) reset was an ArenaPvP spawn outside the slab).
+		global_position = ArenaNeon.random_spawn() + Vector3.UP * 1.2
 		velocity = Vector3.ZERO
 
 ## Damage interface for area effects that hit the movement

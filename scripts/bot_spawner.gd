@@ -2,27 +2,29 @@
 class_name BotSpawner
 extends Node3D
 
-## PvP spawns on the NEW ArenaPvP map (position, yaw, pattern).
-## The old courtyard coordinates are gone: two of them sat INSIDE
-## the new fort platform (x -8..8, z -8..8). These four spawn on the
-## ArenaPvP corners/edges (y = 0.9, as before), facing into the arena:
-##   NW corner (-27, -27) faces SE (-135 deg) -> WALK
-##   NE corner (27, -27) faces SW (+135 deg) -> STRAFE
-##   west edge (-28, 13) faces east (-90 deg) -> RUN
-##   east edge (28, -13) faces west (+90 deg) -> CROUCH
+## PvP spawns on the ArenaNeon map (position, yaw, pattern): the four
+## north-side ArenaNeon spawns, opposite the player's south start
+## spawn, facing the arena centre. (The previous coordinates were
+## ArenaPvP corners at (±27, ±27) — outside the neon slab
+## x ±23 / z ±11, so bots fell into the void at match start, same
+## stale-spawn bug as the player's start; 2026-12-12 playtest fix.)
+##   NW corner (-21, -9.5) yaw -114.3 deg -> WALK
+##   NE corner (21, -9.5) yaw +114.3 deg -> STRAFE
+##   north-mid-west (-9, -10) yaw -138.0 deg -> RUN
+##   north-mid-east (4.5, -10) yaw +155.8 deg -> CROUCH
 ## Yaws are rotation.y in degrees (Godot forward is -Z: yaw =
 ## atan2(-dir.x, -dir.z), the same convention as
-## ArenaPvP.get_spawn_yaws()).
+## ArenaNeon.get_spawn_yaws()).
 # §7: pattern is flavour; tier + gun are the real assignment
 # (difficulty and weapon are data — BotDifficulty / GunData).
 const BOTS := [
-	[Vector3(-27.0, 0.9, -27.0), -135.0, BotController.BotPattern.WALK,
+	[Vector3(-21.0, 0.9, -9.5), -114.3, BotController.BotPattern.WALK,
 		BotDifficulty.Tier.NORMAL, WeaponDefs.WeaponKind.AK],
-	[Vector3(27.0, 0.9, -27.0), 135.0, BotController.BotPattern.STRAFE,
+	[Vector3(21.0, 0.9, -9.5), 114.3, BotController.BotPattern.STRAFE,
 		BotDifficulty.Tier.NORMAL, WeaponDefs.WeaponKind.MP5],
-	[Vector3(-28.0, 0.9, 13.0), -90.0, BotController.BotPattern.RUN,
+	[Vector3(-9.0, 0.9, -10.0), -138.0, BotController.BotPattern.RUN,
 		BotDifficulty.Tier.HARD, WeaponDefs.WeaponKind.AK],
-	[Vector3(28.0, 0.9, -13.0), 90.0, BotController.BotPattern.CROUCH,
+	[Vector3(4.5, 0.9, -10.0), 155.8, BotController.BotPattern.CROUCH,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 ]
 # Round-4 judge (minor): WALK was at (0, 0.9, 2.0) and CROUCH at

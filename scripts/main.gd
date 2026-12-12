@@ -27,6 +27,16 @@ const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
 const WEAPON_LIBRARY_PATH := ""
 const FEEL_PATH := "res://resources/feel_arcade.tres"
 const VIEWMODEL_SCRIPT_PATH := "res://scripts/viewmodel.gd"
+## Player start spawn: ArenaNeon south-mid-east spawn (SPAWNS[6]),
+## lifted 1.2 m to drop in like the old spawn did, facing the arena
+## centre. The previous start (0, 1.2, 27) was the OLD ArenaPvP south
+## spawn — 16 m outside the neon slab (z half-extent 11) with no floor
+## under it, so Patrick's 2026-12-12 phone playtest opened falling
+## into the void looking at the slab edge as a blue band over the sky
+## ground colour. Every start placement (menu backdrop, demo, PLAY /
+## PLAY AGAIN) goes through _place_player_at_spawn().
+const PLAYER_SPAWN := Vector3(4.5, 1.2, 10.0)
+const PLAYER_SPAWN_YAW := 0.423 # atan2(4.5, 10): face arena centre
 
 var _movement: PlayerMovement
 var _combat: PlayerCombat
@@ -188,11 +198,7 @@ func _on_play_started() -> void:
 	# is built at the spawn). Solo/demo path only — net spawns are
 	# placed by the net flow, which never emits play_started.
 	if _movement != null:
-		_movement.global_position = Vector3(0.0, 1.2, 27.0)
-		_movement.rotation = Vector3.ZERO
-		_movement.velocity = Vector3.ZERO
-		if _movement.view_rig != null:
-			_movement.view_rig.rotation = Vector3.ZERO
+		_place_player_at_spawn(_movement)
 	# The roster was cleared by quit_to_home; rebuild it for the new match.
 	if not _match_controller.has_player("local"):
 		_match_controller.add_local_player("YOU")
@@ -578,8 +584,8 @@ func _process(delta: float) -> void:
 		_demo_played = true
 		_menu.on_play_pressed()
 	if _menu != null and _menu.state == MenuController.GameState.PLAYING:
-		# No walk: the demo stands at the south spawn (0,1.2,27) and
-		# looks north at the bots + keep. Walking 1 s put the player
+		# No walk: the demo stands at the start spawn (PLAYER_SPAWN)
+		# and looks at the bots across the arena. Walking 1 s put the player
 		# 2 m behind the bots (z 21-22) and the screenshot was two bot
 		# backs filling the frame. Movement is proven by the GUT suite
 		# + the run1 walk-to-wall log, not by this screenshot.
@@ -775,33 +781,24 @@ func _build_player() -> PlayerMovement:
 		camera.add_child(muzzle)
 		combat.muzzle = muzzle
 
-	# Spawn facing the bots (south, +Z from the north spawn). The demo
-	# uses a FIXED spawn so its screenshot is deterministic, not a
-	# lottery over the 8 random spawns — and it uses the SOUTH spawn
-	# (0,1.2,27) facing north, so the bots are 5-14 m ahead and big in
-	# frame with the keep beyond. (Core pivot 1: the NW-corner shot made
-	# the bots dots at 30-50 m. The south spawn failed in run4 only
-	# because the player's own rig filled the frame — the rig is hidden
-	# now, so the south spawn works.)
-	if _demo:
-		player.global_position = Vector3(0.0, 1.2, 27.0)
-		player.rotation = Vector3(0.0, 0.0, 0.0) # facing north (-Z)
-		return player
-	# Round-2 F2: the MENU spawn is FIXED (south spawn (0,1.2,27) facing
-	# north), not random. The random spawn was a lottery: 3 of the 8
-	# SPAWNS sit on the north side with the keep behind the camera, so
-	# 3/8 launches showed a near-black void as the first screen (the
-	# exact round-1 F7 symptom). The south spawn frames the keep + the
-	# bots ahead through the menu backdrop, every time. (Respawns
-	# mid-match still use random_spawn() — the player is already in the
-	# game then, not looking at the menu.)
-	player.global_position = Vector3(0.0, 1.2, 27.0)
-	# Review F7: the menu camera is the player's camera, and facing
-	# south (PI) shows the blank south wall + the empty south yard.
-	# Face north (-Z) toward the keep, so the first screen is the
-	# arena, not a void.
-	player.rotation = Vector3(0.0, 0.0, 0.0)
+	# Fixed start spawn for menu backdrop, demo and PLAY alike:
+	# ArenaNeon south-mid-east, facing the arena centre (see
+	# PLAYER_SPAWN). Fixed, not random, so the menu backdrop and the
+	# demo screenshot are deterministic. (The old fixed spawn
+	# (0,1.2,27) belonged to the retired ArenaPvP map and sat outside
+	# the neon slab — see PLAYER_SPAWN.)
+	_place_player_at_spawn(player)
 	return player
+
+## Place the player at the fixed start spawn, facing the arena
+## centre, velocity zeroed. The yaw goes on the view rig (the look
+## input owns it from there), matching _on_local_respawned.
+func _place_player_at_spawn(player: PlayerMovement) -> void:
+	player.global_position = PLAYER_SPAWN
+	player.rotation = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	if player.view_rig != null:
+		player.view_rig.rotation = Vector3(0.0, PLAYER_SPAWN_YAW, 0.0)
 
 func _build_viewmodel(camera: Camera3D, combat: PlayerCombat, movement: PlayerMovement) -> Node:
 	# The real viewmodel (COBRA/Jeh3no/BoomerShooter) if it exists; a

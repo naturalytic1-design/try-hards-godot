@@ -882,7 +882,7 @@ func _respawn() -> void:
 	reserve_ammo = gun.reserve_cap
 	_set_weapon_state(WeaponState.READY)
 	if movement != null and respawn_teleport:
-		movement.global_position = ArenaPvP.random_spawn()
+		movement.global_position = ArenaNeon.random_spawn()
 	health_changed.emit(health)
 	ammo_changed.emit(ammo_in_mag, gun.mag_size)
 	if character_anim != null and character_anim.has_method("play_respawn"):
