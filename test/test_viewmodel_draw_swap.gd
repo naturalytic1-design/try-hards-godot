@@ -98,10 +98,12 @@ func test_swap_draw_ends_in_proper_grip() -> void:
 		"the draw ends back in IDLE")
 	assert_almost_eq(_vm._gun_root.position.y, TryHardsViewmodel.HIP_POS.y, 0.01,
 		"the gun settles back to the hip height")
-	# BS rig palms on the CAR-15 hardpoints after the draw.
-	var palm := _vm._bs_rig.palm_contact_errors()
-	assert_lt(palm.x, 0.01, "right palm on the grip after the draw (%.4f m)" % palm.x)
-	assert_lt(palm.y, 0.01, "left palm on the foregrip after the draw (%.4f m)" % palm.y)
+	# Bukkbeek rig: hands are baked onto the gun by the clips;
+	# after the draw the assault gun + ammo are the visible pair.
+	assert_true((_vm._bs_rig._meshes["assualt"] as MeshInstance3D).visible,
+		"assault gun visible after the draw")
+	assert_true((_vm._bs_rig._meshes["assualt_ammo"] as MeshInstance3D).visible,
+		"assault ammo mag visible after the draw")
 
 
 # --- The spawn take is still the old dip-rise, not the arc ---

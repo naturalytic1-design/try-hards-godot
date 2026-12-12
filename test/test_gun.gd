@@ -79,30 +79,30 @@ func test_reload_anim_dips_gun_and_drops_mag() -> void:
 	_vm.play_reload(2.3)
 	assert_true(_vm.is_reloading_anim(), "reload starts the animation")
 	_step(_vm, 69) # ~1.15 s in: mid-reload
-	# BS rig: the reload clip owns gun roll + mag drop + left hand
-	# (blend ratio 0); the gun root stays at the hip pose.
+	# Bukkbeek rig (branch bukkbeek-arms): the baked reload clip
+	# owns gun + mag + left hand; gun root stays at the hip pose.
 	_vm.advance_smg(69.0 * STEP) # manual-stepped: drive the rig clip too
 	assert_eq(_vm._bs_rig.current_clip(), "reload",
-		"mid-reload the BS reload clip is playing")
-	assert_true(_vm._bs_rig.clip_rot.z < -0.2,
-		"mid-reload the gun rolls to expose the magazine")
-	assert_true(_vm._bs_rig.mag_offset.y < -0.05,
-		"mid-reload the magazine has dropped out")
+		"mid-reload the bukkbeek reload clip is playing")
+	assert_eq(_vm._bs_rig.player.current_animation, "assualt_burst_reload",
+		"mid-reload the AK slot plays assualt_burst_reload")
+	assert_true(_vm._bs_rig.player.current_animation_position > 0.5,
+		"mid-reload the baked clip has advanced")
 	_step(_vm, 80) # past 2.3 s total
 	_vm.advance_smg(80.0 * STEP)
 	assert_false(_vm.is_reloading_anim(), "the reload animation ends on time")
 	assert_almost_eq(_vm._gun_root.position.y, TryHardsViewmodel.HIP_POS.y, 0.01,
 		"the gun comes back up to the hip position")
-	assert_almost_eq(_vm._bs_rig.mag_offset.length(), 0.0, 0.01,
-		"the magazine is seated again")
+	assert_eq(_vm._bs_rig.current_clip(), "idle",
+		"the rig hands back to the idle ready pose")
 
 
 # --- Weapon switching: the shape follows the weapon ---
 
 func test_weapon_switch_changes_shape() -> void:
-	# Per-weapon viewmodels (step 1): each GunData gun shows its
-	# own real model in the BS rig (AK = Mega AK, MP5 = CAR-15,
-	# Glock = Madson D9, 1911 = Colt 1911). On a swap the new
+	# Per-weapon viewmodels: each GunData gun shows its bukkbeek
+	# weapon (AK = assault burst, MP5/CAR-15 slot = assault,
+	# Glock/1911 = pistol). On a swap the new
 	# gun lands MID-DRAW (50% of draw_secs), not at the
 	# set_weapon call — step past the midpoint before asserting.
 	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
@@ -114,8 +114,8 @@ func test_weapon_switch_changes_shape() -> void:
 	_step(_vm, 20)
 	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "car15",
 		"MP5 shows the CAR-15 viewmodel")
-	assert_almost_eq(_vm._bs_rig.hp_tip.z, -0.505, 0.001,
-		"CAR-15 muzzle hardpoint at the measured tip")
+	assert_true(_vm._bs_rig.hp_tip.z < -0.4,
+		"assault muzzle hardpoint well forward of the camera")
 	assert_almost_eq(_vm.muzzle.position.z,
 		_vm._bs_rig.hardpoint_rig_pos("HP_tip").z, 0.001,
 		"flash muzzle anchor follows the CAR-15 tip hardpoint")
@@ -137,12 +137,12 @@ func test_weapon_switch_changes_shape() -> void:
 	_step(_vm, 20)
 	assert_eq(_vm._bs_rig.weapon_viewmodel_id, "mega_ak",
 		"switching back restores the Mega AK")
-	# Exactly one gun model visible at a time.
+	# Exactly one gun + its ammo mag visible at a time.
 	var visible_count := 0
-	for id in _vm._bs_rig._weapon_roots.keys():
-		if (_vm._bs_rig._weapon_roots[id]["root"] as Node3D).visible:
+	for node_name in _vm._bs_rig._meshes.keys():
+		if (_vm._bs_rig._meshes[node_name] as MeshInstance3D).visible:
 			visible_count += 1
-	assert_eq(visible_count, 1, "exactly one weapon model visible")
+	assert_eq(visible_count, 2, "exactly one weapon + ammo mag visible")
 
 
 func test_combat_weapon_changed_swaps_viewmodel_shape() -> void:

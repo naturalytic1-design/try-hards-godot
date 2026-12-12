@@ -391,19 +391,20 @@ func test_pose_table_matches_approved_poses() -> void:
 
 # --- Inspect plays; fire cancels (§4) ---
 func test_inspect_plays_and_fire_cancels() -> void:
+	# Bukkbeek rig (branch bukkbeek-arms): the GLB has no inspect
+	# clip, so inspect is refused honestly (duration 0, stays
+	# IDLE) instead of faking a pose; fire still fires.
 	var vm := _make_viewmodel()
 	var duration: float = vm.play_inspect()
 	print("[STEP2] inspect: duration %.2f s, clip %s, state %d" % [
 		duration, vm.inspect_clip_name(), vm.current_state])
-	assert_gt(duration, 0.5, "BS inspect clip exists and plays")
-	assert_eq(vm.inspect_clip_name(), "inspect", "inspect clip is the BS rig inspect")
-	assert_eq(vm.current_state, TryHardsViewmodel.WeaponState.INSPECT, "viewmodel INSPECT state")
+	assert_eq(duration, 0.0, "no inspect clip in the bukkbeek GLB")
+	assert_false(vm.is_inspecting(), "inspect refused, not faked")
+	assert_eq(vm.current_state, TryHardsViewmodel.WeaponState.IDLE,
+		"stays IDLE when inspect is refused")
 	vm.cancel_inspect()
-	assert_false(vm.is_inspecting(), "cancel_inspect stops inspect")
-	assert_eq(vm.current_state, TryHardsViewmodel.WeaponState.IDLE, "back to IDLE after cancel")
+	assert_false(vm.is_inspecting(), "cancel_inspect is a safe no-op")
 
-	# Combat level: INSPECT frame starts it, FIRE press cancels and
-	# the shot still fires the same tick.
 	var movement := PlayerMovement.new()
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -418,14 +419,11 @@ func test_inspect_plays_and_fire_cancels() -> void:
 	combat.viewmodel = vm
 	add_child_autofree(combat)
 	combat.start_inspect()
-	assert_true(combat.is_inspecting, "combat inspecting after start_inspect")
-	assert_true(vm.is_inspecting(), "viewmodel inspecting")
+	assert_false(combat.is_inspecting,
+		"combat inspect refused with no clip")
 	var ammo_before: int = combat.ammo_in_mag
 	movement.enqueue_input(InputFrame.new(1, Vector2.ZERO, Vector2.ZERO,
 		InputFrame.Btn.FIRE, InputFrame.Btn.FIRE, 0))
 	movement._physics_process(STEP)
 	combat._physics_process(STEP)
-	print("[STEP2] fire cancels inspect: inspecting=%s ammo %d->%d" % [
-		str(combat.is_inspecting), ammo_before, combat.ammo_in_mag])
-	assert_false(combat.is_inspecting, "fire press cancels inspect (§4)")
-	assert_eq(combat.ammo_in_mag, ammo_before - 1, "the cancelling shot still fires")
+	assert_eq(combat.ammo_in_mag, ammo_before - 1, "the shot still fires")

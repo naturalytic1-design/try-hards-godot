@@ -1,5 +1,15 @@
 ## TryHardsViewmodel — first-person gun + camera-feel driver.
 ##
+## BRANCH bukkbeek-arms (2026-12-12, Patrick's order): the
+## viewmodel rig is bukkbeek's FPS arms (MIT, see
+## scripts/bukkbeek_rig.gd + CREDITS.md) — his arms + his guns,
+## animated together by his baked fire/reload clips, replacing
+## the DJMaesen-arms BS rig on this branch only. The BS rig
+## code (scripts/fpv_bs_rig.gd) stays in the tree, dormant.
+## Everything below that says "BS rig" for the _bs_rig slot
+## now drives the bukkbeek rig through the same clip API
+## (idle/walk/run/draw/shot/reload/reload_full/inspect).
+##
 ## The viewmodel node itself is placed under the FPS Camera3D by main.gd
 ## (PlayerMovement also holds it as @export viewmodel and lowers it on tac
 ## sprint / slide). The AK the player sees is the real 3dassets.dev Mega
@@ -385,9 +395,11 @@ var _smg_muzzle_tip := Vector3.ZERO
 var _smg_muzzle_use_skin := false
 var _smg_active := false
 var _smg_clip := ""
-# BS-architecture FPV rig (the live viewmodel since the 2026-12-11
-# rebuild; SMG rig code above is dormant fallback, not built).
-var _bs_rig: TryHardsFpvBsRig
+# Bukkbeek arms rig (branch bukkbeek-arms; the DJMaesen BS rig
+# it replaces is dormant on this branch, SMG rig code above is
+# dormant fallback, not built). _bs_rig/_bs_active keep their
+# names so the clip/marker wiring below is unchanged.
+var _bs_rig: TryHardsBukkbeekRig
 var _bs_active := false
 const BS_CLIP_MAP := {
 	SMG_CLIP_IDLE: "idle", SMG_CLIP_WALK: "walk", SMG_CLIP_RUN: "run",
@@ -645,7 +657,7 @@ func _ready() -> void:
 	_build_flash_pool()
 	_build_smoke_pool()
 	_build_arms()
-	_build_bs_rig()
+	_build_bukkbeek_rig()
 	_build_markers()
 	_apply_render_mode()
 	_build_fill_light()
@@ -693,18 +705,19 @@ static func load_glb_scene(path: String) -> Node3D:
 static func load_smg_rig() -> Node3D:
 	return load_glb_scene(SMG_RIG_PATH)
 
-## FPV REBUILD: build the BS-architecture rig (part rigs + hardpoints
-## + blend-ratio left-hand IK, arm chain solved with the hand). On
-## success the old arms / Mega AK / procedural gun are hidden (they
-## stay in the tree as fallback if the rig assets fail to load).
-func _build_bs_rig() -> void:
+## BUKKBEEK ARMS (branch bukkbeek-arms): build bukkbeek's FPS
+## arms rig (his arms + guns + baked clips, scripts/
+## bukkbeek_rig.gd). On success the old arms / Mega AK /
+## procedural gun are hidden (they stay in the tree as fallback
+## if the rig asset fails to load).
+func _build_bukkbeek_rig() -> void:
 	if _gun_root == null:
 		return
-	_bs_rig = TryHardsFpvBsRig.new()
-	_bs_rig.name = "BsRig"
+	_bs_rig = TryHardsBukkbeekRig.new()
+	_bs_rig.name = "BukkbeekRig"
 	_gun_root.add_child(_bs_rig)
 	if not _bs_rig.active:
-		push_warning("BS FPV rig failed to build, keeping fallback viewmodel")
+		push_warning("Bukkbeek arms rig failed to build, keeping fallback viewmodel")
 		_bs_rig.queue_free()
 		_bs_rig = null
 		return
@@ -715,6 +728,8 @@ func _build_bs_rig() -> void:
 		_mega_ak.visible = false
 	if _procedural_root != null:
 		_procedural_root.visible = false
+	_bs_rig.set_base_pose(_hip_pose_pos(), _pose_pos("ads", ADS_POS),
+		_pose_rot("hip", HIP_ROT_EULER))
 	_bs_rig.play_clip("idle")
 	_apply_vm_fov_shader()
 
@@ -2174,6 +2189,12 @@ func _update_gun_transform() -> void:
 		roll) + _pose_rot("hip", HIP_ROT_EULER) * (1.0 - clampf(_ads_blend, 0.0, 1.0)) \
 		+ _pose_rot("ads", ADS_ROT_EULER) * clampf(_ads_blend, 0.0, 1.0) \
 		+ _pose_rot("inspect", Vector3.ZERO) * _inspect_blend
+	if _bs_active and _bs_rig != null:
+		# Bukkbeek rig: authored hip->ADS pose inside GunRoot
+		# (bob/kick/dip above still compose on top of it).
+		_bs_rig.set_base_pose(_hip_pose_pos(), _pose_pos("ads", ADS_POS),
+			_pose_rot("hip", HIP_ROT_EULER))
+		_bs_rig.set_ads_blend(clampf(_ads_blend, 0.0, 1.0))
 
 
 func _update_flash(delta: float) -> void:

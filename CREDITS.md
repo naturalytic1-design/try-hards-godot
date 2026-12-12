@@ -1,4 +1,33 @@
-# Credits — third-party assets (Try Hards, smg-hands branch)
+# Credits — third-party assets (Try Hards, bukkbeek-arms branch)
+
+## FPS arms + weapon animations (ACTIVE viewmodel — branch bukkbeek-arms, 2026-12-12)
+- Author: **bukkbeek** (https://bukkbeek.github.io)
+- License: **MIT** — Copyright (c) 2026 bukkbeek. Full notice:
+  "Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions: The above copyright
+  notice and this permission notice shall be included in all copies or
+  substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS",
+  WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+  TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+  FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
+  OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+- Source: https://github.com/bukkbeek/GodotFPS-Template
+  (`resources/player/fps_demo_arms.glb`), also on itch.io:
+  https://bukkbeek.itch.io/godot-fps-template
+- File: `assets/viewmodel/bukkbeek-fps-arms.glb` (1,147,664 B, copied verbatim)
+- Use: ACTIVE viewmodel on this branch (scripts/bukkbeek_rig.gd): FPS arms
+  mesh + per-weapon gun/ammo meshes + 27 baked fire/reload animations,
+  authored by bukkbeek per his README ("3D assets + FPS arms animations by
+  bukkbeek"). The template's Pixabay SFX and Mesh2Motion undead animations
+  are NOT used or copied. Per the README, the assets are not resold
+  standalone; they ship only inside this game.
+
 
 ## SMG FPS Animations (SET ASIDE 2026-12-11 — Patrick rejected its FPV: "hands twisted gun not properly holding"; replaced by the BS-architecture rig below)
 - Author: **Cransh**
