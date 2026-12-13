@@ -158,8 +158,10 @@ var _prev_yaw := 0.0
 var _has_ads := false
 var _ads := false
 var _ads_blend := 0.0 # current AdsBlend amount (lerped toward the target)
-var _blend_vec := Vector2.ZERO # current Locomotion blend (damped toward the target by BlendEngine)
+var _blend_vec := Vector2.ZERO # current Locomotion blend (motion-matched by BlendEngine)
 var _last_blend_vec := Vector2(-999.0, -999.0) # last blend vector written to the tree (guarded set)
+var _prev_target_vec := Vector2.ZERO # last frame target (trajectory accel estimate)
+var _target_accel := Vector2.ZERO # smoothed velocity-vector accel (motion matching)
 var _has_fire := false
 var _has_reload := false
 var _has_reload_rifle := false
@@ -2375,7 +2377,13 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	if dir.length() < 0.01:
 		dir = Vector2(0.0, 1.0)
 	var target_vec: Vector2 = dir.normalized() * speed
-	_blend_vec = BlendEngine.damp_vector(_blend_vec, target_vec, dt)
+	# Motion matching (principles only): estimate trajectory accel from
+	# target change, predict future velocity, select best pose candidate
+	# by continuity+trajectory cost, orientation-warp the damp rate.
+	var raw_accel: Vector2 = (target_vec - _prev_target_vec) / dt
+	_target_accel = _target_accel.lerp(raw_accel.limit_length(30.0), clampf(10.0 * dt, 0.0, 1.0))
+	_prev_target_vec = target_vec
+	_blend_vec = BlendEngine.motion_match_step(_blend_vec, target_vec, _target_accel, dt)
 	if (_blend_vec - _last_blend_vec).length() > 0.01:
 		anim_tree.set(P_BLEND, _blend_vec)
 		_last_blend_vec = _blend_vec
@@ -2391,7 +2399,9 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	# slides even while the blend is still easing toward a step;
 	# STEP_RATE_MAX bounds the transient.
 	var native: float = BlendEngine.blended_native_2d(_blend_vec)
-	var hip_rate: float = clampf(speed / native, GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
+	# Stride warp: cadence anticipates predicted speed (bounded).
+	var predicted_speed: float = BlendEngine.predict_trajectory(target_vec, _target_accel).length()
+	var hip_rate: float = clampf(speed / native * BlendEngine.stride_warp(speed, predicted_speed), GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
 	var step_rate: float = hip_rate
 	if _has_ads:
 		# ADS blend lerps toward 1 (aiming) or 0 (hip) at ~8/s; the ADS
