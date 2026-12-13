@@ -40,6 +40,9 @@ const SEGS := [
 	["MM SPRINT TO STOP", "trajectory prediction + stride warp", 3.5, "mm_stop", 5.5, 1.57],
 	["MM TURN 90", "orientation warp into strafe", 3.5, "mm_turn", 4.8, 2.6],
 	["MM STRAFE REVERSAL", "pose selection on direction flip", 3.5, "mm_reverse", 3.0, 3.14],
+	["BACKPEDAL", "Basic Shooter walk-back clip", 2.5, "back", 3.0, 1.57],
+	["GRENADE TOSS", "Basic Shooter toss clip", 3.0, "grenade", 0.0, 2.6],
+	["HIT REACTION", "Basic Shooter hit clip", 2.5, "hit", 0.0, 2.6],
 	["DEATH", "", 2.5, "dead", 0.0, 1.57],
 	["RESPAWN / GET UP", "", 2.5, "idle", 0.0, 1.57],
 ]
@@ -247,6 +250,18 @@ func _run() -> void:
 					var dirx: float = -1.0 if t < 1.5 else 1.0
 					anim.drive_remote(speed, CharacterAnimation.RemoteState.MOVE, false, Vector2(dirx, 0))
 					vel = Vector3(dirx * speed, 0, 0)
+				"back":
+					anim.drive_remote(speed, CharacterAnimation.RemoteState.MOVE, false, Vector2(0, -1))
+					vel = Vector3(0, 0, speed)
+				"grenade":
+					anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+					if not fired_reload and t > 0.3:
+						anim.play_grenade()
+						fired_reload = true
+				"hit":
+					anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+					if i % 30 == 10:
+						anim.play_flinch(1.0)
 				"dead":
 					anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
 			body.position += vel * STEP

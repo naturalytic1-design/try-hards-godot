@@ -303,7 +303,28 @@ const RIFLE_LIBRARY_PATH := "res://assets/characters/rifle_library_ual.res"
 # hands on the gun in idle/tac/strafe where UAL clips swing arms free.
 const KEVIN_LIBRARY_PATH := "res://assets/characters/kevin_library_ual.res"
 var _has_kevin := false
+# Basic Shooter Pack (Mixamo, royalty-free commercial, no raw
+# redistribution — source FBXs stay local/gitignored), retargeted to
+# UAL by tools/retarget_basic_shooter_ual.gd. Loaded as "shooter":
+# ONE clip family for locomotion (walk/run/strafe/back all rifle-in-
+# hand) replaces the UAL+Kevin mix whose pose/phase mismatch read
+# glitchy in game (Patrick 2026-12-13), plus aim idle, fire, grenade
+# toss and hit reaction. Turn/jump/reload clips banked in library.
+const SHOOTER_LIBRARY_PATH := "res://assets/characters/basic_shooter_library_ual.res"
+var _has_shooter := false
+var _has_hit := false
+var _hit_cooldown := 0.0
 var _hold_blend := 0.0 # HoldBlend amount (lerped in _apply_locomotion)
+# Unreal-style critically-damped blend state (BlendEngine.smooth_damp):
+# velocities for blend vector / timescale / Blend2 amounts so blend
+# velocity ramps instead of popping at transition start/end.
+var _blend_vel := Vector2.ZERO
+var _step_rate := 1.0
+var _step_rate_vel := 0.0
+var _ads_vel := 0.0
+var _tac_vel := 0.0
+var _hold_vel := 0.0
+var _crouch_vel := 0.0
 # Gun markers on the rifle prop (attach space; prop AABB measured
 # 2026-12-11: muzzle +Z to 0.51, stock -0.31, receiver centre y -0.03
 # at scale 0.5 with the UAL roll). Grip at the hand origin, Foregrip
@@ -495,6 +516,7 @@ const P_RELOAD_RIFLE_REQ := "parameters/Alive/ReloadRifleShot/request"
 const P_SWAP_REQ := "parameters/Alive/SwapShot/request"
 const P_KNIFE_REQ := "parameters/Alive/KnifeShot/request"
 const P_GRENADE_REQ := "parameters/Alive/GrenadeShot/request"
+const P_HIT_REQ := "parameters/Alive/HitShot/request"
 const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
 const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
 const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
@@ -616,6 +638,7 @@ func _derive_tree_flags() -> void:
 	_has_swap = alive.has_node("SwapShot")
 	_has_knife = alive.has_node("KnifeShot")
 	_has_grenade = alive.has_node("GrenadeShot")
+	_has_hit = alive.has_node("HitShot")
 	_has_mantle = alive.has_node("MantleShot")
 	_has_jump = alive.has_node("JumpShot")
 	_has_slide = alive.has_node("SlideShot")
@@ -650,6 +673,14 @@ func _attach_rifle_library() -> void:
 			anim_player.add_animation_library("kevin", kevin_lib)
 			_has_kevin = kevin_lib.has_animation("kevin_rifle_aim")
 			_has_tac = _has_tac or kevin_lib.has_animation("kevin_run_forward")
+	if ResourceLoader.exists(SHOOTER_LIBRARY_PATH):
+		var shooter_lib: AnimationLibrary = ResourceLoader.load(SHOOTER_LIBRARY_PATH) as AnimationLibrary
+		if shooter_lib != null:
+			if anim_player.has_animation_library("shooter"):
+				anim_player.remove_animation_library("shooter")
+			anim_player.add_animation_library("shooter", shooter_lib)
+			_has_shooter = shooter_lib.has_animation("bs_rifle_run")
+			_has_tac = _has_tac or _has_shooter
 
 ## Grip/Foregrip markers on the rifle prop (§4 marker contract, body
 ## side). Created with the prop; re-ensured on the packed path.
@@ -1713,6 +1744,10 @@ func _build_rifle_prop() -> void:
 ## have run in setup().
 func _ads_points() -> Array:
 	if _rig_profile == RigProfile.UAL:
+		if _has_shooter:
+			# Basic Shooter aiming idle: authored two-handed aim.
+			# No aim-walk clip in pack either; both points feed it.
+			return [["shooter/bs_aim_idle", 0.0], ["shooter/bs_aim_idle", ADS_WALK_NATIVE]]
 		if _has_kevin:
 			# Kevin Iglesias assault-rifle aim (retargeted): authored
 			# two-handed rifle hold, left hand on the handguard. No
@@ -1758,6 +1793,20 @@ func _build_tree() -> void:
 	locomotion.sync = true # MoCap guide: cyclic clips phase-sync across cross-fades (no foot skating pop)
 	for point in BlendEngine.LOCOMOTION_POINTS_2D:
 		var anim_name: String = point[0]
+		if _has_shooter:
+			# One rifle-in-hand family across locomotion (phase/pose
+			# consistent — the mixed-family blend was the glitch).
+			# Backward point is the second extra/Walk (y<0): real
+			# backward clip replaces the forward-walk compromise.
+			match anim_name:
+				"extra/Walk":
+					anim_name = "shooter/bs_walk_back" if (point[1] as Vector2).y < 0.0 else "shooter/bs_walk"
+				"extra/Jog_Fwd", "extra/Sprint":
+					anim_name = "shooter/bs_rifle_run"
+				"extra/strafe_left":
+					anim_name = "shooter/bs_strafe_left"
+				"extra/strafe_right":
+					anim_name = "shooter/bs_strafe_right"
 		if _has_kevin:
 			# Kevin legs/idle replace the UAL points whose arms swing
 			# free or cross (idle arms-down, strafe-left crossed);
@@ -1837,7 +1886,7 @@ func _build_tree() -> void:
 	# NOT a BlendSpace point at 7.0: that mixed the two gaits at
 	# sprint speed and measured 21 cm/step foot slide (§10 fail);
 	# a gated Blend2 keeps walk/sprint on the pure step-matched gait.
-	var tac_clip := "kevin/kevin_run_forward" if anim_library_has("kevin/kevin_run_forward") else "rifle/tac_sprint"
+	var tac_clip := "shooter/bs_rifle_run" if anim_library_has("shooter/bs_rifle_run") else ("kevin/kevin_run_forward" if anim_library_has("kevin/kevin_run_forward") else "rifle/tac_sprint")
 	if anim_library_has(tac_clip):
 		_has_tac = true
 		_loop_clip(tac_clip)
@@ -1858,9 +1907,10 @@ func _build_tree() -> void:
 	# _apply_locomotion) keeps both hands on the rifle; crouch/prone
 	# branches after it still override full-body, ADS sets it to 0
 	# (the ADS branch already aims), fire/reload OneShots override it.
-	if _has_kevin:
-		_loop_clip("kevin/kevin_rifle_aim")
-		alive.add_node("HoldAim", _anim_node("kevin/kevin_rifle_aim"))
+	if _has_kevin or _has_shooter:
+		var hold_clip := "shooter/bs_aim_idle" if _has_shooter else "kevin/kevin_rifle_aim"
+		_loop_clip(hold_clip)
+		alive.add_node("HoldAim", _anim_node(hold_clip))
 		var hold_blend := AnimationNodeBlend2.new()
 		hold_blend.filter_enabled = true
 		hold_blend.filters = upper_filters
@@ -1925,7 +1975,9 @@ func _build_tree() -> void:
 	# forward on this rig (retargeted clip, prop orientation not
 	# muzzle-fixed), while aimfix/FireFixed measures <25 deg.
 	# The fixed copy wins; the rifle clip is only a fallback.
-	if anim_library_has("kevin/kevin_rifle_shoot"):
+	if anim_library_has("shooter/bs_fire"):
+		fire_clip = "shooter/bs_fire"
+	elif anim_library_has("kevin/kevin_rifle_shoot"):
 		fire_clip = "kevin/kevin_rifle_shoot"
 	elif anim_library_has("aimfix/FireFixed"):
 		fire_clip = "aimfix/FireFixed"
@@ -1993,7 +2045,7 @@ func _build_tree() -> void:
 	var action_clips := {
 		"Swap": "rifle/rifle_swap" if anim_library_has("rifle/rifle_swap") else "weapon/weapon_swap",
 		"Knife": "rifle/knife_swing" if anim_library_has("rifle/knife_swing") else "weapon/knife_swing",
-		"Grenade": "rifle/grenade_throw" if anim_library_has("rifle/grenade_throw") else "weapon/grenade_throw",
+		"Grenade": "shooter/bs_toss_grenade" if anim_library_has("shooter/bs_toss_grenade") else ("rifle/grenade_throw" if anim_library_has("rifle/grenade_throw") else "weapon/grenade_throw"),
 	}
 	for action_name in action_clips:
 		var clip: String = action_clips[action_name]
@@ -2017,6 +2069,21 @@ func _build_tree() -> void:
 		alive.connect_node(shot_name, 0, last_layer)
 		alive.connect_node(shot_name, 1, action_name)
 		last_layer = shot_name
+
+	# Hit-reaction OneShot (Basic Shooter bs_hit_reaction, upper-body
+	# filtered): real clip on damage, on top of the additive flinch.
+	if anim_library_has("shooter/bs_hit_reaction"):
+		alive.add_node("Hit", _anim_node("shooter/bs_hit_reaction"))
+		var hit_shot := AnimationNodeOneShot.new()
+		hit_shot.fadein_time = BlendEngine.FADE_IN_ACTION
+		hit_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
+		hit_shot.filter_enabled = true
+		hit_shot.filters = upper_filters
+		alive.add_node("HitShot", hit_shot)
+		alive.connect_node("HitShot", 0, last_layer)
+		alive.connect_node("HitShot", 1, "Hit")
+		last_layer = "HitShot"
+		_has_hit = true
 
 	# Mantle OneShot — FULL body (the whole body climbs), no filter.
 	# UAL (BUILD 11): the climb clip is UAL2 "ClimbUp_1m" in the merged
@@ -2383,8 +2450,10 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	var raw_accel: Vector2 = (target_vec - _prev_target_vec) / dt
 	_target_accel = _target_accel.lerp(raw_accel.limit_length(30.0), clampf(10.0 * dt, 0.0, 1.0))
 	_prev_target_vec = target_vec
-	_blend_vec = BlendEngine.motion_match_step(_blend_vec, target_vec, _target_accel, dt)
-	if (_blend_vec - _last_blend_vec).length() > 0.01:
+	var mm: Array = BlendEngine.motion_match_step_smooth(_blend_vec, _blend_vel, target_vec, _target_accel, dt)
+	_blend_vec = mm[0]
+	_blend_vel = mm[1]
+	if (_blend_vec - _last_blend_vec).length() > 0.0001:
 		anim_tree.set(P_BLEND, _blend_vec)
 		_last_blend_vec = _blend_vec
 	# Step matching: rate = ground speed / native speed of the clip the
@@ -2411,24 +2480,32 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		# branch is 1D (forward only): its position is the FORWARD
 		# component of the blend vector, clamped to the ads_walk native.
 		var target_blend := 1.0 if ads else 0.0
-		_ads_blend = move_toward(_ads_blend, target_blend, BlendEngine.ADS_LERP_RATE * dt)
+		var ab: Array = BlendEngine.smooth_damp(_ads_blend, _ads_vel, target_blend, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
+		_ads_blend = ab[0]
+		_ads_vel = ab[1]
 		_set_guarded(P_ADS_BLEND, _ads_blend)
 		_set_guarded(P_ADS_BLEND_POS, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE))
 		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
-	_set_guarded(P_TIMESCALE, step_rate)
+	# Phase-velocity smoothing: timescale springs to target (an instant
+	# rate step pops leg phase velocity — a glitch source).
+	var sr: Array = BlendEngine.smooth_damp(_step_rate, _step_rate_vel, clampf(step_rate, 0.5, 1.9), BlendEngine.RATE_SMOOTH_TIME, dt)
+	_step_rate = sr[0]
+	_step_rate_vel = sr[1]
+	_set_guarded(P_TIMESCALE, _step_rate)
 
 	# Tac branch: ramp to the tac gait; clip rate = speed / tac speed
 	# (authored at tac pace, so rate ~1.0 at 7.0 m/s).
 	if _has_tac:
-		_tac_blend = move_toward(_tac_blend, 1.0 if tac else 0.0,
-			BlendEngine.TAC_BLEND_RATE * dt)
+		var tb: Array = BlendEngine.smooth_damp(_tac_blend, _tac_vel, 1.0 if tac else 0.0, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
+		_tac_blend = tb[0]
+		_tac_vel = tb[1]
 		_set_guarded(P_TAC_BLEND, _tac_blend)
 		_set_guarded(P_TAC_TIMESCALE, clampf(speed / GameConfig.TAC_SPRINT_SPEED, 0.5, 1.5))
 
 	# HoldBlend amount by state (see tree build): strongest in strafe
 	# (crossed-arms fix) and idle (low-ready two hands), partial in
 	# tac/sprint so the run still reads, 0 in ADS/prone/dead.
-	if _has_kevin:
+	if _has_kevin or _has_shooter:
 		var hold_target := 0.8
 		if ads or prone or _dead_latch:
 			hold_target = 0.0
@@ -2442,7 +2519,13 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			hold_target = 0.6
 		elif speed > 0.5:
 			hold_target = 0.65
-		_hold_blend = move_toward(_hold_blend, hold_target, 6.0 * dt)
+		if _has_shooter and speed > 0.5 and not crouched:
+			# BS locomotion already holds the rifle two-handed; a
+			# strong hold layer fighting it was a glitch source.
+			hold_target = minf(hold_target, 0.2)
+		var hb: Array = BlendEngine.smooth_damp(_hold_blend, _hold_vel, hold_target, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
+		_hold_blend = hb[0]
+		_hold_vel = hb[1]
 		_set_guarded(P_HOLD_BLEND, _hold_blend)
 
 	# Crouch branch: lerp toward 1 (crouched / prone) or 0 at ~10/s, so
@@ -2452,7 +2535,9 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	# crouch TimeScale is capped at CROUCH_RATE_MAX (see the const).
 	if _has_crouch:
 		var crouch_target := 1.0 if crouched else 0.0
-		_crouch_blend = move_toward(_crouch_blend, crouch_target, BlendEngine.CROUCH_LERP_RATE * dt)
+		var cb: Array = BlendEngine.smooth_damp(_crouch_blend, _crouch_vel, crouch_target, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
+		_crouch_blend = cb[0]
+		_crouch_vel = cb[1]
 		_set_guarded(P_CROUCH_BLEND, _crouch_blend)
 		_set_guarded(P_CROUCH_POS, clampf(speed, 0.0, CROUCH_WALK_NATIVE))
 		var crouch_rate := 1.0
@@ -2485,6 +2570,8 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		additive_driver.set_aim_offset(aim_yaw, aim_pitch)
 		additive_driver.set_lean(lean)
 		additive_driver.tick(dt)
+	if _hit_cooldown > 0.0:
+		_hit_cooldown -= dt
 	# Action hold timers: fade the OneShot out when the game action
 	# ends (the retargeted clips are 2.0 s, longer than swap/knife/
 	# grenade; reload duration comes from combat via play_reload).
@@ -2532,6 +2619,9 @@ func _tick_action_holds(dt: float) -> void:
 func play_flinch(strength: float = 1.0) -> void:
 	if additive_driver != null and not _dead_latch:
 		additive_driver.trigger_flinch(strength)
+	if _has_hit and not _dead_latch and _hit_cooldown <= 0.0 and anim_tree != null:
+		anim_tree.set(P_HIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_hit_cooldown = 0.5
 
 ## Inspect state for the IK policy (combat owns the inspect timer;
 ## the body has no inspect clip — left hand simply releases).

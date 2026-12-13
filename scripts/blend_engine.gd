@@ -325,3 +325,83 @@ static func stride_warp(speed: float, predicted_speed: float) -> float:
 	if speed < 0.5:
 		return 1.0
 	return clampf(predicted_speed / speed, MM_STRIDE_WARP_MIN, MM_STRIDE_WARP_MAX)
+
+## --- Unreal-style damped blending (Patrick 2026-12-13: current version
+## "feels glitchy in game" — adapt the Unreal blending principles) ---
+## UE AnimGraph / Motion Matching never steps blend parameters with a
+## linear move_toward: that starts/stops blend velocity INSTANTLY, so
+## pose velocity pops at every transition start/end (measured here:
+## strafe reversal 69 deg/frame joint step, sprint->strafe 40).
+## FMath::SmoothDamp is a critically damped spring: blend velocity
+## ramps in and out, no pop at either end, never overshoots.
+const BLEND_SMOOTH_TIME := 0.16 # s to reach target blend (UE band 0.1-0.2)
+const RATE_SMOOTH_TIME := 0.12 # timescale (phase velocity) smoothing
+const AMOUNT_SMOOTH_TIME := 0.14 # Blend2 amounts (ADS/tac/hold/crouch)
+
+## Critically damped spring toward target (Vector2). Returns
+## [new_value, new_velocity]; caller keeps the velocity state.
+static func smooth_damp_vec(current: Vector2, velocity: Vector2, target: Vector2, smooth_time: float, delta: float) -> Array:
+	var omega: float = 2.0 / maxf(smooth_time, 0.0001)
+	var x: float = omega * delta
+	var expf: float = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var change: Vector2 = current - target
+	var temp: Vector2 = (velocity + change * omega) * delta
+	var new_vel: Vector2 = (velocity - temp * omega) * expf
+	var out: Vector2 = target + (change + temp) * expf
+	# Never overshoot past the target (UE SmoothDamp guarantee).
+	if (target - current).dot(out - target) > 0.0:
+		out = target
+		new_vel = Vector2.ZERO
+	return [out, new_vel]
+
+## Scalar version. Returns [new_value, new_velocity].
+static func smooth_damp(current: float, velocity: float, target: float, smooth_time: float, delta: float) -> Array:
+	var omega: float = 2.0 / maxf(smooth_time, 0.0001)
+	var x: float = omega * delta
+	var expf: float = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var change: float = current - target
+	var temp: float = (velocity + change * omega) * delta
+	var new_vel: float = (velocity - temp * omega) * expf
+	var out: float = target + (change + temp) * expf
+	if (target - current) * (out - target) > 0.0:
+		out = target
+		new_vel = 0.0
+	return [out, new_vel]
+
+## Motion-matching step with damped blend velocity: same candidate
+## selection + orientation warp as motion_match_step, but the blend
+## vector springs toward the goal instead of move_toward. Turn warp
+## shortens smooth_time (reorient faster into turns). Returns
+## [new_blend, new_velocity].
+static func motion_match_step_smooth(current: Vector2, velocity: Vector2, target: Vector2, accel: Vector2, delta: float) -> Array:
+	var predicted: Vector2 = predict_trajectory(target, accel)
+	var best: Vector2 = target
+	var best_cost: float = pose_cost(target, current, predicted)
+	var candidates: Array = [current, predicted]
+	for entry in LOCOMOTION_POINTS_2D:
+		candidates.append(entry[1])
+	for cand in candidates:
+		var c: Vector2 = cand
+		if c != current and c != predicted:
+			if c.distance_to(target) > current.distance_to(target) + 0.01:
+				continue
+		var cost: float = pose_cost(c, current, predicted)
+		if cost < best_cost:
+			best_cost = cost
+			best = c
+	var goal: Vector2 = best
+	if goal == current and current.distance_to(target) > 0.05:
+		goal = target
+	var smooth_time: float = BLEND_SMOOTH_TIME
+	if current.length() > 0.5 and target.length() > 0.5:
+		var cosang: float = clampf(current.normalized().dot(target.normalized()), -1.0, 1.0)
+		var turn: float = acos(cosang)
+		if turn > PI * 0.4:
+			# Reversal: UE plays a pivot/turn clip; we have none, so
+			# blend THROUGH idle slowly — a fast reversal flips the
+			# BlendSpace triangulation and pops the thigh (measured
+			# 77 deg/frame). Longer smooth time = pivot read.
+			smooth_time *= 2.2
+		else:
+			smooth_time /= 1.0 + MM_TURN_WARP_GAIN * clampf(turn / (PI * 0.5), 0.0, 1.0)
+	return smooth_damp_vec(current, velocity, goal, smooth_time, delta)

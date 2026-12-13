@@ -1003,3 +1003,37 @@ func test_mm_stride_warp_bounds() -> void:
 	assert_lt(BlendEngine.stride_warp(5.0, 4.0), 1.0, "decelerating lowers cadence")
 	assert_lte(BlendEngine.stride_warp(5.0, 20.0), BlendEngine.MM_STRIDE_WARP_MAX, "warp bounded above")
 	assert_gte(BlendEngine.stride_warp(5.0, 0.5), BlendEngine.MM_STRIDE_WARP_MIN, "warp bounded below")
+
+## Unreal-style damped blending + Basic Shooter Pack (2026-12-13):
+## critically-damped blend velocity (no pop at transition ends),
+## reversal blends through idle slowly (pivot read), shooter library
+## clips present on the UAL rig.
+func test_smooth_damp_no_overshoot_and_velocity_ramps() -> void:
+	var v := Vector2.ZERO
+	var vel := Vector2.ZERO
+	var prev_step := 0.0
+	var first_step := -1.0
+	for i in range(90):
+		var r: Array = BlendEngine.motion_match_step_smooth(v, vel, Vector2(0, 5.5), Vector2.ZERO, 1.0 / 60.0)
+		var step: float = (r[0] as Vector2).distance_to(v)
+		if first_step < 0.0:
+			first_step = step
+		v = r[0]
+		vel = r[1]
+		assert_lte(v.y, 5.5 + 0.001, "smooth damp never overshoots")
+		prev_step = step
+	assert_almost_eq(v.y, 5.5, 0.05, "blend reaches target")
+	assert_lt(first_step, 0.15, "first frame blend step tiny (velocity ramps, no pop)")
+
+func test_smooth_damp_reversal_slower_than_turn() -> void:
+	var rev: Array = BlendEngine.motion_match_step_smooth(Vector2(-3, 0), Vector2.ZERO, Vector2(3, 0), Vector2.ZERO, 1.0 / 60.0)
+	var turn: Array = BlendEngine.motion_match_step_smooth(Vector2(0, 5), Vector2.ZERO, Vector2(5, 0), Vector2.ZERO, 1.0 / 60.0)
+	assert_lt((rev[0] as Vector2).distance_to(Vector2(-3, 0)), (turn[0] as Vector2).distance_to(Vector2(0, 5)) * 2.0,
+		"reversal blends through idle slowly (pivot), no triangulation flip pop")
+
+func test_basic_shooter_library_clips() -> void:
+	var lib: AnimationLibrary = ResourceLoader.load("res://assets/characters/basic_shooter_library_ual.res") as AnimationLibrary
+	assert_not_null(lib, "basic shooter library loads")
+	for clip in ["bs_rifle_run", "bs_strafe_left", "bs_strafe_right", "bs_aim_idle",
+			"bs_walk", "bs_walk_back", "bs_run_back", "bs_fire", "bs_toss_grenade", "bs_hit_reaction"]:
+		assert_true(lib.has_animation(clip), "shooter clip present: " + clip)

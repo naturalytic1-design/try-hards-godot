@@ -32,3 +32,7 @@ godot-skills/
 
 # Android export staging dir (regenerated on every export; 33 MB copy of the game files).
 android/build/src/
+
+# Mixamo raw assets: no redistribution (licence) — retargeted .res only
+assets/characters/basic-shooter/*.fbx
+assets/characters/basic-shooter/*.glb

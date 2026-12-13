@@ -127,3 +127,16 @@
   (`assets/characters/kevin_library_ual.res`,
   `tools/retarget_kevin_ual.gd`). Source GLB kept as reference in
   `assets/characters/kevin-soldier/` (.gdignore, not shipped).
+
+## Basic Shooter Pack — Mixamo (2026-12-13)
+- Source: Patrick-supplied `Basic_Shooter_Pack.zip` (Mixamo X Bot +
+  rifle clips). Mixamo licence: royalty-free commercial use in
+  finished games; raw assets must NOT be redistributed.
+- Use: third-person rifle locomotion family (walk/run/strafe L/R/
+  walk-back/run-back), aiming idle, fire, grenade toss, hit
+  reaction, retargeted onto the UAL rig
+  (`assets/characters/basic_shooter_library_ual.res`,
+  `tools/retarget_basic_shooter_ual.gd`). Turn/jump/reload clips
+  banked in the library, unused. Source FBXs/GLB stay local in
+  `assets/characters/basic-shooter/` (.gdignore + gitignored, never
+  committed or shipped raw).
