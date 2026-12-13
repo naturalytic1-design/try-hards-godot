@@ -26,6 +26,7 @@ func run(secs: float, still_at := -1.0, still_name := "") -> void:
 	for i in steps:
 		var t := float(i) / FPS
 		pivot.update_viewmodel(1.0 / FPS, Vector2.ZERO, Vector2.ZERO, false, true)
+		variant.apply_swap_left_release()
 		if variant._mod_rig and variant._mod_rig.visible:
 			variant._mod_rig.advance(1.0 / FPS)
 		var sn := still_name if (still_at >= 0.0 and t >= still_at) else ""
@@ -111,10 +112,10 @@ func _ready() -> void:
 	# Animated from-the-back swaps AK -> D9 -> CAR-15 -> 1911
 	# (Patrick 2026-12-13: swing from the back, not on the spot).
 	for step in [
-		[WeaponDefs.WeaponKind.GLOCK, "FROM BACK -> MADSON D9", "madson-d9"],
-		[WeaponDefs.WeaponKind.MP5, "FROM BACK -> CAR-15", "car15"],
-		[WeaponDefs.WeaponKind.COLT1911, "FROM BACK -> COLT 1911", "colt-1911"],
-		[WeaponDefs.WeaponKind.AK, "FROM BACK -> AK74U", "ak74u-back"],
+		[WeaponDefs.WeaponKind.GLOCK, "RIGHT HAND ONLY FROM BACK -> MADSON D9", "madson-d9"],
+		[WeaponDefs.WeaponKind.MP5, "RIGHT HAND ONLY FROM BACK -> CAR-15", "car15"],
+		[WeaponDefs.WeaponKind.COLT1911, "RIGHT HAND ONLY FROM BACK -> COLT 1911", "colt-1911"],
+		[WeaponDefs.WeaponKind.AK, "RIGHT HAND ONLY FROM BACK -> AK74U", "ak74u-back"],
 	]:
 		label.text = step[1]
 		variant.set_weapon(WeaponResource.load_for_kind(step[0]), true)

@@ -87,6 +87,23 @@ func is_swapping() -> bool:
 func swap_progress() -> float:
 	return _swap_t
 
+## ONE-HAND draw (Patrick 2026-12-13: "only the right hand"
+## draws from the back, not two). Left-hand release weight:
+## ramps 0->1 over the first 18% (left hand lets go before the
+## sling), holds released through holster + draw, ramps back
+## 1->0 over the last 18% as the gun settles into ready and
+## the left hand re-grips the handguard/grip panel.
+func swap_left_release() -> float:
+	if _swap_t < 0.0:
+		return 0.0
+	if _swap_t < 0.18:
+		var u := _swap_t / 0.18
+		return u * u * (3.0 - 2.0 * u)
+	if _swap_t > 0.82:
+		var u := (_swap_t - 0.82) / 0.18
+		return 1.0 - u * u * (3.0 - 2.0 * u)
+	return 1.0
+
 func _swap_offset() -> Array:
 	if _swap_t < 0.0:
 		return [Vector3.ZERO, Vector3.ZERO]

@@ -74,6 +74,8 @@ var _mod_rig: TryHardsFpvBsRig
 var _using_ak := true
 var _weapon_id := "mega_ak"
 var _pending_weapon: Resource = null # rig swaps hidden behind back
+var _ak_left_ik: SkeletonIK3D # one-hand draw release (see below)
+var _ak_skel: Skeleton3D
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, camera: Camera3D) -> void:
 	_combat = combat
@@ -168,6 +170,27 @@ func _build() -> void:
 		ba2.name = "ForegripMarker"
 		ba2.bone_name = "mixamorig7:LeftHand_05"
 		skel.add_child(ba2)
+		# ONE-HAND back draw (Patrick 2026-12-13): AK rig is one
+		# skin (hands+gun authored together), so the left hand
+		# cannot be detached — but SkeletonIK3D layered on the
+		# authored clip can pull the left arm off the gun to a
+		# dropped rest while the right hand alone carries it,
+		# interpolation = release weight. Gun verts are weighted
+		# to the gun/right-hand bones, so the gun stays put.
+		# Inactive (interpolation 0) outside swaps: authored
+		# grip untouched.
+		_ak_skel = skel
+		_ak_left_ik = SkeletonIK3D.new()
+		_ak_left_ik.name = "AkLeftReleaseIK"
+		_ak_left_ik.root_bone = "mixamorig7_LeftArm_03"
+		_ak_left_ik.tip_bone = "mixamorig7_LeftHand_05"
+		_ak_left_ik.override_tip_basis = false
+		_ak_left_ik.use_magnet = true
+		_ak_left_ik.min_distance = 0.001
+		_ak_left_ik.max_iterations = 128
+		_ak_left_ik.interpolation = 0.0
+		_ak_left_ik.active = false
+		skel.add_child(_ak_left_ik)
 	_player = rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if _player:
 		_player.animation_finished.connect(func(a):
@@ -195,6 +218,29 @@ func set_attachment(slot: String, on: bool) -> bool:
 		return false
 	return _mod_rig.set_attachment(slot, on)
 
+## ONE-HAND draw: push the controller's left-release weight
+## into whichever rig is held. Modular rig blends its left IK
+## target off the gun; AK rig layers SkeletonIK3D on the
+## authored clip. Public so capture/tests driving the pivot
+## manually apply the same path as the live game.
+func apply_swap_left_release() -> void:
+	var release := _pivot.swap_left_release() if _pivot else 0.0
+	if _mod_rig:
+		_mod_rig.swap_left_release = release
+	if _ak_left_ik and _ak_skel:
+		_ak_left_ik.interpolation = release
+		_ak_left_ik.active = release > 0.001
+		if _ak_left_ik.active and _camera:
+			# Dropped low-left in camera space, same rest point
+			# as the modular rig; magnet down-left/back so the
+			# elbow stays outside the gun silhouette.
+			_ak_left_ik.target = Transform3D(_camera.global_transform.basis,
+				_camera.global_transform * Vector3(-0.32, -0.46, -0.38))
+			_ak_left_ik.magnet = _ak_skel.global_transform.affine_inverse() * \
+				(_camera.global_transform * Vector3(-0.55, -0.75, -0.55))
+			_ak_left_ik.start(true)
+
+
 func _process(delta: float) -> void:
 	if _container:
 		_container.visible = visible
@@ -213,6 +259,7 @@ func _process(delta: float) -> void:
 	elif _pivot and _pivot.is_swapping():
 		# Swap swing must finish even without movement input.
 		_pivot.update_viewmodel(delta, Vector2.ZERO, Vector2.ZERO, false, true)
+	apply_swap_left_release()
 	# no crosshair in ADS (iron sight aims)
 	if _crosshair == null:
 		_crosshair = get_tree().root.find_child("Crosshair", true, false) as Control

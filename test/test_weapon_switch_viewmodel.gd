@@ -120,3 +120,50 @@ func test_swap_swings_from_back_fire_locked_ads_cancelled() -> void:
 		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
 	assert_almost_eq(_variant._pivot.rotation_degrees.y, 28.0, 3.0,
 		"sprint stance yaw after swap")
+
+## ONE-HAND back draw (Patrick 2026-12-13: only right hand draws;
+## left hand goes DOWN as gun comes from back, comes back UP to
+## hold the front as gun settles).
+func test_swap_one_hand_left_drops_then_regrips_front() -> void:
+	var loadout := Loadout.new()
+	loadout.primary_kind = WeaponDefs.WeaponKind.MP5
+	loadout.secondary_kind = WeaponDefs.WeaponKind.COLT1911
+	_combat.apply_loadout(loadout)
+	_variant.set_weapon(_combat.tuned_resources[_combat.current_weapon])
+	_assert_holding("car15")
+	var rig = _variant._mod_rig
+	rig.auto_advance = false
+	rig.set_process(false)
+	rig.force_clip("idle")
+	rig.advance(0.0)
+	var grip_y: float = rig.palm_rig_pos("L").y
+	assert_lt(rig.palm_error_to("L", "left_support"), 0.01,
+		"left hand on front grip before swap")
+	_combat.swap_weapon()
+	# Mid-draw (~65%): release full, left palm DOWN off the gun.
+	for i in 24:
+		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
+		_variant.apply_swap_left_release()
+		if rig.visible:
+			rig.advance(1.0 / 60.0)
+	assert_true(_variant.is_swapping(), "still swinging mid-draw")
+	assert_almost_eq(_variant._pivot.swap_left_release(), 1.0, 0.01,
+		"left hand fully released mid-draw")
+	assert_almost_eq(rig.swap_left_release, 1.0, 0.01,
+		"release weight reached modular rig")
+	assert_gt(rig.palm_error_to("L", "left_support"), 0.12,
+		"left palm OFF front grip mid-draw (right hand only)")
+	assert_lt(rig.palm_rig_pos("L").y, grip_y - 0.10,
+		"left hand dropped DOWN during draw")
+	# Settle: release ramps back, left rises UP to front grip.
+	for i in 40:
+		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
+		_variant.apply_swap_left_release()
+		if rig.visible:
+			rig.advance(1.0 / 60.0)
+	assert_false(_variant.is_swapping(), "swing finished")
+	_assert_holding("colt_1911")
+	assert_almost_eq(_variant._pivot.swap_left_release(), 0.0, 0.01,
+		"left hand re-gripped at settle")
+	assert_lt(rig.palm_error_to("L", "left_support"), 0.01,
+		"left palm back UP on front grip after settle")
