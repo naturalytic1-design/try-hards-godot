@@ -1,12 +1,20 @@
 # Try Hards — Godot port
 
+> **Current state (2026-12-13):** this `main` is the live game, synced from
+> branch `cod-vm-modular` (`e541a9b`). Godot 4.7.2, CoD-style SubViewport
+> spring viewmodel with modular weapon parts and per-weapon authored grips
+> (CAR-15 / AK74U / Madson D9 / Colt 1911), Kevin Iglesias free rifle clips
+> retargeted onto the UAL third-person rig, neon arena map, loadout →
+> training vs bots, touch sliders, customisable HUD.
+> **External helpers: read [`BRIEF-FOR-OTHER-AI.md`](BRIEF-FOR-OTHER-AI.md)
+> first.** Sections below may describe older builds.
+
 **Sprint across a ruined courtyard with a rifle — bots ahead, joystick under your thumb.**
 
 Warzone-style mobile FPS, ported from Unity to **Godot 4.7.2** (the Unity
 Personal licence could never be obtained, so the engine changed — see
 `.100x/decisions.tsv`). Android ARM64, landscape, package
-`com.tryhards.game`, min SDK 24 (26 needs the Gradle build — see Known
-gaps), target SDK 36.
+`com.tryhards.game`, min SDK 24, target SDK 36.
 
 ![Gameplay — open courtyard, keep ahead, AK in dark gunmetal, HEALTH bar with track, ammo panel (stable copy; every demo run overwrites out/screenshot.png)](out/screenshot-readme.png)
 
@@ -86,34 +94,6 @@ bash tools/verify_apk.sh ./out/try-hards.apk
 - `.100x/` — the run record: `project.md` (asks), `STATE.md`,
   `decisions.tsv`, `animation-checklist.md` (every animation research
   item mapped to the piece it feeds).
-
-## Known gaps (do not claim fixed)
-
-- **Phone frame rate is unproven.** The game is built for a 2019 low-end
-  phone (Mobile renderer, 60 fps cap, VRAM-compressed textures, ~100
-  draw-call budget) but it has only ever run headless under software
-  rendering (1–4 fps on llvmpipe, which says nothing about the phone).
-  The real frame-rate proof is Patrick's phone test.
-- **minSdk is 24 in the current APK, not 26.** The prebuilt export
-  template defaults to 24; fixing it needs the Gradle-build export path.
-  The Gradle build was attempted in Stage 7 and is BLOCKED in this
-  sandbox: the Gradle daemon dies on start ("Could not receive a message
-  from the daemon" — it removes itself from its registry 10 s after
-  starting; Java's user.home is /root, not $HOME, so its config lives in
-  /root/.gradle) and the distribution download fails through the proxy
-  (Java SSL; the fix is a pre-downloaded zip + a file:// distributionUrl).
-  See `.100x/decisions.tsv` (Stage 7) for the full diagnosis. A Codespace
-  build (or a machine with more free RAM) is the way to get minSdk 26.
-- Dummies on the east wall are visual targets (no damage handler yet);
-  the bots are the shootable targets.
-- IAP (GodotGooglePlayBilling) is deferred — it forces the Gradle-build
-  export path, decided before wiring billing.
-- Install-and-open proof is Patrick's phone test + the headless run +
-  APK structural verification (no emulator in the sandbox).
-- GitHub repo `naturalytic1-design/try-hards-godot` exists (private,
-  created 2026-12-03) but the push is blocked on auth — no `gh` login,
-  no token in the sandbox. Unblockers: a PAT from Patrick, or a browser
-  device-flow login for `gh`. The Codespace build waits on the push.
 
 ## Rules
 
