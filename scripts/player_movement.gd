@@ -475,6 +475,19 @@ func _apply_look(frame: InputFrame) -> void:
 	# Keep the camera roll the movement code owns (slide roll on z).
 	view_rig.rotation = Vector3(euler.x, euler.y, euler.z)
 
+## Stick move vector -> world wish direction. NOTE the sign:
+## Godot forward is -Z and move.y = +1 means forward (stick up),
+## so the Z component is -move.y. The external code Patrick pasted
+## used +input_dir.y, which is correct only when input_dir.y is
+## already screen-space (down = +y); our InputFrame move.y is
+## forward-positive, so +move.y here would run BACKWARD on stick-up.
+## Proven by test_joystick_direction sign tests.
+static func wish_direction(basis: Basis, move: Vector2) -> Vector3:
+	var dir: Vector3 = basis * Vector3(move.x, 0.0, -move.y)
+	if dir.length_squared() > 0.0001:
+		return dir.normalized()
+	return Vector3.ZERO
+
 func _physics_process(delta: float) -> void:
 	var frame := _consume_input()
 	_apply_look(frame)
@@ -489,10 +502,7 @@ func _physics_process(delta: float) -> void:
 	var crouch_held_now: bool = frame.is_held(InputFrame.Btn.CROUCH)
 	var crouch_tap: bool = frame.was_pressed(InputFrame.Btn.CROUCH) \
 		or frame.was_pressed(InputFrame.Btn.SLIDE)
-	# NOTE: Godot forward is -Z. move.y = +1 means forward (stick up).
-	var wish_dir: Vector3 = (transform.basis * Vector3(frame.move.x, 0.0, -frame.move.y))
-	if wish_dir.length_squared() > 0.0001:
-		wish_dir = wish_dir.normalized()
+	var wish_dir: Vector3 = wish_direction(transform.basis, frame.move)
 	var wish_mag: float = clampf(frame.move.length(), 0.0, 1.0)
 
 	# --- DEAD: input ignored, body settles. Look still applies
@@ -565,7 +575,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# --- Stamina pool (tac sprint + slide share it) ---
-	_want_tac = sprint_held_now and wish_mag > 0.9 and state != State.SLIDE \
+	_want_tac = sprint_held_now and wish_mag >= GameConfig.STICK_SPRINT_THRESHOLD and state != State.SLIDE \
 		and state != State.PRONE and not _stamina_locked_out
 	if _want_tac:
 		if not knife_out:
@@ -622,7 +632,7 @@ func _physics_process(delta: float) -> void:
 		if state in [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT]:
 			if _want_tac:
 				request_state(State.TAC_SPRINT)
-			elif wish_mag > 0.9:
+			elif wish_mag >= GameConfig.STICK_SPRINT_THRESHOLD:
 				request_state(State.SPRINT)
 			elif wish_mag > 0.05:
 				request_state(State.WALK)
@@ -733,7 +743,7 @@ func _physics_process(delta: float) -> void:
 				_land_prone()
 			elif state == State.AIR:
 				# Landed: back to the ground cluster the stick asks for.
-				if wish_mag > 0.9:
+				if wish_mag >= GameConfig.STICK_SPRINT_THRESHOLD:
 					request_state(State.SPRINT)
 				elif wish_mag > 0.05:
 					request_state(State.WALK)

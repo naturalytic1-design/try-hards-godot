@@ -25,6 +25,7 @@ const TARGET_SDK_VERSION := 36 # Play Store requires 36 for new apps since 31 Au
 # --- Player ---
 const MAX_HEALTH := 100.0
 const WALK_SPEED := 4.8 # ~87% stick deflection
+const STICK_SPRINT_THRESHOLD := 0.88 # remapped stick magnitude at/above which the ground state is SPRINT (push to edge = sprint; past-edge 1.15 = tac). External tuning adopted 2026-12-13, was 0.9 inline.
 const RUN_SPEED := 5.5 # full-deflection sprint
 const TAC_SPRINT_SPEED := 7.0 # any direction
 const KNIFE_SPEED_SCALE := 1.1
