@@ -266,6 +266,17 @@ var _prof_prop_rotation := Vector3.ZERO
 # hold their rifle; the slide fix makes the right hand grip it while
 # sliding. UAL has no weapon bone, so the prop rides hand_r there.
 var _rifle_prop: BoneAttachment3D = null
+# TPS weapon placement fix (Patrick 2026-12-13): WeaponGripOffset
+# Node3D between the hand BoneAttachment3D and the rifle mesh.
+# Locomotion clips swing the right hand (idle low one-hand, strafe
+# cant, reload diagonal), so a fixed prop rotation left the gun
+# vertical/diagonal in third person. The offset pivots AT the grip
+# origin (palm contact unchanged) and arc-rotates the muzzle toward
+# a per-state desired carry direction, blended by state strength.
+var _weapon_grip_offset: Node3D = null
+var _grip_corr_q := Quaternion.IDENTITY
+var _grip_desired_dir := Vector3(0.05, -0.28, 1.0).normalized()
+var _grip_strength := 0.9
 const RIFLE_PROP_PATH := "res://assets/weapons/rifle-quaternius-zombie.glb"
 const RIFLE_PROP_SCALE := 0.5 # SOURCES.md: the viewmodel uses the same scale
 # UAL merged animation library (Stream B, tools/build_ual_library.gd):
@@ -625,24 +636,45 @@ func _attach_rifle_library() -> void:
 func _ensure_gun_markers() -> void:
 	if _rifle_prop == null:
 		return
-	_grip_marker = _rifle_prop.get_node_or_null("Grip") as Marker3D
+	# Grip offset node (packed-scene path: create + reparent rifle).
+	_weapon_grip_offset = _rifle_prop.get_node_or_null("WeaponGripOffset") as Node3D
+	if _weapon_grip_offset == null:
+		_weapon_grip_offset = Node3D.new()
+		_weapon_grip_offset.name = "WeaponGripOffset"
+		_rifle_prop.add_child(_weapon_grip_offset)
+		var rifle_node := _rifle_prop.get_node_or_null("Rifle")
+		if rifle_node != null and rifle_node.get_parent() == _rifle_prop:
+			_rifle_prop.remove_child(rifle_node)
+			_weapon_grip_offset.add_child(rifle_node)
+	var host: Node = _weapon_grip_offset
+	_grip_marker = host.get_node_or_null("Grip") as Marker3D
+	if _grip_marker == null:
+		_grip_marker = _rifle_prop.get_node_or_null("Grip") as Marker3D
 	if _grip_marker == null:
 		_grip_marker = Marker3D.new()
 		_grip_marker.name = "Grip"
 		_grip_marker.position = GRIP_MARKER_POS
-		_rifle_prop.add_child(_grip_marker)
-	_foregrip_marker = _rifle_prop.get_node_or_null("Foregrip") as Marker3D
+		host.add_child(_grip_marker)
+	_foregrip_marker = host.get_node_or_null("Foregrip") as Marker3D
+	if _foregrip_marker == null:
+		_foregrip_marker = _rifle_prop.get_node_or_null("Foregrip") as Marker3D
 	if _foregrip_marker == null:
 		_foregrip_marker = Marker3D.new()
 		_foregrip_marker.name = "Foregrip"
 		_foregrip_marker.position = FOREGRIP_MARKER_POS
-		_rifle_prop.add_child(_foregrip_marker)
-	_muzzle_marker = _rifle_prop.get_node_or_null("Muzzle") as Marker3D
+		host.add_child(_foregrip_marker)
+	_muzzle_marker = host.get_node_or_null("Muzzle") as Marker3D
+	if _muzzle_marker == null:
+		_muzzle_marker = _rifle_prop.get_node_or_null("Muzzle") as Marker3D
 	if _muzzle_marker == null:
 		_muzzle_marker = Marker3D.new()
 		_muzzle_marker.name = "Muzzle"
 		_muzzle_marker.position = MUZZLE_MARKER_POS
-		_rifle_prop.add_child(_muzzle_marker)
+		host.add_child(_muzzle_marker)
+	for marker in [_grip_marker, _foregrip_marker, _muzzle_marker]:
+		if marker.get_parent() != host:
+			marker.get_parent().remove_child(marker)
+			host.add_child(marker)
 	if hand_ik_driver != null:
 		hand_ik_driver.set_targets(GRIP_MARKER_POS, FOREGRIP_MARKER_POS)
 
@@ -1636,9 +1668,12 @@ func _build_rifle_prop() -> void:
 	attach.name = "RifleProp"
 	attach.bone_idx = weapon_bone
 	skeleton.add_child(attach)
+	_weapon_grip_offset = Node3D.new()
+	_weapon_grip_offset.name = "WeaponGripOffset"
+	attach.add_child(_weapon_grip_offset)
 	var rifle: Node = rifle_scene.instantiate()
 	rifle.name = "Rifle"
-	attach.add_child(rifle)
+	_weapon_grip_offset.add_child(rifle)
 	rifle.scale = Vector3.ONE * RIFLE_PROP_SCALE
 	# Barrel forward along the grip: the Quaternius model points its
 	# muzzle +Z with the grip below the receiver; the profile prop
@@ -2377,6 +2412,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		hand_ik_driver.set_allowed(
 			carry and _reload_hold_t <= 0.0 and not _inspecting, carry)
 		hand_ik_driver.tick(dt)
+	_update_grip_carry_target(speed, crouched, ads, move_dir, prone, aim_pitch, tac)
 	# Weapon draw (BUILD 13 Stream V): advanced here, in the shared
 	# drive core, so the local drive() and the remote drive_remote()
 	# both advance it on the same clock as the locomotion.
@@ -2714,9 +2750,65 @@ var _last_pump_physics_frame := -1
 ## vs the designed spine bend). Must run exactly once per
 ## AnimationTree pose write — pumping again on the same pose would
 ## stack the delta (measured 0.96 m head travel, double bend).
+## Per-state TPS carry direction (skeleton space, UAL faces +Z) +
+## correction strength. ADS clip already aims, so weak; locomotion
+## clips swing the hand, so strong; slide/prone/death authored, off.
+func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir: Vector2, prone: bool, aim_pitch: float, tac: bool) -> void:
+	if _dead_latch or prone or _slide_phase != SlidePhase.NONE or _diving or _mantling or _ladder or _drawing:
+		_grip_strength = 0.0
+		return
+	if _reload_hold_t > 0.0:
+		_grip_desired_dir = Vector3(0.30, 0.38, 1.0).normalized() # muzzle up-left, controlled
+		_grip_strength = 1.0
+	elif ads:
+		_grip_desired_dir = Vector3(0.0, sin(aim_pitch), cos(aim_pitch)).normalized()
+		_grip_strength = 0.30
+	elif tac:
+		_grip_desired_dir = Vector3(0.15, 0.55, 1.0).normalized() # raised tac carry
+		_grip_strength = 0.85
+	elif absf(move_dir.x) > 0.5 and speed > 0.5:
+		_grip_desired_dir = Vector3(0.0, -0.05, 1.0).normalized() # strafe: level forward
+		_grip_strength = 0.92
+	elif crouched:
+		_grip_desired_dir = Vector3(0.0, -0.10, 1.0).normalized()
+		_grip_strength = 0.85
+	elif speed > 5.0:
+		_grip_desired_dir = Vector3(0.10, -0.35, 1.0).normalized() # sprint diagonal down
+		_grip_strength = 0.85
+	elif speed > 0.5:
+		_grip_desired_dir = Vector3(0.05, -0.18, 1.0).normalized()
+		_grip_strength = 0.85
+	else:
+		_grip_desired_dir = Vector3(0.05, -0.28, 1.0).normalized() # idle low ready
+		_grip_strength = 1.0
+
+## Arc-rotate WeaponGripOffset so the muzzle (+Z in grip space)
+## points along the desired carry direction. Pivot is the grip
+## origin, so palm contact never moves; roll about the barrel is
+## preserved (minimal arc). Left-hand IK target follows the same
+## correction so the foregrip hand stays on the handguard.
+func _update_weapon_grip_offset() -> void:
+	if _weapon_grip_offset == null or skeleton == null:
+		return
+	var hand_idx := skeleton.find_bone(_prof_prop_bone)
+	if hand_idx < 0:
+		return
+	var bone_basis := skeleton.get_bone_global_pose(hand_idx).basis.orthonormalized()
+	var current_dir := (bone_basis * Vector3(0, 0, 1)).normalized()
+	var target_q := Quaternion.IDENTITY
+	if _grip_strength > 0.001 and current_dir.dot(_grip_desired_dir) < 0.9999:
+		var arc := Quaternion(current_dir, _grip_desired_dir)
+		var q_attach := (bone_basis.inverse() * Basis(arc) * bone_basis).get_rotation_quaternion()
+		target_q = Quaternion.IDENTITY.slerp(q_attach, _grip_strength)
+	_grip_corr_q = _grip_corr_q.slerp(target_q, 0.6).normalized()
+	_weapon_grip_offset.transform = Transform3D(Basis(_grip_corr_q), Vector3.ZERO)
+	if hand_ik_driver != null:
+		hand_ik_driver.set_targets(GRIP_MARKER_POS, _grip_corr_q * FOREGRIP_MARKER_POS)
+
 func pump_modifiers() -> void:
 	if additive_driver != null:
 		additive_driver._process_modification()
+	_update_weapon_grip_offset()
 	if hand_ik_driver != null:
 		hand_ik_driver._process_modification()
 	if _drawing and draw_driver != null:
