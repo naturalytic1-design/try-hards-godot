@@ -55,6 +55,79 @@ func _stance_target() -> Array:
 @export var bob_frequency := 11.0
 @export var bob_amplitude := Vector2(0.010, 0.012)
 
+## Weapon swap FROM THE BACK (Patrick 2026-12-13, corrected: the
+## down/bottom swing was not it). Holster: current gun slings back
+## over the right shoulder — muzzle rotates up and back past
+## vertical, gun arcs up/right and behind the camera plane, exiting
+## top/back of frame. At the hidden midpoint the owner swaps
+## rig/parts (swap_midpoint). Draw: new gun comes from behind the
+## back over the shoulder — enters top/back muzzle-up-back, rotates
+## forward/down into hip/stance ready. Pivot offset only; authored
+## per-weapon grips untouched. Offset rides on stance+ADS blending.
+signal swap_midpoint
+signal swap_finished
+const SWAP_BACK_POS := Vector3(0.42, 0.27, -0.10) # up/right over shoulder, stays in front
+const SWAP_BACK_ROT := Vector3(78.0, -24.0, -30.0) # muzzle up/back over shoulder
+var _swap_t := -1.0 # <0 idle, else 0..1
+var _swap_duration := 0.58
+var _swap_mid_fired := false
+
+func start_swap(duration: float) -> void:
+	_swap_duration = clampf(duration, 0.5, 0.65)
+	_swap_t = 0.0
+	_swap_mid_fired = false
+	ads_weight = 0.0 # ADS cancelled on swap
+
+func cancel_swap() -> void:
+	_swap_t = -1.0
+
+func is_swapping() -> bool:
+	return _swap_t >= 0.0
+
+func swap_progress() -> float:
+	return _swap_t
+
+## ONE-HAND draw (Patrick 2026-12-13: "only the right hand"
+## draws from the back, not two). Left-hand release weight:
+## ramps 0->1 over the first 18% (left hand lets go before the
+## sling), holds released through holster + draw, ramps back
+## 1->0 over the last 18% as the gun settles into ready and
+## the left hand re-grips the handguard/grip panel.
+func swap_left_release() -> float:
+	if _swap_t < 0.0:
+		return 0.0
+	if _swap_t < 0.18:
+		var u := _swap_t / 0.18
+		return u * u * (3.0 - 2.0 * u)
+	if _swap_t > 0.82:
+		var u := (_swap_t - 0.82) / 0.18
+		return 1.0 - u * u * (3.0 - 2.0 * u)
+	return 1.0
+
+func _swap_offset() -> Array:
+	if _swap_t < 0.0:
+		return [Vector3.ZERO, Vector3.ZERO]
+	# 0..0.45 holster sling over shoulder, 0.45..0.55 hidden behind
+	# back (rig swaps), 0.55..1 draw from behind back into ready.
+	var w: float
+	if _swap_t < 0.45:
+		var u := _swap_t / 0.45
+		w = u * u * (3.0 - 2.0 * u)
+	elif _swap_t < 0.55:
+		w = 1.0
+	else:
+		var u := (_swap_t - 0.55) / 0.45
+		w = 1.0 - u * u * (3.0 - 2.0 * u)
+	# Rotation leads position: muzzle tips up/back over the shoulder
+	# before the gun leaves frame, and is still muzzle-back as the
+	# new gun enters, rotating forward last into ready.
+	var wr := clampf(w * 1.05, 0.0, 1.0)
+	# Arc lift: path bulges up over the shoulder, not a straight slide.
+	var pos := SWAP_BACK_POS * w
+	pos.y += sin(w * PI) * 0.04
+	pos.x += sin(w * PI) * 0.04
+	return [pos, SWAP_BACK_ROT * wr]
+
 var ads_weight := 0.0
 var _pos_spring := Vector3.ZERO
 var _pos_vel := Vector3.ZERO
@@ -90,6 +163,15 @@ func set_aiming(on: bool) -> void:
 	_aiming = on
 
 func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is_aiming: bool, is_grounded: bool) -> void:
+	if _swap_t >= 0.0:
+		_swap_t += delta / _swap_duration
+		if not _swap_mid_fired and _swap_t >= 0.5:
+			_swap_mid_fired = true
+			swap_midpoint.emit()
+		if _swap_t >= 1.0:
+			_swap_t = -1.0
+			swap_finished.emit()
+		is_aiming = false # ADS cancelled for the whole swing
 	var target_ads := 1.0 if is_aiming else 0.0
 	ads_weight = lerpf(ads_weight, target_ads, clampf(delta * ads_speed, 0.0, 1.0))
 	# Smoothstep ADS curve: gentle raise, settle into centre (no snap).
@@ -126,9 +208,10 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		_stance_pos = hip_position; _stance_rot = hip_rotation_deg
 	_stance_pos = _stance_pos.lerp(st[0], k)
 	_stance_rot = _stance_rot.lerp(st[1], k)
-	# ADS overrides stance
-	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset
-	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring
+	# ADS overrides stance; swap swing rides on top of both.
+	var swap := _swap_offset()
+	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset + swap[0]
+	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring + swap[1]
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick

@@ -73,6 +73,9 @@ var _ak_rig: Node3D
 var _mod_rig: TryHardsFpvBsRig
 var _using_ak := true
 var _weapon_id := "mega_ak"
+var _pending_weapon: Resource = null # rig swaps hidden behind back
+var _ak_left_ik: SkeletonIK3D # one-hand draw release (see below)
+var _ak_skel: Skeleton3D
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, camera: Camera3D) -> void:
 	_combat = combat
@@ -129,6 +132,7 @@ func _build() -> void:
 		_pivot.hip_world_fov = hip_fov_override
 	_pivot.main_camera = _camera
 	_pivot.player_body = _movement
+	_pivot.swap_midpoint.connect(_on_swap_midpoint)
 	vm_cam.add_child(_pivot)
 	var rig := TryHardsViewmodel.load_glb_scene(AK_PATH)
 	if rig == null:
@@ -166,6 +170,27 @@ func _build() -> void:
 		ba2.name = "ForegripMarker"
 		ba2.bone_name = "mixamorig7:LeftHand_05"
 		skel.add_child(ba2)
+		# ONE-HAND back draw (Patrick 2026-12-13): AK rig is one
+		# skin (hands+gun authored together), so the left hand
+		# cannot be detached — but SkeletonIK3D layered on the
+		# authored clip can pull the left arm off the gun to a
+		# dropped rest while the right hand alone carries it,
+		# interpolation = release weight. Gun verts are weighted
+		# to the gun/right-hand bones, so the gun stays put.
+		# Inactive (interpolation 0) outside swaps: authored
+		# grip untouched.
+		_ak_skel = skel
+		_ak_left_ik = SkeletonIK3D.new()
+		_ak_left_ik.name = "AkLeftReleaseIK"
+		_ak_left_ik.root_bone = "mixamorig7_LeftArm_03"
+		_ak_left_ik.tip_bone = "mixamorig7_LeftHand_05"
+		_ak_left_ik.override_tip_basis = false
+		_ak_left_ik.use_magnet = true
+		_ak_left_ik.min_distance = 0.001
+		_ak_left_ik.max_iterations = 128
+		_ak_left_ik.interpolation = 0.0
+		_ak_left_ik.active = false
+		skel.add_child(_ak_left_ik)
 	_player = rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if _player:
 		_player.animation_finished.connect(func(a):
@@ -193,6 +218,29 @@ func set_attachment(slot: String, on: bool) -> bool:
 		return false
 	return _mod_rig.set_attachment(slot, on)
 
+## ONE-HAND draw: push the controller's left-release weight
+## into whichever rig is held. Modular rig blends its left IK
+## target off the gun; AK rig layers SkeletonIK3D on the
+## authored clip. Public so capture/tests driving the pivot
+## manually apply the same path as the live game.
+func apply_swap_left_release() -> void:
+	var release := _pivot.swap_left_release() if _pivot else 0.0
+	if _mod_rig:
+		_mod_rig.swap_left_release = release
+	if _ak_left_ik and _ak_skel:
+		_ak_left_ik.interpolation = release
+		_ak_left_ik.active = release > 0.001
+		if _ak_left_ik.active and _camera:
+			# Dropped low-left in camera space, same rest point
+			# as the modular rig; magnet down-left/back so the
+			# elbow stays outside the gun silhouette.
+			_ak_left_ik.target = Transform3D(_camera.global_transform.basis,
+				_camera.global_transform * Vector3(-0.32, -0.46, -0.38))
+			_ak_left_ik.magnet = _ak_skel.global_transform.affine_inverse() * \
+				(_camera.global_transform * Vector3(-0.55, -0.75, -0.55))
+			_ak_left_ik.start(true)
+
+
 func _process(delta: float) -> void:
 	if _container:
 		_container.visible = visible
@@ -208,6 +256,10 @@ func _process(delta: float) -> void:
 		_pivot.set_stance(_map_stance())
 		_pivot.update_viewmodel(delta, look_delta, _movement.move_input, _ads, _movement.is_on_floor())
 		look_delta = Vector2.ZERO # reset after pass (spec)
+	elif _pivot and _pivot.is_swapping():
+		# Swap swing must finish even without movement input.
+		_pivot.update_viewmodel(delta, Vector2.ZERO, Vector2.ZERO, false, true)
+	apply_swap_left_release()
 	# no crosshair in ADS (iron sight aims)
 	if _crosshair == null:
 		_crosshair = get_tree().root.find_child("Crosshair", true, false) as Control
@@ -274,13 +326,15 @@ func _on_weapon_changed(kind: int) -> void:
 		res = _combat.tuned_resources.get(kind, null)
 	if res == null:
 		res = GunData.load_for_kind(kind)
-	set_weapon(res)
+	# In-game swap swings from the back (Patrick 2026-12-13);
+	# loadout equip (set_weapon direct) stays instant.
+	set_weapon(res, true)
 
-func set_weapon(res: Resource) -> void:
+func _resolve_vid(res: Resource) -> String:
 	var vid := "mega_ak"
 	if res != null:
 		# Null-safe: WeaponResource lacked viewmodel_id until
-		# 2026-12-13 and String(null) aborted this function before
+		# 2026-12-13 and String(null) aborted set_weapon before
 		# rig visibility changed (AK held forever). Fall back to
 		# the GunData for the resource's weapon_id kind.
 		var raw: Variant = res.get("viewmodel_id")
@@ -292,6 +346,41 @@ func set_weapon(res: Resource) -> void:
 				var gun := GunData.load_for_kind(int(kind_raw))
 				if gun != null and gun.viewmodel_id != "":
 					vid = gun.viewmodel_id
+	return vid
+
+func _swap_duration_for(res: Resource) -> float:
+	var raw: Variant = res.get("swap_time_secs") if res != null else null
+	if raw == null and res != null:
+		raw = res.get("draw_secs")
+	return clampf(float(raw) if raw != null else 0.58, 0.5, 0.65)
+
+## Animated swap FROM THE BACK: current gun slings over shoulder
+## behind back, rig/parts swap hidden (swap_midpoint), new gun
+## comes from behind back over shoulder into ready.
+## ADS cancelled; firing locked by combat SWAPPING state for the
+## same duration. Instant path for loadout/first equip.
+func set_weapon(res: Resource, animate := false) -> void:
+	if animate and _pivot != null and _resolve_vid(res) != _weapon_id:
+		_pending_weapon = res
+		set_ads(false)
+		_pivot.start_swap(_swap_duration_for(res))
+		return
+	_pending_weapon = null
+	if _pivot:
+		_pivot.cancel_swap()
+	_equip_weapon(res)
+
+func _on_swap_midpoint() -> void:
+	if _pending_weapon != null:
+		var res := _pending_weapon
+		_pending_weapon = null
+		_equip_weapon(res)
+
+func is_swapping() -> bool:
+	return _pivot != null and _pivot.is_swapping()
+
+func _equip_weapon(res: Resource) -> void:
+	var vid := _resolve_vid(res)
 	_weapon_id = vid
 	# GunData carries viewmodel_id only (no weapon_id); AK kind's
 	# viewmodel_id is mega_ak, which the AK74U rig replaces.

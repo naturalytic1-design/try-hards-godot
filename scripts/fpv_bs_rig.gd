@@ -411,6 +411,13 @@ var right_transit_blend_target := 0.0 # right open-hand travel weight
 # now, so expose the right charge weight under the old name too.
 var left_charge_blend := 0.0
 var finger_open := 0.0 # 0 curled on grip, 1 open (inspect)
+## ONE-HAND back draw (Patrick 2026-12-13): 0 = left hand on
+## gun (normal authored grip), 1 = left hand fully released,
+## dropped low-left out of frame while the RIGHT hand alone
+## carries the gun over the shoulder. Driven by
+## ViewmodelController.swap_left_release() via CodVmVariant;
+## re-grips as the gun settles (weight ramps back to 0).
+var swap_left_release := 0.0
 
 var _arms_root: Node3D
 var _gun_root: Node3D
@@ -1279,6 +1286,23 @@ func _solve(delta: float) -> void:
 		[_wrist_target_for_contact("L", support_contact, bases["support"]) + left_wrist_offset, _left_blend],
 		[_wrist_target_for_contact("L", mag_contact, bases["mag"]), _left_mag_blend],
 		[_wrist_target_for_contact("L", left_transit_contact, bases["left_transit"]), _left_transit_blend]])
+	# ONE-HAND draw: blend the left IK target off the gun to a
+	# dropped low-left rest (camera-space, so the pivot swing
+	# does not drag the released arm over the shoulder with the
+	# gun — only the right hand carries it). Left wrist basis
+	# relaxes fingers-down. At release 0 this is untouched, so
+	# authored per-weapon grips are exactly as before.
+	var release := clampf(swap_left_release, 0.0, 1.0)
+	if release > 0.001:
+		var released_basis := _hand_basis("L",
+			Vector3(-0.15, -1.0, 0.10), Vector3(0.85, 0.0, 0.50))
+		var released_palm := _released_left_palm_rig()
+		_interaction_targets["left_released"] = released_palm
+		left_target = left_target.lerp(
+			_wrist_target_for_contact("L", released_palm, released_basis),
+			release)
+		left_basis = _blend_basis(
+			[[left_basis, 1.0 - release], [released_basis, release]])
 	# IK targets are marker nodes, never bone writes: right marker in
 	# rig space, left marker on the gun (handguard at support, then
 	# magazine/transit through the reload) so the left hand is glued
@@ -1292,7 +1316,11 @@ func _solve(delta: float) -> void:
 	if left_arm_ik != null:
 		left_arm_ik.target = global_transform \
 			* Transform3D(left_basis, left_target)
-		left_arm_ik.magnet = skeleton.global_transform.affine_inverse() * (global_transform * pole_anchor_l)
+		# Released: elbow pole swings forward/down so the dropped
+		# forearm points away from camera (cuff not a blob in frame).
+		var pole_l := pole_anchor_l.lerp(
+			Vector3(-0.50, -0.60, -0.35), release)
+		left_arm_ik.magnet = skeleton.global_transform.affine_inverse() * (global_transform * pole_l)
 	if right_arm_ik != null:
 		right_arm_ik.target = global_transform \
 			* Transform3D(right_basis, right_target)
@@ -1401,6 +1429,21 @@ func _blend_basis(items: Array) -> Basis:
 	if total <= 0.0001 or acc.length() < 0.0001:
 		return Basis.IDENTITY
 	return Basis(acc.normalized())
+
+
+## Released left palm target in rig space: fixed low-left in
+## CAMERA space (below/out of the hip frame), converted through
+## the rig's global transform so the swap pivot swing — which
+## moves the whole rig — does not carry the released left arm
+## with the gun. Falls back to a rig-space drop with no camera
+## (headless probes).
+func _released_left_palm_rig() -> Vector3:
+	if is_inside_tree():
+		var cam := get_viewport().get_camera_3d()
+		if cam != null:
+			return global_transform.affine_inverse() * \
+				(cam.global_transform * Vector3(-0.32, -0.46, -0.38))
+	return Vector3(-0.30, -0.48, 0.02)
 
 
 ## Wrist position that puts the palm bone on `contact` (rig space)

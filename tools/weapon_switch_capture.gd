@@ -8,7 +8,7 @@ var pivot: ViewmodelController
 var variant: CodVmVariant
 var combat: PlayerCombat
 var label: Label
-const FPS := 15.0
+const FPS := 30.0
 var out := "res://out/weapon-switch/"
 
 func snap(still_name := "") -> void:
@@ -26,6 +26,7 @@ func run(secs: float, still_at := -1.0, still_name := "") -> void:
 	for i in steps:
 		var t := float(i) / FPS
 		pivot.update_viewmodel(1.0 / FPS, Vector2.ZERO, Vector2.ZERO, false, true)
+		variant.apply_swap_left_release()
 		if variant._mod_rig and variant._mod_rig.visible:
 			variant._mod_rig.advance(1.0 / FPS)
 		var sn := still_name if (still_at >= 0.0 and t >= still_at) else ""
@@ -45,7 +46,7 @@ func show_gun(text: String, slug: String) -> void:
 	print("SHOW ", text, " weapon_id=", variant._weapon_id,
 		" ak_vis=", variant._ak_rig.visible, " mod_vis=", variant._mod_rig.visible,
 		" mod_gun=", variant._mod_rig.weapon_viewmodel_id)
-	await run(1.4, 0.9, slug + "-hip")
+	await run(1.15, 0.85, slug + "-hip")
 
 func equip_loadout(primary: int, secondary: int) -> void:
 	var loadout := Loadout.new()
@@ -107,17 +108,18 @@ func _ready() -> void:
 	for i in 8:
 		await get_tree().process_frame
 	equip_loadout(WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.GLOCK)
-	await show_gun("LOADOUT AK74U HIP", "ak74u")
-	combat.swap_weapon()
-	await show_gun("SWAP -> MADSON D9 HIP", "madson-d9")
-	combat.swap_weapon()
-	await show_gun("SWAP -> AK74U HIP", "ak74u-back")
-	equip_loadout(WeaponDefs.WeaponKind.MP5, WeaponDefs.WeaponKind.COLT1911)
-	await show_gun("LOADOUT CAR-15 HIP", "car15")
-	combat.swap_weapon()
-	await show_gun("SWAP -> COLT 1911 HIP", "colt-1911")
-	combat.swap_weapon()
-	await show_gun("SWAP -> CAR-15 HIP", "car15-back")
+	await show_gun("AK74U HIP", "ak74u")
+	# Animated from-the-back swaps AK -> D9 -> CAR-15 -> 1911
+	# (Patrick 2026-12-13: swing from the back, not on the spot).
+	for step in [
+		[WeaponDefs.WeaponKind.GLOCK, "RIGHT HAND ONLY FROM BACK -> MADSON D9", "madson-d9"],
+		[WeaponDefs.WeaponKind.MP5, "RIGHT HAND ONLY FROM BACK -> CAR-15", "car15"],
+		[WeaponDefs.WeaponKind.COLT1911, "RIGHT HAND ONLY FROM BACK -> COLT 1911", "colt-1911"],
+		[WeaponDefs.WeaponKind.AK, "RIGHT HAND ONLY FROM BACK -> AK74U", "ak74u-back"],
+	]:
+		label.text = step[1]
+		variant.set_weapon(WeaponResource.load_for_kind(step[0]), true)
+		await show_gun(step[1], step[2])
 	print("frames ", frame)
 	print("CAPTURE DONE weapon-switch")
 	get_tree().quit()
