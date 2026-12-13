@@ -90,7 +90,9 @@ func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, came
 	_build()
 	if _combat:
 		_combat.fired.connect(_on_fired)
-		_combat.weapon_changed.connect(func(_k): _play_draw())
+		# Swap must change the held gun, not just play draw
+		# (Patrick 2026-12-13: changing guns still held only AK).
+		_combat.weapon_changed.connect(_on_weapon_changed)
 	_play_draw()
 
 func _build() -> void:
@@ -264,10 +266,32 @@ func cancel_inspect() -> void:
 ## every other gun runs on the modular part-rig. Controller hip/
 ## ADS framing is per-rig (AK74U tuned rotation vs modular level
 ## barrel-line geometry); stance/spring/bob stay shared.
+## In-game swap (combat.swap_weapon -> weapon_changed): equip the
+## new gun's rig/parts. set_weapon plays the draw itself.
+func _on_weapon_changed(kind: int) -> void:
+	var res: Resource = null
+	if _combat != null:
+		res = _combat.tuned_resources.get(kind, null)
+	if res == null:
+		res = GunData.load_for_kind(kind)
+	set_weapon(res)
+
 func set_weapon(res: Resource) -> void:
 	var vid := "mega_ak"
 	if res != null:
-		vid = String(res.get("viewmodel_id"))
+		# Null-safe: WeaponResource lacked viewmodel_id until
+		# 2026-12-13 and String(null) aborted this function before
+		# rig visibility changed (AK held forever). Fall back to
+		# the GunData for the resource's weapon_id kind.
+		var raw: Variant = res.get("viewmodel_id")
+		if raw != null and String(raw) != "":
+			vid = String(raw)
+		else:
+			var kind_raw: Variant = res.get("weapon_id")
+			if kind_raw != null:
+				var gun := GunData.load_for_kind(int(kind_raw))
+				if gun != null and gun.viewmodel_id != "":
+					vid = gun.viewmodel_id
 	_weapon_id = vid
 	# GunData carries viewmodel_id only (no weapon_id); AK kind's
 	# viewmodel_id is mega_ak, which the AK74U rig replaces.
