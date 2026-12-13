@@ -964,3 +964,76 @@ func test_legs_keep_moving_past_one_clip_cycle() -> void:
 	var late_range: float = _range_of(series)
 	print("[BLEND] leg range over frames 60-90 of running: %.2f deg (diag11 froze at 0.00)" % late_range)
 	assert_gt(late_range, 10.0, "the legs keep stepping past one clip cycle (range %.2f)" % late_range)
+
+## Motion-matching principles (2026-12-13): trajectory prediction,
+## pose selection, orientation + stride warping. Pure BlendEngine math.
+func test_mm_trajectory_prediction() -> void:
+	var future: Vector2 = BlendEngine.predict_trajectory(Vector2(0, 4), Vector2(0, 8))
+	assert_gt(future.y, 4.0, "accelerating forward predicts faster future")
+	var stopping: Vector2 = BlendEngine.predict_trajectory(Vector2(0, 4), Vector2(0, -16))
+	assert_lt(stopping.y, 1.0, "hard decel predicts near-stop")
+	assert_lte(BlendEngine.predict_trajectory(Vector2(0, 8), Vector2(0, 40)).length(), 8.851, "prediction clamped")
+
+func test_mm_pose_selection_prefers_trajectory() -> void:
+	# Current sprint forward, target turning right + accelerating:
+	# predicted candidate must cost less than staying at current.
+	var current := Vector2(0, 5.5)
+	var target := Vector2(3, 4)
+	var predicted: Vector2 = BlendEngine.predict_trajectory(target, Vector2(8, 0))
+	assert_lt(BlendEngine.pose_cost(predicted, current, predicted),
+		BlendEngine.pose_cost(current, current, predicted), "trajectory match beats staying")
+
+func test_mm_step_moves_toward_target_no_pop() -> void:
+	var v := Vector2.ZERO
+	for i in range(60):
+		v = BlendEngine.motion_match_step(v, Vector2(0, 5.5), Vector2.ZERO, 1.0 / 60.0)
+	assert_almost_eq(v.y, 5.5, 0.3, "blend reaches sprint target in 1s")
+	var one: Vector2 = BlendEngine.motion_match_step(Vector2.ZERO, Vector2(0, 7), Vector2.ZERO, 1.0 / 60.0)
+	assert_lt(one.length(), 0.5, "single frame step is small, no pop")
+
+func test_mm_turn_warp_faster_than_straight() -> void:
+	var straight: Vector2 = BlendEngine.motion_match_step(Vector2(0, 5), Vector2(0, 7), Vector2.ZERO, 1.0 / 60.0)
+	var turn: Vector2 = BlendEngine.motion_match_step(Vector2(0, 5), Vector2(5, 0), Vector2.ZERO, 1.0 / 60.0)
+	assert_gt(turn.distance_to(Vector2(0, 5)), straight.distance_to(Vector2(0, 5)),
+		"orientation warp reorients faster into a turn")
+
+func test_mm_stride_warp_bounds() -> void:
+	assert_almost_eq(BlendEngine.stride_warp(5.0, 5.0), 1.0, 0.001, "steady speed no warp")
+	assert_gt(BlendEngine.stride_warp(5.0, 6.0), 1.0, "accelerating raises cadence")
+	assert_lt(BlendEngine.stride_warp(5.0, 4.0), 1.0, "decelerating lowers cadence")
+	assert_lte(BlendEngine.stride_warp(5.0, 20.0), BlendEngine.MM_STRIDE_WARP_MAX, "warp bounded above")
+	assert_gte(BlendEngine.stride_warp(5.0, 0.5), BlendEngine.MM_STRIDE_WARP_MIN, "warp bounded below")
+
+## Unreal-style damped blending + Basic Shooter Pack (2026-12-13):
+## critically-damped blend velocity (no pop at transition ends),
+## reversal blends through idle slowly (pivot read), shooter library
+## clips present on the UAL rig.
+func test_smooth_damp_no_overshoot_and_velocity_ramps() -> void:
+	var v := Vector2.ZERO
+	var vel := Vector2.ZERO
+	var prev_step := 0.0
+	var first_step := -1.0
+	for i in range(90):
+		var r: Array = BlendEngine.motion_match_step_smooth(v, vel, Vector2(0, 5.5), Vector2.ZERO, 1.0 / 60.0)
+		var step: float = (r[0] as Vector2).distance_to(v)
+		if first_step < 0.0:
+			first_step = step
+		v = r[0]
+		vel = r[1]
+		assert_lte(v.y, 5.5 + 0.001, "smooth damp never overshoots")
+		prev_step = step
+	assert_almost_eq(v.y, 5.5, 0.05, "blend reaches target")
+	assert_lt(first_step, 0.15, "first frame blend step tiny (velocity ramps, no pop)")
+
+func test_smooth_damp_reversal_slower_than_turn() -> void:
+	var rev: Array = BlendEngine.motion_match_step_smooth(Vector2(-3, 0), Vector2.ZERO, Vector2(3, 0), Vector2.ZERO, 1.0 / 60.0)
+	var turn: Array = BlendEngine.motion_match_step_smooth(Vector2(0, 5), Vector2.ZERO, Vector2(5, 0), Vector2.ZERO, 1.0 / 60.0)
+	assert_lt((rev[0] as Vector2).distance_to(Vector2(-3, 0)), (turn[0] as Vector2).distance_to(Vector2(0, 5)) * 2.0,
+		"reversal blends through idle slowly (pivot), no triangulation flip pop")
+
+func test_basic_shooter_library_clips() -> void:
+	var lib: AnimationLibrary = ResourceLoader.load("res://assets/characters/basic_shooter_library_ual.res") as AnimationLibrary
+	assert_not_null(lib, "basic shooter library loads")
+	for clip in ["bs_rifle_run", "bs_strafe_left", "bs_strafe_right", "bs_aim_idle",
+			"bs_walk", "bs_walk_back", "bs_run_back", "bs_fire", "bs_toss_grenade", "bs_hit_reaction", "bs_strafe_run_left", "bs_strafe_run_right"]:
+		assert_true(lib.has_animation(clip), "shooter clip present: " + clip)

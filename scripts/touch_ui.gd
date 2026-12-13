@@ -29,9 +29,13 @@
 ##
 ## Layout: 1920x1080 landscape reference space, centre-relative positions
 ## from HudBuilder.cs, scaled by (viewport height / 1080) so the HUD never
-## blows up on other screens. The Godot 4.7 built-in VirtualJoystick was
-## considered (research); this custom Control matches the Unity follow-thumb
-## spec exactly (recentre clamp + 1.15 past-edge tac), so it is used instead.
+## blows up on other screens. The stick itself is the external
+## MarcoFazioRandom Virtual-Joystick-Godot addon (MIT, addons/virtual_joystick,
+## Patrick 2026-12-13: source an external analog) in DYNAMIC mode over the
+## left half; its output is converted back through stick_vector() so the
+## proven direction/deadzone/sprint/tac mapping is unchanged. Home
+## position/size/opacity come from the custom HUD layout (JOYSTICK rect),
+## editable in pause -> settings -> edit HUD layout.
 ## Input uses REAL touch events (InputEventScreenTouch/Drag); mouse is
 ## emulated as touch for desktop testing (project setting).
 class_name TouchUI
@@ -42,6 +46,7 @@ signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause t
 # Round-3 F8: the brief's monospace display type — JetBrains Mono Bold
 # (OFL, bundled at fonts/JetBrainsMono-Bold.ttf with its licence).
 const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
+const JOYSTICK_SCENE: PackedScene = preload("res://addons/virtual_joystick/virtual_joystick_scene.tscn")
 
 # BUILD 13 Stream I: the nine action buttons show a picture, not text —
 # Patrick: "real pictures on the buttons". Custom-drawn white SVG
@@ -115,19 +120,18 @@ var _pending_pressed := 0 # tap-button edges since the last tick (SLIDE/KNIFE/RL
 var _pending_look := Vector2.ZERO # radians accumulated since the last tick
 var _prev_buttons := 0 # last tick's held mask, for edge derivation
 var _frame_tick := 0
-var _stick_touch := -1
 var _aim_touch := -1
 var _aim_last := Vector2.ZERO
 var _prev_r := false
 var _prev_i := false # inspect key edge (Step 2)
 var _prev_q := false
-var _stick_centre := Vector2.ZERO # viewport px, exact thumb landing point
 var _stick_base_pos := Vector2(-780.0, 360.0) # centre-relative, reference space — BOTTOM-left (Review F1: -360 was the TOP row, under the KILLS label).
 var _scale := 1.0
 
 var _aim_area: Control
-var _stick_base: Control
-var _stick_knob: Control
+var _joystick: Control # external VirtualJoystick addon node (left-half area)
+var _stick_base: Control # addon Base node (HUD layout/edit target)
+var _stick_knob: Control # addon Tip node
 var _ammo_label: Label
 var _weapon_label: Label # Round-3 F6: the current weapon name ("AK • AUTO") above the ammo counter.
 var _nades_button: Button # Round-3 F5: the NADES button, so its count + spent state can be updated.
@@ -189,7 +193,6 @@ func rebuild_hud() -> void:
 		_hud_root.free()
 		_hud_root = null
 	_stick = Vector2.ZERO
-	_stick_touch = -1
 	_aim_touch = -1
 	_aim_last = Vector2.ZERO
 	_build_hud()
@@ -215,7 +218,7 @@ func _on_viewport_size_changed() -> void:
 	# Keep the layout honest if the window size settles or changes
 	# after startup (gesture bar, split-screen). Only while the HUD
 	# is up — rebuilding in the menu would fight the menu's layout.
-	if visible and _stick_touch == -1 and _aim_touch == -1:
+	if visible and _aim_touch == -1 and not (_joystick != null and _joystick.get("is_pressed")):
 		rebuild_hud() # never mid-drag: rebuild killed the stick touch
 
 ## Hitmarker (one-frame hit feedback, Ask 12): visible for 0.12 s after
@@ -255,6 +258,53 @@ func _scale_factor() -> float:
 func _to_screen(ref_pos: Vector2) -> Vector2:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	return Vector2(vp.x / 2.0 + ref_pos.x * _scale, vp.y / 2.0 + ref_pos.y * _scale)
+
+## Apply the HUD-layout JOYSTICK rect to the external joystick: home
+## centre (from _stick_base_pos), base/tip size, opacity, and the
+## addon deadzone/clampzone in screen px. Clampzone reaches 1.16x the
+## radius so a thumb pushed past the edge still reads as tac sprint
+## after conversion. Called at build and live from the HUD editor.
+func _apply_joystick_layout(joy_size: Vector2, opacity: float) -> void:
+	if _joystick == null or _stick_base == null:
+		return
+	var radius := JOYSTICK_RADIUS * _scale * (joy_size.x / 280.0)
+	_stick_base.size = joy_size * _scale
+	_stick_base.pivot_offset = _stick_base.size / 2.0
+	_stick_base.position = _to_screen(_stick_base_pos) - _stick_base.size / 2.0
+	_stick_base.modulate = Color(1, 1, 1, opacity * 0.6) # outline texture is full white; soften to HUD level
+	_stick_knob.size = Vector2(120.0, 120.0) * _scale * (joy_size.x / 280.0)
+	_stick_knob.pivot_offset = _stick_knob.size / 2.0
+	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+	_stick_knob.modulate = Color(1, 1, 1, opacity * 0.9)
+	_joystick.set("deadzone_size", STICK_DEADZONE * radius)
+	_joystick.set("clampzone_size", (STICK_TAC + 0.01) * radius)
+	# The addon resets base/tip to these defaults on release.
+	_joystick.set("_base_default_position", _stick_base.position)
+	_joystick.set("_tip_default_position", _stick_knob.position)
+	_joystick.set("_default_color", _stick_knob.modulate)
+
+## External joystick output (screen space, y down-positive, magnitude
+## 0..1 across deadzone..clampzone) -> our stick vector. Rebuilds the
+## normalised thumb offset and runs it through stick_vector(), so
+## direction sign, deadzone ramp, sprint threshold and past-edge tac
+## behave exactly as the proven mapping (tests in
+## test_joystick_direction.gd). Up on screen = forward (+y).
+static func joystick_output_to_stick(output: Vector2) -> Vector2:
+	var mag := output.length()
+	if mag < 0.001:
+		return Vector2.ZERO
+	var local_mag := STICK_DEADZONE + mag * (STICK_TAC + 0.01 - STICK_DEADZONE)
+	return stick_vector(output / mag * local_mag)
+
+func _poll_joystick() -> void:
+	if _joystick == null:
+		_stick = Vector2.ZERO
+		return
+	# The addon must not eat touches in the menu or HUD edit mode
+	# (edit drags move the joystick itself instead).
+	var active := visible and not hud_edit_mode and not demo_mode
+	_joystick.set_process_input(active)
+	_stick = joystick_output_to_stick(_joystick.get("output")) if active else Vector2.ZERO
 
 func _build_hud() -> void:
 	_scale = _scale_factor()
@@ -424,42 +474,33 @@ func _build_hud() -> void:
 	_ammo_label = _make_label("30", Vector2(-110.0, 430.0), Vector2(220.0, 60.0), 44)
 	_ammo_label.name = "AmmoLabel"
 
-	# Joystick, bottom-left. Base recentres on first touch (follow-thumb).
-	# Soft round sprites (Unity's MakeCircleSprite): a square Image looks
-	# unfinished, and the joystick must read as a thumb control.
-	# Feel stream: the saved layout override (if any) sets the joystick's
-	# home position/size/opacity; follow-thumb recentring still applies
-	# at runtime, from this home.
+	# Joystick, bottom-left: external addon (Marco Fazio, MIT), DYNAMIC
+	# mode — base appears under the thumb anywhere in the left half.
+	# Home position/size/opacity from the saved HUD layout (JOYSTICK
+	# rect); the edit-HUD editor moves/resizes this same base and the
+	# layout persists in settings.cfg. Output is polled each physics
+	# tick and converted through stick_vector() (see _poll_joystick).
 	var joy_rect: Dictionary = hud_layout.button_rect("JOYSTICK")
 	_stick_base_pos = joy_rect["pos"]
 	var joy_size: Vector2 = joy_rect["size"]
-	_stick_base = Control.new()
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	_joystick = JOYSTICK_SCENE.instantiate()
+	_joystick.name = "VirtualJoystick"
+	# Upstream scene uses centre anchors; our layout math is top-left.
+	_joystick.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_joystick.position = Vector2.ZERO
+	_joystick.size = Vector2(vp.x / 2.0, vp.y) # touch area = left half
+	_joystick.set("joystick_mode", 1) # DYNAMIC
+	_joystick.set("use_input_actions", false)
+	_joystick.set("pressed_color", Color(0.75, 0.75, 0.75))
+	_stick_base = _joystick.get_node("Base")
+	_stick_knob = _stick_base.get_node("Tip")
+	_stick_base.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_stick_knob.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_hud_root.add_child(_joystick) # addon _ready resolves $Base/$Tip here
 	_stick_base.name = "JoystickBase"
-	_stick_base.size = joy_size * _scale
-	_stick_base.position = _to_screen(_stick_base_pos) - _stick_base.size / 2.0
-	_stick_base.modulate = Color(1, 1, 1, float(joy_rect["opacity"]))
-	_stick_base.gui_input.connect(_on_stick_gui_input)
-	var base_bg := TextureRect.new()
-	base_bg.texture = _make_circle_texture(Color(1, 1, 1, 0.35))
-	base_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	base_bg.stretch_mode = TextureRect.STRETCH_SCALE
-	base_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	base_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stick_base.add_child(base_bg)
-	_stick_knob = Control.new()
 	_stick_knob.name = "JoystickKnob"
-	_stick_knob.size = Vector2(120.0, 120.0) * _scale * (joy_size.x / 280.0)
-	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
-	_stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var knob_bg := TextureRect.new()
-	knob_bg.texture = _make_circle_texture(Color(1, 1, 1, 0.6))
-	knob_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	knob_bg.stretch_mode = TextureRect.STRETCH_SCALE
-	knob_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	knob_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stick_knob.add_child(knob_bg)
-	_stick_base.add_child(_stick_knob)
-	_hud_root.add_child(_stick_base)
+	_apply_joystick_layout(joy_size, float(joy_rect["opacity"]))
 
 	# Buttons (HudBuilder.cs positions; FIRE stays blood red).
 	# Feel stream: a saved layout override replaces the default
@@ -527,22 +568,6 @@ func _edit_resize_selected(step: float) -> void:
 	var rect: Dictionary = hud_layout.button_rect(_edit_selected_name)
 	var cur_scale: float = float((rect["size"] as Vector2).x) / FeelHudLayout.default_size(_edit_selected_name).x
 	resize_hud_button(_edit_selected_name, cur_scale + step)
-
-func _make_circle_texture(color: Color) -> ImageTexture:
-	# Soft round sprite: 128 px, alpha falls off at the rim (same shape
-	# as Unity HudBuilder.MakeCircleSprite).
-	const PX := 128
-	var img := Image.create(PX, PX, false, Image.FORMAT_RGBA8)
-	for y in range(PX):
-		for x in range(PX):
-			var dx: float = (float(x) + 0.5) / PX - 0.5
-			var dy: float = (float(y) + 0.5) / PX - 0.5
-			var d: float = sqrt(dx * dx + dy * dy) * 2.0 # 0 centre, 1 edge
-			var a: float = 0.0 if d >= 1.0 else clampf((1.0 - d) * 8.0, 0.0, 1.0)
-			var c := color
-			c.a *= a
-			img.set_pixel(x, y, c)
-	return ImageTexture.create_from_image(img)
 
 func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int) -> Label:
 	var label := Label.new()
@@ -901,105 +926,24 @@ func _ads_sensitivity_mult() -> float:
 		return viewmodel.get_ads_sensitivity_multiplier()
 	return ADS_SENS_FALLBACK if (combat != null and combat.is_ads) else 1.0
 
-# --- Joystick: follow-thumb, base recentres on first touch ---
-## One place begins a stick touch (Review F1): the base control's
-## gui_input AND the AimArea both call this, so a thumb landing
-## anywhere in the left half moves the player — not only a tap on
-## the 280 px base. The base recentres where the thumb lands,
-## clamped to the left half so it never covers the buttons.
-func _begin_stick(screen_pos: Vector2, index: int) -> void:
-	if _stick_touch != -1:
-		return
-	_stick_touch = index
-	# Centre = exact thumb landing point. Old code clamped the base
-	# centre to a box, so a thumb landing outside it started with a
-	# phantom offset — player moved before the thumb dragged, in a
-	# direction the thumb never chose (Patrick: "go right, goes
-	# left or up"). Visual base clamps on-screen; math centre does not.
-	_stick_centre = screen_pos
-	var vp: Vector2 = get_viewport().get_visible_rect().size
-	var vis := Vector2(clampf(screen_pos.x, _stick_base.size.x / 2.0, vp.x / 2.0),
-		clampf(screen_pos.y, _stick_base.size.y / 2.0, vp.y - _stick_base.size.y / 2.0))
-	_stick_base.position = vis - _stick_base.size / 2.0
-	_stick = Vector2.ZERO
-	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
-
-func _end_stick() -> void:
-	_stick_touch = -1
-	_stick = Vector2.ZERO
-	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
-
-func _on_stick_gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		var touch := event as InputEventScreenTouch
-		if touch.pressed and _stick_touch == -1:
-			_begin_stick(_base_local_to_viewport(touch.position), touch.index)
-		elif not touch.pressed and touch.index == _stick_touch:
-			_end_stick()
-	elif event is InputEventScreenDrag:
-		var drag := event as InputEventScreenDrag
-		if drag.index == _stick_touch:
-			_update_stick(_base_local_to_viewport(drag.position))
-
-# gui_input positions are LOCAL to the receiving control, but
-# _begin_stick/_update_stick work in viewport space (the base's
-# centre is a viewport point). The AimArea handler is already
-# viewport space (full-rect at the origin); the base handler was fed
-# its local positions raw, so a thumb landing ON the base recentred
-# it to a clamped corner and every drag computed from the wrong
-# origin — the stick did not follow the drag direction (BUILD 13).
-func _base_local_to_viewport(base_local: Vector2) -> Vector2:
-	return _stick_base.get_global_rect().position + base_local
-
-func _update_stick(screen_pos: Vector2) -> void:
-	var local: Vector2 = (screen_pos - _stick_centre) / (_scale * JOYSTICK_RADIUS)
-	var mag: float = local.length()
-	if mag < STICK_DEADZONE:
-		_stick = Vector2.ZERO
-		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
-		return
-	if mag > STICK_TAC:
-		# Past the edge = tac sprint. Clamp a hair PAST the edge
-		# (not exactly on it): normalized() in float32 can land the
-		# clamped magnitude 1 ulp below 1.15, and the feed's >= then
-		# reads it as "not tac" — the Phase 1 bug, which a bare >=
-		# alone does not fix (verified: GUT still saw sprint_held
-		# false with >= only). 1.16 vs 1.15 is invisible downstream:
-		# wish_mag clamps to 1.0 in PlayerMovement either way.
-		local = local.normalized() * (STICK_TAC + 0.01)
-	# Screen y is down; stick up = forward. Deadzone rescale: speed
-	# ramps smoothly 0->1 from deadzone edge to full deflection, so
-	# direction is exactly the thumb direction at every magnitude.
-	_stick = stick_vector(local)
-	var knob_local: Vector2 = Vector2(local.x, local.y) * JOYSTICK_RADIUS * _scale
-	knob_local = knob_local.limit_length(JOYSTICK_RADIUS * _scale)
-	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0 + knob_local
-
 # --- Aim: right-thumb drag ---
-## A touch in the LEFT half is a stick touch, not aim (Review F1:
-## the AimArea is full-screen, so a bottom-left thumb used to aim
-## instead of moving — the stick was only grabbable on its base).
-## The stick base + buttons sit above the AimArea, so a touch on
-## them never reaches here; only free-area touches arrive.
+## A touch in the LEFT half is a stick touch, not aim: the external
+## joystick claims it in _input (set_input_as_handled) before this
+## gui_input ever sees it; the left-half guard here is belt and braces.
 func _on_aim_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed and _aim_touch == -1:
 			var vp: Vector2 = get_viewport().get_visible_rect().size
-			if touch.position.x < vp.x / 2.0 and _stick_touch == -1:
-				_begin_stick(touch.position, touch.index)
-				return
+			if touch.position.x < vp.x / 2.0:
+				return # left half belongs to the external joystick
 			_aim_touch = touch.index
 			_aim_last = touch.position
 		elif not touch.pressed and touch.index == _aim_touch:
 			_aim_touch = -1
-		elif not touch.pressed and touch.index == _stick_touch:
-			_end_stick()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
-		if drag.index == _stick_touch:
-			_update_stick(drag.position)
-		elif drag.index == _aim_touch:
+		if drag.index == _aim_touch:
 			_apply_aim_delta(drag.position - _aim_last)
 			_aim_last = drag.position
 
@@ -1095,6 +1039,7 @@ func set_hud_edit_mode(on: bool) -> void:
 	if on == hud_edit_mode:
 		return
 	hud_edit_mode = on
+	_poll_joystick()
 	_edit_drag_name = ""
 	_edit_drag_touch = -1
 	if on:
@@ -1146,13 +1091,7 @@ func _apply_hud_button_rect(button_name: String) -> void:
 	var opacity: float = float(rect["opacity"])
 	if button_name == "JOYSTICK":
 		_stick_base_pos = pos
-		if _stick_base != null:
-			_stick_base.size = size * _scale
-			_stick_base.position = _to_screen(pos) - _stick_base.size / 2.0
-			_stick_base.modulate = Color(1, 1, 1, opacity)
-			if _stick_knob != null:
-				_stick_knob.size = Vector2(120.0, 120.0) * _scale * (size.x / 280.0)
-				_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+		_apply_joystick_layout(size, opacity)
 		return
 	var btn: Button = _hud_buttons.get(button_name)
 	if btn == null:
@@ -1263,6 +1202,7 @@ func _physics_process(_delta: float) -> void:
 	# Gyroscope aim accumulates into this tick's look (mode / gain /
 	# per-scope values from settings).
 	_apply_gyro_delta(_delta)
+	_poll_joystick()
 	var stick := _stick
 	if demo_mode:
 		stick = demo_stick

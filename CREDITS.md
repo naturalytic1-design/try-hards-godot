@@ -1,5 +1,14 @@
 # Credits — third-party assets (Try Hards, smg-hands branch)
 
+## Virtual Joystick (mobile analog stick, integrated 2026-12-13)
+- Author: **Marco Fazio** (MarcoFazioRandom)
+- Source: https://github.com/MarcoFazioRandom/Virtual-Joystick-Godot
+- License: **MIT** (full text in `addons/virtual_joystick/LICENSE`)
+- Use: external analog joystick replacing our custom stick (Patrick's order);
+  DYNAMIC mode over the left half, home position/size/opacity driven by our
+  custom HUD layout editor. Only change from upstream: `class_name
+  VirtualJoystick` removed (Godot 4.7 ships a native class of that name).
+
 ## SMG FPS Animations (SET ASIDE 2026-12-11 — Patrick rejected its FPV: "hands twisted gun not properly holding"; replaced by the BS-architecture rig below)
 - Author: **Cransh**
 - License: **CC-BY-4.0**
@@ -127,3 +136,16 @@
   (`assets/characters/kevin_library_ual.res`,
   `tools/retarget_kevin_ual.gd`). Source GLB kept as reference in
   `assets/characters/kevin-soldier/` (.gdignore, not shipped).
+
+## Basic Shooter Pack — Mixamo (2026-12-13)
+- Source: Patrick-supplied `Basic_Shooter_Pack.zip` (Mixamo X Bot +
+  rifle clips). Mixamo licence: royalty-free commercial use in
+  finished games; raw assets must NOT be redistributed.
+- Use: third-person rifle locomotion family (walk/run/strafe L/R/
+  walk-back/run-back), aiming idle, fire, grenade toss, hit
+  reaction, retargeted onto the UAL rig
+  (`assets/characters/basic_shooter_library_ual.res`,
+  `tools/retarget_basic_shooter_ual.gd`). Turn/jump/reload clips
+  banked in the library, unused. Source FBXs/GLB stay local in
+  `assets/characters/basic-shooter/` (.gdignore + gitignored, never
+  committed or shipped raw).

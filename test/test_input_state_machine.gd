@@ -580,8 +580,17 @@ func test_touch_ui_produces_frames_sim_consumes() -> void:
 		m._physics_process(DT)
 		c._physics_process(DT)
 	# Full stick up past the tac edge.
-	var centre: Vector2 = ui._stick_base.position + ui._stick_base.size / 2.0
-	ui._update_stick(centre + Vector2(0.0, -500.0))
+	var vp: Vector2 = ui.get_viewport().get_visible_rect().size
+	var centre := Vector2(vp.x * 0.25, vp.y * 0.7) # inside joystick area
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = centre
+	ui._joystick._input(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = centre + Vector2(0.0, -500.0)
+	ui._joystick._input(drag)
 	ui._physics_process(DT)
 	assert_eq(m.queued_input_count(), 1, "producer enqueued exactly one frame")
 	var queued: InputFrame = m._input_queue[0]
@@ -600,7 +609,11 @@ func test_touch_ui_produces_frames_sim_consumes() -> void:
 	assert_eq(m.state, PlayerMovement.State.TAC_SPRINT)
 	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.35)
 	# Look drag accumulates into the next frame, sim applies it.
-	ui._stick = Vector2.ZERO
+	var rel := InputEventScreenTouch.new()
+	rel.index = 0
+	rel.pressed = false
+	rel.position = centre
+	ui._joystick._input(rel) # thumb up: stick zeroes via poll
 	var yaw0: float = m.view_rig.rotation.y
 	ui._apply_aim_delta(Vector2(100.0, 0.0))
 	ui._physics_process(DT)

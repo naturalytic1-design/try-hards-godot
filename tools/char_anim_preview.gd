@@ -34,9 +34,18 @@ const SEGS := [
 	["PRONE EXIT", "", 2.0, "idle", 0.0, 1.57],
 	["SLIDE", "", 3.2, "slide", 6.6, 1.57],
 	["JUMP", "", 2.2, "jump", 4.8, 1.57],
-	["ADS WALK", "", 3.0, "ads", 2.0, 2.6],
+	["ADS WALK", "Basic Shooter aim-walk clip", 3.0, "ads", 2.0, 1.57],
+	["ADS STRAFE LEFT", "aim strafe clip", 2.5, "ads_l", 2.0, 3.14],
+	["ADS STRAFE RIGHT", "aim strafe clip", 2.5, "ads_r", 2.0, 3.14],
+	["ADS BACKPEDAL", "aim walk-back clip", 2.5, "ads_back", 2.0, 1.57],
 	["FIRE (ADS)", "", 2.5, "fire", 0.0, 2.6],
 	["RELOAD (rifle)", "", 3.0, "reload", 0.0, 2.6],
+	["MM SPRINT TO STOP", "trajectory prediction + stride warp", 3.5, "mm_stop", 5.5, 1.57],
+	["MM TURN 90", "orientation warp into strafe", 3.5, "mm_turn", 4.8, 2.6],
+	["MM STRAFE REVERSAL", "pose selection on direction flip", 3.5, "mm_reverse", 3.0, 3.14],
+	["BACKPEDAL", "Basic Shooter walk-back clip", 2.5, "back", 3.0, 1.57],
+	["GRENADE TOSS", "Basic Shooter toss clip", 3.0, "grenade", 0.0, 2.6],
+	["HIT REACTION", "Basic Shooter hit clip", 2.5, "hit", 0.0, 2.6],
 	["DEATH", "", 2.5, "dead", 0.0, 1.57],
 	["RESPAWN / GET UP", "", 2.5, "idle", 0.0, 1.57],
 ]
@@ -229,6 +238,33 @@ func _run() -> void:
 					if not fired_reload and t > 0.3:
 						anim.play_reload(true)
 						fired_reload = true
+				"mm_stop":
+					var sp2: float = speed if t < 1.5 else maxf(0.0, speed - (t - 1.5) * 11.0)
+					anim.drive_remote(sp2, CharacterAnimation.RemoteState.MOVE if sp2 > 0.1 else CharacterAnimation.RemoteState.IDLE)
+					vel = Vector3(0, 0, -sp2)
+				"mm_turn":
+					if t < 1.5:
+						anim.drive_remote(speed, CharacterAnimation.RemoteState.MOVE)
+						vel = Vector3(0, 0, -speed)
+					else:
+						anim.drive_remote(speed, CharacterAnimation.RemoteState.MOVE, false, Vector2(1, 0))
+						vel = Vector3(speed, 0, 0)
+				"mm_reverse":
+					var dirx: float = -1.0 if t < 1.5 else 1.0
+					anim.drive_remote(speed, CharacterAnimation.RemoteState.MOVE, false, Vector2(dirx, 0))
+					vel = Vector3(dirx * speed, 0, 0)
+				"back":
+					anim.drive_remote(speed, CharacterAnimation.RemoteState.MOVE, false, Vector2(0, -1))
+					vel = Vector3(0, 0, speed)
+				"grenade":
+					anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+					if not fired_reload and t > 0.3:
+						anim.play_grenade()
+						fired_reload = true
+				"hit":
+					anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+					if i % 30 == 10:
+						anim.play_flinch(1.0)
 				"dead":
 					anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
 			body.position += vel * STEP

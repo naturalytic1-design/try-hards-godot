@@ -248,3 +248,160 @@ static func exit_request() -> int:
 static func make_looping(anim: Animation) -> void:
 	if anim != null:
 		anim.loop_mode = Animation.LOOP_LINEAR
+
+## --- Motion-matching principles (Epic Game Animation Sample, principles
+## only — no Epic clips/assets; Patrick 2026-12-13) ---
+## True motion matching searches a pose database each frame for the frame
+## best matching current pose + past/future trajectory. We have a
+## BlendSpace, not a database, so the lightweight equivalent:
+##  1. TRAJECTORY PREDICTION: extrapolate where the velocity vector is
+##     heading over a short horizon from its recent change (accel), so
+##     transitions anticipate stops/starts/turns instead of reacting late.
+##  2. POSE SELECTION: score candidate blend positions (current, target,
+##     predicted, and the BlendSpace points) by pose continuity (distance
+##     from current blend = pose pop cost) + trajectory match (distance
+##     to predicted future). Pick the lowest-cost candidate as this
+##     frame's goal — the database search, over our candidate set.
+##  3. POSE WARPING: orientation warp = damp rate rises with turn angle
+##     (body reorients faster into a turn, slower straight); stride warp
+##     = step rate scaled by predicted/current speed ratio so feet match
+##     where speed is GOING, bounded so it never blurs/slides badly.
+const MM_HORIZON := 0.25 # s of trajectory lookahead
+const MM_POSE_WEIGHT := 1.0 # continuity cost weight
+const MM_TRAJ_WEIGHT := 1.6 # future-trajectory match weight
+const MM_TURN_WARP_GAIN := 1.5 # extra damp rate at 90+ deg turn
+const MM_STRIDE_WARP_MIN := 0.85
+const MM_STRIDE_WARP_MAX := 1.18
+
+## Predicted velocity vector after MM_HORIZON, from current + accel
+## (accel estimated by caller from target change). Clamped to tac speed.
+static func predict_trajectory(current: Vector2, accel: Vector2) -> Vector2:
+	var future: Vector2 = current + accel * MM_HORIZON
+	return future.limit_length(8.85)
+
+## Score a candidate blend position: lower is better.
+static func pose_cost(candidate: Vector2, current: Vector2, predicted: Vector2) -> float:
+	return MM_POSE_WEIGHT * candidate.distance_to(current) \
+		+ MM_TRAJ_WEIGHT * candidate.distance_to(predicted)
+
+## Motion-matching step: choose best candidate, warp-damp toward it.
+## Returns the new blend vector.
+static func motion_match_step(current: Vector2, target: Vector2, accel: Vector2, delta: float) -> Vector2:
+	var predicted: Vector2 = predict_trajectory(target, accel)
+	var best: Vector2 = target
+	var best_cost: float = pose_cost(target, current, predicted)
+	var candidates: Array = [current, predicted]
+	for entry in LOCOMOTION_POINTS_2D:
+		candidates.append(entry[1])
+	for cand in candidates:
+		var c: Vector2 = cand
+		# BlendSpace points are pose anchors, not goals: only consider
+		# them when they lie between current and target (transition
+		# stepping-stones), never as detours away from the trajectory.
+		if c != current and c != predicted:
+			if c.distance_to(target) > current.distance_to(target) + 0.01:
+				continue
+		var cost: float = pose_cost(c, current, predicted)
+		if cost < best_cost:
+			best_cost = cost
+			best = c
+	# Orientation warp: turn angle between current and target direction
+	# scales the damp rate (reorient fast into turns, ease straight).
+	var rate: float = LOCOMOTION_DAMP_RATE
+	if current.length() > 0.5 and target.length() > 0.5:
+		var cosang: float = clampf(current.normalized().dot(target.normalized()), -1.0, 1.0)
+		var turn: float = acos(cosang) # 0 straight .. PI reversal
+		rate *= 1.0 + MM_TURN_WARP_GAIN * clampf(turn / (PI * 0.5), 0.0, 1.0)
+	# Never stall short of target: if best is current (continuity won)
+	# but target is far, still creep toward target.
+	var goal: Vector2 = best
+	if goal == current and current.distance_to(target) > 0.05:
+		goal = target
+	return current.move_toward(goal, rate * delta)
+
+## Stride warp: scale step rate by predicted/current speed so cadence
+## anticipates accel/decel. Bounded; 1.0 when steady.
+static func stride_warp(speed: float, predicted_speed: float) -> float:
+	if speed < 0.5:
+		return 1.0
+	return clampf(predicted_speed / speed, MM_STRIDE_WARP_MIN, MM_STRIDE_WARP_MAX)
+
+## --- Unreal-style damped blending (Patrick 2026-12-13: current version
+## "feels glitchy in game" — adapt the Unreal blending principles) ---
+## UE AnimGraph / Motion Matching never steps blend parameters with a
+## linear move_toward: that starts/stops blend velocity INSTANTLY, so
+## pose velocity pops at every transition start/end (measured here:
+## strafe reversal 69 deg/frame joint step, sprint->strafe 40).
+## FMath::SmoothDamp is a critically damped spring: blend velocity
+## ramps in and out, no pop at either end, never overshoots.
+const BLEND_SMOOTH_TIME := 0.16 # s to reach target blend (UE band 0.1-0.2)
+const RATE_SMOOTH_TIME := 0.12 # timescale (phase velocity) smoothing
+const AMOUNT_SMOOTH_TIME := 0.14 # Blend2 amounts (ADS/tac/hold/crouch)
+
+## Critically damped spring toward target (Vector2). Returns
+## [new_value, new_velocity]; caller keeps the velocity state.
+static func smooth_damp_vec(current: Vector2, velocity: Vector2, target: Vector2, smooth_time: float, delta: float) -> Array:
+	var omega: float = 2.0 / maxf(smooth_time, 0.0001)
+	var x: float = omega * delta
+	var expf: float = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var change: Vector2 = current - target
+	var temp: Vector2 = (velocity + change * omega) * delta
+	var new_vel: Vector2 = (velocity - temp * omega) * expf
+	var out: Vector2 = target + (change + temp) * expf
+	# Never overshoot past the target (UE SmoothDamp guarantee).
+	if (target - current).dot(out - target) > 0.0:
+		out = target
+		new_vel = Vector2.ZERO
+	return [out, new_vel]
+
+## Scalar version. Returns [new_value, new_velocity].
+static func smooth_damp(current: float, velocity: float, target: float, smooth_time: float, delta: float) -> Array:
+	var omega: float = 2.0 / maxf(smooth_time, 0.0001)
+	var x: float = omega * delta
+	var expf: float = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var change: float = current - target
+	var temp: float = (velocity + change * omega) * delta
+	var new_vel: float = (velocity - temp * omega) * expf
+	var out: float = target + (change + temp) * expf
+	if (target - current) * (out - target) > 0.0:
+		out = target
+		new_vel = 0.0
+	return [out, new_vel]
+
+## Motion-matching step with damped blend velocity: same candidate
+## selection + orientation warp as motion_match_step, but the blend
+## vector springs toward the goal instead of move_toward. Turn warp
+## shortens smooth_time (reorient faster into turns). Returns
+## [new_blend, new_velocity].
+static func motion_match_step_smooth(current: Vector2, velocity: Vector2, target: Vector2, accel: Vector2, delta: float) -> Array:
+	var predicted: Vector2 = predict_trajectory(target, accel)
+	var best: Vector2 = target
+	var best_cost: float = pose_cost(target, current, predicted)
+	var candidates: Array = [current, predicted]
+	for entry in LOCOMOTION_POINTS_2D:
+		candidates.append(entry[1])
+	for cand in candidates:
+		var c: Vector2 = cand
+		if c != current and c != predicted:
+			if c.distance_to(target) > current.distance_to(target) + 0.01:
+				continue
+		var cost: float = pose_cost(c, current, predicted)
+		if cost < best_cost:
+			best_cost = cost
+			best = c
+	var goal: Vector2 = best
+	if goal == current and current.distance_to(target) > 0.05:
+		goal = target
+	var smooth_time: float = BLEND_SMOOTH_TIME
+	if current.length() > 0.5 and target.length() > 0.5:
+		var cosang: float = clampf(current.normalized().dot(target.normalized()), -1.0, 1.0)
+		var turn: float = acos(cosang)
+		if turn > PI * 0.4:
+			# Reversal: UE plays a pivot/turn clip; we have none, so
+			# blend THROUGH idle slowly — a fast reversal flips the
+			# BlendSpace triangulation and pops the thigh (measured
+			# 77 deg/frame). Longer smooth time = pivot read.
+			smooth_time *= 2.2
+		else:
+			smooth_time /= 1.0 + MM_TURN_WARP_GAIN * clampf(turn / (PI * 0.5), 0.0, 1.0)
+	return smooth_damp_vec(current, velocity, goal, smooth_time, delta)
