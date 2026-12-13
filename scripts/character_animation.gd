@@ -293,6 +293,15 @@ const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 # Loaded as the "rifle" library on the UAL rig; Layer B OneShots and
 # the ladder/dive/tac feeds read it. Provenance: SOURCES.md.
 const RIFLE_LIBRARY_PATH := "res://assets/characters/rifle_library_ual.res"
+# Kevin Iglesias Human Soldier Animations FREE (royalty-free commercial,
+# attribution appreciated — CREDITS.md), retargeted to UAL by
+# tools/retarget_kevin_ual.gd. Loaded as the "kevin" library: rifle
+# aim/shoot/reload OneShots + ADS hold, military idle, run/strafe legs,
+# and the upper-body weapon-hold layer (HoldBlend) that keeps both
+# hands on the gun in idle/tac/strafe where UAL clips swing arms free.
+const KEVIN_LIBRARY_PATH := "res://assets/characters/kevin_library_ual.res"
+var _has_kevin := false
+var _hold_blend := 0.0 # HoldBlend amount (lerped in _apply_locomotion)
 # Gun markers on the rifle prop (attach space; prop AABB measured
 # 2026-12-11: muzzle +Z to 0.51, stock -0.31, receiver centre y -0.03
 # at scale 0.5 with the UAL roll). Grip at the hand origin, Foregrip
@@ -497,6 +506,7 @@ const P_LADDER_REQ := "parameters/Alive/LadderShot/request"
 const P_LADDER_DOWN_REQ := "parameters/Alive/LadderDownShot/request"
 const P_TAC_BLEND := "parameters/Alive/TacBlend/blend_amount"
 const P_TAC_TIMESCALE := "parameters/Alive/TacTimeScale/scale"
+const P_HOLD_BLEND := "parameters/Alive/HoldBlend/blend_amount"
 
 ## BUILD 13 — packed-bot re-bind. PackedScene.pack() serializes the
 ## child NODES (rig + AnimationTree) but not the plain-var references
@@ -630,6 +640,14 @@ func _attach_rifle_library() -> void:
 		anim_player.remove_animation_library("rifle")
 	anim_player.add_animation_library("rifle", rifle_lib)
 	_has_tac = rifle_lib.has_animation("tac_sprint")
+	if ResourceLoader.exists(KEVIN_LIBRARY_PATH):
+		var kevin_lib: AnimationLibrary = ResourceLoader.load(KEVIN_LIBRARY_PATH) as AnimationLibrary
+		if kevin_lib != null:
+			if anim_player.has_animation_library("kevin"):
+				anim_player.remove_animation_library("kevin")
+			anim_player.add_animation_library("kevin", kevin_lib)
+			_has_kevin = kevin_lib.has_animation("kevin_rifle_aim")
+			_has_tac = _has_tac or kevin_lib.has_animation("kevin_run_forward")
 
 ## Grip/Foregrip markers on the rifle prop (§4 marker contract, body
 ## side). Created with the prop; re-ensured on the packed path.
@@ -1693,6 +1711,12 @@ func _build_rifle_prop() -> void:
 ## have run in setup().
 func _ads_points() -> Array:
 	if _rig_profile == RigProfile.UAL:
+		if _has_kevin:
+			# Kevin Iglesias assault-rifle aim (retargeted): authored
+			# two-handed rifle hold, left hand on the handguard. No
+			# aim-walk clip in the free pack, so both points feed the
+			# aim hold (same honest cost as AimFixed: feet slide).
+			return [["kevin/kevin_rifle_aim", 0.0], ["kevin/kevin_rifle_aim", ADS_WALK_NATIVE]]
 		# MEASURED REVERT (Step 2): retargeted rifle ADS clips put
 		# the prop muzzle 103.7 deg off forward and the left hand
 		# 0.38 m off the handguard (test_ads_aim) — prop rotation is
@@ -1732,6 +1756,17 @@ func _build_tree() -> void:
 	locomotion.sync = true # MoCap guide: cyclic clips phase-sync across cross-fades (no foot skating pop)
 	for point in BlendEngine.LOCOMOTION_POINTS_2D:
 		var anim_name: String = point[0]
+		if _has_kevin:
+			# Kevin legs/idle replace the UAL points whose arms swing
+			# free or cross (idle arms-down, strafe-left crossed);
+			# the HoldBlend layer puts the rifle hold over them.
+			match anim_name:
+				"extra/Idle":
+					anim_name = "kevin/kevin_military_idle"
+				"extra/strafe_left":
+					anim_name = "kevin/kevin_run_left"
+				"extra/strafe_right":
+					anim_name = "kevin/kevin_run_right"
 		var pos: Vector2 = point[1]
 		if anim_library_has(anim_name):
 			# Review F4: pass the name as the 4th argument, or the
@@ -1800,10 +1835,11 @@ func _build_tree() -> void:
 	# NOT a BlendSpace point at 7.0: that mixed the two gaits at
 	# sprint speed and measured 21 cm/step foot slide (§10 fail);
 	# a gated Blend2 keeps walk/sprint on the pure step-matched gait.
-	if anim_library_has("rifle/tac_sprint"):
+	var tac_clip := "kevin/kevin_run_forward" if anim_library_has("kevin/kevin_run_forward") else "rifle/tac_sprint"
+	if anim_library_has(tac_clip):
 		_has_tac = true
-		_loop_clip("rifle/tac_sprint")
-		alive.add_node("TacSprint", _anim_node("rifle/tac_sprint"))
+		_loop_clip(tac_clip)
+		alive.add_node("TacSprint", _anim_node(tac_clip))
 		var tac_time_scale := AnimationNodeTimeScale.new()
 		alive.add_node("TacTimeScale", tac_time_scale)
 		alive.connect_node("TacTimeScale", 0, "TacSprint")
@@ -1812,6 +1848,24 @@ func _build_tree() -> void:
 		alive.connect_node("TacBlend", 0, last_layer)
 		alive.connect_node("TacBlend", 1, "TacTimeScale")
 		last_layer = "TacBlend"
+
+	# Weapon-hold layer (Kevin Iglesias rifle aim, upper-body filtered):
+	# locomotion clips swing the arms free, so idle/tac/strafe read as
+	# gun dangling one-handed. Blending the authored two-handed aim
+	# hold over the legs at a per-state amount (driven in
+	# _apply_locomotion) keeps both hands on the rifle; crouch/prone
+	# branches after it still override full-body, ADS sets it to 0
+	# (the ADS branch already aims), fire/reload OneShots override it.
+	if _has_kevin:
+		_loop_clip("kevin/kevin_rifle_aim")
+		alive.add_node("HoldAim", _anim_node("kevin/kevin_rifle_aim"))
+		var hold_blend := AnimationNodeBlend2.new()
+		hold_blend.filter_enabled = true
+		hold_blend.filters = upper_filters
+		alive.add_node("HoldBlend", hold_blend)
+		alive.connect_node("HoldBlend", 0, last_layer)
+		alive.connect_node("HoldBlend", 1, "HoldAim")
+		last_layer = "HoldBlend"
 
 	# Crouch branch: a Blend2 that swaps the hip/ADS locomotion for the
 	# crouch locomotion (Crouch_Idle 0, Crouch_Fwd at its native 0.50).
@@ -1869,7 +1923,9 @@ func _build_tree() -> void:
 	# forward on this rig (retargeted clip, prop orientation not
 	# muzzle-fixed), while aimfix/FireFixed measures <25 deg.
 	# The fixed copy wins; the rifle clip is only a fallback.
-	if anim_library_has("aimfix/FireFixed"):
+	if anim_library_has("kevin/kevin_rifle_shoot"):
+		fire_clip = "kevin/kevin_rifle_shoot"
+	elif anim_library_has("aimfix/FireFixed"):
 		fire_clip = "aimfix/FireFixed"
 	elif anim_library_has("rifle/rifle_hipfire"):
 		fire_clip = "rifle/rifle_hipfire"
@@ -1911,7 +1967,9 @@ func _build_tree() -> void:
 	# Rifle Reload OneShot — "weapon/reload" (AK/MP5). Same chain position
 	# as the pistol reload; play_reload(is_rifle) picks which one fires.
 	var reload_rifle_clip := ""
-	if anim_library_has("rifle/rifle_reload"):
+	if anim_library_has("kevin/kevin_rifle_reload"):
+		reload_rifle_clip = "kevin/kevin_rifle_reload"
+	elif anim_library_has("rifle/rifle_reload"):
 		reload_rifle_clip = "rifle/rifle_reload"
 	elif anim_library_has("weapon/reload"):
 		reload_rifle_clip = "weapon/reload"
@@ -2357,6 +2415,26 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_set_guarded(P_TAC_BLEND, _tac_blend)
 		_set_guarded(P_TAC_TIMESCALE, clampf(speed / GameConfig.TAC_SPRINT_SPEED, 0.5, 1.5))
 
+	# HoldBlend amount by state (see tree build): strongest in strafe
+	# (crossed-arms fix) and idle (low-ready two hands), partial in
+	# tac/sprint so the run still reads, 0 in ADS/prone/dead.
+	if _has_kevin:
+		var hold_target := 0.8
+		if ads or prone or _dead_latch:
+			hold_target = 0.0
+		elif absf(dir.x) > 0.5 and speed > 0.5:
+			hold_target = 0.85
+		elif tac:
+			hold_target = 0.7
+		elif crouched:
+			hold_target = 0.45
+		elif speed > 5.0:
+			hold_target = 0.6
+		elif speed > 0.5:
+			hold_target = 0.65
+		_hold_blend = move_toward(_hold_blend, hold_target, 6.0 * dt)
+		_set_guarded(P_HOLD_BLEND, _hold_blend)
+
 	# Crouch branch: lerp toward 1 (crouched / prone) or 0 at ~10/s, so
 	# the body lowers over ~0.1 s like the eye height does. The crouch
 	# blend position is the speed clamped to the crouch native (0.50) —
@@ -2762,7 +2840,7 @@ func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir
 		_grip_strength = 1.0
 	elif ads:
 		_grip_desired_dir = Vector3(0.0, sin(aim_pitch), cos(aim_pitch)).normalized()
-		_grip_strength = 0.30
+		_grip_strength = 0.9 # Kevin aim wrist differs from pistol-aim prop tuning
 	elif tac:
 		_grip_desired_dir = Vector3(0.15, 0.55, 1.0).normalized() # raised tac carry
 		_grip_strength = 0.85
@@ -2779,7 +2857,7 @@ func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir
 		_grip_desired_dir = Vector3(0.05, -0.18, 1.0).normalized()
 		_grip_strength = 0.85
 	else:
-		_grip_desired_dir = Vector3(0.05, -0.28, 1.0).normalized() # idle low ready
+		_grip_desired_dir = Vector3(0.05, -0.16, 1.0).normalized() # idle low ready
 		_grip_strength = 1.0
 
 ## Arc-rotate WeaponGripOffset so the muzzle (+Z in grip space)

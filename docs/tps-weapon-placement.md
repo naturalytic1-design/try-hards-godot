@@ -20,10 +20,17 @@
   figure.glb + weapon_rifle.glb + LICENSE kept in
   assets/characters/toolbench-squad/ (.gdignore: reference, not shipped;
   22-bone rig does not retarget cleanly onto 65-bone UAL yet).
-- Kevin Iglesias Human Soldier Animations FREE: 128 files, rifle aim/
-  shoot/reload, Blender files, royalty-free commercial. NOT downloaded:
-  itch.io download needs live-browser click (generic subagent cannot).
-  Parent: browser task to fetch, then retarget via Godot tutorial.
+- Kevin Iglesias Human Soldier Animations FREE: DOWNLOADED $0 and
+  INTEGRATED (2026-12-13). Male FBXs -> Blender GLB
+  (tools/kevin_convert.py) -> retargeted to UAL 65-bone rig
+  (tools/retarget_kevin_ual.gd, kevin_library_ual.res). Wired:
+  rifle aim = ADS hold + upper-body HoldBlend layer over locomotion
+  (idle 0.8 / strafe 0.85 / tac 0.7 / walk 0.65 / sprint 0.6),
+  shoot/reload OneShots, military idle + run-left/right replace the
+  UAL idle/strafe blend points, run-forward is the tac gait.
+  Licence royalty-free commercial, attribution in CREDITS.md.
+  Retarget traps: B-root track carries Blender -90deg X object
+  rotation (exclude it or the body pitches flat); source is cm.
 - Soresa free survivor / Cosindra rifle aim walk / Mixamo: not downloaded
   (itch/Adobe account gates); Quaternius UAL CC0 already in game
   (pistol grip source only, no rifle clips).

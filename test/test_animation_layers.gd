@@ -146,8 +146,8 @@ func test_rifle_layer_b_clips_and_oneshots() -> void:
 	# ADS branch feeds the rifle ads clips.
 	var ads_space := alive.get_node("AdsLocomotion") as AnimationNodeBlendSpace1D
 	var ads_clip: String = (ads_space.get_blend_point_node(0) as AnimationNodeAnimation).animation
-	assert_eq(ads_clip, "aimfix/AimFixed", "ADS branch keeps AimFixed (rifle ADS wrist breaks prop muzzle, measured 103.7 deg)")
-	print("[STEP2] Layer B: rifle clips + 8 OneShots + tac branch built, ADS stays AimFixed")
+	assert_eq(ads_clip, "kevin/kevin_rifle_aim", "ADS branch plays Kevin Iglesias rifle aim (retargeted 2026-12-13)")
+	print("[STEP2] Layer B: rifle clips + 8 OneShots + tac branch built, ADS plays Kevin aim")
 	# Ladder drive: hands reach up (climb pose), pelvis stays in place.
 	await _drive(anim, 10)
 	var idle_hand_y: float = maxf(_bone_pos(anim, "hand_l").y, _bone_pos(anim, "hand_r").y)

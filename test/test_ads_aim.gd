@@ -61,7 +61,7 @@ func _dist_to_segment(p: Vector3, a: Vector3, b: Vector3) -> float:
 	return p.distance_to(a + ab * t)
 
 # --- UAL: both ADS points are the fixed aim clip, not weapon/ ---
-func test_ads_uses_aimfix_on_ual_rig() -> void:
+func test_ads_uses_kevin_aim_on_ual_rig() -> void:
 	var anim := _make_anim()
 	assert_eq(anim.rig_profile(), CharacterAnimation.RigProfile.UAL, "the test rig is the UAL profile")
 	assert_true(anim.anim_player.has_animation("aimfix/AimFixed"), "the fixed aim clip exists")
@@ -70,7 +70,7 @@ func test_ads_uses_aimfix_on_ual_rig() -> void:
 	var points: Array = _ads_point_clips(anim)
 	assert_eq(points.size(), 2, "AdsLocomotion has two points")
 	for pt in points:
-		assert_eq(String(pt[0]), "aimfix/AimFixed", "ADS point plays the fixed aim clip, not %s" % String(pt[0]))
+		assert_eq(String(pt[0]), "kevin/kevin_rifle_aim", "ADS point plays the Kevin rifle aim clip, not %s" % String(pt[0]))
 		assert_false(String(pt[0]).begins_with("weapon/"), "no ADS point feeds a weapon/ clip")
 	var positions := [float(points[0][1]), float(points[1][1])]
 	positions.sort()
