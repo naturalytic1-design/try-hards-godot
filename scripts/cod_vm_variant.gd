@@ -32,8 +32,11 @@ const MOD_HIP_POS_PISTOL := Vector3(0.09, -0.15, -0.20)
 ## too forward, scope should almost fill screen): pivot z
 ## -0.16 -> 0.04, sight centred, original A2000 scope, glass alpha only.
 const MOD_ADS_POS := Vector3(0.0, -0.174, 0.04)
-const AK_HIP_POS := Vector3(0.09, -0.12, -0.10)
-const AK_HIP_ROT := Vector3(2.5, 5.5, -3.0)
+## AK lowered (Patrick 2026-12-13 02:22: AK ain't perfect, too
+## upwards): pivot down 5 cm, pitch +2.5 (up) -> -2.0 (barrel
+## forward/level), yaw eased. Pivot only; authored rig untouched.
+const AK_HIP_POS := Vector3(0.09, -0.17, -0.10)
+const AK_HIP_ROT := Vector3(-2.0, 4.0, -3.0)
 const AK_ADS_POS := Vector3(0.03, -0.16, -0.10)
 
 var muzzle: Node3D

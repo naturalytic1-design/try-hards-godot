@@ -265,7 +265,7 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"hide_node": "MAdsonD9_1",
 				"mag_seat": Vector3(0.0, 18.0 * ms, -9.0 * ms),
 				"hp_gun": Vector3(0.0, 0.053, 0.020),
-				"hp_foregrip": Vector3(0.0, 0.058, -0.010),
+				"hp_foregrip": Vector3(-0.012, 0.052, 0.016), # left grip panel
 				"hp_tip": Vector3(0.0, 0.152, -0.163),
 				"hp_mag": Vector3(0.0, 0.054, 0.008),
 				"hp_sight": Vector3(0.0, 0.175, -0.012),
@@ -273,10 +273,10 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"hp_eject": Vector3(0.020, 0.155, -0.050),
 				"hp_trigger": Vector3(0.0, 0.125, -0.048),
 				"hp_charge": Vector3(0.0, 0.165, -0.010),
-				"contact_right_grip": Vector3(0.027, 0.046, 0.013),
-				"contact_left_support": Vector3(-0.048, 0.066, -0.001),
-				"contact_left_mag": Vector3(-0.029, 0.019, 0.002),
-				"contact_right_charge": Vector3(0.014, 0.182, 0.0),
+				"contact_right_grip": Vector3(0.024, 0.048, 0.020),
+				"contact_left_support": Vector3(-0.034, 0.052, 0.016),
+				"contact_left_mag": Vector3(-0.030, 0.008, 0.022),
+				"contact_right_charge": Vector3(0.0, 0.168, 0.002),
 				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
 				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
 			}
@@ -295,7 +295,7 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"mag_node": "", "charge_node": "",
 				"hide_node": "", "mag_seat": Vector3.ZERO,
 				"hp_gun": Vector3(0.0, 0.071, 0.020),
-				"hp_foregrip": Vector3(0.0, 0.066, -0.010),
+				"hp_foregrip": Vector3(-0.015, 0.058, 0.020), # left grip panel
 				"hp_tip": Vector3(0.0, 0.153, -0.164),
 				"hp_mag": Vector3(0.0, 0.045, 0.025),
 				"hp_sight": Vector3(0.0, 0.175, 0.020),
@@ -303,10 +303,10 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"hp_eject": Vector3(0.020, 0.155, -0.020),
 				"hp_trigger": Vector3(0.0, 0.114, -0.021),
 				"hp_charge": Vector3(0.0, 0.160, 0.045),
-				"contact_right_grip": Vector3(0.027, 0.064, 0.013),
-				"contact_left_support": Vector3(-0.048, 0.074, -0.001),
-				"contact_left_mag": Vector3(-0.029, 0.010, 0.019),
-				"contact_right_charge": Vector3(0.014, 0.177, 0.055),
+				"contact_right_grip": Vector3(0.026, 0.058, 0.024),
+				"contact_left_support": Vector3(-0.036, 0.058, 0.020),
+				"contact_left_mag": Vector3(-0.032, 0.010, 0.028),
+				"contact_right_charge": Vector3(0.0, 0.170, 0.018),
 				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
 				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
 			}
@@ -327,6 +327,15 @@ var thumb_curl_scale := 0.7
 ## code-authored profiles below remain only as a loud fallback if
 ## the exported data is missing (validator gates on it loading).
 const POSE_DATA_PATH := "res://resources/fpv_hand_poses.json"
+## Per-weapon authored grips (Patrick 2026-12-13: one grip spammed
+## across guns is wrong). Each gun has its OWN Blender pose file:
+## rifle handguard support vs two-hand pistol grip, own curl,
+## wrist bases, contacts and reload timelines. No shared JSON.
+const POSE_DATA_PATHS := {
+	"car15": "res://resources/fpv_hand_poses_car15.json",
+	"madson_d9": "res://resources/fpv_hand_poses_madson_d9.json",
+	"colt_1911": "res://resources/fpv_hand_poses_colt_1911.json",
+}
 var pose_data: Dictionary = {}
 var pose_data_loaded := false
 # Curl axes in rig space: right fingers wrap the (near-vertical) pistol
@@ -533,17 +542,7 @@ func _build() -> void:
 	player.name = "ClipPlayer"
 	add_child(player)
 	player.root_node = player.get_path_to(self)
-	var lib := AnimationLibrary.new()
-	lib.add_animation(CLIP_IDLE, _clip_idle())
-	lib.add_animation(CLIP_WALK, _clip_loco(0.55, 0.02, 0.035))
-	lib.add_animation(CLIP_RUN, _clip_loco(0.42, 0.03, 0.06))
-	lib.add_animation(CLIP_SHOT, _clip_shot())
-	lib.add_animation(CLIP_RELOAD, _clip_reload(false))
-	lib.add_animation(CLIP_RELOAD_FULL, _clip_reload(true))
-	lib.add_animation(CLIP_DRAW, _clip_draw())
-	lib.add_animation(CLIP_INSPECT, _clip_inspect())
-	_add_finger_tracks(lib)
-	player.add_animation_library("", lib)
+	player.add_animation_library("", _build_library())
 	player.animation_finished.connect(_on_clip_finished)
 	_apply_viewmodel_layers(self)
 	_collect_optic_meshes()
@@ -686,6 +685,23 @@ func _reparent_part(scene: Node3D, node_name: String, part: Node3D) -> void:
 ## Show one weapon's viewmodel: swap visible model, part rigs,
 ## hardpoints and palm contacts together. Unknown id keeps the
 ## current gun and warns (never a placeholder swap).
+## Clips + finger tracks baked from the ACTIVE weapon's authored
+## pose data. Rebuilt on every weapon switch so finger curl,
+## wrist bases and reload timelines are that gun's own.
+func _build_library() -> AnimationLibrary:
+	var lib := AnimationLibrary.new()
+	lib.add_animation(CLIP_IDLE, _clip_idle())
+	lib.add_animation(CLIP_WALK, _clip_loco(0.55, 0.02, 0.035))
+	lib.add_animation(CLIP_RUN, _clip_loco(0.42, 0.03, 0.06))
+	lib.add_animation(CLIP_SHOT, _clip_shot())
+	lib.add_animation(CLIP_RELOAD, _clip_reload(false))
+	lib.add_animation(CLIP_RELOAD_FULL, _clip_reload(true))
+	lib.add_animation(CLIP_DRAW, _clip_draw())
+	lib.add_animation(CLIP_INSPECT, _clip_inspect())
+	_add_finger_tracks(lib)
+	return lib
+
+
 func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 	if not _weapon_roots.has(viewmodel_id):
 		push_warning("[FpvBsRig] unknown weapon viewmodel: " + viewmodel_id)
@@ -705,7 +721,16 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 	part_charge = active_entry["charge"]
 	_mag_base = active_entry["mag_base"]
 	_charge_base = active_entry["charge_base"]
-	_use_pose_contacts = viewmodel_id == "car15"
+	_use_pose_contacts = true
+	# Load THIS gun's authored grip and rebake finger tracks.
+	if POSE_DATA_PATHS.has(viewmodel_id):
+		_load_pose_data(viewmodel_id)
+		if player != null and player.has_animation_library(""):
+			var keep := current_clip()
+			player.remove_animation_library("")
+			player.add_animation_library("", _build_library())
+			if keep != "":
+				play_clip(keep)
 	if viewmodel_id == "car15":
 		hp_gun = HP_GUN
 		hp_foregrip = HP_FOREGRIP
@@ -757,15 +782,16 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 ## Load Blender-authored hand pose data and apply wrist bases.
 ## Missing/invalid data is a loud error, never a silent placeholder:
 ## the fallback profiles keep the game running, the validator FAILs.
-func _load_pose_data() -> void:
+func _load_pose_data(viewmodel_id: String = "car15") -> void:
 	pose_data = {}
 	pose_data_loaded = false
-	if not FileAccess.file_exists(POSE_DATA_PATH):
-		push_error("[FpvBsRig] Blender pose data missing: " + POSE_DATA_PATH)
+	var path: String = POSE_DATA_PATHS.get(viewmodel_id, POSE_DATA_PATH)
+	if not FileAccess.file_exists(path):
+		push_error("[FpvBsRig] Blender pose data missing: " + path)
 		return
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(POSE_DATA_PATH))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (parsed is Dictionary) or not (parsed as Dictionary).has("interactions"):
-		push_error("[FpvBsRig] Blender pose data invalid: " + POSE_DATA_PATH)
+		push_error("[FpvBsRig] Blender pose data invalid: " + path)
 		return
 	pose_data = parsed
 	pose_data_loaded = true
@@ -831,8 +857,8 @@ func _pose_contact(name: String, fallback: Vector3) -> Vector3:
 ## CAR-15-authored, so other guns use their measured profile
 ## contacts (the fallback) instead of the CAR-15 points.
 func _contact(name: String, fallback: Vector3) -> Vector3:
-	if not _use_pose_contacts:
-		return fallback
+	# Pose contacts are authored per weapon now (own JSON each),
+	# so they apply to every gun, not just the CAR-15.
 	return _pose_contact(name, fallback)
 
 

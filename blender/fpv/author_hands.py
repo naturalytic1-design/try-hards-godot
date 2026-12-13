@@ -182,6 +182,181 @@ POSE_DATA = {
     },
 }
 
+# ------------------------------------------------------------------
+# Per-weapon grips (Patrick 2026-12-13 02:22: "You're just spamming
+# one grip to gun with diff shapes"). The CAR-15 pose above is a
+# RIFLE grip: left hand wraps a handguard tube 260 mm ahead of the
+# grip. Reusing it on pistols put the left hand in front of the gun
+# with fingers over the slide. Each pistol below is authored from
+# its own measured geometry (GLB vertex slices, rig space):
+#   Madson D9: grip width 24 mm (x -13..+11), front strap z~0.000,
+#     backstrap z+0.047 low / +0.020 high (raked polymer grip),
+#     trigger z-0.048 y0.125, slide top y0.175.
+#   Colt 1911: grip panels 30 mm (x +-15), front strap z~0.000,
+#     backstrap z+0.052 low / +0.025 high (18-degree rake),
+#     trigger z-0.021 y0.114, slide top y0.175.
+# Pistol technique (both, tuned per gun): right palm on backstrap,
+# fingers wrap the front strap, index on trigger, thumb forward
+# along the frame; LEFT palm flat on the left grip panel, left
+# fingers wrap the front strap OVER the right fingers, left thumb
+# forward under the slide. No handguard, no forward support hand.
+# ------------------------------------------------------------------
+def _pistol_pose(grip_curl, support_curl, mag_curl, rack_curl,
+                 right_finger, right_palm, left_finger, left_palm,
+                 contacts, thumb_opp, reload):
+    def inter(curl, axis, contact, finger, palm, opp):
+        return {"finger_curl_deg": curl, "curl_axis": axis,
+                "thumb_axis": [0, 0, 1],
+                "thumb_opposition_axis": [0, 0, -1],
+                "thumb_opposition_weight": opp,
+                "contact_point": contact,
+                "wrist_finger_dir": finger, "wrist_palm_normal": palm}
+    return {
+        "version": 2,
+        "source": "blender/fpv/author_hands.py (Blender bpy, headless)",
+        "interactions": {
+            # Two-hand pistol grip: left palm on left panel,
+            # fingers across the front strap over right fingers.
+            "left_support": inter(support_curl, [0, 1, 0],
+                contacts["left_support"], left_finger, left_palm, 0.25),
+            # Magazine hand: grips the mag base below the grip.
+            "left_magazine": inter(mag_curl, [0, 1, 0],
+                contacts["left_magazine"],
+                [0.35, -0.30, -0.89], [0.89, 0.0, 0.35], 0.45),
+            "left_transit": inter(
+                {"point": [9.0, 12.0, 9.0, 4.0],
+                 "middle": [10.0, 13.0, 9.0, 4.0],
+                 "ring": [11.0, 14.0, 10.0, 4.0],
+                 "pink": [12.0, 15.0, 10.0, 4.0],
+                 "thumb": [6.0, 8.0, 5.0, 2.0]},
+                [1, 0, 0], [-0.16, -0.22, -0.02],
+                [-0.15, 0.98, -0.10], [0.10, 0.10, -0.99], 0.65),
+            "right_grip": inter(grip_curl, [0, -1, 0],
+                contacts["right_grip"], right_finger, right_palm,
+                thumb_opp),
+            # Slide rack (empty reload): palm over the slide rear,
+            # fingers hook the serrations, pull back.
+            "right_charge": inter(rack_curl, [-1, 0, 0],
+                contacts["right_charge"],
+                [0.10, -0.45, -0.89], [0.0, -0.94, 0.35], 0.5),
+            "right_transit": inter(
+                {"point": [9.0, 12.0, 9.0, 4.0],
+                 "middle": [10.0, 13.0, 9.0, 4.0],
+                 "ring": [11.0, 14.0, 10.0, 4.0],
+                 "pink": [12.0, 15.0, 10.0, 4.0],
+                 "thumb": [6.0, 8.0, 5.0, 2.0]},
+                [1, 0, 0], [0.17, -0.16, 0.06],
+                [0.15, 0.98, -0.10], [-0.10, 0.10, -0.99], 0.65),
+        },
+        "reload_timelines": reload,
+    }
+
+
+# Madson D9: fat polymer grip (24 mm, deep front-to-back) ->
+# fingers spread wider, curl shallower than the slim 1911; thumb
+# rides low along the frame (no safety lever to ride).
+D9_POSE = _pistol_pose(
+    grip_curl={"point": [8.0, 14.0, 8.0, 4.0],
+               "middle": [36.0, 42.0, 28.0, 12.0],
+               "ring": [38.0, 44.0, 30.0, 12.0],
+               "pink": [40.0, 44.0, 30.0, 13.0],
+               "thumb": [10.0, 12.0, 8.0, 4.0]},
+    support_curl={"point": [40.0, 46.0, 32.0, 14.0],
+                  "middle": [42.0, 48.0, 34.0, 14.0],
+                  "ring": [40.0, 46.0, 32.0, 14.0],
+                  "pink": [34.0, 40.0, 28.0, 12.0],
+                  "thumb": [8.0, 10.0, 6.0, 3.0]},
+    mag_curl={"point": [44.0, 50.0, 36.0, 15.0],
+              "middle": [46.0, 52.0, 38.0, 16.0],
+              "ring": [44.0, 50.0, 36.0, 15.0],
+              "pink": [40.0, 46.0, 32.0, 14.0],
+              "thumb": [16.0, 20.0, 14.0, 7.0]},
+    rack_curl={"point": [46.0, 54.0, 40.0, 17.0],
+               "middle": [48.0, 56.0, 42.0, 18.0],
+               "ring": [42.0, 50.0, 38.0, 16.0],
+               "pink": [36.0, 44.0, 32.0, 14.0],
+               "thumb": [14.0, 18.0, 12.0, 6.0]},
+    right_finger=[-0.75, -0.15, -0.64], right_palm=[-0.64, 0.05, 0.75],
+    left_finger=[0.95, -0.25, 0.10], left_palm=[-0.10, 0.30, -0.95],
+    contacts={"right_grip": [0.024, 0.048, 0.020],
+              "left_support": [-0.034, 0.052, 0.016],
+              "left_magazine": [-0.030, 0.008, 0.022],
+              "right_charge": [0.0, 0.168, 0.002]},
+    thumb_opp=0.35,
+    reload={
+        "tactical": {
+            "support": [[0.0, 1.0], [0.05, 1.0], [0.12, 0.0], [0.80, 0.0], [0.90, 1.0], [1.0, 1.0]],
+            "magazine": [[0.0, 0.0], [0.12, 0.0], [0.18, 1.0], [0.72, 1.0], [0.80, 0.0], [1.0, 0.0]],
+            "left_transit": [[0.0, 0.0], [0.05, 0.0], [0.12, 1.0], [0.18, 0.0], [0.72, 0.0], [0.80, 1.0], [0.90, 0.0], [1.0, 0.0]],
+        },
+        "empty": {
+            "support": [[0.0, 1.0], [0.05, 1.0], [0.12, 0.0], [0.68, 0.0], [0.76, 1.0], [1.0, 1.0]],
+            "magazine": [[0.0, 0.0], [0.12, 0.0], [0.18, 1.0], [0.60, 1.0], [0.68, 0.0], [1.0, 0.0]],
+            "left_transit": [[0.0, 0.0], [0.05, 0.0], [0.12, 1.0], [0.18, 0.0], [0.60, 0.0], [0.68, 1.0], [0.76, 0.0], [1.0, 0.0]],
+            "charge": [[0.0, 0.0], [0.72, 0.0], [0.80, 1.0], [0.90, 1.0], [0.94, 0.0], [1.0, 0.0]],
+            "right_transit": [[0.0, 0.0], [0.66, 0.0], [0.72, 1.0], [0.80, 0.0], [0.90, 0.0], [0.94, 1.0], [1.0, 0.0]],
+        },
+    })
+
+# Colt 1911: slim single-stack panels (30 mm incl. palm swell,
+# narrow front strap), 18-degree grip rake -> wrist/fingers slope
+# down the rake, curl tighter, thumb rides the safety forward.
+COLT_POSE = _pistol_pose(
+    grip_curl={"point": [7.0, 12.0, 7.0, 3.0],
+               "middle": [42.0, 50.0, 36.0, 15.0],
+               "ring": [44.0, 52.0, 37.0, 15.0],
+               "pink": [46.0, 52.0, 37.0, 16.0],
+               "thumb": [14.0, 16.0, 10.0, 5.0]},
+    support_curl={"point": [46.0, 54.0, 40.0, 17.0],
+                  "middle": [48.0, 56.0, 41.0, 17.0],
+                  "ring": [46.0, 54.0, 39.0, 16.0],
+                  "pink": [40.0, 48.0, 34.0, 15.0],
+                  "thumb": [12.0, 14.0, 9.0, 4.0]},
+    mag_curl={"point": [50.0, 58.0, 43.0, 18.0],
+              "middle": [52.0, 60.0, 45.0, 19.0],
+              "ring": [50.0, 58.0, 43.0, 18.0],
+              "pink": [46.0, 54.0, 39.0, 17.0],
+              "thumb": [18.0, 22.0, 16.0, 8.0]},
+    rack_curl={"point": [50.0, 58.0, 44.0, 19.0],
+               "middle": [52.0, 60.0, 46.0, 20.0],
+               "ring": [46.0, 54.0, 41.0, 18.0],
+               "pink": [40.0, 48.0, 36.0, 16.0],
+               "thumb": [16.0, 20.0, 14.0, 7.0]},
+    right_finger=[-0.70, -0.30, -0.65], right_palm=[-0.65, 0.10, 0.75],
+    left_finger=[0.92, -0.35, 0.10], left_palm=[-0.10, 0.35, -0.93],
+    contacts={"right_grip": [0.026, 0.058, 0.024],
+              "left_support": [-0.036, 0.058, 0.020],
+              "left_magazine": [-0.032, 0.010, 0.028],
+              "right_charge": [0.0, 0.170, 0.018]},
+    thumb_opp=0.55,
+    reload={
+        "tactical": {
+            "support": [[0.0, 1.0], [0.06, 1.0], [0.13, 0.0], [0.82, 0.0], [0.91, 1.0], [1.0, 1.0]],
+            "magazine": [[0.0, 0.0], [0.13, 0.0], [0.19, 1.0], [0.74, 1.0], [0.82, 0.0], [1.0, 0.0]],
+            "left_transit": [[0.0, 0.0], [0.06, 0.0], [0.13, 1.0], [0.19, 0.0], [0.74, 0.0], [0.82, 1.0], [0.91, 0.0], [1.0, 0.0]],
+        },
+        "empty": {
+            "support": [[0.0, 1.0], [0.06, 1.0], [0.13, 0.0], [0.70, 0.0], [0.78, 1.0], [1.0, 1.0]],
+            "magazine": [[0.0, 0.0], [0.13, 0.0], [0.19, 1.0], [0.62, 1.0], [0.70, 0.0], [1.0, 0.0]],
+            "left_transit": [[0.0, 0.0], [0.06, 0.0], [0.13, 1.0], [0.19, 0.0], [0.62, 0.0], [0.70, 1.0], [0.78, 0.0], [1.0, 0.0]],
+            "charge": [[0.0, 0.0], [0.74, 0.0], [0.82, 1.0], [0.92, 1.0], [0.955, 0.0], [1.0, 0.0]],
+            "right_transit": [[0.0, 0.0], [0.68, 0.0], [0.74, 1.0], [0.82, 0.0], [0.92, 0.0], [0.955, 1.0], [1.0, 0.0]],
+        },
+    })
+
+# weapon_id -> (pose data, gun reference GLB, json out)
+WEAPONS = {
+    "car15": (POSE_DATA, GUN_GLB,
+              os.path.join(ROOT, "resources/fpv_hand_poses_car15.json")),
+    "madson_d9": (D9_POSE,
+                  os.path.join(ROOT, "assets/weapons/madson-d9.glb"),
+                  os.path.join(ROOT, "resources/fpv_hand_poses_madson_d9.json")),
+    "colt_1911": (COLT_POSE,
+                  os.path.join(ROOT, "assets/weapons/colt-1911.glb"),
+                  os.path.join(ROOT, "resources/fpv_hand_poses_colt_1911.json")),
+}
+
+
 FINGERS = ["point", "middle", "ring", "pink", "thumb"]
 # Interaction -> (side, action name). Tsitski paired naming:
 # file-user (arms) first for arms actions.
@@ -203,9 +378,9 @@ def find_bone(armature, side, finger, joint):
     return None
 
 
-def key_pose(armature, side, interaction, frame):
+def key_pose(armature, side, interaction, frame, pose_data=POSE_DATA):
     """Keyframe one interaction's finger/thumb pose at a frame."""
-    curl = POSE_DATA["interactions"][interaction]["finger_curl_deg"]
+    curl = pose_data["interactions"][interaction]["finger_curl_deg"]
     for finger in FINGERS:
         for joint in range(1, 5):
             bone = find_bone(armature, side, finger, joint)
@@ -219,7 +394,7 @@ def key_pose(armature, side, interaction, frame):
             opp = 0.0
             if finger == "thumb" and joint == 1:
                 opp = math.radians(
-                    35.0 * POSE_DATA["interactions"][interaction][
+                    35.0 * pose_data["interactions"][interaction][
                         "thumb_opposition_weight"])
             bone.rotation_euler = (-flex, 0.0, opp if side == "L" else -opp)
             bone.keyframe_insert("rotation_euler", frame=frame)
@@ -253,40 +428,42 @@ def main():
     assert armature is not None, "arms armature not found"
     print("ARMS armature", armature.name, "bones", len(armature.data.bones))
 
-    # CAR-15 reference (authoring context only; not exported with
-    # the arms poses, weapon rig stays separate in Godot).
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=GUN_GLB)
-    gun_objects = [ob for ob in bpy.data.objects if ob not in before]
-    gun_col = bpy.data.collections.new("car15_reference")
-    scene.collection.children.link(gun_col)
-    for ob in gun_objects:
-        for col in list(ob.users_collection):
-            col.objects.unlink(ob)
-        gun_col.objects.link(ob)
-    print("GUN reference objects", len(gun_objects))
+    # Per-weapon gun references (authoring context only).
+    for wid, (_pd, gun_glb, _out) in WEAPONS.items():
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=gun_glb)
+        gun_objects = [ob for ob in bpy.data.objects if ob not in before]
+        gun_col = bpy.data.collections.new(wid + "_reference")
+        scene.collection.children.link(gun_col)
+        for ob in gun_objects:
+            for col in list(ob.users_collection):
+                col.objects.unlink(ob)
+            gun_col.objects.link(ob)
+        print("GUN reference", wid, len(gun_objects))
 
     bpy.context.view_layer.objects.active = armature
     armature.select_set(True)
     bpy.ops.object.mode_set(mode="POSE")
 
-    # One action per interaction (pose held frames 1..10).
-    for interaction, (side, action_name) in ACTIONS.items():
-        reset_pose(armature)
-        action = bpy.data.actions.new(action_name)
-        action.use_fake_user = True
-        armature.animation_data_create()
-        armature.animation_data.action = action
-        key_pose(armature, side, interaction, 1)
-        key_pose(armature, side, interaction, 10)
-        print("ACTION", action_name)
+    # One action per interaction per weapon (pose held 1..10).
+    for wid, (pose_data, _g, _o) in WEAPONS.items():
+        for interaction, (side, action_name) in ACTIONS.items():
+            reset_pose(armature)
+            action = bpy.data.actions.new(action_name.replace("car15", wid))
+            action.use_fake_user = True
+            armature.animation_data_create()
+            armature.animation_data.action = action
+            key_pose(armature, side, interaction, 1, pose_data)
+            key_pose(armature, side, interaction, 10, pose_data)
+            print("ACTION", action.name)
 
     # Reload actions: hand-shape keys across the authored timeline
     # (frames 1..100 = normalized 0..1). Left hand: support ->
     # transit -> magazine -> transit -> support. Empty reload adds
     # right hand grip -> transit -> charge -> transit -> grip.
-    reload_keys = {
-        "arms car15 reload": [
+    for wid, (pose_data, _g, _o) in WEAPONS.items():
+     reload_keys = {
+        "arms %s reload" % wid: [
             (1, "L", "left_support"), (1, "R", "right_grip"),
             (14, "L", "left_transit"),
             (22, "L", "left_magazine"),
@@ -294,7 +471,7 @@ def main():
             (84, "L", "left_transit"),
             (100, "L", "left_support"), (100, "R", "right_grip"),
         ],
-        "arms car15 reload_full": [
+        "arms %s reload_full" % wid: [
             (1, "L", "left_support"), (1, "R", "right_grip"),
             (14, "L", "left_transit"),
             (22, "L", "left_magazine"),
@@ -307,17 +484,17 @@ def main():
             (100, "L", "left_support"), (100, "R", "right_grip"),
         ],
     }
-    for action_name, keys in reload_keys.items():
+     for action_name, keys in reload_keys.items():
         reset_pose(armature)
         action = bpy.data.actions.new(action_name)
         action.use_fake_user = True
         armature.animation_data.action = action
         for frame, side, interaction in keys:
-            key_pose(armature, side, interaction, frame)
+            key_pose(armature, side, interaction, frame, pose_data)
         print("ACTION", action_name)
 
     # Authored data also stored on the scene for inspection.
-    scene["fpv_hand_poses_json"] = json.dumps(POSE_DATA)
+    scene["fpv_hand_poses_json"] = json.dumps({w: d for w, (d, _g, _o) in WEAPONS.items()})
 
     bpy.ops.object.mode_set(mode="OBJECT")
     # Keep the .blend committable: drop imported texture images
@@ -347,11 +524,16 @@ def main():
     )
     print("EXPORTED", GLB_OUT, os.path.getsize(GLB_OUT), "bytes")
 
-    os.makedirs(os.path.dirname(JSON_OUT), exist_ok=True)
-    with open(JSON_OUT, "w") as f:
+    for wid, (pose_data, _g, json_out) in WEAPONS.items():
+        os.makedirs(os.path.dirname(json_out), exist_ok=True)
+        with open(json_out, "w") as f:
+            json.dump(pose_data, f, indent=1)
+            f.write("\n")
+        print("EXPORTED", wid, json_out)
+    with open(JSON_OUT, "w") as f:  # legacy = CAR-15
         json.dump(POSE_DATA, f, indent=1)
         f.write("\n")
-    print("EXPORTED", JSON_OUT)
+    print("EXPORTED legacy", JSON_OUT)
 
 
 if __name__ == "__main__":
