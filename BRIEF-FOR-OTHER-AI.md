@@ -42,23 +42,6 @@ game (synced from branch `cod-vm-modular`, commit `e541a9b`).
 - **Startup:** animation libraries are binary `.res` (text `.tres` parsing
   cost ~4.7 s); bot spawns staggered.
 
-## Known faults / where help is wanted
-
-1. **Prone crawl clip missing** — prone entry leans diagonally, held lie
-   only, no crawl. No free clip found yet.
-2. **ADS walk** — no aim-walk clip; legs stay in aim stance, feet slide.
-3. **Tac sprint carry** — gun diagonal across chest, not raised-gun
-   Warzone-style tac sprint.
-4. **Viewmodel framing** — hip should read lower/right-aligned, natural
-   perspective, grounded not floating; ADS raises to centre. Tuning in
-   progress (pivot/framing only, grips must not be spoilt).
-5. **Triangle budgets over:** AK74U rig ~69k tris (needs rig-safe
-   decimation, e.g. gltfpack — Blender decimation broke armature scale),
-   CAR-15 ~21.8k vs 8k budget, arms 7.2k vs 6k.
-6. Debug-signed only (release keystore needed for Play Store); minSdk 24
-   shipped vs 26 intended; live two-phone LAN unproven; battle royale
-   loop not built (last by design).
-
 ## Rules that matter
 
 - **No placeholders, ever.** Real assets only, licences checked + credited
