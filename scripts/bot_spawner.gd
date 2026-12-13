@@ -159,10 +159,14 @@ func despawn_bot(p_roster_id: String) -> void:
 			bot.queue_free()
 			return
 
-func _process(_delta: float) -> void:
-	# Top up to the target, one bot per frame (Chimera quota).
-	if alive_count() < target_count:
+var _spawn_cooldown := 0.0
+const SPAWN_INTERVAL := 0.2 # Patrick 2026-12-13: heavy lag at game start — one bot per FRAME still hitches 4 frames in a row on phone (rig+anim tree per bot); spread spawns over ~0.8s instead.
+
+func _process(delta: float) -> void:
+	_spawn_cooldown = maxf(0.0, _spawn_cooldown - delta)
+	if alive_count() < target_count and _spawn_cooldown <= 0.0:
 		spawn_next()
+		_spawn_cooldown = SPAWN_INTERVAL
 
 func reset() -> void:
 	spawned_count = 0

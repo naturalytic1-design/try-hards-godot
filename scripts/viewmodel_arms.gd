@@ -4,7 +4,7 @@
 ##
 ## CLEAN-ROOM: no code, model or animation from any other FPS-hands repo is
 ## used here. The arms are the rig our game already ships, posed by the
-## weapon clips our game already ships (weapon_library.tres: ads_idle,
+## weapon clips our game already ships (weapon_library.res: ads_idle,
 ## reload, knife_swing, weapon_swap; the rig's own Pistol Aim Neutral /
 ## Pistol Reload for the Glock). Only generic FPS technique is applied
 ## (aim pose frozen at a mid-clip time, one-shot clips for reload/melee/
@@ -104,7 +104,7 @@ class_name TryHardsViewmodelArms
 extends Node3D
 
 const RIG_PATH := "res://assets/characters/character-cinevva-wz-adjusted.glb"
-const WEAPON_LIB_PATH := "res://assets/characters/weapon_library.tres"
+const WEAPON_LIB_PATH := "res://assets/characters/weapon_library.res"
 
 ## Rigid rig offset in gun-root space (see header for the measurement).
 ## BUILD 13 Stream V: y -1.601 -> -1.681. The centred/level hip pose

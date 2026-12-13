@@ -40,7 +40,7 @@ func _spawner() -> BotSpawner:
 # Drive the spawner N logic steps (it tops up one bot per step).
 func _drive_spawner(steps: int) -> void:
 	for i in range(steps):
-		_spawner()._process(0.016)
+		_spawner()._process(0.25) # spawn interval 0.2s (startup-lag stagger)
 
 # Drive the match clock forward by `seconds` of game time.
 func _drive_controller(seconds: float) -> void:

@@ -266,6 +266,7 @@ func _on_loadout_pressed() -> void:
 		_loadout_ui.setup(loadout)
 		_loadout_ui.loadout_changed.connect(_on_loadout_changed)
 		_loadout_ui.closed.connect(_on_loadout_closed)
+		_loadout_ui.deploy_requested.connect(_on_loadout_deploy)
 	if _menu_layer != null:
 		_menu_layer.visible = false
 	_loadout_ui.show_loadout()
@@ -278,6 +279,15 @@ func _on_loadout_closed() -> void:
 	LoadoutStore.save(loadout)
 	if _menu_layer != null:
 		_menu_layer.visible = true
+
+## DEPLOY from the loadout screen (Patrick bug 2026-12-13): save the
+## selection and go straight into training with the bots. This is
+## the exact PLAY path, so play_started fires and main.gd equips
+## current_loadout() (primary weapon + tuned stats) at match start.
+func _on_loadout_deploy() -> void:
+	AudioManager.play_ui_click()
+	LoadoutStore.save(loadout)
+	on_play_pressed()
 
 ## HOST MATCH: Net creates the LAN match and the lobby opens when Net
 ## says host_started. Without Net (not landed yet) the lobby opens

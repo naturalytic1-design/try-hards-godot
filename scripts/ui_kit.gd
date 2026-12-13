@@ -141,4 +141,35 @@ static func slider(parent: Control, vp: Viewport, scale: float, ref_pos: Vector2
 	s.add_theme_icon_override("grabber", grabber)
 	s.add_theme_icon_override("grabber_highlight", grabber)
 	parent.add_child(s)
+	# Patrick bug (2026-12-13): ALL settings sliders dead on phone.
+	# Root cause proven headless: project has
+	# emulate_mouse_from_touch=false (gameplay reads real touch), and
+	# HSlider only handles mouse events — touch drags never move it.
+	# Handle real touch here: tap/drag anywhere on the track sets the
+	# value from the touch x (gui_input positions are slider-local).
+	var touch_state := {"index": -1}
+	s.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch:
+			var t := event as InputEventScreenTouch
+			if t.pressed:
+				touch_state["index"] = t.index
+				_slider_touch_to(s, t.position.x)
+				s.accept_event()
+			elif t.index == int(touch_state["index"]):
+				touch_state["index"] = -1
+				s.accept_event()
+		elif event is InputEventScreenDrag:
+			var d := event as InputEventScreenDrag
+			if d.index == int(touch_state["index"]):
+				_slider_touch_to(s, d.position.x)
+				s.accept_event()
+	)
 	return s
+
+static func _slider_touch_to(s: HSlider, local_x: float) -> void:
+	if s.size.x <= 0.0 or not s.editable:
+		return
+	var ratio := clampf(local_x / s.size.x, 0.0, 1.0)
+	# Setting value emits value_changed (snapped to step), so the
+	# panel handlers apply + persist exactly as a mouse drag does.
+	s.value = s.min_value + ratio * (s.max_value - s.min_value)

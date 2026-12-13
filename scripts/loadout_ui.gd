@@ -21,6 +21,12 @@ extends CanvasLayer
 
 signal loadout_changed(loadout: Loadout)
 signal closed
+## Patrick bug (2026-12-13): selecting a loadout gave no way into
+## training with the bots — CLOSE only returned to the home screen.
+## DEPLOY hides this screen WITHOUT emitting closed (closed re-shows
+## the home menu over the match) and asks the menu to start the
+## solo bot match with this loadout equipped.
+signal deploy_requested
 
 const COL_BG := Color(0.05, 0.07, 0.09, 1.0)
 const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
@@ -63,6 +69,15 @@ func hide_loadout() -> void:
 		return
 	visible = false
 	closed.emit()
+
+## DEPLOY: straight into training with the bots, loadout equipped.
+## Deliberately does NOT emit closed — the menu's closed handler
+## re-shows the home screen, which would strand it over the match.
+func _on_deploy_pressed() -> void:
+	if not visible:
+		return
+	visible = false
+	deploy_requested.emit()
 
 func current_loadout() -> Loadout:
 	return loadout
@@ -132,9 +147,13 @@ func _build() -> void:
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 380), Vector2(300, 80), 44)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(-260, 380), Vector2(300, 80), 44, false)
 	close.name = "CloseButton"
 	close.pressed.connect(hide_loadout)
+
+	var deploy := TryHardsUiKit.centred_button(_root, vp, scale, "DEPLOY — TRAINING", Vector2(200, 380), Vector2(560, 90), 44)
+	deploy.name = "DeployButton"
+	deploy.pressed.connect(_on_deploy_pressed)
 
 	_refresh_all()
 

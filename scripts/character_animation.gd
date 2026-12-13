@@ -53,7 +53,7 @@
 ## re-risk every transition for no behaviour gain. Layer B (upper
 ## body, spine-up filter): ADS blend + Fire/Reload/RifleReload/Swap/
 ## Knife/Grenade OneShots — rifle clips retargeted to UAL in
-## assets/characters/rifle_library_ual.tres (tools/
+## assets/characters/rifle_library_ual.res (tools/
 ## retarget_weapon_ual.gd); fire fade 0.04 s + additive recoil.
 ## Layer C (procedural): AdditiveDriver pitch aim-offset over 3 spine
 ## bones + lean roll + hit flinch, HandIKDriver hands-to-Grip/
@@ -122,7 +122,7 @@
 ##   43 clips, same 65-joint skeleton): Slide_Start/Loop/Exit,
 ##   ClimbUp_1m (mantle), LayToIdle (lying — a GET-UP clip: lying to
 ##   standing; prone entry plays it reversed, Stage 3), NinjaJump_*.
-## Combined library: assets/characters/ual_library.tres (85 unique —
+## Combined library: assets/characters/ual_library.res (85 unique —
 ## A_TPose is in both GLBs). The old Cinevva/Mixamo libraries
 ## (extra_library.tres, weapon_library.tres) are RETIRED as the base:
 ## their clips are on a different skeleton and cannot play on the UAL rig.
@@ -276,12 +276,12 @@ const RIFLE_PROP_SCALE := 0.5 # SOURCES.md: the viewmodel uses the same scale
 # UAL2 slide clips under their imported names (Slide_Start / Slide /
 # Slide_Exit); the merged library keeps the raw GLTF names
 # (Slide_Loop), so the slide fix reads the plain names, not extra/.
-const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 # Retargeted rifle/climb/dive clips on the UAL skeleton (Step 2,
 # tools/retarget_weapon_ual.gd from weapon_library + extra_library).
 # Loaded as the "rifle" library on the UAL rig; Layer B OneShots and
 # the ladder/dive/tac feeds read it. Provenance: SOURCES.md.
-const RIFLE_LIBRARY_PATH := "res://assets/characters/rifle_library_ual.tres"
+const RIFLE_LIBRARY_PATH := "res://assets/characters/rifle_library_ual.res"
 # Gun markers on the rifle prop (attach space; prop AABB measured
 # 2026-12-11: muzzle +Z to 0.51, stock -0.31, receiver centre y -0.03
 # at scale 0.5 with the UAL roll). Grip at the hand origin, Foregrip
