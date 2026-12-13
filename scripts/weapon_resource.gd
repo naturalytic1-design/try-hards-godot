@@ -39,6 +39,7 @@ static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponResource:
 	var r := WeaponResource.new()
 	r.weapon_name = gun.display_name
 	r.weapon_id = kind
+	r.viewmodel_id = gun.viewmodel_id
 	r.type = WeaponType.PROJECTILE if gun.hit_type == GunData.HitType.PROJECTILE else WeaponType.HITSCAN
 	r.reload_secs = gun.reload_tactical_secs
 	r.draw_secs = gun.swap_time_secs
@@ -72,6 +73,11 @@ func with_tuning(t: WeaponTuning) -> WeaponResource:
 @export_group("General")
 @export var weapon_name := ""
 @export var weapon_id := 0
+## Viewmodel shape id from GunData (mega_ak/car15/madson_d9/
+## colt_1911). Missing until 2026-12-13: CodVmVariant.set_weapon
+## read it off this resource, got null, String(null) script-errored
+## and aborted before rig visibility changed — AK held forever.
+@export var viewmodel_id := "car15"
 
 @export_group("Type")
 @export var type: WeaponType = WeaponType.HITSCAN
