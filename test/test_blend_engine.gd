@@ -1035,5 +1035,5 @@ func test_basic_shooter_library_clips() -> void:
 	var lib: AnimationLibrary = ResourceLoader.load("res://assets/characters/basic_shooter_library_ual.res") as AnimationLibrary
 	assert_not_null(lib, "basic shooter library loads")
 	for clip in ["bs_rifle_run", "bs_strafe_left", "bs_strafe_right", "bs_aim_idle",
-			"bs_walk", "bs_walk_back", "bs_run_back", "bs_fire", "bs_toss_grenade", "bs_hit_reaction"]:
+			"bs_walk", "bs_walk_back", "bs_run_back", "bs_fire", "bs_toss_grenade", "bs_hit_reaction", "bs_strafe_run_left", "bs_strafe_run_right"]:
 		assert_true(lib.has_animation(clip), "shooter clip present: " + clip)

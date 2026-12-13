@@ -19,6 +19,8 @@ CLIPS=[
  ("bs_hit_reaction","hit reaction.fbx"),
  ("bs_fire","firing rifle.fbx"),
  ("bs_toss_grenade","toss grenade.fbx"),
+ ("bs_strafe_run_left","strafe (2).fbx"),
+ ("bs_strafe_run_right","strafe.fbx"),
 ]
 _args=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 BASE=(_args[0].rstrip("/")+"/") if _args else "assets/characters/basic-shooter/"

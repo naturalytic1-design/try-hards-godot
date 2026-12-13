@@ -349,6 +349,8 @@ const CLIPS := [
 	["bs_hit_reaction", "bs_hit_reaction", false, Vector3.ZERO],
 	["bs_fire", "bs_fire", false, Vector3.ZERO],
 	["bs_toss_grenade", "bs_toss_grenade", false, Vector3.ZERO],
+	["bs_strafe_run_left", "bs_strafe_run_left", true, Vector3.ONE],
+	["bs_strafe_run_right", "bs_strafe_run_right", true, Vector3.ONE],
 ]
 
 ## FK quality metrics on the TARGET skeleton: pelvis height range,
