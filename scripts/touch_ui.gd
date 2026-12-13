@@ -95,6 +95,8 @@ var hud_layout := FeelHudLayout.new() # custom HUD layout overrides (persisted i
 var hud_edit_mode := false # drag-to-move HUD editing; input is swallowed while on
 var _hud_buttons: Dictionary = {} # layout key -> Button (FIRE/JUMP/.../NADES)
 var _edit_done_button: Button = null # "DONE — SAVE LAYOUT", only in edit mode
+var _edit_toolbar: Array[Button] = [] # RESET / SIZE- / SIZE+ (Patrick 2026-12-13: reset + touch resize; wheel-only resize was desktop-only)
+var _edit_selected_name := "" # last button touched in edit mode; SIZE-/+ act on it
 var _edit_drag_name := "" # layout key being dragged, "" = none
 var _edit_drag_touch := -1 # touch index doing the drag (-2 = mouse)
 var _edit_drag_offset := Vector2.ZERO # touch point minus button top-left, screen px
@@ -254,6 +256,7 @@ func _build_hud() -> void:
 	_hud_buttons.clear()
 	_nades_count_label = null
 	_edit_done_button = null
+	_edit_toolbar.clear()
 	_hud_root = Control.new()
 	_hud_root.name = "HudRoot"
 	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -502,6 +505,23 @@ func _show_edit_done_button() -> void:
 		return
 	_edit_done_button = _make_button("DONE", Vector2(0.0, -460.0), Vector2(380.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "DONE — SAVE")
 	_edit_done_button.pressed.connect(func() -> void: set_hud_edit_mode(false))
+	# Edit toolbar: RESET restores defaults; SIZE-/+ resize the last
+	# touched button (touch has no mouse wheel). Drag moves buttons.
+	_edit_toolbar.clear()
+	var reset_btn := _make_button("RESET", Vector2(-520.0, -460.0), Vector2(240.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "RESET")
+	reset_btn.pressed.connect(func() -> void: reset_hud_layout()) # rebuild re-shows toolbar (edit mode still on)
+	var smaller := _make_button("SIZEMINUS", Vector2(340.0, -460.0), Vector2(160.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "SIZE -")
+	smaller.pressed.connect(func() -> void: _edit_resize_selected(-0.1))
+	var bigger := _make_button("SIZEPLUS", Vector2(520.0, -460.0), Vector2(160.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "SIZE +")
+	bigger.pressed.connect(func() -> void: _edit_resize_selected(0.1))
+	_edit_toolbar = [reset_btn, smaller, bigger]
+
+func _edit_resize_selected(step: float) -> void:
+	if _edit_selected_name == "":
+		return
+	var rect: Dictionary = hud_layout.button_rect(_edit_selected_name)
+	var cur_scale: float = float((rect["size"] as Vector2).x) / FeelHudLayout.default_size(_edit_selected_name).x
+	resize_hud_button(_edit_selected_name, cur_scale + step)
 
 func _make_circle_texture(color: Color) -> ImageTexture:
 	# Soft round sprite: 128 px, alpha falls off at the rim (same shape
@@ -1078,6 +1098,10 @@ func set_hud_edit_mode(on: bool) -> void:
 		if _edit_done_button != null and is_instance_valid(_edit_done_button):
 			_edit_done_button.queue_free()
 		_edit_done_button = null
+		for b in _edit_toolbar:
+			if is_instance_valid(b):
+				b.queue_free()
+		_edit_toolbar.clear()
 		save_hud_layout()
 
 ## Persist the current layout overrides into settings.
@@ -1171,9 +1195,13 @@ func _input(event: InputEvent) -> void:
 		if touch.pressed:
 			if _edit_done_button != null and _edit_done_button.get_global_rect().has_point(touch.position):
 				return # let the DONE button have it
+			for b in _edit_toolbar:
+				if is_instance_valid(b) and b.get_global_rect().has_point(touch.position):
+					return # RESET / SIZE buttons
 			var hit := _hud_button_at(touch.position)
 			if hit != "":
 				_edit_drag_name = hit
+				_edit_selected_name = hit
 				_edit_drag_touch = touch.index
 				_edit_drag_offset = touch.position - _hud_control_rect(hit).position
 			get_viewport().set_input_as_handled()
@@ -1192,9 +1220,13 @@ func _input(event: InputEvent) -> void:
 			if mb.pressed:
 				if _edit_done_button != null and _edit_done_button.get_global_rect().has_point(mb.position):
 					return
+				for b in _edit_toolbar:
+					if is_instance_valid(b) and b.get_global_rect().has_point(mb.position):
+						return
 				var hit := _hud_button_at(mb.position)
 				if hit != "":
 					_edit_drag_name = hit
+					_edit_selected_name = hit
 					_edit_drag_touch = -2 # mouse drag
 					_edit_drag_offset = mb.position - _hud_control_rect(hit).position
 				get_viewport().set_input_as_handled()

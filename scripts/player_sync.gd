@@ -85,7 +85,7 @@ const SNAP_DISTANCE := 6.0
 ## UAL (BUILD 11): no weapon library (Cinevva-skeleton clips cannot play
 ## on the UAL rig; rifle ADS/reload is a Stage 2 retarget).
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 const WEAPON_LIBRARY_PATH := ""
 
 ## Shared rig assets, loaded ONCE and reused by every remote player:

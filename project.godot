@@ -15,6 +15,9 @@ config/description="Warzone-style mobile FPS. Menu, 36m courtyard arena, 4 pract
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.04, 0.04, 0.04, 1)
+boot_splash/image="res://icon.svg"
+boot_splash/fullsize=false
 run/low_processor_usage_mode=true
 
 [autoload]

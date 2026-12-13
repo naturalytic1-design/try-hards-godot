@@ -451,5 +451,9 @@ func _on_close_pressed() -> void:
 	visible = false
 
 func _emit_changed() -> void:
+	# Persist on EVERY change, not only CLOSE — a slider drag then
+	# app kill must not lose the value (Patrick 2026-12-13).
+	if settings != null:
+		settings.save()
 	if on_changed.is_valid():
 		on_changed.call()

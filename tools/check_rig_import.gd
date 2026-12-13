@@ -10,7 +10,7 @@ extends SceneTree
 ## import is NOT the import check; this loader check is.
 
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 const SOURCE_GLBS: Array[String] = [
 	"res://assets/characters/character-cinevva-wz-adjusted.glb",
 	"res://assets/characters/character-mixamo-full16.glb",

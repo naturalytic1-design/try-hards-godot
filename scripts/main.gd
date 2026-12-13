@@ -18,12 +18,12 @@ extends Node3D
 ## (87 clips) is the "extra" library. weapon_library.tres is
 ## Cinevva-skeleton and still cannot play on UAL — but Step 2
 ## retargeted its clips (plus climb/dive) onto UAL as
-## assets/characters/rifle_library_ual.tres, which CharacterAnimation
+## assets/characters/rifle_library_ual.res, which CharacterAnimation
 ## loads itself as the "rifle" library (Layer B rifle ADS/fire/
 ## reload/swap/knife/grenade + tac-sprint/ladder/dive). So
 ## WEAPON_LIBRARY_PATH stays "" and _weapon_library() stays null.
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.tres"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 const WEAPON_LIBRARY_PATH := ""
 const FEEL_PATH := "res://resources/feel_arcade.tres"
 const VIEWMODEL_SCRIPT_PATH := "res://scripts/cod_vm_variant.gd" # CoD VM variant

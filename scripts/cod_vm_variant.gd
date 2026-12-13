@@ -32,7 +32,17 @@ const AK_ADS_POS := Vector3(0.03, -0.16, -0.10)
 var muzzle: Node3D
 var eject_port: Marker3D
 var tuned_resources: Dictionary = {}
-var hip_fov_override := -1.0
+## Settings HIP FOV slider (Patrick bug 2026-12-13: slider did
+## nothing — this was declared but never read, camera hardcoded
+## 90). Setter pushes it into the controller's hip world FOV; the
+## controller lerps main camera hip->ADS every frame, so the
+## change is live. ADS world FOV stays 55 (zoom ratio grows with
+## hip FOV, CoD-style).
+var hip_fov_override := -1.0:
+	set(value):
+		hip_fov_override = value
+		if value > 0.0 and _pivot != null:
+			_pivot.hip_world_fov = value
 
 var _combat: PlayerCombat
 var _movement: PlayerMovement
@@ -98,6 +108,8 @@ func _build() -> void:
 	vm_cam.add_child(fill)
 	_pivot = ViewmodelController.new()
 	_pivot.name = "ViewModelPivot"
+	if hip_fov_override > 0.0:
+		_pivot.hip_world_fov = hip_fov_override
 	_pivot.main_camera = _camera
 	_pivot.player_body = _movement
 	vm_cam.add_child(_pivot)
