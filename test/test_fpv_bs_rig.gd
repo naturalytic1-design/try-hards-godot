@@ -15,7 +15,7 @@ func _make_rig() -> Array:
 	var gun_root := Node3D.new()
 	add_child_autofree(gun_root)
 	gun_root.position = CodVmVariant.MOD_HIP_POS
-	gun_root.rotation = Vector3.ZERO
+	gun_root.rotation_degrees = CodVmVariant.MOD_HIP_ROT
 	var rig := TryHardsFpvBsRig.new()
 	rig.position = CodVmVariant.MOD_RIG_OFFSET
 	gun_root.add_child(rig)
@@ -146,11 +146,11 @@ func test_hip_pose_measurements() -> void:
 	await _settle(rig)
 	var tip: Vector3 = rig.hardpoints["HP_tip"].global_position
 	var frac := _vm_frac(tip)
-	# Diagnostic hip (Patrick 2026-12-12 20:31): GunRoot
-	# (0.09,-0.12,-0.10), grip at z=-0.22 via MOD_RIG_OFFSET,
-	# stock past bottom-right, barrel axis line through crosshair.
-	assert_between(frac.x, 0.55, 0.65, "hip muzzle x right of centre (%.3f)" % frac.x)
-	assert_between(frac.y, 0.50, 0.58, "hip muzzle y below centre (%.3f)" % frac.y)
+	# Hip idle (Patrick 2026-12-13 01:26): lowered pivot
+	# (0.10,-0.18,-0.16) rot (3,4,-2.5), barrel forward toward
+	# crosshair, gun lower-right, stock past bottom-right.
+	assert_between(frac.x, 0.52, 0.62, "hip muzzle x right of centre (%.3f)" % frac.x)
+	assert_between(frac.y, 0.52, 0.62, "hip muzzle y below centre (%.3f)" % frac.y)
 	var a := _vm_frac(rig.hardpoints["HP_barrel_base"].global_position) * Vector2(1280, 720)
 	var b := frac * Vector2(1280, 720)
 	var dist: float = absf((b - a).cross(Vector2(640, 360) - a)) / (b - a).length()

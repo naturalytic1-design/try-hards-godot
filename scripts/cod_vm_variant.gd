@@ -17,14 +17,21 @@ extends Node3D
 
 const AK_PATH := "res://assets/viewmodel/ak74u-viewmodel.glb"
 const RIG_OFFSET := Vector3(-0.095, -1.42, 0.0) # rig authored y~1.45
-## Modular rig framing (Patrick diagnostic hip 2026-12-12 20:31):
-## pivot hip (0.09,-0.12,-0.10), stock past bottom-right corner;
-## rig sits 0.12 m forward of pivot so the grip itself is at
-## z=-0.22 (literal grip z=-0.10 clips the near plane, measured).
+## Modular rig framing (Patrick 2026-12-13 01:26: hip idle gun
+## faced inward/up, scope dominating; "gun should come down a
+## little"): pivot lowered (0.09,-0.12,-0.10) -> (0.10,-0.18,-0.16)
+## with inward yaw/pitch/roll so the barrel points forward toward
+## the crosshair, gun lower-right, stock past bottom-right corner.
+## Rig sits 0.12 m forward of pivot (grip z=-0.28). Bore line
+## solved to ~1 px from crosshair (was 16 px at first tuning).
 const MOD_RIG_OFFSET := Vector3(0.0, 0.0, -0.12)
-const MOD_HIP_POS := Vector3(0.09, -0.12, -0.10)
-const MOD_HIP_POS_PISTOL := Vector3(0.09, -0.12, -0.20)
-const MOD_ADS_POS := Vector3(0.0, -0.178, -0.16) # sight y=0.175 centred
+const MOD_HIP_POS := Vector3(0.10, -0.18, -0.16)
+const MOD_HIP_ROT := Vector3(3.0, 4.0, -2.5)
+const MOD_HIP_POS_PISTOL := Vector3(0.09, -0.15, -0.20)
+## ADS brought back toward camera (Patrick 2026-12-13 01:29: gun
+## too forward, scope should almost fill screen): pivot z
+## -0.16 -> 0.04, sight centred, see-through lens + reticle.
+const MOD_ADS_POS := Vector3(0.0, -0.174, 0.04)
 const AK_HIP_POS := Vector3(0.09, -0.12, -0.10)
 const AK_HIP_ROT := Vector3(2.5, 5.5, -3.0)
 const AK_ADS_POS := Vector3(0.03, -0.16, -0.10)
@@ -260,7 +267,7 @@ func set_weapon(res: Resource) -> void:
 		else:
 			var pistol := vid in ["madson_d9", "colt_1911"]
 			_pivot.hip_position = MOD_HIP_POS_PISTOL if pistol else MOD_HIP_POS
-			_pivot.hip_rotation_deg = Vector3.ZERO
+			_pivot.hip_rotation_deg = MOD_HIP_ROT
 			_pivot.ads_position = MOD_ADS_POS
 		_pivot.ads_rotation_deg = Vector3.ZERO
 	_play_draw()
