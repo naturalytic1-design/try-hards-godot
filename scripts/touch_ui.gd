@@ -60,7 +60,7 @@ const BUTTON_ICONS := {
 }
 
 const JOYSTICK_RADIUS := 140.0 # = base radius (280/2): knob travel matches visual base # px in the 1920x1080 reference space (was 110: the stick hit full deflection on ~73 screen px, so a small thumb move was full speed — twitchy / uncontrollable)
-const STICK_DEADZONE := 0.18 # research: 0.15-0.2 + rescale ramp (Patrick: analog unpredictable) # ignore tiny thumb offsets so the player does not drift
+const STICK_DEADZONE := 0.14 # external tuning adopted 2026-12-13 (was 0.18): earlier response, rescale ramp keeps it smooth; ignore tiny thumb offsets so the player does not drift
 const STICK_TAC := 1.15 # past the edge = tac sprint
 const LOOK_SENS_RAD := 0.0012 # per px, mouse; touch multiplies by TOUCH_AIM_GAIN
 const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
@@ -200,11 +200,16 @@ static func stick_vector(local: Vector2) -> Vector2:
 	var mag := local.length()
 	if mag < STICK_DEADZONE:
 		return Vector2.ZERO
-	var t := clampf((mag - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.16)
+	# Deadzone remap: inverse_lerp gives 0 at the deadzone edge and
+	# 1 at full deflection, so speed ramps smoothly with no jump.
+	var t := clampf(inverse_lerp(STICK_DEADZONE, 1.0, mag), 0.0, 1.0)
 	if mag > STICK_TAC:
 		t = STICK_TAC + 0.01
 	var dir := local / mag
-	return Vector2(dir.x, -dir.y) * t
+	# Diagonal clamp: direction is normalised before scaling, so a
+	# diagonal thumb is never faster than a straight one (the only
+	# length past 1.0 is the deliberate past-edge tac allowance).
+	return (Vector2(dir.x, -dir.y) * t).limit_length(STICK_TAC + 0.01)
 
 func _on_viewport_size_changed() -> void:
 	# Keep the layout honest if the window size settles or changes
