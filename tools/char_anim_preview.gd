@@ -17,8 +17,8 @@ var tag: Label
 var subtag: Label
 var frame := 0
 var cam_yaw := 2.6 # start rear 3/4 (character faces -Z, camera behind at +Z)
-var cam_dist := 3.1
-var cam_height := 1.55
+var cam_dist := 2.3
+var cam_height := 1.35
 
 # [label, note, secs, mode, speed, cam_yaw_target]
 # cam_yaw: 0 = front, PI = rear, PI/2 = character's left side view, -PI/2 = right side
@@ -27,19 +27,19 @@ const SEGS := [
 	["WALK 4.8 m/s", "", 3.0, "fwd", 4.8, 1.57],
 	["SPRINT 5.5 m/s", "", 3.0, "fwd", 5.5, 1.57],
 	["TAC SPRINT 7.0 m/s", "", 3.0, "fwd", 7.0, 2.6],
-	["STRAFE LEFT", "", 2.5, "strafe_l", 3.0, 3.14],
-	["STRAFE RIGHT", "", 2.5, "strafe_r", 3.0, 3.14],
+	["STRAFE LEFT", "", 2.5, "strafe_l", 3.0, 2.2],
+	["STRAFE RIGHT", "", 2.5, "strafe_r", 3.0, 2.2],
 	["CROUCH WALK", "", 3.0, "crouch", 2.5, 1.57],
 	["PRONE", "prone crawl clip: MISSING (held lie only)", 3.5, "prone", 0.0, 1.57],
 	["PRONE EXIT", "", 2.0, "idle", 0.0, 1.57],
 	["SLIDE", "", 3.2, "slide", 6.6, 1.57],
 	["JUMP", "", 2.2, "jump", 4.8, 1.57],
 	["ADS WALK", "Basic Shooter aim-walk clip", 3.0, "ads", 2.0, 1.57],
-	["ADS STRAFE LEFT", "aim strafe clip", 2.5, "ads_l", 2.0, 3.14],
-	["ADS STRAFE RIGHT", "aim strafe clip", 2.5, "ads_r", 2.0, 3.14],
+	["ADS STRAFE LEFT", "aim strafe clip", 2.5, "ads_l", 2.0, 2.2],
+	["ADS STRAFE RIGHT", "aim strafe clip", 2.5, "ads_r", 2.0, 2.2],
 	["ADS BACKPEDAL", "aim walk-back clip", 2.5, "ads_back", 2.0, 1.57],
-	["FIRE (ADS)", "", 2.5, "fire", 0.0, 2.6],
-	["RELOAD (rifle)", "", 3.0, "reload", 0.0, 2.6],
+	["FIRE (ADS)", "", 2.5, "fire", 0.0, 2.2],
+	["RELOAD (rifle)", "", 3.0, "reload", 0.0, 1.57],
 	["MM SPRINT TO STOP", "trajectory prediction + stride warp", 3.5, "mm_stop", 5.5, 1.57],
 	["MM TURN 90", "orientation warp into strafe", 3.5, "mm_turn", 4.8, 2.6],
 	["MM STRAFE REVERSAL", "pose selection on direction flip", 3.5, "mm_reverse", 3.0, 3.14],
@@ -95,7 +95,7 @@ func _build_set() -> void:
 	ground.mesh = plane
 	add_child(ground)
 	cam = Camera3D.new()
-	cam.fov = 55
+	cam.fov = 50
 	cam.current = true
 	add_child(cam)
 
