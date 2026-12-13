@@ -55,22 +55,25 @@ func _stance_target() -> Array:
 @export var bob_frequency := 11.0
 @export var bob_amplitude := Vector2(0.010, 0.012)
 
-## Weapon swap swing (Patrick 2026-12-13: gun should swing from
-## the back, not change on the spot). Holster: current gun swings
-## down/back out of frame; at the bottom the owner swaps rig/parts
-## (swap_midpoint); draw: new gun swings up from back/bottom into
-## hip/stance ready. Offset rides on top of stance+ADS blending,
-## so sprint stance is respected when the draw settles.
+## Weapon swap FROM THE BACK (Patrick 2026-12-13, corrected: the
+## down/bottom swing was not it). Holster: current gun slings back
+## over the right shoulder — muzzle rotates up and back past
+## vertical, gun arcs up/right and behind the camera plane, exiting
+## top/back of frame. At the hidden midpoint the owner swaps
+## rig/parts (swap_midpoint). Draw: new gun comes from behind the
+## back over the shoulder — enters top/back muzzle-up-back, rotates
+## forward/down into hip/stance ready. Pivot offset only; authored
+## per-weapon grips untouched. Offset rides on stance+ADS blending.
 signal swap_midpoint
 signal swap_finished
-const SWAP_DOWN_POS := Vector3(0.07, -0.36, 0.15) # down, right, back toward camera
-const SWAP_DOWN_ROT := Vector3(42.0, -20.0, -30.0) # muzzle drops, swings to back
+const SWAP_BACK_POS := Vector3(0.42, 0.27, -0.10) # up/right over shoulder, stays in front
+const SWAP_BACK_ROT := Vector3(78.0, -24.0, -30.0) # muzzle up/back over shoulder
 var _swap_t := -1.0 # <0 idle, else 0..1
-var _swap_duration := 0.55
+var _swap_duration := 0.58
 var _swap_mid_fired := false
 
 func start_swap(duration: float) -> void:
-	_swap_duration = clampf(duration, 0.45, 0.6)
+	_swap_duration = clampf(duration, 0.5, 0.65)
 	_swap_t = 0.0
 	_swap_mid_fired = false
 	ads_weight = 0.0 # ADS cancelled on swap
@@ -87,8 +90,8 @@ func swap_progress() -> float:
 func _swap_offset() -> Array:
 	if _swap_t < 0.0:
 		return [Vector3.ZERO, Vector3.ZERO]
-	# 0..0.45 holster ease-in, 0.45..0.55 bottom (rig swaps),
-	# 0.55..1 draw ease-out with settle.
+	# 0..0.45 holster sling over shoulder, 0.45..0.55 hidden behind
+	# back (rig swaps), 0.55..1 draw from behind back into ready.
 	var w: float
 	if _swap_t < 0.45:
 		var u := _swap_t / 0.45
@@ -98,7 +101,15 @@ func _swap_offset() -> Array:
 	else:
 		var u := (_swap_t - 0.55) / 0.45
 		w = 1.0 - u * u * (3.0 - 2.0 * u)
-	return [SWAP_DOWN_POS * w, SWAP_DOWN_ROT * w]
+	# Rotation leads position: muzzle tips up/back over the shoulder
+	# before the gun leaves frame, and is still muzzle-back as the
+	# new gun enters, rotating forward last into ready.
+	var wr := clampf(w * 1.05, 0.0, 1.0)
+	# Arc lift: path bulges up over the shoulder, not a straight slide.
+	var pos := SWAP_BACK_POS * w
+	pos.y += sin(w * PI) * 0.04
+	pos.x += sin(w * PI) * 0.04
+	return [pos, SWAP_BACK_ROT * wr]
 
 var ads_weight := 0.0
 var _pos_spring := Vector3.ZERO

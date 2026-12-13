@@ -73,7 +73,7 @@ var _ak_rig: Node3D
 var _mod_rig: TryHardsFpvBsRig
 var _using_ak := true
 var _weapon_id := "mega_ak"
-var _pending_weapon: Resource = null # rig swaps at swing bottom
+var _pending_weapon: Resource = null # rig swaps hidden behind back
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, camera: Camera3D) -> void:
 	_combat = combat
@@ -305,10 +305,11 @@ func _swap_duration_for(res: Resource) -> float:
 	var raw: Variant = res.get("swap_time_secs") if res != null else null
 	if raw == null and res != null:
 		raw = res.get("draw_secs")
-	return clampf(float(raw) if raw != null else 0.55, 0.45, 0.6)
+	return clampf(float(raw) if raw != null else 0.58, 0.5, 0.65)
 
-## Animated swap: current gun swings down/back, rig/parts swap at
-## the bottom (swap_midpoint), new gun swings up into ready.
+## Animated swap FROM THE BACK: current gun slings over shoulder
+## behind back, rig/parts swap hidden (swap_midpoint), new gun
+## comes from behind back over shoulder into ready.
 ## ADS cancelled; firing locked by combat SWAPPING state for the
 ## same duration. Instant path for loadout/first equip.
 func set_weapon(res: Resource, animate := false) -> void:

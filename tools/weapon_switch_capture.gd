@@ -108,13 +108,13 @@ func _ready() -> void:
 		await get_tree().process_frame
 	equip_loadout(WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.GLOCK)
 	await show_gun("AK74U HIP", "ak74u")
-	# Animated back-swing swaps AK -> D9 -> CAR-15 -> 1911
+	# Animated from-the-back swaps AK -> D9 -> CAR-15 -> 1911
 	# (Patrick 2026-12-13: swing from the back, not on the spot).
 	for step in [
-		[WeaponDefs.WeaponKind.GLOCK, "SWING -> MADSON D9", "madson-d9"],
-		[WeaponDefs.WeaponKind.MP5, "SWING -> CAR-15", "car15"],
-		[WeaponDefs.WeaponKind.COLT1911, "SWING -> COLT 1911", "colt-1911"],
-		[WeaponDefs.WeaponKind.AK, "SWING -> AK74U", "ak74u-back"],
+		[WeaponDefs.WeaponKind.GLOCK, "FROM BACK -> MADSON D9", "madson-d9"],
+		[WeaponDefs.WeaponKind.MP5, "FROM BACK -> CAR-15", "car15"],
+		[WeaponDefs.WeaponKind.COLT1911, "FROM BACK -> COLT 1911", "colt-1911"],
+		[WeaponDefs.WeaponKind.AK, "FROM BACK -> AK74U", "ak74u-back"],
 	]:
 		label.text = step[1]
 		variant.set_weapon(WeaponResource.load_for_kind(step[0]), true)

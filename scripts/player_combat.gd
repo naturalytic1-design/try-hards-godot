@@ -761,8 +761,8 @@ func swap_weapon() -> void:
 	_recoil_offset = Vector2.ZERO
 	_bloom_deg = 0.0
 	# Fire locked for the whole back-swing (Patrick 2026-12-13):
-	# visual swing is 0.45-0.6s, lock matches it exactly.
-	_draw_timer = clampf(gun.swap_time_secs, 0.45, 0.6)
+	# visual swing is 0.5-0.65s, lock matches it exactly.
+	_draw_timer = clampf(gun.swap_time_secs, 0.5, 0.65)
 	if is_ads:
 		toggle_ads(false) # ADS cancelled on swap
 	_set_weapon_state(WeaponState.SWAPPING)

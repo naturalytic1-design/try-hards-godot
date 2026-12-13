@@ -22,7 +22,7 @@ func before_each() -> void:
 	_variant.set_process(false)
 	await wait_frames(2)
 
-## Drive the back-swing to completion (0.45-0.6s at 60fps).
+## Drive the back-swing to completion (0.5-0.65s at 60fps).
 func _finish_swing() -> void:
 	for i in 45:
 		if not _variant.is_swapping():
@@ -101,13 +101,17 @@ func test_swap_swings_from_back_fire_locked_ads_cancelled() -> void:
 	assert_true(_variant.is_swapping(), "swing running")
 	assert_false(_variant.is_ads(), "ADS cancelled on swap")
 	assert_eq(_combat.weapon_state, PlayerCombat.WeaponState.SWAPPING)
-	assert_between(_combat._draw_timer, 0.45, 0.6, "fire lock = swing duration")
+	assert_between(_combat._draw_timer, 0.5, 0.65, "fire lock = swing duration")
 	_assert_holding("mega_ak") # not changed on the spot
-	# Halfway: gun swung down/back out of hip position.
-	for i in 12:
+	# Mid-holster: gun slung UP/back over shoulder, muzzle back.
+	for i in 9:
 		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
-	assert_lt(_variant._pivot.position.y, _variant._pivot.hip_position.y - 0.15,
-		"gun swung down/back mid-swap")
+	assert_gt(_variant._pivot.position.y, _variant._pivot.hip_position.y + 0.08,
+		"gun swung up over shoulder mid-swap, not down")
+	assert_gt(_variant._pivot.rotation_degrees.x, 45.0,
+		"muzzle rotated up/back over shoulder")
+	assert_gt(_variant._pivot.position.x, _variant._pivot.hip_position.x + 0.08,
+		"gun swung right past shoulder toward back")
 	_finish_swing()
 	assert_false(_variant.is_swapping(), "swing finished")
 	_assert_holding("madson_d9")
