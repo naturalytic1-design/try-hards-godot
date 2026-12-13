@@ -1736,7 +1736,7 @@ func _build_tree() -> void:
 	if ads_ready:
 		_has_ads = true
 		var ads_locomotion := AnimationNodeBlendSpace1D.new()
-	ads_locomotion.sync = true
+		ads_locomotion.sync = true
 		# The UAL points feed the SAME clip twice (AimFixed at 0 and
 		# at the walk native): point names must stay unique (Review
 		# F4, see the locomotion loop above), so suffix the position
@@ -2269,7 +2269,7 @@ func anim_library_has(clip_name: String) -> bool:
 # reads its own PlayerMovement) and drive_remote() (Net, fed speed +
 # state + optional move direction) both call this, so local and remote
 # characters animate identically.
-func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false, aim_pitch: float = 0.0, lean: float = 0.0, tac: bool = false) -> void:
+func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false, aim_pitch: float = 0.0, lean: float = 0.0, tac: bool = false, aim_yaw: float = 0.0) -> void:
 	if anim_tree == null:
 		return
 	var dt: float = maxf(get_physics_process_delta_time(), 1.0 / 60.0)
@@ -2359,7 +2359,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	# decay/damping — see AdditiveDriver).
 	if additive_driver != null:
 		additive_driver.set_sway(sway_target)
-		additive_driver.set_aim_pitch(aim_pitch)
+		additive_driver.set_aim_offset(aim_yaw, aim_pitch)
 		additive_driver.set_lean(lean)
 		additive_driver.tick(dt)
 	# Action hold timers: fade the OneShot out when the game action
@@ -2455,8 +2455,12 @@ func drive(movement: PlayerMovement) -> void:
 	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(movement.transform.basis.x)
 	var sway_target: float = clampf(-turn_rate * BlendEngine.SWAY_TURN_GAIN, -BlendEngine.SWAY_MAX, BlendEngine.SWAY_MAX)
 	var aim_pitch: float = movement.view_rig.rotation.x if movement.view_rig != null else 0.0
+	# 2D aim offset yaw: camera heading relative to body heading
+	var aim_yaw := 0.0
+	if movement.view_rig != null:
+		aim_yaw = wrapf(movement.view_rig.global_rotation.y - movement.global_rotation.y, -PI, PI)
 	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone,
-		aim_pitch, movement.lean_target, movement.is_tac_sprinting)
+		aim_pitch, movement.lean_target, movement.is_tac_sprinting, aim_yaw)
 	# Ladder climb (Step 1 state, Step 2 clip): fire the looping
 	# climb OneShot once on entry, fade out on exit.
 	if movement.state == PlayerMovement.State.LADDER:

@@ -35,6 +35,8 @@ signal score_changed(kills: int)
 signal ads_changed(on: bool)
 signal inspect_changed(on: bool)
 signal weapon_state_changed(from_state: int, to_state: int)
+signal mag_released # reload notify: mag out (ammo/sound/fire-lock)
+signal mag_seated # reload notify: mag in, ammo refilled
 ## §6 hit feedback: damage taken + where it came from (direction
 ## indicator). from_pos is the attacker's world position.
 signal damage_taken(amount: float, from_pos: Vector3)
@@ -168,8 +170,10 @@ var last_hit_victim_name: String = ""
 var _fire_timer := 0.0
 var _reload_timer := 0.0
 const RELOAD_MAG_SEAT_FRAC := 0.80
+const RELOAD_MAG_RELEASE_FRAC := 0.25
 var _reload_secs_total := 0.0
 var _reload_refilled := false
+var _reload_released := false
 var _reload_ammo_snapshot := 0 # exact mag state if interrupted pre-seat
 var _draw_timer := 0.0
 var _melee_timer := 0.0
@@ -278,6 +282,8 @@ func _process(delta: float) -> void:
 		_fire_one_shot()
 	if weapon_state == WeaponState.RELOADING:
 		_reload_timer -= delta
+		if not _reload_released and _reload_timer <= (1.0 - RELOAD_MAG_RELEASE_FRAC) * _reload_secs_total:
+			_release_magazine()
 		if not _reload_refilled and _reload_timer <= (1.0 - RELOAD_MAG_SEAT_FRAC) * _reload_secs_total:
 			_seat_magazine()
 		if _reload_timer <= 0.0:
@@ -673,6 +679,7 @@ func start_reload() -> void:
 	_reload_secs_total = gun.reload_tactical_secs if ammo_in_mag > 0 else gun.reload_empty_secs
 	_reload_timer = _reload_secs_total
 	_reload_refilled = false
+	_reload_released = false
 	_burst_remaining = 0
 	_set_weapon_state(WeaponState.RELOADING)
 	if character_anim != null and character_anim.has_method("play_reload"):
@@ -686,8 +693,18 @@ func start_reload() -> void:
 		else:
 			viewmodel.play_reload_full(_reload_secs_total)
 
+## Reload notify (UE5 AnimNotify equivalent): exact mag-out moment.
+func _release_magazine() -> void:
+	_reload_released = true
+	mag_released.emit()
+	if is_local_player:
+		AudioManager.emit_sound_event("reload_mag_out", global_position)
+
 func _seat_magazine() -> void:
 	_reload_refilled = true
+	mag_seated.emit()
+	if is_local_player:
+		AudioManager.emit_sound_event("reload_mag_seat", global_position)
 	var gun := current_gun()
 	var target := gun.mag_size + (1 if gun.chambered_round and _reload_ammo_snapshot > 0 else 0)
 	var need: int = maxi(0, target - ammo_in_mag)

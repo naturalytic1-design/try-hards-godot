@@ -45,6 +45,7 @@ var _recoil := 0.0 # 0..1, spikes on kick(), decays in tick()
 var _sway := 0.0 # current spine yaw (rad), damped toward _sway_target
 var _sway_target := 0.0
 var _aim_pitch := 0.0 # look pitch (rad, + = looking up), set per frame
+var _aim_yaw := 0.0 # look yaw rel. body (rad), 2D aim-offset X axis
 var _lean := 0.0 # current lean -1..1, damped toward _lean_target
 var _lean_target := 0.0
 var _flinch_t := -1.0 # seconds since trigger; <0 = inactive
@@ -92,6 +93,25 @@ func set_sway(target: float) -> void:
 ## core feeds the local view-rig pitch / replicated remote pitch.
 func set_aim_pitch(pitch: float) -> void:
 	_aim_pitch = pitch
+
+## UE5-style 2D aim offset: yaw (X) + pitch (Y) additive poses at
+## 8 compass points + centre, bilinear weights, spine-up graded.
+func set_aim_offset(yaw: float, pitch: float) -> void:
+	_aim_yaw = clampf(yaw, -1.2, 1.2)
+	_aim_pitch = pitch
+
+func aim_yaw() -> float:
+	return _aim_yaw
+
+## Bilinear weights for 9 poses [(x,y)...] x,y in {-1,0,1};
+## input normalized to -1..1. Weights sum to 1.
+static func aim_offset_weights(nx: float, ny: float) -> Array:
+	nx = clampf(nx, -1.0, 1.0); ny = clampf(ny, -1.0, 1.0)
+	var out := []
+	for gy in [-1.0, 0.0, 1.0]:
+		for gx in [-1.0, 0.0, 1.0]:
+			out.append(maxf(0.0, 1.0 - absf(nx - gx)) * maxf(0.0, 1.0 - absf(ny - gy)))
+	return out
 
 ## Lean input -1 (left) .. +1 (right); damped in tick().
 func set_lean(value: float) -> void:
@@ -144,7 +164,7 @@ func _process_modification() -> void:
 	var bend: float = aim_bend()
 	var flinch: float = flinch_amount()
 	if is_zero_approx(_recoil) and is_zero_approx(_sway) and is_zero_approx(bend) \
-			and is_zero_approx(_lean) and is_zero_approx(flinch):
+			and is_zero_approx(_lean) and is_zero_approx(flinch) and is_zero_approx(_aim_yaw):
 		return
 	# Recoil + sway on spine_02 (the original additive layer, unchanged).
 	var q: Quaternion = skeleton.get_bone_pose_rotation(_spine)
@@ -156,13 +176,17 @@ func _process_modification() -> void:
 	# flinch jerk (back = negative X, plus roll).
 	if _spines.is_empty():
 		return
-	var per_bone_pitch: float = (-bend - flinch * BlendEngine.FLINCH_PITCH_RAD) / float(_spines.size())
-	var per_bone_roll: float = (_lean * BlendEngine.LEAN_MAX_RAD \
-		+ flinch * BlendEngine.FLINCH_ROLL_RAD) / float(_spines.size())
-	if is_zero_approx(per_bone_pitch) and is_zero_approx(per_bone_roll):
+	var total_pitch: float = -bend - flinch * BlendEngine.FLINCH_PITCH_RAD
+	var total_roll: float = _lean * BlendEngine.LEAN_MAX_RAD + flinch * BlendEngine.FLINCH_ROLL_RAD
+	var total_yaw: float = clampf(_aim_yaw * 0.8, -0.96, 0.96)
+	if is_zero_approx(total_pitch) and is_zero_approx(total_roll) and is_zero_approx(total_yaw):
 		return
-	var delta_q := Quaternion(Vector3(1.0, 0.0, 0.0), per_bone_pitch) \
-		* Quaternion(Vector3(0.0, 0.0, 1.0), per_bone_roll)
-	for bone in _spines:
-		var bq: Quaternion = skeleton.get_bone_pose_rotation(bone)
-		skeleton.set_bone_pose_rotation(bone, bq * delta_q)
+	# Layered blend per bone, spine-up graded (UE5 LayeredBlendPerBone)
+	var grades := [0.2, 0.35, 0.45]
+	for i in _spines.size():
+		var g: float = grades[i] if _spines.size() == 3 else 1.0 / float(_spines.size())
+		var dq := Quaternion(Vector3(1.0, 0.0, 0.0), total_pitch * g) \
+			* Quaternion(Vector3(0.0, 1.0, 0.0), total_yaw * g) \
+			* Quaternion(Vector3(0.0, 0.0, 1.0), total_roll * g)
+		var bq: Quaternion = skeleton.get_bone_pose_rotation(_spines[i])
+		skeleton.set_bone_pose_rotation(_spines[i], bq * dq)
