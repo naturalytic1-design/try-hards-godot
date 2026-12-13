@@ -25,9 +25,14 @@ const RIG_OFFSET := Vector3(-0.095, -1.42, 0.0) # rig authored y~1.45
 ## Rig sits 0.12 m forward of pivot (grip z=-0.28). Bore line
 ## solved to ~1 px from crosshair (was 16 px at first tuning).
 const MOD_RIG_OFFSET := Vector3(0.0, 0.0, -0.12)
-const MOD_HIP_POS := Vector3(0.10, -0.18, -0.16)
-const MOD_HIP_ROT := Vector3(3.0, 4.0, -2.5)
-const MOD_HIP_POS_PISTOL := Vector3(0.09, -0.15, -0.20)
+## Warzone-style hip (Patrick 2026-12-13, external advice): lower,
+## right-aligned, pushed forward for natural perspective (scope no
+## longer dominates top-right); yaw eased in so bore line stays on
+## crosshair. Pivot only — authored per-weapon grips untouched.
+const MOD_HIP_POS := Vector3(0.13, -0.21, -0.24)
+const MOD_HIP_ROT := Vector3(3.5, 5.0, -4.0)
+const MOD_HIP_POS_PISTOL := Vector3(0.11, -0.18, -0.26)
+const MOD_HIP_ROT_PISTOL := Vector3(2.0, 9.0, -4.0)
 ## ADS brought back toward camera (Patrick 2026-12-13 01:29: gun
 ## too forward, scope should almost fill screen): pivot z
 ## -0.16 -> 0.04, sight centred, original A2000 scope, glass alpha only.
@@ -35,8 +40,8 @@ const MOD_ADS_POS := Vector3(0.0, -0.174, 0.04)
 ## AK lowered (Patrick 2026-12-13 02:22: AK ain't perfect, too
 ## upwards): pivot down 5 cm, pitch +2.5 (up) -> -2.0 (barrel
 ## forward/level), yaw eased. Pivot only; authored rig untouched.
-const AK_HIP_POS := Vector3(0.09, -0.17, -0.10)
-const AK_HIP_ROT := Vector3(-2.0, 4.0, -3.0)
+const AK_HIP_POS := Vector3(0.12, -0.20, -0.18)
+const AK_HIP_ROT := Vector3(-2.0, 6.0, -4.0)
 const AK_ADS_POS := Vector3(0.03, -0.16, -0.10)
 
 var muzzle: Node3D
@@ -104,7 +109,7 @@ func _build() -> void:
 	_container.add_child(vp)
 	var vm_cam := Camera3D.new()
 	vm_cam.name = "ViewModelCamera"
-	vm_cam.fov = 52.0
+	vm_cam.fov = 56.0
 	vm_cam.near = 0.01
 	vm_cam.cull_mask = 2
 	vm_cam.current = true
@@ -214,7 +219,7 @@ func _on_fired() -> void:
 		_mod_rig.force_clip("shot")
 	if _pivot:
 		_pivot.add_recoil_impulse(
-			Vector3(randf_range(-0.004, 0.004), 0.003, 0.025),
+			Vector3(randf_range(-0.004, 0.004), 0.003, 0.032), # punchier recoil kick
 			Vector3(2.2, randf_range(-1.1, 1.1), randf_range(-1.5, 1.5)))
 
 func set_ads(on: bool) -> void:
@@ -282,7 +287,7 @@ func set_weapon(res: Resource) -> void:
 		else:
 			var pistol := vid in ["madson_d9", "colt_1911"]
 			_pivot.hip_position = MOD_HIP_POS_PISTOL if pistol else MOD_HIP_POS
-			_pivot.hip_rotation_deg = MOD_HIP_ROT
+			_pivot.hip_rotation_deg = MOD_HIP_ROT_PISTOL if pistol else MOD_HIP_ROT
 			_pivot.ads_position = MOD_ADS_POS
 		_pivot.ads_rotation_deg = Vector3.ZERO
 	_play_draw()
