@@ -30,7 +30,7 @@ const MOD_HIP_ROT := Vector3(3.0, 4.0, -2.5)
 const MOD_HIP_POS_PISTOL := Vector3(0.09, -0.15, -0.20)
 ## ADS brought back toward camera (Patrick 2026-12-13 01:29: gun
 ## too forward, scope should almost fill screen): pivot z
-## -0.16 -> 0.04, sight centred, see-through lens + reticle.
+## -0.16 -> 0.04, sight centred, original A2000 scope, glass alpha only.
 const MOD_ADS_POS := Vector3(0.0, -0.174, 0.04)
 const AK_HIP_POS := Vector3(0.09, -0.12, -0.10)
 const AK_HIP_ROT := Vector3(2.5, 5.5, -3.0)

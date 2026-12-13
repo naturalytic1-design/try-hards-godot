@@ -1694,6 +1694,7 @@ func _build_tree() -> void:
 	# loop_mode NONE, and a non-looping locomotion clip holds its final
 	# pose after one playthrough — frozen legs mid-run (diag11).
 	var locomotion := AnimationNodeBlendSpace2D.new()
+	locomotion.sync = true # MoCap guide: cyclic clips phase-sync across cross-fades (no foot skating pop)
 	for point in BlendEngine.LOCOMOTION_POINTS_2D:
 		var anim_name: String = point[0]
 		var pos: Vector2 = point[1]
@@ -1735,6 +1736,7 @@ func _build_tree() -> void:
 	if ads_ready:
 		_has_ads = true
 		var ads_locomotion := AnimationNodeBlendSpace1D.new()
+	ads_locomotion.sync = true
 		# The UAL points feed the SAME clip twice (AimFixed at 0 and
 		# at the walk native): point names must stay unique (Review
 		# F4, see the locomotion loop above), so suffix the position
@@ -1784,6 +1786,7 @@ func _build_tree() -> void:
 	# Its own TimeScale node plays the crouch walk at the capped rate
 	# (see CROUCH_RATE_MAX).
 	var crouch_locomotion := AnimationNodeBlendSpace1D.new()
+	crouch_locomotion.sync = true
 	var crouch_ready := anim_library_has("extra/Crouch_Idle") and anim_library_has("extra/Crouch_Fwd")
 	if crouch_ready:
 		_loop_clip("extra/Crouch_Idle")

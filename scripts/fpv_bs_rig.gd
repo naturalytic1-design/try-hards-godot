@@ -53,10 +53,11 @@ const GUN_PATH := "res://assets/weapons/car15-fpv.glb"
 const GUN_POS := Vector3.ZERO # grip centre at origin in the export
 const HP_GUN := Vector3(0.0, -0.010, 0.034) # pistol grip contact centre
 ## Handguard tube (Object_10): y 0.025..0.081, z -0.357..-0.158,
-## x +-0.028. Support palm contacts the underside at z=-0.30
-## (moved forward 2026-12-13: at z=-0.25 the left hand read as
-## gripping the magwell in hip idle, Patrick).
-const HP_FOREGRIP := Vector3(0.0, 0.028, -0.300) # support palm contact
+## x +-0.028. Support palm contacts the underside at z=-0.26.
+## (2026-12-13: moving the contact forward to z=-0.30 spoilt the
+## front-hand grip -- fingers splayed beside the handguard instead
+## of wrapping it, Patrick. Restored to the authored contact.)
+const HP_FOREGRIP := Vector3(0.0, 0.028, -0.260) # support palm contact
 const HP_HANDGUARD_AXIS := Vector3(0.0, 0.053, -0.260) # tube centre
 const HP_TIP := Vector3(0.0, 0.098, -0.505) # muzzle / bore centre
 const HP_MAG := Vector3(-0.006, -0.025, -0.084) # magazine centre
@@ -167,7 +168,7 @@ var right_charge_wrist_basis := _hand_basis("R", Vector3(0.05, -0.35, -0.94), Ve
 ## weapon surface points; placing the bone itself on the surface
 ## buried the palm mesh. Mesh contact is measured separately.
 const RIGHT_GRIP_CONTACT := Vector3(0.027, -0.017, 0.027)
-const LEFT_SUPPORT_CONTACT := Vector3(-0.048, 0.036, -0.300)
+const LEFT_SUPPORT_CONTACT := Vector3(-0.048, 0.036, -0.251)
 const LEFT_MAG_CONTACT := Vector3(-0.035, -0.060, -0.090)
 const RIGHT_CHARGE_CONTACT := Vector3(0.014, 0.142, 0.058)
 const LEFT_TRANSIT_POINT := Vector3(-0.17, -0.25, -0.08)
@@ -359,7 +360,6 @@ var auto_advance := true
 var attachments := {"optic": true, "muzzle": false,
 	"foregrip": false, "laser": false}
 var _optic_meshes: Array = []
-var _reticle_meshes: Array = []
 var skeleton: Skeleton3D
 var player: AnimationPlayer
 ## Grip diagnostic hierarchy (Patrick 2026-12-12): the weapon hangs
@@ -1095,8 +1095,6 @@ func set_attachment(slot: String, on: bool) -> bool:
 			return false
 		for mi in _optic_meshes:
 			(mi as MeshInstance3D).visible = on
-		for mi in _reticle_meshes:
-			(mi as MeshInstance3D).visible = on
 	attachments[slot] = on
 	return true
 
@@ -1113,53 +1111,23 @@ func _collect_optic_meshes() -> void:
 				_make_lens_clear(n as MeshInstance3D)
 		for c in n.get_children():
 			stack.append(c)
-	_build_reticle()
 
 
-## Patrick 2026-12-13: "scope — can he see through it?" The GLB
-## glass (A2000_glass, alpha 0.3, dark texture, double-sided)
-## rendered as an opaque dark disc in ADS. Override with a near-
-## clear tint so the target is visible through the optic; the
-## tube/ring geometry still reads as a scope.
+## Patrick 2026-12-13: "didn't the gun come with a scope?" Yes --
+## the CAR-15's own A2000 optic (PartReceiver_Object_3 body +
+## Object_4 A2000_glass). Keep the original model and material;
+## the ONLY change is lowering the glass alpha (0.30 -> 0.12) so
+## the sight picture is visible through the original lens. No
+## fake reticle overlay: the original optic has none modelled.
 func _make_lens_clear(mi: MeshInstance3D) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.55, 0.75, 0.85, 0.07)
-	mat.metallic = 0.0
-	mat.roughness = 0.05
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	mi.material_override = mat
-
-
-## Scope reticle inside the tube at the optic axis (measured
-## bounds centre x=-0.007, y=0.175, tube z -0.164..0.012): thin
-## cross + centre dot, unshaded, layer 2, toggles with the optic.
-func _build_reticle() -> void:
-	_reticle_meshes.clear()
-	if gun_parts == null:
-		return
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.05, 0.05, 0.05)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var dot_mat := StandardMaterial3D.new()
-	dot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dot_mat.albedo_color = Color(1.0, 0.15, 0.1)
-	dot_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for spec in [[Vector3(0.040, 0.002, 0.0005), mat],
-			[Vector3(0.002, 0.040, 0.0005), mat],
-			[Vector3(0.004, 0.004, 0.0006), dot_mat]]:
-		var mi := MeshInstance3D.new()
-		var quad := BoxMesh.new()
-		quad.size = spec[0]
-		mi.mesh = quad
-		mi.material_override = spec[1]
-		mi.position = Vector3(0.0, 0.175, -0.145)
-		mi.layers = 2
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		gun_parts.add_child(mi)
-		_reticle_meshes.append(mi)
+	for surf in mi.mesh.get_surface_count():
+		var orig := mi.mesh.surface_get_material(surf) as BaseMaterial3D
+		if orig == null:
+			continue
+		var mat := orig.duplicate() as BaseMaterial3D
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color.a = 0.12
+		mi.set_surface_override_material(surf, mat)
 
 
 ## Viewmodel isolation: layer 2 only (SubViewport camera culls
