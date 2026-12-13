@@ -1,6 +1,6 @@
 ## Stream C Phase 2 — tac-sprint gate + tac->slide edge-trigger regressions.
 ## Phase 1 found both bugs in the input path, not in the movement math:
-##   (1) Tac gate: _update_stick clamps the stick to exactly STICK_TAC
+##   (1) Tac gate: external joystick full push clamps past STICK_TAC
 ##       (1.15) but the feed required strictly greater, so sprint_held
 ##       was never true from the touch stick. Fix: >= in the feed.
 ##   (2) Slide-cancel: the level-triggered cancel ran in the same
@@ -71,8 +71,22 @@ func _step_movement(m: PlayerMovement, frames: int = 1) -> void:
 ## A thumb dragging straight up from the stick base, far past the
 ## edge — the exact input a player gives for tac sprint.
 func _full_stick_up(ui: TouchUI) -> void:
-	var centre: Vector2 = ui._stick_base.position + ui._stick_base.size / 2.0
-	ui._update_stick(centre + Vector2(0.0, -500.0))
+	var vp: Vector2 = ui.get_viewport().get_visible_rect().size
+	var centre := Vector2(vp.x * 0.25, vp.y * 0.7) # inside joystick area
+	_stick_drag(ui, centre, centre + Vector2(0.0, -500.0))
+## Drive the external joystick: press at `from`, drag to `to`, poll.
+func _stick_drag(ui: TouchUI, from: Vector2, to: Vector2) -> void:
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = from
+	ui._joystick._input(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = to
+	ui._joystick._input(drag)
+	ui._poll_joystick()
+
 
 # --- (1) Tac gate: full-deflection stick engages tac sprint ---
 
@@ -103,8 +117,9 @@ func test_below_edge_stick_does_not_tac_sprint() -> void:
 	var c := _make_combat(m)
 	var ui := _make_ui(m, c)
 	await get_tree().physics_frame
-	var centre: Vector2 = ui._stick_base.position + ui._stick_base.size / 2.0
-	ui._update_stick(centre + Vector2(0.0, -ui._scale * TouchUI.JOYSTICK_RADIUS))
+	var vp: Vector2 = ui.get_viewport().get_visible_rect().size
+	var centre := Vector2(vp.x * 0.25, vp.y * 0.7)
+	_stick_drag(ui, centre, centre + Vector2(0.0, -ui._scale * TouchUI.JOYSTICK_RADIUS))
 	assert_almost_eq(ui._stick.length(), 1.0, 0.01,
 		"setup: the drag leaves the stick at 1.0 (%.3f)" % ui._stick.length())
 	ui._physics_process(1.0 / 60.0)

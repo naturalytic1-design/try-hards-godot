@@ -440,27 +440,29 @@ func test_left_half_touch_routes_to_stick() -> void:
 	add_child_autofree(touch)
 	# The rest position is bottom-left, not under the KILLS label.
 	assert_eq(touch._stick_base_pos, Vector2(-780.0, 360.0), "the stick rests bottom-left")
-	# A press at the bottom-left (200, 900) arrives on the AimArea
-	# (the base is a 280 px control at the rest position, not here).
+	# A press at the bottom-left (200, 900) is claimed by the
+	# external joystick (left-half area), not aim.
 	var press := InputEventScreenTouch.new()
 	press.index = 0
 	press.pressed = true
 	press.position = Vector2(200.0, 900.0)
+	touch._joystick._input(press)
 	touch._on_aim_gui_input(press)
-	assert_eq(touch._stick_touch, 0, "a left-half touch grabs the stick, not aim")
 	assert_eq(touch._aim_touch, -1, "aim did not grab the left-half touch")
 	# A drag toward the top of the screen moves the player forward.
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
 	drag.position = Vector2(200.0, 800.0)
-	touch._on_aim_gui_input(drag)
+	touch._joystick._input(drag)
+	touch._poll_joystick()
 	assert_true(touch._stick.y > 0.0, "dragging up from the thumb origin moves forward")
 	var release := InputEventScreenTouch.new()
 	release.index = 0
 	release.pressed = false
 	release.position = Vector2(200.0, 800.0)
-	touch._on_aim_gui_input(release)
-	assert_eq(touch._stick_touch, -1, "releasing the thumb frees the stick")
+	touch._joystick._input(release)
+	touch._poll_joystick()
+	assert_eq(touch._stick, Vector2.ZERO, "releasing the thumb frees the stick")
 	# A press on the right half still aims.
 	var aim_press := InputEventScreenTouch.new()
 	aim_press.index = 1
@@ -468,7 +470,7 @@ func test_left_half_touch_routes_to_stick() -> void:
 	aim_press.position = Vector2(1500.0, 500.0)
 	touch._on_aim_gui_input(aim_press)
 	assert_eq(touch._aim_touch, 1, "a right-half touch aims")
-	assert_eq(touch._stick_touch, -1, "a right-half touch does not grab the stick")
+	assert_eq(touch._stick, Vector2.ZERO, "a right-half touch does not grab the stick")
 
 # --- Review F5: swapping keeps each weapon's mag; the Glock is semi-auto ---
 func test_swap_keeps_each_weapons_mag() -> void:
