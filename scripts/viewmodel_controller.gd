@@ -55,6 +55,51 @@ func _stance_target() -> Array:
 @export var bob_frequency := 11.0
 @export var bob_amplitude := Vector2(0.010, 0.012)
 
+## Weapon swap swing (Patrick 2026-12-13: gun should swing from
+## the back, not change on the spot). Holster: current gun swings
+## down/back out of frame; at the bottom the owner swaps rig/parts
+## (swap_midpoint); draw: new gun swings up from back/bottom into
+## hip/stance ready. Offset rides on top of stance+ADS blending,
+## so sprint stance is respected when the draw settles.
+signal swap_midpoint
+signal swap_finished
+const SWAP_DOWN_POS := Vector3(0.07, -0.36, 0.15) # down, right, back toward camera
+const SWAP_DOWN_ROT := Vector3(42.0, -20.0, -30.0) # muzzle drops, swings to back
+var _swap_t := -1.0 # <0 idle, else 0..1
+var _swap_duration := 0.55
+var _swap_mid_fired := false
+
+func start_swap(duration: float) -> void:
+	_swap_duration = clampf(duration, 0.45, 0.6)
+	_swap_t = 0.0
+	_swap_mid_fired = false
+	ads_weight = 0.0 # ADS cancelled on swap
+
+func cancel_swap() -> void:
+	_swap_t = -1.0
+
+func is_swapping() -> bool:
+	return _swap_t >= 0.0
+
+func swap_progress() -> float:
+	return _swap_t
+
+func _swap_offset() -> Array:
+	if _swap_t < 0.0:
+		return [Vector3.ZERO, Vector3.ZERO]
+	# 0..0.45 holster ease-in, 0.45..0.55 bottom (rig swaps),
+	# 0.55..1 draw ease-out with settle.
+	var w: float
+	if _swap_t < 0.45:
+		var u := _swap_t / 0.45
+		w = u * u * (3.0 - 2.0 * u)
+	elif _swap_t < 0.55:
+		w = 1.0
+	else:
+		var u := (_swap_t - 0.55) / 0.45
+		w = 1.0 - u * u * (3.0 - 2.0 * u)
+	return [SWAP_DOWN_POS * w, SWAP_DOWN_ROT * w]
+
 var ads_weight := 0.0
 var _pos_spring := Vector3.ZERO
 var _pos_vel := Vector3.ZERO
@@ -90,6 +135,15 @@ func set_aiming(on: bool) -> void:
 	_aiming = on
 
 func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is_aiming: bool, is_grounded: bool) -> void:
+	if _swap_t >= 0.0:
+		_swap_t += delta / _swap_duration
+		if not _swap_mid_fired and _swap_t >= 0.5:
+			_swap_mid_fired = true
+			swap_midpoint.emit()
+		if _swap_t >= 1.0:
+			_swap_t = -1.0
+			swap_finished.emit()
+		is_aiming = false # ADS cancelled for the whole swing
 	var target_ads := 1.0 if is_aiming else 0.0
 	ads_weight = lerpf(ads_weight, target_ads, clampf(delta * ads_speed, 0.0, 1.0))
 	# Smoothstep ADS curve: gentle raise, settle into centre (no snap).
@@ -126,9 +180,10 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		_stance_pos = hip_position; _stance_rot = hip_rotation_deg
 	_stance_pos = _stance_pos.lerp(st[0], k)
 	_stance_rot = _stance_rot.lerp(st[1], k)
-	# ADS overrides stance
-	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset
-	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring
+	# ADS overrides stance; swap swing rides on top of both.
+	var swap := _swap_offset()
+	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset + swap[0]
+	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring + swap[1]
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick

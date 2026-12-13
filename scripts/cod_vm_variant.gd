@@ -73,6 +73,7 @@ var _ak_rig: Node3D
 var _mod_rig: TryHardsFpvBsRig
 var _using_ak := true
 var _weapon_id := "mega_ak"
+var _pending_weapon: Resource = null # rig swaps at swing bottom
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, camera: Camera3D) -> void:
 	_combat = combat
@@ -129,6 +130,7 @@ func _build() -> void:
 		_pivot.hip_world_fov = hip_fov_override
 	_pivot.main_camera = _camera
 	_pivot.player_body = _movement
+	_pivot.swap_midpoint.connect(_on_swap_midpoint)
 	vm_cam.add_child(_pivot)
 	var rig := TryHardsViewmodel.load_glb_scene(AK_PATH)
 	if rig == null:
@@ -208,6 +210,9 @@ func _process(delta: float) -> void:
 		_pivot.set_stance(_map_stance())
 		_pivot.update_viewmodel(delta, look_delta, _movement.move_input, _ads, _movement.is_on_floor())
 		look_delta = Vector2.ZERO # reset after pass (spec)
+	elif _pivot and _pivot.is_swapping():
+		# Swap swing must finish even without movement input.
+		_pivot.update_viewmodel(delta, Vector2.ZERO, Vector2.ZERO, false, true)
 	# no crosshair in ADS (iron sight aims)
 	if _crosshair == null:
 		_crosshair = get_tree().root.find_child("Crosshair", true, false) as Control
@@ -274,13 +279,15 @@ func _on_weapon_changed(kind: int) -> void:
 		res = _combat.tuned_resources.get(kind, null)
 	if res == null:
 		res = GunData.load_for_kind(kind)
-	set_weapon(res)
+	# In-game swap swings from the back (Patrick 2026-12-13);
+	# loadout equip (set_weapon direct) stays instant.
+	set_weapon(res, true)
 
-func set_weapon(res: Resource) -> void:
+func _resolve_vid(res: Resource) -> String:
 	var vid := "mega_ak"
 	if res != null:
 		# Null-safe: WeaponResource lacked viewmodel_id until
-		# 2026-12-13 and String(null) aborted this function before
+		# 2026-12-13 and String(null) aborted set_weapon before
 		# rig visibility changed (AK held forever). Fall back to
 		# the GunData for the resource's weapon_id kind.
 		var raw: Variant = res.get("viewmodel_id")
@@ -292,6 +299,40 @@ func set_weapon(res: Resource) -> void:
 				var gun := GunData.load_for_kind(int(kind_raw))
 				if gun != null and gun.viewmodel_id != "":
 					vid = gun.viewmodel_id
+	return vid
+
+func _swap_duration_for(res: Resource) -> float:
+	var raw: Variant = res.get("swap_time_secs") if res != null else null
+	if raw == null and res != null:
+		raw = res.get("draw_secs")
+	return clampf(float(raw) if raw != null else 0.55, 0.45, 0.6)
+
+## Animated swap: current gun swings down/back, rig/parts swap at
+## the bottom (swap_midpoint), new gun swings up into ready.
+## ADS cancelled; firing locked by combat SWAPPING state for the
+## same duration. Instant path for loadout/first equip.
+func set_weapon(res: Resource, animate := false) -> void:
+	if animate and _pivot != null and _resolve_vid(res) != _weapon_id:
+		_pending_weapon = res
+		set_ads(false)
+		_pivot.start_swap(_swap_duration_for(res))
+		return
+	_pending_weapon = null
+	if _pivot:
+		_pivot.cancel_swap()
+	_equip_weapon(res)
+
+func _on_swap_midpoint() -> void:
+	if _pending_weapon != null:
+		var res := _pending_weapon
+		_pending_weapon = null
+		_equip_weapon(res)
+
+func is_swapping() -> bool:
+	return _pivot != null and _pivot.is_swapping()
+
+func _equip_weapon(res: Resource) -> void:
+	var vid := _resolve_vid(res)
 	_weapon_id = vid
 	# GunData carries viewmodel_id only (no weapon_id); AK kind's
 	# viewmodel_id is mega_ak, which the AK74U rig replaces.

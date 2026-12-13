@@ -368,7 +368,8 @@ func _physics_process(_delta: float) -> void:
 		toggle_ads(false)
 	elif _ads_desired and not is_ads and not movement.is_tac_sprinting \
 			and not _weapon_locked_by_movement() \
-			and weapon_state != WeaponState.INSPECTING:
+			and weapon_state != WeaponState.INSPECTING \
+			and weapon_state != WeaponState.SWAPPING:
 		toggle_ads(true)
 	if frame.was_pressed(InputFrame.Btn.INSPECT):
 		start_inspect()
@@ -759,7 +760,11 @@ func swap_weapon() -> void:
 	_shot_index = 0
 	_recoil_offset = Vector2.ZERO
 	_bloom_deg = 0.0
-	_draw_timer = gun.swap_time_secs
+	# Fire locked for the whole back-swing (Patrick 2026-12-13):
+	# visual swing is 0.45-0.6s, lock matches it exactly.
+	_draw_timer = clampf(gun.swap_time_secs, 0.45, 0.6)
+	if is_ads:
+		toggle_ads(false) # ADS cancelled on swap
 	_set_weapon_state(WeaponState.SWAPPING)
 	ammo_changed.emit(ammo_in_mag, gun.mag_size)
 	weapon_changed.emit(current_weapon)

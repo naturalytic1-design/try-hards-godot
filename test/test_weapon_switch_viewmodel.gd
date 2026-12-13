@@ -22,6 +22,13 @@ func before_each() -> void:
 	_variant.set_process(false)
 	await wait_frames(2)
 
+## Drive the back-swing to completion (0.45-0.6s at 60fps).
+func _finish_swing() -> void:
+	for i in 45:
+		if not _variant.is_swapping():
+			break
+		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
+
 func _assert_holding(vid: String) -> void:
 	assert_eq(_variant._weapon_id, vid)
 	if vid == "mega_ak":
@@ -56,9 +63,11 @@ func test_in_game_swap_changes_held_gun() -> void:
 	_variant.set_weapon(_combat.tuned_resources[_combat.current_weapon])
 	_assert_holding("car15")
 	_combat.swap_weapon()
+	_finish_swing()
 	await wait_frames(2)
 	_assert_holding("colt_1911")
 	_combat.swap_weapon()
+	_finish_swing()
 	await wait_frames(2)
 	_assert_holding("car15")
 
@@ -70,8 +79,40 @@ func test_swap_to_ak_and_back() -> void:
 	_variant.set_weapon(_combat.tuned_resources[_combat.current_weapon])
 	_assert_holding("mega_ak")
 	_combat.swap_weapon()
+	_finish_swing()
 	await wait_frames(2)
 	_assert_holding("madson_d9")
 	_combat.swap_weapon()
+	_finish_swing()
 	await wait_frames(2)
 	_assert_holding("mega_ak")
+
+func test_swap_swings_from_back_fire_locked_ads_cancelled() -> void:
+	var loadout := Loadout.new()
+	loadout.primary_kind = WeaponDefs.WeaponKind.AK
+	loadout.secondary_kind = WeaponDefs.WeaponKind.GLOCK
+	_combat.apply_loadout(loadout)
+	_variant.set_weapon(_combat.tuned_resources[_combat.current_weapon])
+	_assert_holding("mega_ak")
+	_variant.set_ads(true)
+	_variant._pivot.set_stance(ViewmodelController.StanceState.SPRINT)
+	_combat.swap_weapon()
+	# Swinging: old gun still in hand, ADS cancelled, fire locked.
+	assert_true(_variant.is_swapping(), "swing running")
+	assert_false(_variant.is_ads(), "ADS cancelled on swap")
+	assert_eq(_combat.weapon_state, PlayerCombat.WeaponState.SWAPPING)
+	assert_between(_combat._draw_timer, 0.45, 0.6, "fire lock = swing duration")
+	_assert_holding("mega_ak") # not changed on the spot
+	# Halfway: gun swung down/back out of hip position.
+	for i in 12:
+		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
+	assert_lt(_variant._pivot.position.y, _variant._pivot.hip_position.y - 0.15,
+		"gun swung down/back mid-swap")
+	_finish_swing()
+	assert_false(_variant.is_swapping(), "swing finished")
+	_assert_holding("madson_d9")
+	# Sprint stance respected after draw settles.
+	for i in 30:
+		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
+	assert_almost_eq(_variant._pivot.rotation_degrees.y, 28.0, 3.0,
+		"sprint stance yaw after swap")
