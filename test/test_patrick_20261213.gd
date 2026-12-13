@@ -50,7 +50,7 @@ func test_slider_responds_to_touch_drag() -> void:
 	t2.pressed = true
 	t2.position = Vector2(0, 24)
 	fov.gui_input.emit(t2)
-	assert_almost_eq(settings.hip_fov, 70.0, 0.01, "touch tap moves FOV slider")
+	assert_almost_eq(settings.hip_fov, 65.0, 0.01, "touch tap moves FOV slider to min 65")
 
 func test_settings_persist_on_change() -> void:
 	var settings := TryHardsSettings.new()
@@ -68,3 +68,28 @@ func test_bot_spawn_stagger() -> void:
 	# No bot_scene: spawn_next fails safe, but cooldown must gate calls.
 	spawner._process(0.016)
 	assert_gt(spawner._spawn_cooldown, 0.0, "spawn cooldown engages after a spawn attempt")
+
+func test_hip_fov_slider_range_and_camera() -> void:
+	var settings := TryHardsSettings.new()
+	var panel := SettingsPanel.new()
+	add_child_autofree(panel)
+	panel.setup(settings, func() -> void: pass)
+	assert_almost_eq(panel._fov_slider.min_value, 65.0, 0.01, "FOV slider min 65")
+	assert_almost_eq(panel._fov_slider.max_value, 120.0, 0.01, "FOV slider max 120")
+	var main_cam := Camera3D.new()
+	add_child_autofree(main_cam)
+	var vm_cam := Camera3D.new()
+	add_child_autofree(vm_cam)
+	var ctrl := ViewmodelController.new()
+	vm_cam.add_child(ctrl)
+	for fov in [65.0, 90.0, 120.0]:
+		panel._fov_slider.value = fov
+		assert_almost_eq(settings.hip_fov, fov, 0.01, "slider drives settings hip_fov")
+		ctrl.hip_world_fov = settings.hip_fov
+		ctrl.main_camera = main_cam
+		ctrl.update_viewmodel(0.016, Vector2.ZERO, Vector2.ZERO, false, true)
+		assert_almost_eq(main_cam.fov, fov, 0.01, "world camera FOV follows slider")
+		assert_almost_eq(vm_cam.fov, 56.0, 0.01, "viewmodel camera stays own 56, does not lock world")
+	settings.save("user://test_settings_fov120.cfg")
+	var loaded := TryHardsSettings.load_settings("user://test_settings_fov120.cfg")
+	assert_almost_eq(loaded.hip_fov, 120.0, 0.01, "120 persists across save/load")

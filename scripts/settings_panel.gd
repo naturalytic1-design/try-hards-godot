@@ -149,7 +149,7 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	_sens_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(800, 40), 0.5, 2.0, 0.1, settings.look_sensitivity)
 	_sens_slider.value_changed.connect(_on_sens_changed)
 	_fov_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -170), Vector2(800, 40), 32)
-	_fov_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), 70.0, 90.0, 1.0, settings.hip_fov)
+	_fov_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), TryHardsSettings.HIP_FOV_MIN, TryHardsSettings.HIP_FOV_MAX, 1.0, settings.hip_fov)
 	_fov_slider.value_changed.connect(_on_fov_changed)
 	_vol_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -78), Vector2(800, 40), 32)
 	_vol_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -32), Vector2(800, 40), 0.0, 1.0, 0.05, settings.volume)

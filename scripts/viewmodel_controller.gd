@@ -16,9 +16,9 @@ func set_stance(s: StanceState) -> void:
 	stance = s
 func _stance_target() -> Array:
 	match stance:
-		StanceState.SPRINT: return [Vector3(0.06,-0.17,-0.20), Vector3(-12,28,-15)]
-		StanceState.TAC_SPRINT: return [Vector3(0.02,-0.09,-0.18), Vector3(38,22,24)]
-		StanceState.SLIDE: return [Vector3(0.09,-0.16,-0.21), Vector3(6,14,-22)]
+		StanceState.SPRINT: return [Vector3(0.09,-0.20,-0.26), Vector3(-12,28,-15)]
+		StanceState.TAC_SPRINT: return [Vector3(0.04,-0.11,-0.22), Vector3(38,22,24)]
+		StanceState.SLIDE: return [Vector3(0.11,-0.18,-0.25), Vector3(6,14,-22)]
 		StanceState.CROUCH, StanceState.PRONE:
 			return [hip_position + Vector3(-0.015,0.01,0.01), hip_rotation_deg + Vector3(0,2,-4)]
 		_: return [hip_position, hip_rotation_deg]
@@ -38,22 +38,22 @@ func _stance_target() -> Array:
 ## out/codvm/ captures); spec base was (0,-0.085,-0.16).
 @export var ads_position := Vector3(0.03, -0.16, -0.10)
 @export var ads_rotation_deg := Vector3.ZERO
-@export var ads_speed := 12.0
+@export var ads_speed := 10.0 # external advice: smoother raise
 @export var ads_viewmodel_fov := 45.0
-@export var hip_viewmodel_fov := 52.0
+@export var hip_viewmodel_fov := 56.0 # Warzone natural perspective
 @export var hip_world_fov := 90.0
 @export var ads_world_fov := 55.0
 
 @export_group("Spring Physics")
-@export var sway_pos_amount := 0.0012
-@export var sway_rot_amount := 0.25
+@export var sway_pos_amount := 0.0015
+@export var sway_rot_amount := 0.32
 @export var strafe_roll_deg := 3.0
 @export var spring_stiffness := 180.0
 @export var spring_damping := 18.0
 
 @export_group("Movement Bob")
 @export var bob_frequency := 11.0
-@export var bob_amplitude := Vector2(0.008, 0.01)
+@export var bob_amplitude := Vector2(0.010, 0.012)
 
 var ads_weight := 0.0
 var _pos_spring := Vector3.ZERO
@@ -92,11 +92,13 @@ func set_aiming(on: bool) -> void:
 func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is_aiming: bool, is_grounded: bool) -> void:
 	var target_ads := 1.0 if is_aiming else 0.0
 	ads_weight = lerpf(ads_weight, target_ads, clampf(delta * ads_speed, 0.0, 1.0))
-	var hip_factor := lerpf(1.0, 0.15, ads_weight)
+	# Smoothstep ADS curve: gentle raise, settle into centre (no snap).
+	var ads_w := ads_weight * ads_weight * (3.0 - 2.0 * ads_weight)
+	var hip_factor := lerpf(1.0, 0.15, ads_w)
 	if _vm_camera:
-		_vm_camera.fov = lerpf(hip_viewmodel_fov, ads_viewmodel_fov, ads_weight)
+		_vm_camera.fov = lerpf(hip_viewmodel_fov, ads_viewmodel_fov, ads_w)
 	if main_camera:
-		main_camera.fov = lerpf(hip_world_fov, ads_world_fov, ads_weight)
+		main_camera.fov = lerpf(hip_world_fov, ads_world_fov, ads_w)
 	var target_pos := Vector3(
 		-look_delta.x * sway_pos_amount,
 		look_delta.y * sway_pos_amount,
@@ -125,8 +127,8 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	_stance_pos = _stance_pos.lerp(st[0], k)
 	_stance_rot = _stance_rot.lerp(st[1], k)
 	# ADS overrides stance
-	position = _stance_pos.lerp(ads_position, ads_weight) + _pos_spring + bob_offset
-	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_weight) + _rot_spring
+	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset
+	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick
