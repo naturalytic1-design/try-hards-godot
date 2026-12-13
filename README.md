@@ -1,5 +1,15 @@
 # Try Hards — Godot port
 
+> **Current state (2026-12-13):** this `main` is the live game, synced from
+> branch `cod-vm-modular` (`e541a9b`). Godot 4.7.2, CoD-style SubViewport
+> spring viewmodel with modular weapon parts and per-weapon authored grips
+> (CAR-15 / AK74U / Madson D9 / Colt 1911), Kevin Iglesias free rifle clips
+> retargeted onto the UAL third-person rig, neon arena map, loadout →
+> training vs bots, touch sliders, customisable HUD. Known faults: prone
+> crawl clip missing, ADS-walk feet slide, tac-sprint carry diagonal.
+> **External helpers: read [`BRIEF-FOR-OTHER-AI.md`](BRIEF-FOR-OTHER-AI.md)
+> first.** Sections below may describe older builds.
+
 **Sprint across a ruined courtyard with a rifle — bots ahead, joystick under your thumb.**
 
 Warzone-style mobile FPS, ported from Unity to **Godot 4.7.2** (the Unity
