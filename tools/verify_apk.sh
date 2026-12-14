@@ -98,6 +98,38 @@ else
   bad "no landscape orientation in aapt badging"
 fi
 
+say "== imported asset content (2026-12-14 void-map regression) =="
+# APK 92040a8 passed every check above while shipping 45 zero-byte
+# imported assets (map/guns/icons/font/audio empty) because a clean
+# worktree import silently did nothing. Content is now checked:
+# no zero-byte imported entry, and the neon map scene must be real.
+python3 - "$APK" <<'PYEOF'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+imp = [i for i in z.infolist() if '.godot/imported/' in i.filename]
+zero = [i.filename for i in imp if i.file_size == 0]
+maps = [i for i in imp if 'fps_map_pvp_pve_game_neon' in i.filename]
+print(f"  imported entries: {len(imp)}, zero-byte: {len(zero)}")
+for n in zero[:10]:
+    print(f"  ZERO-BYTE: {n}")
+for m in maps:
+    print(f"  neon map: {m.filename} ({m.file_size} bytes)")
+ok = imp and not zero and maps and all(m.file_size > 100000 for m in maps)
+print("IMPORTED_CONTENT_OK" if ok else "IMPORTED_CONTENT_BAD")
+PYEOF
+if python3 -c "
+import zipfile,sys
+z=zipfile.ZipFile('$APK')
+imp=[i for i in z.infolist() if '.godot/imported/' in i.filename]
+zero=[i for i in imp if i.file_size==0]
+maps=[i for i in imp if 'fps_map_pvp_pve_game_neon' in i.filename]
+sys.exit(0 if imp and not zero and maps and all(m.file_size>100000 for m in maps) else 1)
+"; then
+  say "  imported content: OK"
+else
+  bad "imported assets missing/zero-byte in APK (void-map bug) — rebuild with a working import"
+fi
+
 if [ "$FAIL" = "0" ]; then
   if [ "$WARN" = "1" ]; then echo "APK VERIFY: PASS (with documented deviation above)"; else echo "APK VERIFY: PASS"; fi
 else
