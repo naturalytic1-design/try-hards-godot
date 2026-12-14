@@ -54,7 +54,22 @@ while IFS= read -r f; do
   mv "$f" "$BLEND_ASIDE/files/$f"
 done < "$BLEND_ASIDE/list"
 echo "  moved $(wc -l < "$BLEND_ASIDE/list") .blend files aside for headless import"
-"$GODOT" --headless --import --path . < /dev/null
+# Full --import in a tree that already has a working cache bloats
+# the APK (163 MB vs 62 MB): it creates .import files for every
+# unused asset (excluded guns' textures etc.) and all_resources
+# export then ships them. Only full-import when the cache is
+# missing the essentials (clean worktree = the void-map case).
+CACHE_OK=1
+for pat in 'fps_map_pvp_pve_game_neon.glb-*.scn' 'JetBrainsMono-Bold.ttf-*.fontdata' 'car15-fpv.glb-*.scn' 'joystick_base_outline.png-*.ctex'; do
+  f=$(ls .godot/imported/$pat 2>/dev/null | head -1)
+  if [ -z "$f" ] || [ ! -s "$f" ]; then CACHE_OK=0; fi
+done
+if [ "$CACHE_OK" = "1" ]; then
+  echo "  import cache present (map/font/gun/joystick) — skipping full import to keep APK lean"
+else
+  echo "  import cache missing essentials — running full headless import"
+  "$GODOT" --headless --import --path . < /dev/null
+fi
 MAP_SCN=$(ls .godot/imported/fps_map_pvp_pve_game_neon.glb-*.scn 2>/dev/null | head -1)
 if [ -z "$MAP_SCN" ] || [ ! -s "$MAP_SCN" ]; then
   echo "FAIL: neon map did not import ($MAP_SCN) — refusing to export a void APK"
