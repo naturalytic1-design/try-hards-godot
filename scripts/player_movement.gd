@@ -1,16 +1,20 @@
 ## PlayerMovement — the movement simulation + state machine.
 ## ENGINE-SPEC Step 1: §1 InputFrame seam + §2 movement state machine.
 ##
-## CHARACTER CONTROLLER CORE: Garbaj FPS controller (Patrick order
-## 2026-12-11, "use this direct code as our character controller").
-## Source: https://github.com/GarbajYT/godot_updated_fps_controller
-## FPS_controller_4.0/FPS.gd. The movement logic below (accel
-## selection, direction, gravity_vec, velocity lerp, snap, look
-## clamp) is that code, adapted only where Step 1 architecture or
-## project tuning requires it — each adaptation is marked inline.
+## CHARACTER CONTROLLER CORE: Call of Duty Movement in Godot 4 by
+## TheHyper-Dev (Patrick order 2026-12-15: adapt that repo's
+## movement system, ditch ours). Source:
+## https://github.com/TheHyper-Dev/Call-of-Duty-Movement-in-Godot-4
+## Theirs is C#; cod_core() below is a GDScript port of its
+## mechanism (Quake-style ground friction + projected acceleration,
+## sprint/tac/air accel multipliers), driven by our InputFrame and
+## 13-state machine so the Marco touch joystick, bots, slide,
+## mantle, prone and FOV kick keep working. Adaptations are marked
+## inline at cod_core(). Floor-snap/look-clamp remnants of the
+## previous Garbaj core remain (MIT, credited in CREDITS.md).
 ##
 ## MIT License
-## Copyright (c) 2021 Garbaj
+## Copyright (c) 2024 TheHyper-Dev
 ## Permission is hereby granted, free of charge, to any person
 ## obtaining a copy of this software and associated documentation
 ## files (the "Software"), to deal in the Software without
@@ -157,18 +161,19 @@ const TRANSITIONS := {
 signal stepped # a footstep (audio hook) — every 2.2 m of ground travel
 signal state_changed(from_state: int, to_state: int)
 
-# --- Garbaj controller core state (FPS.gd, verbatim names/values) ---
-# Garbaj: `var speed = 7` is our per-state target speed (SM-driven,
-# Patrick table walk 4.8/sprint 5.5/tac 7.0 — spec §0 keep tuning);
-# `gravity = 9.8` / `jump = 5` are GameConfig.GRAVITY (29.0) and
-# the jump-height-derived speed (project tuning, spec §0).
-const ACCEL_DEFAULT := 7.0 # Garbaj ACCEL_DEFAULT, verbatim
-const ACCEL_AIR := 1.0 # Garbaj ACCEL_AIR, verbatim
-const GARBAJ_SPEED := 7.0 # Garbaj `var speed = 7` (rate-scaling reference)
-var accel := ACCEL_DEFAULT # Garbaj: ground/air accel selector
-var direction := Vector3.ZERO # Garbaj: wish direction, world space
-var gravity_vec := Vector3.ZERO # Garbaj: vertical velocity vector
-var snap := Vector3.ZERO # Garbaj: floor snap (see _garbaj_snap)
+# --- Movement core state (Patrick 2026-12-15: adapt TheHyper-Dev
+# Call-of-Duty-Movement-in-Godot-4, MIT, ditch the old Garbaj lerp
+# core). Theirs is C#; this is a GDScript port of its MECHANISM
+# (Quake-style ground friction + projected acceleration, sprint/tac
+# accel multipliers, air accel fraction — tuning in GameConfig
+# MOVE_*), driven by our InputFrame/state machine so touch stick,
+# bots, slide/mantle/prone and the FOV kick keep working. Their
+# speeds (base 5 / sprint x1.4 / tac x1.7) are NOT adopted: Patrick
+# table walk 4.8 / sprint 5.5 / tac 7.0 stands. Credit: CREDITS.md.
+var accel := GameConfig.MOVE_ACCEL # current accel rate (inspectable)
+var direction := Vector3.ZERO # wish direction, world space
+var gravity_vec := Vector3.ZERO # vertical velocity vector
+var snap := Vector3.ZERO # floor snap (see _garbaj_snap)
 
 ## References (wired by main.gd).
 @export var view_rig: Node3D # yaw/pitch; the camera is its child
@@ -419,6 +424,13 @@ var _ladder: LadderVolume = null
 var _ladder_regrab_timer := 0.0 # after top-exit/jump-off, don't instantly re-grab
 var _eye_height := GameConfig.STAND_VIEW_HEIGHT
 var _fov_kick := 0.0
+## Read-only exposure of the sprint/tac/slide FOV kick (deg) for
+## the viewmodel controller, which owns the final camera FOV
+## write (hip/ADS lerp + kick). Without this the controller's
+## per-frame lerp overwrote the kick every frame (fix-all #7).
+var fov_kick: float:
+	get:
+		return _fov_kick
 var _camera_roll := 0.0
 var _slide_dir := Vector3.FORWARD
 var _was_grounded := true
@@ -545,7 +557,7 @@ func _physics_process(delta: float) -> void:
 	# the state), exits are DEAD or revive via request_state.
 	if state == State.DOWNED:
 		_want_tac = false
-		var crawl: Vector3 = _garbaj_core(
+		var crawl: Vector3 = _cod_core(
 			Vector3(velocity.x, 0.0, velocity.z), wish_dir,
 			GameConfig.DOWNED_CRAWL_SPEED, delta)
 		velocity.x = crawl.x
@@ -678,11 +690,10 @@ func _physics_process(delta: float) -> void:
 		else:
 			_crouch_hold_timer = 0.0
 	else:
-		# Garbaj core: velocity lerps toward direction * speed at
-		# ACCEL_DEFAULT on the floor, ACCEL_AIR airborne. The lerp
-		# is both acceleration and friction (release the stick and
-		# direction is ZERO, so velocity decays to a stop).
-		var horizontal: Vector3 = _garbaj_core(
+		# CoD core: Quake friction + projected acceleration
+		# (see cod_core). Release the stick and friction stops you;
+		# airborne, projection steers without bleeding momentum.
+		var horizontal: Vector3 = _cod_core(
 			Vector3(velocity.x, 0.0, velocity.z), wish_dir,
 			target_speed, delta)
 		if not is_on_floor():
@@ -1018,49 +1029,65 @@ func _downhill_grade() -> float:
 func _jump_speed(height: float) -> float:
 	return sqrt(2.0 * GameConfig.GRAVITY * height)
 
-## Garbaj FPS.gd _physics_process movement core, adapted:
-## - Input: Garbaj reads Input actions + h_rot euler and normalizes
-##   `direction`; here the InputFrame wish_dir arrives already
-##   rotated by facing (omnimovement), unit length, with analog
-##   magnitude folded into target_speed by the state machine.
-## - `speed`: Garbaj's single 7 is the SM's per-state target speed.
-## - Air momentum (adaptation, Step 1 bhop/slide-cancel behaviour):
-##   airborne with the stick aligned to travel, the lerp target
-##   keeps the current speed magnitude, so ACCEL_AIR steers the
-##   velocity instead of bleeding slide/bhop momentum toward the
-##   ground target — the landing clamp owns that bleed. Opposed
-##   stick still brakes toward direction * target_speed. No stick
-##   airborne preserves momentum entirely (Garbaj's direction=ZERO
-##   brake would bleed a bhop; grounded, that same brake is the
-##   friction and stays verbatim).
-## - Rate scaling (adaptation): Garbaj tuned accel for his single
-##   speed=7. The SM has five target speeds; unscaled, the lerp
-##   reaches crouch 2.5 so slowly that prone (2.0, reached first)
-##   is briefly FASTER than crouch-walk and §10's 5% window fails
-##   at 0.17 s (measured 1.78 vs 2.5). Scaling the rate by
-##   7/target_speed keeps Garbaj's absolute acceleration
-##   (accel*speed) identical in every state and is verbatim at
-##   tac sprint, where target_speed == Garbaj's 7.
-## Everything else is Garbaj's line:
-##   velocity = velocity.linear_interpolate(direction * speed,
-##       accel * delta)   (Godot 4: Vector3.lerp)
-func _garbaj_core(horizontal: Vector3, wish_dir: Vector3,
+## CoD movement core (TheHyper-Dev Call-of-Duty-Movement-in-Godot-4,
+## MIT — GDScript port of the mechanism, Patrick 2026-12-15):
+## Quake-style ground friction (speed-dependent drop with a
+## low-speed floor) followed by projected acceleration: only the
+## velocity component along the wish direction is accelerated, and
+## only up to target_speed. That projection is the CoD/Quake feel:
+## strafing into a turn gains speed, air control steers without
+## bleeding momentum above target (bhop/slide-cancel survive), and
+## releasing the stick friction-stops deterministically instead of
+## lerping. Adaptations for our game, all deliberate:
+## - InputFrame wish_dir (analog stick / bots / net) replaces their
+##   keyboard Cmd; analog magnitude is folded into target_speed by
+##   the state machine, so the stick stays analog (theirs is
+##   digital-normalised) and omnidirectional sprint/slide remain.
+## - Target speeds are Patrick's table (walk 4.8 / sprint 5.5 /
+##   tac 7.0, crouch/prone/ADS/downed from the SM), not their
+##   base-5 x multipliers. Their accel multipliers DO apply:
+##   sprint x0.7, tac x0.5 (ramps slower the faster you go), air
+##   x0.3. Friction/deaccel/accel values are theirs (GameConfig
+##   MOVE_*).
+## - Slide, mantle, prone, dive, ladder, stamina and FOV kick are
+##   ours and unchanged — their repo has none of slide/mantle, and
+##   its prone key duplicates crouch. Swimming is not ported: the
+##   arena has no water.
+static func cod_core(horizontal: Vector3, wish_dir: Vector3,
+		target_speed: float, delta: float, grounded: bool,
+		accel_mult: float) -> Vector3:
+	var vel := horizontal
+	if grounded:
+		var hor_speed := vel.length()
+		if hor_speed > 0.0:
+			var control := maxf(hor_speed, GameConfig.MOVE_DEACCEL)
+			var drop := control * GameConfig.MOVE_FRICTION * delta
+			vel *= maxf(hor_speed - drop, 0.0) / hor_speed
+	if wish_dir.length_squared() < 0.0001 or target_speed <= 0.01:
+		return vel
+	var current_speed := vel.dot(wish_dir)
+	var add_speed := target_speed - current_speed
+	if add_speed <= 0.0:
+		return vel
+	var accel_speed := minf(
+		GameConfig.MOVE_ACCEL * accel_mult * delta * target_speed,
+		add_speed)
+	return vel + wish_dir * accel_speed
+
+func _cod_core(horizontal: Vector3, wish_dir: Vector3,
 		target_speed: float, delta: float) -> Vector3:
 	direction = wish_dir
-	# Garbaj jumping-and-gravity branch, accel half:
-	#   if is_on_floor(): accel = ACCEL_DEFAULT
-	#   else: accel = ACCEL_AIR
-	accel = ACCEL_DEFAULT if is_on_floor() else ACCEL_AIR
-	if not is_on_floor() and direction.length_squared() < 0.0001:
-		return horizontal # air momentum preserved (see header)
-	var target: Vector3 = direction * target_speed
-	if not is_on_floor() and direction.length_squared() > 0.0001 \
-			and horizontal.dot(direction) > 0.0:
-		target = direction * maxf(target_speed, horizontal.length())
-	var rate: float = accel
-	if direction.length_squared() > 0.0001 and target_speed > 0.01:
-		rate = accel * GARBAJ_SPEED / target_speed
-	return horizontal.lerp(target, clampf(rate * delta, 0.0, 1.0))
+	var grounded := is_on_floor()
+	var mult := 1.0
+	if not grounded:
+		mult = GameConfig.MOVE_AIR_ACCEL_MULT
+	elif _want_tac:
+		mult = GameConfig.MOVE_TAC_ACCEL_MULT
+	elif state == State.SPRINT or state == State.TAC_SPRINT:
+		mult = GameConfig.MOVE_SPRINT_ACCEL_MULT
+	accel = GameConfig.MOVE_ACCEL * mult
+	return cod_core(horizontal, wish_dir, target_speed, delta,
+		grounded, mult)
 
 ## Garbaj snap handling, adapted to Godot 4 CharacterBody3D:
 ## Garbaj sets `snap = -get_floor_normal()` on the floor,

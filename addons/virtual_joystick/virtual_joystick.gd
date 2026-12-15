@@ -45,6 +45,12 @@ enum Visibility_mode {
 
 # PUBLIC VARIABLES
 
+## Try Hards: optional Callable(Vector2) -> bool. When it returns
+## true for a touch point, the joystick does not claim that touch
+## (a HUD button customised into the left half must stay tappable;
+## claiming here calls set_input_as_handled() before GUI input).
+var claim_filter: Callable
+
 ## If the joystick is receiving inputs.
 var is_pressed := false
 
@@ -79,9 +85,33 @@ func _ready() -> void:
 
 	_reset()
 
+## Public reset (Try Hards fix-all 2026-12-15): the owner disables
+## this joystick when the HUD is hidden / paused / being edited.
+## Disabling input alone left _touch_index and output frozen at
+## their last values, so on re-enable the stick ghost-moved with no
+## finger down and ignored the next touch (index still claimed).
+## Resetting on disable makes re-enable start from a clean state.
+func reset() -> void:
+	_reset()
+
+## True while a finger owns the stick (even inside the deadzone,
+## where is_pressed/output read zero). Owners must not rebuild the
+## HUD mid-touch: the rebuilt joystick never saw that finger's
+## press, so its drags are ignored and the stick reads dead.
+func is_touch_active() -> bool:
+	return _touch_index != -1
+
 func _input(event: InputEvent) -> void:
+	# Hidden HUD (menu): never claim touches. _input still fires
+	# for nodes under a hidden CanvasLayer, and claiming here calls
+	# set_input_as_handled(), which would eat menu/settings taps
+	# on the left half of the screen.
+	if not is_visible_in_tree():
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if claim_filter.is_valid() and bool(claim_filter.call(event.position)):
+				return # a HUD button owns this touch, not the stick
 			if _is_point_inside_joystick_area(event.position) and _touch_index == -1:
 				if joystick_mode == Joystick_mode.DYNAMIC or joystick_mode == Joystick_mode.FOLLOWING or (joystick_mode == Joystick_mode.FIXED and _is_point_inside_base(event.position)):
 					if joystick_mode == Joystick_mode.DYNAMIC or joystick_mode == Joystick_mode.FOLLOWING:

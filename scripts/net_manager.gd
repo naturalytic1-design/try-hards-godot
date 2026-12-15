@@ -55,6 +55,19 @@ const BROADCAST_ADDRESS := "255.255.255.255"
 const DISCOVERY_TYPE_REQUEST := 1
 const DISCOVERY_TYPE_REPLY := 2
 
+## Server damage validation (anti-cheat): a client's damage claim is
+## never trusted. The server recomputes damage from the shooter's
+## server-tracked equipped GunData + falloff + the zone its own
+## re-raycast finds, and rejects claims that fail identity / alive /
+## spawn-protection / range / LOS / rate checks (see
+## validate_damage_request). Tolerances absorb 20 Hz state +
+## 100 ms interpolation + LAN latency, nothing more.
+const DAMAGE_ORIGIN_TOLERANCE_M := 2.5 # claimed eye vs server shooter pos
+const DAMAGE_HIT_TOLERANCE_M := 1.25 # claimed hit point vs target capsule
+const DAMAGE_RANGE_TOLERANCE_M := 5.0 # beyond GameConfig.SHOT_RANGE
+const DAMAGE_EYE_HEIGHT_M := 1.6
+const DAMAGE_OTHER_MIN_INTERVAL_MSEC := 2000 # explosive/other claims
+
 enum NetState { OFFLINE, HOSTING, CLIENT }
 
 ## Emitted when a discovery reply arrives (also collected in discovered_hosts).
@@ -119,6 +132,12 @@ var _discovered: Dictionary = {} # address -> {name, address, port, player_count
 var _last_broadcast_msec := 0
 var _state_send_t := 0.0
 var _sync_script: Script = load("res://scripts/player_sync.gd")
+## Server-only: shooter peer_id -> earliest msec the next accepted
+## damage claim of each kind may land (token-bucket style: half an
+## interval of jitter grace, sustained rate capped at the gun's
+## fire interval). Keys: "<peer>:gun" / ":melee" / ":other".
+var _damage_next_allowed_msec: Dictionary = {}
+var _stock_guns: Dictionary = {} # WeaponKind -> GunData (server caps)
 
 func _ready() -> void:
 	_players_root = Node3D.new()
@@ -306,18 +325,27 @@ func get_player_info(peer_id: int) -> Dictionary:
 func get_all_players() -> Dictionary:
 	return _players.duplicate(true)
 
-## A shot from the local player hit a remote player. Routes to the server
-## (directly if we ARE the server). The server applies the damage
-## authoritatively and broadcasts the new health + hit confirmation.
-func report_hit(target_peer_id: int, damage: float, headshot: bool) -> void:
+## A shot from the local player hit a remote player. Routes to the
+## server (directly if we ARE the server) as a CLAIM: <damage> and
+## <headshot> are advisory only — the server validates the claim
+## (identity from the RPC sender, equipped GunData, range, LOS
+## re-raycast, fire-interval rate limit) and recomputes the damage
+## before applying it. <claim> carries the geometry the server
+## checks: {kind: "gun"|"melee"|"other", origin, hit_position, zone,
+## melee_stab, blast_position}. A claim with no kind/geometry is
+## rejected server-side, so forged bare damage numbers do nothing.
+func report_hit(target_peer_id: int, damage: float, headshot: bool,
+		claim: Dictionary = {}) -> void:
 	if not is_in_match():
 		return
 	if is_server():
-		_apply_damage_authoritative(target_peer_id, damage, headshot, local_peer_id())
+		_handle_damage_request(target_peer_id, damage, headshot,
+			local_peer_id(), claim)
 		return
 	if _local_sync != null and _peer != null \
 			and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-		_local_sync.rpc_id(1, "_rpc_damage_request", target_peer_id, damage, headshot, local_peer_id())
+		_local_sync.rpc_id(1, "_rpc_damage_request", target_peer_id, damage,
+			headshot, local_peer_id(), claim)
 
 # ---------------------------------------------------------------- codec
 # Discovery packet layout (all Godot-side, encode/decode are paired):
@@ -377,6 +405,8 @@ func _register_self() -> void:
 		"peer_id": local_peer_id(), "name": player_name,
 		"position": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0,
 		"health": GameConfig.MAX_HEALTH, "kills": 0,
+		"weapon_kind": _combat.current_weapon if _combat != null \
+			else WeaponDefs.WeaponKind.AK,
 	}
 
 func _ensure_local_sync() -> void:
@@ -402,6 +432,10 @@ func _add_remote_player(peer_id: int, p_name: String) -> PlayerSync:
 			"peer_id": peer_id, "name": p_name,
 			"position": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0,
 			"health": GameConfig.MAX_HEALTH, "kills": 0,
+			# Server-tracked equipped gun (state/swap packets update
+			# it); damage validation caps to THIS gun, never to a
+			# kind named in the damage claim itself.
+			"weapon_kind": WeaponDefs.WeaponKind.AK,
 		}
 	else:
 		(_players[peer_id] as Dictionary)["name"] = p_name
@@ -422,6 +456,7 @@ func _remove_remote_player(peer_id: int) -> void:
 
 func _clear_match_state() -> void:
 	_players.clear()
+	_damage_next_allowed_msec.clear()
 	_discovered.clear()
 	if _local_sync != null:
 		_local_sync.queue_free()
@@ -441,23 +476,277 @@ func _broadcast_local_state() -> void:
 	# Health/kills are NOT in the state packet: the server owns them
 	# (see _rpc_health / _rpc_score); a stale state packet must never
 	# overwrite a reliable health update.
-	_local_sync.broadcast_state(pos, yaw, pitch)
+	_local_sync.broadcast_state(pos, yaw, pitch,
+		_combat.current_weapon if _combat != null else -1)
 
 ## Registry write from a state packet (position/yaw/pitch only — health
 ## and kills are server-authoritative and never come from state packets).
-func _update_registry_state(peer_id: int, pos: Vector3, yaw: float, pitch: float) -> void:
+func _update_registry_state(peer_id: int, pos: Vector3, yaw: float,
+		pitch: float, weapon_kind: int = -1) -> void:
 	if not _players.has(peer_id):
 		return
 	var entry: Dictionary = _players[peer_id]
 	entry["position"] = pos
 	entry["yaw"] = yaw
 	entry["pitch"] = pitch
+	if GunData.GUN_PATHS.has(weapon_kind):
+		entry["weapon_kind"] = weapon_kind
+
+## Server-side: record a peer's equipped gun from its swap packet.
+func _update_registry_weapon(peer_id: int, weapon_kind: int) -> void:
+	if _players.has(peer_id) and GunData.GUN_PATHS.has(weapon_kind):
+		(_players[peer_id] as Dictionary)["weapon_kind"] = weapon_kind
 
 func _update_registry_kills(peer_id: int, new_kills: int) -> void:
 	if _players.has(peer_id):
 		(_players[peer_id] as Dictionary)["kills"] = new_kills
 
-## Server-only: apply damage to a registry entry, broadcast the result.
+## Server-only: validate one damage CLAIM and, if it passes, apply
+## the server-recomputed damage. This is the ONLY entry point a
+## client's claim may take (_rpc_damage_request / report_hit);
+## _apply_damage_authoritative below is trusted server-internal
+## application and is not an RPC. Returns true if the hit killed.
+func _handle_damage_request(target_peer_id: int, claimed_damage: float,
+		claimed_headshot: bool, shooter_peer_id: int,
+		claim: Dictionary, now_msec: int = -1) -> bool:
+	var verdict := validate_damage_request(target_peer_id, claimed_damage,
+		claimed_headshot, shooter_peer_id, claim, now_msec)
+	if not bool(verdict.get("ok", false)):
+		return false
+	_damage_rate_consume(String(verdict["rate_key"]),
+		int(verdict["interval_msec"]),
+		now_msec if now_msec >= 0 else Time.get_ticks_msec())
+	return _apply_damage_authoritative(target_peer_id,
+		float(verdict["damage"]), bool(verdict["headshot"]), shooter_peer_id)
+
+## Pure validation (no state mutated; rate limit is checked, not
+## consumed — _handle_damage_request consumes on accept, so a
+## rejected forgery never eats the shooter's next legit shot).
+## <shooter_peer_id> MUST come from the RPC sender (or the host's own
+## id for its local shots), never from a client-supplied argument.
+## Returns {ok, damage, headshot, zone, reason, rate_key,
+## interval_msec}; damage/headshot are the SERVER's numbers.
+func validate_damage_request(target_peer_id: int, claimed_damage: float,
+		_claimed_headshot: bool, shooter_peer_id: int,
+		claim: Dictionary, now_msec: int = -1) -> Dictionary:
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+	var reject := func(reason: String) -> Dictionary:
+		return {"ok": false, "damage": 0.0, "headshot": false,
+			"zone": "torso", "reason": reason, "rate_key": "",
+			"interval_msec": 0}
+	if is_nan(claimed_damage) or is_inf(claimed_damage) or claimed_damage < 0.0:
+		return reject.call("bad_claimed_damage")
+	if not _players.has(shooter_peer_id):
+		return reject.call("unknown_shooter")
+	if not _players.has(target_peer_id):
+		return reject.call("unknown_target")
+	var target_entry: Dictionary = _players[target_peer_id]
+	var shooter_entry: Dictionary = _players[shooter_peer_id]
+	if float(target_entry["health"]) <= 0.0:
+		return reject.call("target_dead")
+	var controller_id := "local" if target_peer_id == local_peer_id() \
+		else str(target_peer_id)
+	if match_controller != null \
+			and match_controller.is_spawn_protected(controller_id):
+		return reject.call("spawn_protected")
+	var kind := String(claim.get("kind", ""))
+	var shooter_pos := _server_position_of(shooter_peer_id)
+	var target_pos := _server_position_of(target_peer_id)
+	match kind:
+		"gun":
+			if shooter_peer_id == target_peer_id:
+				return reject.call("self_shot")
+			if float(shooter_entry["health"]) <= 0.0:
+				return reject.call("shooter_dead")
+			var gun := _equipped_gun_for(shooter_peer_id)
+			if gun == null:
+				return reject.call("no_equipped_gun")
+			var origin_v: Variant = claim.get("origin", null)
+			var hit_v: Variant = claim.get("hit_position", null)
+			if not (origin_v is Vector3) or not (hit_v is Vector3):
+				return reject.call("missing_geometry")
+			var origin: Vector3 = origin_v
+			var hit_pos: Vector3 = hit_v
+			if not origin.is_finite() or not hit_pos.is_finite():
+				return reject.call("bad_geometry")
+			var eye: Vector3 = shooter_pos + Vector3(0.0, DAMAGE_EYE_HEIGHT_M, 0.0)
+			if origin.distance_to(eye) > DAMAGE_ORIGIN_TOLERANCE_M:
+				return reject.call("origin_too_far_from_shooter")
+			var hit_xz := Vector2(hit_pos.x - target_pos.x, hit_pos.z - target_pos.z)
+			if hit_xz.length() > DAMAGE_HIT_TOLERANCE_M \
+					or hit_pos.y < target_pos.y - 0.5 \
+					or hit_pos.y > target_pos.y + 2.3:
+				return reject.call("hit_point_not_on_target")
+			var dist: float = origin.distance_to(hit_pos)
+			if dist > GameConfig.SHOT_RANGE + DAMAGE_RANGE_TOLERANCE_M:
+				return reject.call("out_of_range")
+			# Re-raycast on the server: LOS, wall, body-block and the
+			# hit zone (headshot only if the SERVER ray finds head).
+			var space: PhysicsDirectSpaceState3D = null
+			if is_inside_tree() and _players_root != null:
+				space = _players_root.get_world_3d().direct_space_state
+			var ray := ShotPipeline.validate_server_ray(space, origin, hit_pos,
+				_server_body_of(target_peer_id), target_pos,
+				_shooter_exclude_rids(shooter_peer_id), gun)
+			if not bool(ray.get("ok", false)):
+				return reject.call(String(ray.get("reason", "ray_rejected")))
+			var zone := String(ray.get("zone", "torso"))
+			var damage: float = gun.damage_for(dist, zone, false)
+			if bool(ray.get("penetrated", false)):
+				damage *= gun.penetration_damage_mult
+			var interval_msec := int(round(gun.interval_secs() * 1000.0))
+			var rate_key := "%d:gun" % shooter_peer_id
+			if not _damage_rate_ok(rate_key, interval_msec, now):
+				return reject.call("rate_limited")
+			return {"ok": true, "damage": damage, "headshot": zone == "head",
+				"zone": zone, "reason": String(ray.get("reason", "")),
+				"rate_key": rate_key, "interval_msec": interval_msec}
+		"melee":
+			if shooter_peer_id == target_peer_id:
+				return reject.call("self_melee")
+			if float(shooter_entry["health"]) <= 0.0:
+				return reject.call("shooter_dead")
+			if shooter_pos.distance_to(target_pos) \
+					> GameConfig.KNIFE_REACH + 1.0: # + lag slack
+				return reject.call("melee_out_of_reach")
+			if _world_occluded(shooter_pos + Vector3(0.0, DAMAGE_EYE_HEIGHT_M, 0.0),
+					target_pos + Vector3(0.0, 1.0, 0.0), shooter_peer_id):
+				return reject.call("occluded")
+			var stab := bool(claim.get("melee_stab", false))
+			var damage: float = GameConfig.KNIFE_STAB_DAMAGE if stab \
+				else GameConfig.KNIFE_SLASH_DAMAGE
+			# Backstab x2 only if SERVER geometry puts the attacker
+			# behind the target's server-tracked facing.
+			var yaw := float(target_entry.get("yaw", 0.0))
+			if target_peer_id == local_peer_id() and _movement != null \
+					and _movement.view_rig != null:
+				yaw = _movement.view_rig.rotation.y
+			var facing := Vector3(-sin(yaw), 0.0, -cos(yaw))
+			var to_attacker: Vector3 = shooter_pos - target_pos
+			to_attacker.y = 0.0
+			if to_attacker.length() > 0.01 \
+					and to_attacker.normalized().dot(facing) < -0.3:
+				damage *= 2.0
+			var interval_msec := int(round((GameConfig.KNIFE_STAB_SECS if stab
+				else GameConfig.KNIFE_SLASH_SECS) * 1000.0))
+			var rate_key := "%d:melee" % shooter_peer_id
+			if not _damage_rate_ok(rate_key, interval_msec, now):
+				return reject.call("rate_limited")
+			return {"ok": true, "damage": damage, "headshot": false,
+				"zone": "torso", "reason": "melee_validated",
+				"rate_key": rate_key, "interval_msec": interval_msec}
+		"other":
+			# Explosive (grenade) claims: no server-simulated grenade
+			# exists, so bound them hard — blast must be within the
+			# grenade radius of the target and a plausible throw of
+			# the shooter, damage is recomputed from blast distance
+			# (capped at GRENADE_DAMAGE), one claim per 2 s. Own-
+			# grenade self-damage stays legal; kill credit for self
+			# is already suppressed in _apply_damage_authoritative.
+			var blast_v: Variant = claim.get("blast_position", null)
+			if not (blast_v is Vector3):
+				return reject.call("missing_blast_position")
+			var blast: Vector3 = blast_v
+			if not blast.is_finite():
+				return reject.call("bad_geometry")
+			var blast_dist: float = blast.distance_to(
+				target_pos + Vector3(0.0, 0.9, 0.0))
+			if blast_dist > GameConfig.GRENADE_RADIUS + 1.0:
+				return reject.call("blast_too_far_from_target")
+			if blast.distance_to(shooter_pos) > 40.0:
+				return reject.call("blast_too_far_from_shooter")
+			var damage: float = GameConfig.GRENADE_DAMAGE * clampf(
+				1.0 - blast_dist / GameConfig.GRENADE_RADIUS, 0.0, 1.0)
+			if damage <= 0.0:
+				return reject.call("blast_no_damage")
+			var rate_key := "%d:other" % shooter_peer_id
+			if not _damage_rate_ok(rate_key, DAMAGE_OTHER_MIN_INTERVAL_MSEC, now):
+				return reject.call("rate_limited")
+			return {"ok": true, "damage": damage, "headshot": false,
+				"zone": "torso", "reason": "explosive_bounded",
+				"rate_key": rate_key,
+				"interval_msec": DAMAGE_OTHER_MIN_INTERVAL_MSEC}
+		_:
+			return reject.call("unknown_claim_kind")
+
+## Token-bucket rate check: half an interval of jitter grace so
+## bunched LAN packets from legit auto fire are not eaten, while
+## sustained claims faster than the gun's interval are rejected.
+func _damage_rate_ok(rate_key: String, interval_msec: int, now_msec: int) -> bool:
+	var next_allowed: int = int(_damage_next_allowed_msec.get(rate_key, 0))
+	return now_msec >= next_allowed - interval_msec / 2
+
+func _damage_rate_consume(rate_key: String, interval_msec: int, now_msec: int) -> void:
+	var next_allowed: int = int(_damage_next_allowed_msec.get(rate_key, 0))
+	_damage_next_allowed_msec[rate_key] = maxi(now_msec, next_allowed) + interval_msec
+
+## The shooter's equipped GunData as the SERVER knows it: the host's
+## own tuned gun, or the stock .tres for the kind tracked from a
+## remote peer's state/swap packets (attachments a client claims
+## can never raise the cap).
+func _equipped_gun_for(peer_id: int) -> GunData:
+	if peer_id == local_peer_id() and _combat != null:
+		return _combat.current_gun()
+	var kind: int = WeaponDefs.WeaponKind.AK
+	if _players.has(peer_id):
+		kind = int((_players[peer_id] as Dictionary).get(
+			"weapon_kind", WeaponDefs.WeaponKind.AK))
+	if not GunData.GUN_PATHS.has(kind):
+		kind = WeaponDefs.WeaponKind.AK
+	if not _stock_guns.has(kind):
+		_stock_guns[kind] = GunData.load_for_kind(kind)
+	return _stock_guns[kind]
+
+## Server's best position for a peer: the host's real movement node,
+## a remote peer's latest state-packet target (not the interpolated
+## puppet, which lags 100 ms behind), else the registry entry.
+func _server_position_of(peer_id: int) -> Vector3:
+	if peer_id == local_peer_id() and _movement != null:
+		return _movement.global_position
+	var node: Node = _players_root.get_node_or_null(str(peer_id)) \
+		if _players_root != null else null
+	if node is PlayerSync and (node as PlayerSync)._has_target:
+		return (node as PlayerSync)._target_position
+	if _players.has(peer_id):
+		return (_players[peer_id] as Dictionary).get("position", Vector3.ZERO)
+	return Vector3.ZERO
+
+## Body whose hitboxes belong to this peer (host: the real movement
+## body; remote: its PlayerSync puppet).
+func _server_body_of(peer_id: int) -> Node:
+	if peer_id == local_peer_id() and _movement != null:
+		return _movement
+	if _players_root == null:
+		return null
+	return _players_root.get_node_or_null(str(peer_id))
+
+func _shooter_exclude_rids(peer_id: int) -> Array:
+	var exclude: Array = []
+	if peer_id == local_peer_id() and _combat != null:
+		exclude.append_array(_combat.shot_exclude_rids())
+	var node: Node = _players_root.get_node_or_null(str(peer_id)) \
+		if _players_root != null else null
+	if node is CollisionObject3D:
+		exclude.append((node as CollisionObject3D).get_rid())
+	if node is PlayerSync:
+		var sync := node as PlayerSync
+		if sync.world_model != null and sync.world_model.hitboxes != null:
+			for rid in sync.world_model.hitboxes.rids():
+				exclude.append(rid)
+	return exclude
+
+func _world_occluded(from: Vector3, to: Vector3, shooter_peer_id: int) -> bool:
+	if not is_inside_tree() or _players_root == null:
+		return false
+	var hit := ShotPipeline._ray_world_only(
+		_players_root.get_world_3d().direct_space_state,
+		from, to, _shooter_exclude_rids(shooter_peer_id))
+	return not hit.is_empty() and from.distance_to(hit["position"]) \
+		< from.distance_to(to) - 0.4
+
+## Server-only TRUSTED application of already-validated damage to a
+## registry entry, broadcast the result. Not an RPC: client claims
+## reach this only through _handle_damage_request's validation.
 ## Returns true if the hit killed the target. Spawn-protected targets
 ## take no damage at all (the server enforces what the victim's local
 ## combat also enforces — without this the server could kill a player
@@ -500,7 +789,7 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 	# remembered last target.
 	if shooter_peer_id != local_peer_id():
 		var shooter_node: Node = _players_root.get_node_or_null(str(shooter_peer_id))
-		if shooter_node != null:
+		if shooter_node != null and multiplayer.get_peers().has(shooter_peer_id):
 			(shooter_node as PlayerSync).rpc_id(shooter_peer_id, "_rpc_hit_confirmed", damage, headshot, killed, target_peer_id if killed else 0)
 	else:
 		remote_hit_confirmed.emit(damage, headshot, killed, target_peer_id if killed else 0)
@@ -513,6 +802,30 @@ func _broadcast_score(peer_id: int, kills: int) -> void:
 		(node as PlayerSync).rpc("_rpc_score", peer_id, kills)
 	elif peer_id == local_peer_id() and _local_sync != null:
 		_local_sync.rpc("_rpc_score", peer_id, kills)
+
+## Server-only: a client reports its OWN health dropped (grenade
+## self-damage). Bounded trust: health may only decrease, by at
+## most one grenade centre hit per report — a client can never
+## heal itself or set an arbitrary value through this path.
+func _handle_report_health(peer_id: int, new_health: float) -> bool:
+	if not _players.has(peer_id) or is_nan(new_health):
+		return false
+	var current: float = float((_players[peer_id] as Dictionary)["health"])
+	var clamped: float = clampf(new_health, 0.0, GameConfig.MAX_HEALTH)
+	if clamped >= current or current - clamped > GameConfig.GRENADE_DAMAGE:
+		return false
+	_server_set_health(peer_id, clamped)
+	return true
+
+## Server-only: a client says it respawned. Only a dead player may
+## respawn back to full health.
+func _handle_respawned(peer_id: int) -> bool:
+	if not _players.has(peer_id):
+		return false
+	if float((_players[peer_id] as Dictionary)["health"]) > 0.0:
+		return false
+	_server_set_health(peer_id, GameConfig.MAX_HEALTH)
+	return true
 
 ## Server-only: set a player's health and tell everyone (respawn / self-damage).
 func _server_set_health(peer_id: int, hp: float) -> void:
@@ -551,10 +864,10 @@ func _on_local_respawned() -> void:
 ## BUILD 13 Stream V: the local player swapped weapons — broadcast the
 ## draw event so every other phone plays the third-person
 ## draw-from-the-back. broadcast_swap() no-ops when not in a match.
-func _on_local_weapon_changed(_weapon_kind: int) -> void:
+func _on_local_weapon_changed(weapon_kind: int) -> void:
 	if _local_sync == null:
 		return
-	_local_sync.broadcast_swap()
+	_local_sync.broadcast_swap(weapon_kind)
 
 # --- multiplayer signals ---
 

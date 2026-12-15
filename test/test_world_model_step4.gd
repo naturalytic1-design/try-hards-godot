@@ -201,12 +201,12 @@ func test_hitbox_zones_through_pipeline() -> void:
 		assert_eq(String(box.get_meta("hit_zone")), box.zone, "hit_zone meta set for pipeline")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	# Head: x4 damage through the pipeline (AK 34 base).
+	# Head: x1.6 damage through the pipeline (AK 34 base).
 	var head := _shoot_at(wm.hitboxes.box_for_bone("Head"), Vector3(0, 0, -5))
 	print("[STEP4] head shot zone=%s dmg=%.1f dist=%.2f" % [head["zone"], head["damage"], head["distance_m"]])
 	assert_true(head["hit"], "head ray hits")
 	assert_eq(head["zone"], "head", "head zone resolved from hitbox")
-	assert_gt(float(head["damage"]), 120.0, "headshot damage is ~x4 (34*4=136 at point blank)")
+	assert_almost_eq(float(head["damage"]), 54.4, 2.0, "headshot damage is x1.6 (34*1.6=54.4 at point blank)")
 	# Chest / abdomen: torso multiplier.
 	var chest := _shoot_at(wm.hitboxes.box_for_bone("spine_03"), Vector3(0, 0, -5))
 	print("[STEP4] chest shot zone=%s dmg=%.1f" % [chest["zone"], chest["damage"]])

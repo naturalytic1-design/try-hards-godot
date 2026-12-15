@@ -83,12 +83,20 @@ static func load_path(path: String) -> GunData:
 @export var sprint_out_time_secs := 0.18
 
 @export_group("Damage")
-@export var base_damage := 34.0
+## No silent damage default: 0 fails validate(), so a .tres that
+## omits base_damage is loud instead of quietly inheriting the AK's
+## old 34 (the AK itself now states 34.0 / x1.6 in ak47.tres).
+@export var base_damage := 0.0
 ## Falloff table: (distance_m, multiplier) points, linear between,
 ## clamped outside. Migrated from the old exponential per-10m curve
 ## evaluated at the anchor distances.
 @export var falloff_table: PackedVector2Array = PackedVector2Array([Vector2(0, 1)])
-@export var headshot_mult := 4.0
+## 1.0 = no head bonus until a .tres states its multiplier. The old
+## 4.0 default silently gave the AK a 136-damage one-tap headshot
+## against 100 HP; every shipped gun now states its own (1.6-1.9,
+## no one-tap headshot at any range — see the balance table in
+## test/test_fixall_server_damage_balance.gd).
+@export var headshot_mult := 1.0
 @export var torso_mult := 1.0
 @export var limb_mult := 1.0
 ## Multiplier applied when the target has armor (>0).
@@ -316,6 +324,8 @@ func validate() -> Array[String]:
 		errors.append("reload time <= 0")
 	if base_damage <= 0.0:
 		errors.append("base_damage <= 0")
+	if headshot_mult < 1.0:
+		errors.append("headshot_mult < 1")
 	if falloff_table.is_empty():
 		errors.append("falloff table empty")
 	else:

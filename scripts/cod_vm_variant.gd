@@ -244,6 +244,11 @@ func apply_swap_left_release() -> void:
 func _process(delta: float) -> void:
 	if _container:
 		_container.visible = visible
+	# FOV kick pass-through: movement computes sprint/tac/slide
+	# kick, controller adds it to its hip/ADS lerp in the final
+	# camera FOV write (fix-all #7).
+	if _pivot:
+		_pivot.set_fov_kick(_movement.fov_kick if _movement else 0.0)
 	# look_delta from actual view-rig rotation (touch drag / mouse / gyro
 	# all land there via InputFrame) converted rad -> px equivalent.
 	if _movement and _movement.view_rig and _pivot:
@@ -379,6 +384,38 @@ func _on_swap_midpoint() -> void:
 func is_swapping() -> bool:
 	return _pivot != null and _pivot.is_swapping()
 
+## True when a rig subtree has at least one mesh that would draw
+## (every ancestor from the rig down is visible). Local chain only:
+## the variant itself is hidden in the menu, which must not read
+## as a broken rig.
+static func rig_has_visible_mesh(root: Node) -> bool:
+	if root == null:
+		return false
+	var stack: Array = [[root, true]]
+	while not stack.is_empty():
+		var entry: Array = stack.pop_back()
+		var n: Node = entry[0]
+		var chain_visible: bool = bool(entry[1]) \
+			and (not (n is Node3D) or (n as Node3D).visible)
+		if chain_visible and n is MeshInstance3D:
+			return true
+		for c in n.get_children():
+			stack.append([c, chain_visible])
+	return false
+
+## The modular rig built for real (gun + arms meshes present).
+## Fix-all 2026-12-15 root cause of "only AK shows, switch =
+## empty hand": in the APK the modular guns' imported scenes fail
+## to load (their extracted textures were never shipped — see
+## test_fixall_input_hud_weapon), so the rig built EMPTY and this
+## equip showed an empty rig. Desktop masked it: the raw .glb on
+## disk loads via GLTFDocument. Never show an empty hand again:
+## fall back to the AK rig (visible gun) and error loudly. The
+## real fix is shipping the gun textures; this is the safety net.
+func modular_rig_ok() -> bool:
+	return _mod_rig != null \
+		and _mod_rig.find_children("*", "MeshInstance3D", true, false).size() > 0
+
 func _equip_weapon(res: Resource) -> void:
 	var vid := _resolve_vid(res)
 	_weapon_id = vid
@@ -391,7 +428,16 @@ func _equip_weapon(res: Resource) -> void:
 		_mod_rig.visible = not _using_ak
 		_mod_rig.active = not _using_ak
 		if not _using_ak:
-			_mod_rig.set_weapon_viewmodel(vid)
+			var shown: bool = _mod_rig.set_weapon_viewmodel(vid)
+			if not shown or not rig_has_visible_mesh(_mod_rig):
+				push_error("[CodVM] modular gun '%s' has no visible mesh "
+					% vid + "(model failed to load in this build?) — "
+					+ "falling back to AK rig instead of an empty hand")
+				_using_ak = true
+				_mod_rig.visible = false
+				_mod_rig.active = false
+				if _ak_rig:
+					_ak_rig.visible = true
 	if _pivot:
 		if _using_ak:
 			_pivot.hip_position = AK_HIP_POS

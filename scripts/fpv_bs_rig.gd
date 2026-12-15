@@ -87,6 +87,16 @@ const ARMS_YAW := 0.0
 var arms_scale := ARMS_SCALE
 var arms_pos := ARMS_POS
 var arms_yaw := ARMS_YAW
+## Per-weapon hand-scale multiplier on ARMS_SCALE (Patrick
+## 2026-12-15 fix-all #5): true-scale hands fit the rifles but
+## dwarf the pistols (fingers wrap over the slide, thumb covers
+## the grip). Pistols shrink the whole arms rig; rifles stay 1.0
+## (unchanged). Applied in set_weapon_viewmodel() before the
+## finger tracks rebake, so palm offsets / trigger aim / gun
+## counter-scale all follow the effective arms_scale.
+var hand_scale := 1.0
+var _base_arms_scale := ARMS_SCALE # arms_scale as built (probe preset kept)
+var _arms_scene: Node3D
 ## Hand contact is PALM-based (2026-12-12 repair): the wrist target
 ## is derived so the palm bone lands on the measured grip/handguard
 ## contact point, using the palm offset in wrist-local space measured
@@ -101,6 +111,7 @@ var left_wrist_offset := Vector3.ZERO
 ## PALM_SURFACE_M in _wrist_target_for_contact().
 const PALM_SURFACE_M := 0.010
 var _palm_offset := {"L": Vector3.ZERO, "R": Vector3.ZERO}
+var _palm_offset_base := {"L": Vector3.ZERO, "R": Vector3.ZERO} # at hand_scale 1.0
 ## Desired elbow anchor positions in rig space. A direction pole is
 ## not enough here: when the right hand target is up-left of its
 ## shoulder, projecting a nominal down-right pole onto the IK plane
@@ -247,6 +258,7 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"contact_right_charge": Vector3(0.014, 0.187, -0.033),
 				"mag_offset_scale": Vector3(1.0, 0.9, 1.2),
 				"charge_offset_scale": Vector3.ONE,
+				"hand_scale": 1.0, # rifle: true-scale hands unchanged
 			}
 		"madson_d9":
 			# Local (first copy): muzzle z+52.8/y17.3, grip
@@ -277,6 +289,7 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"contact_left_support": Vector3(-0.034, 0.052, 0.016),
 				"contact_left_mag": Vector3(-0.030, 0.008, 0.022),
 				"contact_right_charge": Vector3(0.0, 0.168, 0.002),
+				"hand_scale": 0.86, # pistol: hands fit the short grip
 				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
 				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
 			}
@@ -307,10 +320,33 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"contact_left_support": Vector3(-0.036, 0.058, 0.020),
 				"contact_left_mag": Vector3(-0.032, 0.010, 0.028),
 				"contact_right_charge": Vector3(0.0, 0.170, 0.018),
+				"hand_scale": 0.82, # slim grip: smallest hands
 				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
 				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
 			}
 	return {}
+
+
+## Hand-scale multiplier for a weapon id. Rifles (car15/mega_ak)
+## and unknown ids stay true scale; pistols shrink (see profile).
+static func hand_scale_for(viewmodel_id: String) -> float:
+	var prof := weapon_profile(viewmodel_id)
+	return float(prof.get("hand_scale", 1.0))
+
+
+## Apply a hand-scale multiplier: arms scene scale, effective
+## arms_scale (gun counter-scale + trigger aim read it) and palm
+## offsets move together, so IK wrist targets still land the
+## (smaller) palm bone on the same measured contacts.
+func _apply_hand_scale(multiplier: float) -> void:
+	hand_scale = multiplier
+	arms_scale = _base_arms_scale * multiplier
+	if _arms_scene != null:
+		_arms_scene.scale = Vector3.ONE * arms_scale
+	for side in ["L", "R"]:
+		_palm_offset[side] = (_palm_offset_base[side] as Vector3) * multiplier
+
+
 ## Finger curl added on top of the rest curl (rad per joint,
 ## proximal/middle/distal), about the wrist-local axis below.
 const FINGER_CURL := [0.7, 0.9, 0.6, 0.35]
@@ -509,9 +545,11 @@ func _build() -> void:
 	_arms_root.rotation.y = arms_yaw
 	add_child(_arms_root)
 	arms_scene.name = "ArmsDJMaesen"
+	_base_arms_scale = arms_scale
 	arms_scene.scale = Vector3.ONE * arms_scale
 	arms_scene.rotation.y = PI
 	_arms_root.add_child(arms_scene)
+	_arms_scene = arms_scene
 	skeleton = _find(arms_scene, "Skeleton3D") as Skeleton3D
 	if skeleton == null:
 		push_warning("[FpvBsRig] arms skeleton missing")
@@ -527,6 +565,7 @@ func _build() -> void:
 		var palm_i: int = _bones[side + ("_palm_016" if side == "L" else "_palm_040")]
 		var wrist_basis: Basis = _rest_xf(wri_i).basis.orthonormalized()
 		_palm_offset[side] = wrist_basis.transposed() * (_rest_pos(palm_i) - _rest_pos(wri_i))
+		_palm_offset_base[side] = _palm_offset[side]
 	for side in ["L", "R"]:
 		var arm_i: int = _bones[side + ("_arm_02" if side == "L" else "_arm_025")]
 		var elb_i: int = _bones[side + ("_elbow_03" if side == "L" else "_elbow_026")]
@@ -714,6 +753,9 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 		push_warning("[FpvBsRig] unknown weapon viewmodel: " + viewmodel_id)
 		return false
 	weapon_viewmodel_id = viewmodel_id
+	# Hand scale first: finger-track rebake below reads palm
+	# offsets / arms_scale, so it must bake at this gun's size.
+	_apply_hand_scale(hand_scale_for(viewmodel_id))
 	mag_offset = Vector3.ZERO
 	mag_rot = Vector3.ZERO
 	charge_offset = Vector3.ZERO

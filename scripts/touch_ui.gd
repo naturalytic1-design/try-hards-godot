@@ -42,6 +42,7 @@ class_name TouchUI
 extends CanvasLayer
 
 signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause the match.
+signal hud_edit_finished # Fix-all 2026-12-15: DONE pressed; the settings panel restores menu/pause overlays it hid to reach the editor.
 
 # Round-3 F8: the brief's monospace display type — JetBrains Mono Bold
 # (OFL, bundled at fonts/JetBrainsMono-Bold.ttf with its licence).
@@ -111,6 +112,19 @@ var demo_mode := false
 var demo_stick := Vector2.ZERO
 
 var _stick := Vector2.ZERO # -1..1.15, the stick half of the frame
+# Fix-all 2026-12-15 (analog unpredictable sliding/combos): tac
+# sprint (the SPRINT frame bit) had NO hysteresis — it toggled on
+# stick length crossing 1.15, which the thumb does with micro-jitter
+# at full push. Movement slide-cancels on a FRESH sprint press, so
+# jitter off/on the edge cancelled slides at random. The latch
+# engages at full push and only releases well inside it, so a
+# re-press is a deliberate push past the edge again.
+const TAC_ENGAGE_OUTPUT := 0.99 # addon output mag: local 1.15 (past edge)
+const TAC_RELEASE_OUTPUT := 0.90 # addon output mag: local ~1.06
+var _tac_latched := false
+var _joystick_was_active := false # reset the addon on active->inactive
+var _rebuild_pending := false # viewport resized mid-touch; rebuild when free
+var hud_settings_path := TryHardsSettings.PATH # save target (tests point it at a temp file)
 var _jump_held := false
 var _crouch_held := false
 var _fire_held := false
@@ -195,6 +209,22 @@ func rebuild_hud() -> void:
 	_stick = Vector2.ZERO
 	_aim_touch = -1
 	_aim_last = Vector2.ZERO
+	# Fix-all 2026-12-15: held-button state must die with the freed
+	# buttons. Their button_up can never fire, so a FIRE/JUMP/ADS
+	# held across a rebuild (viewport resize, settings apply) stayed
+	# held forever — firing/jumping with no finger down.
+	_fire_held = false
+	_jump_held = false
+	_crouch_held = false
+	_ads_held = false
+	_grenade_held = false
+	_pending_pressed = 0
+	_pending_look = Vector2.ZERO
+	_tac_latched = false
+	_joystick_was_active = false
+	_edit_drag_name = ""
+	_edit_drag_touch = -1
+	_rebuild_pending = false
 	_build_hud()
 
 ## Pure stick mapping (screen-space normalised offset -> move vector).
@@ -214,12 +244,28 @@ static func stick_vector(local: Vector2) -> Vector2:
 	# length past 1.0 is the deliberate past-edge tac allowance).
 	return (Vector2(dir.x, -dir.y) * t).limit_length(STICK_TAC + 0.01)
 
+## Any finger currently owning a control? Rebuilding then frees the
+## control under that finger: the stick touch is lost (new joystick
+## never saw the press) and held buttons stick on. is_pressed was
+## the old guard — it reads false inside the deadzone while the
+## finger is still down, so rebuilds still landed mid-touch.
+func _any_touch_held() -> bool:
+	return _aim_touch != -1 or _edit_drag_touch != -1 \
+		or _fire_held or _jump_held or _crouch_held or _ads_held \
+		or _grenade_held \
+		or (_joystick != null and _joystick.has_method("is_touch_active")
+			and bool(_joystick.call("is_touch_active")))
+
 func _on_viewport_size_changed() -> void:
 	# Keep the layout honest if the window size settles or changes
 	# after startup (gesture bar, split-screen). Only while the HUD
 	# is up — rebuilding in the menu would fight the menu's layout.
-	if visible and _aim_touch == -1 and not (_joystick != null and _joystick.get("is_pressed")):
-		rebuild_hud() # never mid-drag: rebuild killed the stick touch
+	if not visible:
+		return
+	if _any_touch_held():
+		_rebuild_pending = true # applied in _physics_process once free
+	else:
+		rebuild_hud()
 
 ## Hitmarker (one-frame hit feedback, Ask 12): visible for 0.12 s after
 ## a confirmed hit, red on a kill. Damage flash (Pass 3): fades out
@@ -296,15 +342,49 @@ static func joystick_output_to_stick(output: Vector2) -> Vector2:
 	var local_mag := STICK_DEADZONE + mag * (STICK_TAC + 0.01 - STICK_DEADZONE)
 	return stick_vector(output / mag * local_mag)
 
+## Tac-sprint latch with hysteresis (pure, testable): engage at
+## full push, release only well inside it. Without this, thumb
+## jitter at the edge toggled the SPRINT bit every few frames and
+## movement read each re-engage as a fresh sprint press — which
+## slide-cancels. See _tac_latched.
+static func tac_latch(prev: bool, output_mag: float) -> bool:
+	if prev:
+		return output_mag >= TAC_RELEASE_OUTPUT
+	return output_mag >= TAC_ENGAGE_OUTPUT
+
 func _poll_joystick() -> void:
 	if _joystick == null:
 		_stick = Vector2.ZERO
 		return
-	# The addon must not eat touches in the menu or HUD edit mode
-	# (edit drags move the joystick itself instead).
-	var active := visible and not hud_edit_mode and not demo_mode
+	# The addon must not eat touches in the menu, HUD edit mode, or
+	# while paused. Paused matters: TouchUI processes ALWAYS, so the
+	# joystick's _input ran under the pause/settings overlays and
+	# claimed (set_input_as_handled) every left-half tap — the left
+	# half of RESUME/SETTINGS and of every settings slider was dead,
+	# and the stick state moved behind the panel.
+	var active := visible and not hud_edit_mode and not demo_mode \
+		and not get_tree().paused
 	_joystick.set_process_input(active)
-	_stick = joystick_output_to_stick(_joystick.get("output")) if active else Vector2.ZERO
+	if not active:
+		# Reset on the way out: a finger lifted while disabled never
+		# delivers its release, so without this the output/index
+		# stayed frozen and the stick ghost-moved on re-enable.
+		if _joystick_was_active and _joystick.has_method("reset"):
+			_joystick.call("reset")
+		_joystick_was_active = false
+		_tac_latched = false
+		_stick = Vector2.ZERO
+		return
+	_joystick_was_active = true
+	var output: Vector2 = _joystick.get("output")
+	_tac_latched = tac_latch(_tac_latched, output.length())
+	_stick = joystick_output_to_stick(output)
+	if _tac_latched and _stick != Vector2.ZERO:
+		# Hold tac through the hysteresis band: direction follows
+		# the thumb, magnitude stays past the edge until release.
+		_stick = _stick.normalized() * (STICK_TAC + 0.01)
+	elif not _tac_latched:
+		_stick = _stick.limit_length(1.0)
 
 func _build_hud() -> void:
 	_scale = _scale_factor()
@@ -492,6 +572,9 @@ func _build_hud() -> void:
 	_joystick.size = Vector2(vp.x / 2.0, vp.y) # touch area = left half
 	_joystick.set("joystick_mode", 1) # DYNAMIC
 	_joystick.set("use_input_actions", false)
+	# A button customised into the left half stays tappable: the
+	# stick must not claim (and handle) touches that land on it.
+	_joystick.set("claim_filter", Callable(self, "_is_on_hud_button"))
 	_joystick.set("pressed_color", Color(0.75, 0.75, 0.75))
 	_stick_base = _joystick.get_node("Base")
 	_stick_knob = _stick_base.get_node("Tip")
@@ -623,7 +706,12 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 			btn.button_down.connect(func() -> void: _jump_held = true)
 			btn.button_up.connect(func() -> void: _jump_held = false)
 		"SLIDE":
-			btn.pressed.connect(_on_slide_pressed)
+			# Fix-all 2026-12-15: tap actions fire on button_DOWN.
+			# Button.pressed defaults to release, so SLIDE only
+			# registered when the thumb lifted — late, and never if
+			# the thumb slid off the button first. While sprinting
+			# with the stick held that read as unpredictable slide.
+			btn.button_down.connect(_on_slide_pressed)
 		"ADS":
 			btn.button_down.connect(func() -> void: _set_ads(true))
 			btn.button_up.connect(func() -> void: _set_ads(false))
@@ -631,14 +719,14 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 			btn.button_down.connect(func() -> void: _crouch_held = true)
 			btn.button_up.connect(func() -> void: _crouch_held = false)
 		"KNIFE":
-			# BUILD 13 Stream I: no click on HUD buttons.
-			btn.pressed.connect(func() -> void:
+			# BUILD 13 Stream I: no click on HUD buttons. Tap = button_down (see SLIDE).
+			btn.button_down.connect(func() -> void:
 				_pending_pressed |= InputFrame.Btn.KNIFE)
 		"RLD":
-			btn.pressed.connect(func() -> void:
+			btn.button_down.connect(func() -> void: # tap = button_down (see SLIDE)
 				_pending_pressed |= InputFrame.Btn.RELOAD)
 		"SWAP":
-			btn.pressed.connect(func() -> void:
+			btn.button_down.connect(func() -> void: # tap = button_down (see SLIDE)
 				_pending_pressed |= InputFrame.Btn.SWAP)
 		"NADES":
 			btn.button_down.connect(func() -> void: _grenade_held = true)
@@ -931,6 +1019,10 @@ func _ads_sensitivity_mult() -> float:
 ## joystick claims it in _input (set_input_as_handled) before this
 ## gui_input ever sees it; the left-half guard here is belt and braces.
 func _on_aim_gui_input(event: InputEvent) -> void:
+	# Edit mode / pause: aim must not claim a touch (it would strand
+	# _aim_touch and fight the editor drag for the same finger).
+	if hud_edit_mode or get_tree().paused:
+		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed and _aim_touch == -1:
@@ -1039,10 +1131,14 @@ func set_hud_edit_mode(on: bool) -> void:
 	if on == hud_edit_mode:
 		return
 	hud_edit_mode = on
-	_poll_joystick()
+	_poll_joystick() # entering edit disables+resets the stick at once
 	_edit_drag_name = ""
 	_edit_drag_touch = -1
 	if on:
+		# SIZE-/+ need a target before the first drag; default to
+		# FIRE so tapping SIZE first is never a dead button.
+		if _edit_selected_name == "":
+			_edit_selected_name = "FIRE"
 		_show_edit_done_button()
 	else:
 		if _edit_done_button != null and is_instance_valid(_edit_done_button):
@@ -1053,12 +1149,13 @@ func set_hud_edit_mode(on: bool) -> void:
 				b.queue_free()
 		_edit_toolbar.clear()
 		save_hud_layout()
+		hud_edit_finished.emit() # panel restores menu/pause overlays
 
 ## Persist the current layout overrides into settings.
 func save_hud_layout() -> void:
 	if settings != null:
 		settings.hud_layout = hud_layout.to_dict()
-		settings.save()
+		settings.save(hud_settings_path)
 
 ## Drop all overrides (back to the TouchUI defaults) and save.
 func reset_hud_layout() -> void:
@@ -1100,15 +1197,29 @@ func _apply_hud_button_rect(button_name: String) -> void:
 	btn.size = size * _scale
 	btn.modulate = Color(1, 1, 1, opacity)
 
+## True when a screen point lands on a HUD action/pause button.
+## The joystick's claim_filter: those touches belong to the button.
+func _is_on_hud_button(screen_pos: Vector2) -> bool:
+	for key in _hud_buttons:
+		var btn: Button = _hud_buttons[key]
+		if btn != null and btn.is_visible_in_tree() \
+				and btn.get_global_rect().has_point(screen_pos):
+			return true
+	return _pause_button != null and _pause_button.is_visible_in_tree() \
+		and _pause_button.get_global_rect().has_point(screen_pos)
+
 ## Button (or joystick) under a screen point, "" when none. The DONE
 ## button is not editable, so it never matches here.
 func _hud_button_at(screen_pos: Vector2) -> String:
-	if _stick_base != null and _stick_base.get_global_rect().has_point(screen_pos):
-		return "JOYSTICK"
+	# Buttons draw above the joystick base, so they win the hit
+	# test too — a button customised over the stick must drag the
+	# button the player sees on top, not the base underneath it.
 	for key in _hud_buttons:
 		var btn: Button = _hud_buttons[key]
 		if btn != null and btn.get_global_rect().has_point(screen_pos):
 			return String(key)
+	if _stick_base != null and _stick_base.get_global_rect().has_point(screen_pos):
+		return "JOYSTICK"
 	return ""
 
 func _hud_control_rect(button_name: String) -> Rect2:
@@ -1197,6 +1308,10 @@ func _input(event: InputEvent) -> void:
 
 # --- Produce one InputFrame every physics tick (§1) ---
 func _physics_process(_delta: float) -> void:
+	# Deferred viewport-resize rebuild: land it the first tick no
+	# finger owns a control (see _on_viewport_size_changed).
+	if _rebuild_pending and visible and not _any_touch_held():
+		rebuild_hud()
 	if movement == null or combat == null:
 		return
 	# Gyroscope aim accumulates into this tick's look (mode / gain /
