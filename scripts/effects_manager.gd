@@ -9,7 +9,9 @@
 ## node tree for it.
 ##
 ## PERFORMANCE: every effect is pooled (no allocation per shot), capped
-## (see the MAX_* consts), short-lived, and self-terminating — _process()
+## (see the MAX_* consts; per-level budgets below them scale the
+## amounts down on Low/Medium via set_graphics_level), short-lived,
+## and self-terminating — _process()
 ## retires each effect when its timer expires, so nothing ever emits
 ## forever. A pooled (inactive) node is hidden AND process_mode
 ## DISABLED (no _process/_physics_process, no internal CPUParticles
@@ -128,6 +130,27 @@ var _projectile_next := 0
 ## Nodes ever allocated by this manager (pool builds only). The §4
 ## pool test asserts this stays flat during sustained fire.
 var allocated_nodes := 0
+var _graphics_level := 2 # High amounts until main applies settings
+
+## Particle budget per graphics level (FeelAdaptiveQuality profile:
+## Low 108 / Medium 168 / High 216 worst-case live). Amounts apply
+## to the NEXT burst (a live burst keeps its count); guarded so a
+## same-level settings re-apply writes nothing.
+func set_graphics_level(level: int) -> void:
+	level = clampi(level, 0, 2)
+	if level == _graphics_level:
+		return
+	_graphics_level = level
+	var profile := FeelAdaptiveQuality.profile_for(level)
+	for p in _spark_pool:
+		p.amount = int(profile["particle_spark"])
+	for p in _death_pool:
+		p.amount = int(profile["particle_death"])
+	for p in _smoke_pool:
+		p.amount = int(profile["particle_smoke"])
+
+func graphics_level() -> int:
+	return _graphics_level
 
 var _kill_layer: CanvasLayer
 var _kill_label: Label

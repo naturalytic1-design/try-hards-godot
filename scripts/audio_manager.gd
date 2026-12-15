@@ -241,11 +241,46 @@ func play_footstep(world_pos: Vector3) -> void:
 
 ## The local player's own step. 2D and quiet (-12 dB): your own feet are
 ## always "close", so distance attenuation would be wrong for them.
-func play_footstep_local() -> void:
+## Gait/surface pitch+volume shaping. Only two footstep samples
+## exist (footstep_a/b) — surfaces are pitch/filter variants of
+## them, honestly not distinct recordings. L/R feet alternate
+## samples deterministically so cadence reads as two feet.
+static func footstep_pitch(kind: String, surface: String, left_foot: bool) -> float:
+	var pitch := 1.0
+	match kind:
+		"footstep_crouch":
+			pitch = 0.82
+		"footstep_sprint":
+			pitch = 1.12
+		"footstep_slide":
+			pitch = 0.7
+	match surface:
+		"metal":
+			pitch *= 1.35
+		"wood":
+			pitch *= 0.9
+		"dirt", "sand":
+			pitch *= 0.78
+		"grass":
+			pitch *= 0.85
+	return pitch * (0.97 if left_foot else 1.03)
+
+static func footstep_volume_db(kind: String) -> float:
+	match kind:
+		"footstep_crouch":
+			return -20.0
+		"footstep_sprint":
+			return -9.0
+		_:
+			return -12.0
+
+func play_footstep_local(kind: String = "footstep_walk",
+		surface: String = "concrete", left_foot: bool = true) -> void:
 	if _audio_disabled or _footstep_streams.is_empty():
 		return
-	_local_step_player.stream = _footstep_streams[randi() % _footstep_streams.size()]
-	_local_step_player.pitch_scale = randf_range(0.95, 1.08)
+	_local_step_player.stream = _footstep_streams[0 if left_foot else _footstep_streams.size() - 1]
+	_local_step_player.pitch_scale = footstep_pitch(kind, surface, left_foot) * randf_range(0.98, 1.02)
+	_local_step_player.volume_db = footstep_volume_db(kind)
 	_local_step_player.play()
 
 

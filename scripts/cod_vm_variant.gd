@@ -34,12 +34,23 @@ const MOD_HIP_ROT := Vector3(3.5, 5.0, -4.0)
 ## Pistol hip aligned to the 65 px target (muzzle +65 px right,
 ## ~44 px below centre at 1280x720; was +97/+23, sight level
 ## with the crosshair). Lower + more yaw, gun not shrunk.
-const MOD_HIP_POS_PISTOL := Vector3(0.098, -0.228, -0.25)
-const MOD_HIP_ROT_PISTOL := Vector3(4.0, 12.0, -4.0)
+## FPV polish: pitch 10/yaw 12 measured tip +58px, bore line
+## 1px from crosshair (was +68px tip, 30px bore miss).
+const MOD_HIP_POS_PISTOL := Vector3(0.085, -0.238, -0.25)
+const MOD_HIP_ROT_PISTOL := Vector3(10.0, 12.0, -4.0)
 ## ADS brought back toward camera (Patrick 2026-12-13 01:29: gun
 ## too forward, scope should almost fill screen): pivot z
 ## -0.16 -> 0.04, sight centred, original A2000 scope, glass alpha only.
-const MOD_ADS_POS := Vector3(0.0, -0.176, 0.04) # sight axis on centre: mean HP_sight cam y ~0 over idle cycle (tools/ads_sight_probe.gd)
+## Per-weapon ADS distance (FPV polish 2026-12-15): one shared
+## z=0.04 put the CAR-15 optic ~1/3 of screen height and the
+## pistol slide filling bottom-centre. CAR back to z=-0.05
+## (optic ~35% smaller, sight picture usable, HP_sight still
+## on centre: z does not move the axis, y nudged -2mm for the
+## measured -4px sight offset). Pistols z=-0.02, y -2mm for
+## their measured -6px offset. Sight px re-measured in
+## out/fpv-polish/after/measurements.txt.
+const MOD_ADS_POS := Vector3(0.0, -0.177, -0.05)
+const MOD_ADS_POS_PISTOL := Vector3(0.0, -0.1765, -0.02)
 ## AK lowered (Patrick 2026-12-13 02:22: AK ain't perfect, too
 ## upwards): pivot down 5 cm, pitch +2.5 (up) -> -2.0 (barrel
 ## forward/level), yaw eased. Pivot only; authored rig untouched.
@@ -100,6 +111,13 @@ const AK_GUARD_RELOAD_POS := Vector3(0.085, -0.055, 0.0)
 const AK_GUARD_RELOAD_ROT := Vector3(0.0, -10.0, 5.0)
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, camera: Camera3D) -> void:
+	# FOV ownership: the controller's hip/ADS+kick write must be
+	# the LAST camera FOV write before render. PlayerMovement
+	# also writes camera.fov in _physics_process (DEFAULT+kick);
+	# physics runs before _process, and this priority keeps the
+	# variant after other _process writers. Removing the
+	# movement write is still owed (parent-owned file).
+	process_priority = 100
 	_combat = combat
 	_movement = movement
 	_camera = camera
@@ -155,6 +173,9 @@ func _build() -> void:
 	_pivot.main_camera = _camera
 	_pivot.player_body = _movement
 	_pivot.swap_midpoint.connect(_on_swap_midpoint)
+	_pivot.swap_finished.connect(func():
+		if _anim_state == AnimState.SWAP:
+			_anim_state = AnimState.IDLE)
 	vm_cam.add_child(_pivot)
 	var rig := TryHardsViewmodel.load_glb_scene(AK_PATH)
 	if rig == null:
@@ -544,7 +565,7 @@ func _on_swap_midpoint() -> void:
 	if _pending_weapon != null:
 		var res := _pending_weapon
 		_pending_weapon = null
-		_equip_weapon(res)
+		_equip_weapon(res, false)
 
 func is_swapping() -> bool:
 	return _pivot != null and _pivot.is_swapping()
@@ -581,7 +602,7 @@ func modular_rig_ok() -> bool:
 	return _mod_rig != null \
 		and _mod_rig.find_children("*", "MeshInstance3D", true, false).size() > 0
 
-func _equip_weapon(res: Resource) -> void:
+func _equip_weapon(res: Resource, with_draw := true) -> void:
 	var vid := _resolve_vid(res)
 	_weapon_id = vid
 	# GunData carries viewmodel_id only (no weapon_id); AK kind's
@@ -612,9 +633,21 @@ func _equip_weapon(res: Resource) -> void:
 			var pistol := vid in ["madson_d9", "colt_1911"]
 			_pivot.hip_position = MOD_HIP_POS_PISTOL if pistol else MOD_HIP_POS
 			_pivot.hip_rotation_deg = MOD_HIP_ROT_PISTOL if pistol else MOD_HIP_ROT
-			_pivot.ads_position = MOD_ADS_POS
+			_pivot.ads_position = MOD_ADS_POS_PISTOL if pistol \
+				else MOD_ADS_POS
 		_pivot.ads_rotation_deg = Vector3.ZERO
-	_play_draw()
+	if with_draw:
+		_play_draw()
+	else:
+		# Animated swap: the controller swing IS the draw.
+		# Playing the draw clip too stacked two draw motions
+		# (below-right rise + over-shoulder swing) and stomped
+		# AnimState.SWAP with DRAW. Idle clip, state stays SWAP
+		# until swap_finished settles it.
+		if _using_ak:
+			_play("IDLE")
+		elif _mod_rig:
+			_mod_rig.force_clip("idle")
 
 func get_ads_sensitivity_multiplier() -> float:
 	return 0.75
@@ -624,6 +657,8 @@ func get_ads_sensitivity_multiplier() -> float:
 func _map_stance() -> ViewmodelController.StanceState:
 	if _movement == null:
 		return ViewmodelController.StanceState.IDLE_WALK
+	if _movement.current_pose == PlayerMovement.Pose.DIVE:
+		return ViewmodelController.StanceState.DIVE
 	match _movement.state:
 		PlayerMovement.State.SPRINT:
 			return ViewmodelController.StanceState.SPRINT
@@ -631,6 +666,8 @@ func _map_stance() -> ViewmodelController.StanceState:
 			return ViewmodelController.StanceState.TAC_SPRINT
 		PlayerMovement.State.SLIDE:
 			return ViewmodelController.StanceState.SLIDE
+		PlayerMovement.State.MANTLE:
+			return ViewmodelController.StanceState.MANTLE
 		PlayerMovement.State.CROUCH_IDLE, PlayerMovement.State.CROUCH_WALK:
 			return ViewmodelController.StanceState.CROUCH
 		PlayerMovement.State.PRONE:

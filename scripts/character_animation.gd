@@ -145,6 +145,34 @@ extends Node3D
 
 signal animation_ready
 
+## Derived-clip libraries (slidefix/pronefix/jumpfix/aimfix) are
+## pure functions of the source clips + rig profile: the grip-pose
+## CCD solves inside them cost seconds of setup on a slow CPU and
+## were re-run for the player, the bot template AND every packed
+## bot spawn (pack() drops runtime libraries, _ready rebuilt
+## them). Build each once per profile, share the AnimationLibrary
+## resource across AnimationPlayers — playback never mutates an
+## Animation, and every mutation in the builders happens before
+## the library is cached.
+static var _derived_lib_cache: Dictionary = {}
+static var perf_derived_lib_builds := 0
+static var perf_derived_lib_hits := 0
+
+func _derived_lib(key: String) -> AnimationLibrary:
+	var lib: AnimationLibrary = _derived_lib_cache.get(key, null)
+	if lib != null:
+		perf_derived_lib_hits += 1
+	return lib
+
+func _store_derived_lib(key: String, lib: AnimationLibrary) -> void:
+	_derived_lib_cache[key] = lib
+	perf_derived_lib_builds += 1
+
+func _attach_derived_lib(name: String, lib: AnimationLibrary) -> void:
+	if anim_player.has_animation_library(name):
+		anim_player.remove_animation_library(name)
+	anim_player.add_animation_library(name, lib)
+
 var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
 var anim_tree: AnimationTree
@@ -154,6 +182,9 @@ var hand_ik_driver: HandIKDriver # §3 Layer C hands IK (Grip/Foregrip markers)
 var _rig: Node # the instantiated rig scene root (its AnimationPlayer is a direct child)
 
 var _bank := 0.0
+var _mesh_yaw := 0.0 # smoothed body facing (pivot/slide/dive)
+var _mesh_yaw_init := false
+var _remote_yaw_offset := 0.0 # smoothed slide/dive facing offset (remote/bot)
 var _prev_yaw := 0.0 # last drive() camera yaw (turn rate / banking)
 var _has_prev_yaw := false # first drive() must not spike the turn rate
 var _has_ads := false
@@ -492,7 +523,7 @@ enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD, LADDER, M
 # against the ground, but the LOW BODY (hips 0.47-0.52 m) is what reads
 # "crouching" at 15 m, and that stays unmistakable.
 const CROUCH_WALK_NATIVE := 0.71 # measured stance contact (coverage probe 2026-12-15); was 0.58 foot-travel
-const CROUCH_RATE_MAX := 2.8 # 2.5 m/s crouch / 0.71 native = 3.5; 2.8 plants better than 2.0 (slide 1.1 -> 0.5 m/s) without scrambling
+const CROUCH_RATE_MAX := 3.2 # 2.5 m/s crouch / 0.71 native = 3.5; 2.8 plants better than 2.0 (slide 1.1 -> 0.5 m/s) without scrambling
 # Dead-clip trim (seconds): the Cinevva "Dead" clip spends its first
 # ~1.25 s rising from a crouch to standing and only starts falling at
 # ~1.35 s — the trim cut that preamble. UAL "Death01" has NO preamble:
@@ -1612,6 +1643,22 @@ static func apply_rifle_grip_pose(anim: Animation, skel: Skeleton3D, foregrip_lo
 	return stats
 
 func _build_slide_fix_clips() -> void:
+	var cache_key := "slidefix|%d|%s|%s|%s" % [_rig_profile,
+		_prof_slide_start, _prof_slide_hold, _prof_slide_exit]
+	var cached := _derived_lib(cache_key)
+	if cached != null:
+		_attach_derived_lib("slidefix", cached)
+		if cached.has_animation("SlideStartFixed"):
+			_slide_start_clip = "slidefix/SlideStartFixed"
+			_has_slide_start = true
+			_slide_start_len = cached.get_animation("SlideStartFixed").length
+		if cached.has_animation("SlideHoldFixed"):
+			_slide_clip = "slidefix/SlideHoldFixed"
+		if cached.has_animation("SlideExitFixed"):
+			_slide_exit_clip = "slidefix/SlideExitFixed"
+			_has_slide_exit = true
+			_slide_exit_len = cached.get_animation("SlideExitFixed").length
+		return
 	var grip: Animation = _find_grip_clip()
 	if grip == null:
 		push_warning("[TryHards] CharacterAnimation: no grip source (%s) — slide keeps its authored right arm" % str(_prof_grip_sources))
@@ -1648,7 +1695,8 @@ func _build_slide_fix_clips() -> void:
 		built[src_name] = String(spec[1])
 	if built.is_empty():
 		return
-	anim_player.add_animation_library("slidefix", lib)
+	_store_derived_lib(cache_key, lib)
+	_attach_derived_lib("slidefix", lib)
 	if built.has(_prof_slide_start):
 		_slide_start_clip = "slidefix/" + String(built[_prof_slide_start])
 		_has_slide_start = true
@@ -1704,6 +1752,12 @@ func _hold_first_frame(anim: Animation, hold_secs: float = 1.0) -> Animation:
 	return out
 
 func _build_prone_clips() -> void:
+	var cached := _derived_lib("pronefix")
+	if cached != null:
+		_attach_derived_lib("pronefix", cached)
+		_has_prone = true
+		_prone_entry_len = cached.get_animation("ProneEntry").length
+		return
 	if not anim_library_has("extra/LayToIdle"):
 		push_warning("[TryHards] CharacterAnimation: no LayToIdle clip — prone falls back to the crouch branch")
 		return
@@ -1713,7 +1767,8 @@ func _build_prone_clips() -> void:
 	entry.loop_mode = Animation.LOOP_NONE
 	lib.add_animation("ProneEntry", entry)
 	lib.add_animation("ProneHold", _hold_first_frame(lay))
-	anim_player.add_animation_library("pronefix", lib)
+	_store_derived_lib("pronefix", lib)
+	_attach_derived_lib("pronefix", lib)
 	_has_prone = true
 	_prone_entry_len = lay.length
 
@@ -1734,6 +1789,13 @@ func _build_prone_clips() -> void:
 ## Fallback: if no grip source is found the fix is skipped and the tree
 ## uses the authored Jump (wide arms) rather than breaking the rig.
 func _build_jump_fix_clips() -> void:
+	var cache_key := "jumpfix|%d" % _rig_profile
+	var cached := _derived_lib(cache_key)
+	if cached != null:
+		_attach_derived_lib("jumpfix", cached)
+		if cached.has_animation("JumpFixed"):
+			_jump_clip = "jumpfix/JumpFixed"
+		return
 	var grip: Animation = _find_grip_clip()
 	if grip == null:
 		push_warning("[TryHards] CharacterAnimation: no grip source (%s) — jump keeps its authored wide arms" % str(_prof_grip_sources))
@@ -1775,7 +1837,8 @@ func _build_jump_fix_clips() -> void:
 		built[src_name] = String(spec[1])
 	if built.is_empty():
 		return
-	anim_player.add_animation_library("jumpfix", lib)
+	_store_derived_lib(cache_key, lib)
+	_attach_derived_lib("jumpfix", lib)
 	if built.has("extra/Jump"):
 		_jump_clip = "jumpfix/" + String(built["extra/Jump"])
 
@@ -1803,6 +1866,10 @@ func _resolve_clip_name(clip_name: String) -> String:
 func _build_aim_fix_clips() -> void:
 	if _rig_profile != RigProfile.UAL:
 		return
+	var cached := _derived_lib("aimfix")
+	if cached != null:
+		_attach_derived_lib("aimfix", cached)
+		return
 	var idle: Animation = null
 	if anim_library_has("extra/Idle"):
 		idle = anim_player.get_animation("extra/Idle")
@@ -1825,7 +1892,8 @@ func _build_aim_fix_clips() -> void:
 		lib.add_animation(String(spec[1]), fixed)
 		built = true
 	if built:
-		anim_player.add_animation_library("aimfix", lib)
+		_store_derived_lib("aimfix", lib)
+		_attach_derived_lib("aimfix", lib)
 
 ## Rifle prop on the profile's prop bone (BUILD 11, Stream C). The model
 ## is the CC0 Quaternius rifle already in the repo (assets/weapons/
@@ -2660,7 +2728,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			# planted feet don't slide at ADS move speed.
 			var ads_pos := Vector2(clampf(_blend_vec.x, -1.26, 0.72), clampf(_blend_vec.y, -1.06, BS_ADS_WALK_NATIVE))
 			anim_tree.set(P_ADS_BLEND_POS, ads_pos)
-			_set_guarded(P_ADS_TIMESCALE, clampf(speed / BS_ADS_WALK_NATIVE, 0.5, 2.8)) # ADS walk 2.64 m/s needs rate 2.72
+			_set_guarded(P_ADS_TIMESCALE, clampf(speed / BS_ADS_WALK_NATIVE, 0.5, 3.15)) # ADS sprint 3.02 m/s needs rate 3.12 — cap below that slides feet
 		else:
 			_set_guarded(P_ADS_BLEND_POS, Vector2(0.0, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE)))
 			_set_guarded(P_ADS_TIMESCALE, 1.0)
@@ -2960,12 +3028,33 @@ func drive(movement: PlayerMovement) -> void:
 			play_jump()
 		_airborne = true
 
-	# Banking lean: roll into turns + strafes, capped, smoothed.
-	# Yaw = mesh faces the camera heading (see mesh_yaw above);
-	# rotation order YXZ rolls about the facing axis.
+	# Banking lean: roll into turns + strafes + pivots, capped.
 	var target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN + lateral * GameConfig.BANK_STRAFE_GAIN, -GameConfig.BANK_MAX, GameConfig.BANK_MAX)
 	_bank = move_toward(_bank, target, GameConfig.BANK_SMOOTH * get_physics_process_delta_time())
-	rotation = Vector3(0.0, mesh_yaw, _bank)
+	# Body facing (feel pass): normally the camera heading, but an
+	# omni slide/dive faces its TRAVEL direction (sideways/backward
+	# slide reads as a slide, not a forward clip gliding sideways),
+	# and prone-after-dive keeps the dive facing until standing.
+	# Yaw is rate-limited, never snapped: pivots turn the body.
+	var facing_yaw := mesh_yaw
+	var facing_rate := 12.0 if speed < 3.0 else 7.5
+	if pose == PlayerMovement.Pose.SLIDE and movement.slide_dir.length_squared() > 0.01:
+		facing_yaw = wrapf(atan2(-movement.slide_dir.x, -movement.slide_dir.z) - movement.global_rotation.y, -PI, PI)
+		facing_rate = 10.0
+	elif pose == PlayerMovement.Pose.DIVE and movement.dive_dir.length_squared() > 0.01:
+		facing_yaw = wrapf(atan2(-movement.dive_dir.x, -movement.dive_dir.z) - movement.global_rotation.y, -PI, PI)
+		facing_rate = 14.0
+	elif pose == PlayerMovement.Pose.PRONE:
+		facing_rate = 1.2 # prone turn is slow: dive facing holds, then drags round
+	if not _mesh_yaw_init:
+		_mesh_yaw = facing_yaw
+		_mesh_yaw_init = true
+	else:
+		var dyaw: float = wrapf(facing_yaw - _mesh_yaw, -PI, PI)
+		_mesh_yaw = wrapf(_mesh_yaw + clampf(dyaw,
+			-facing_rate * get_physics_process_delta_time(),
+			facing_rate * get_physics_process_delta_time()), -PI, PI)
+	rotation = Vector3(0.0, _mesh_yaw, _bank)
 
 ## Remote-player drive — THE Net contract. Call once per frame with the
 ## replicated speed (m/s, horizontal) and state (RemoteState). It is the
@@ -3041,6 +3130,23 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 		play_prone_entry()
 	elif _remote_state == RemoteState.PRONE and state != RemoteState.PRONE:
 		play_prone_exit()
+	# Remote facing/banking (feel pass): slide/dive/prone bodies face
+	# their travel direction (move_dir), turns bank the body — the
+	# same read the local player gets, smoothed so 20 Hz snapshots
+	# never snap the mesh. Offset eases back to 0 on stand/move.
+	var dt_r: float = maxf(get_physics_process_delta_time(), 1.0 / 60.0)
+	var yaw_target := 0.0
+	if state in [RemoteState.SLIDE, RemoteState.DIVE] and move_dir.length() > 0.1:
+		yaw_target = atan2(-move_dir.x, move_dir.y)
+	elif state == RemoteState.PRONE:
+		yaw_target = _remote_yaw_offset
+	var dyaw_r: float = wrapf(yaw_target - _remote_yaw_offset, -PI, PI)
+	_remote_yaw_offset = wrapf(_remote_yaw_offset + clampf(dyaw_r, -10.0 * dt_r, 10.0 * dt_r), -PI, PI)
+	var bank_target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN \
+		+ move_dir.x * speed * GameConfig.BANK_STRAFE_GAIN,
+		-GameConfig.BANK_MAX, GameConfig.BANK_MAX)
+	_bank = move_toward(_bank, bank_target, GameConfig.BANK_SMOOTH * dt_r)
+	rotation = Vector3(0.0, _remote_yaw_offset, _bank)
 	_remote_state = state
 
 func drive_bot(bot: BotController) -> void:

@@ -78,6 +78,9 @@ var _last_pushed: PlayerSnapshot = null
 var _full_snapshots := false # apply_snapshot() in use (Step 7 seam)
 var _teleport_pending := false # respawn: next snapshot resets buffer
 var _prev_weapon_state := 0
+var _prev_sample_yaw := 0.0
+var _has_prev_sample_yaw := false
+var _smooth_turn_rate := 0.0 # low-passed remote yaw rate (banking/turn clips)
 var _prev_movement_state := 0
 ## The rig starts hidden and is revealed once its AnimationTree has
 ## entered Alive (see _reveal_rig_when_ready): the tree's travel() only
@@ -174,6 +177,13 @@ func _process(delta: float) -> void:
 	var prev_pos: Vector3 = global_position
 	global_position = sample.position
 	rotation.y = sample.yaw
+	# Smoothed turn rate from the interpolated yaw: raw 20 Hz steps
+	# would spike banking; cap + low-pass keeps it a body turn.
+	if _has_prev_sample_yaw and delta > 0.001:
+		var raw_rate: float = clampf(wrapf(sample.yaw - _prev_sample_yaw, -PI, PI) / delta, -6.0, 6.0)
+		_smooth_turn_rate = lerpf(_smooth_turn_rate, raw_rate, clampf(10.0 * delta, 0.0, 1.0))
+	_prev_sample_yaw = sample.yaw
+	_has_prev_sample_yaw = true
 	_drive_from_snapshot(sample, prev_pos, delta)
 
 ## Push one snapshot into the interpolation buffer (respawn resets).
@@ -281,10 +291,11 @@ func _drive_from_snapshot(sample: PlayerSnapshot, prev_pos: Vector3, delta: floa
 	# Pitch feeds the spine aim-offset (§6 aim visibility) — the
 	# replicated pitch was stored but never applied before Step 4.
 	if world_model != null:
-		world_model.drive_from_snapshot(sample)
+		world_model.drive_from_snapshot(sample, _smooth_turn_rate)
 	else:
 		character_anim.drive_remote(speed, sample.movement_state, sample.ads,
-			sample.move_dir, sample.pitch, sample.lean, sample.ladder_dir)
+			sample.move_dir, sample.pitch, sample.lean, sample.ladder_dir,
+			_smooth_turn_rate)
 
 func _build_body() -> void:
 	_shape = CollisionShape3D.new()

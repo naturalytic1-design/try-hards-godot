@@ -1044,9 +1044,14 @@ func _clip_reload(full: bool) -> Animation:
 	# the lower-right quadrant; it never lifts toward camera/
 	# centre (old pose: +0.035 up, +0.02 toward camera, roll
 	# -0.42 swept the receiver into the protected centre).
+	# Empty reload cants harder than tactical (gun rolled over
+	# for the rack); tactical stays flatter, mag retained.
+	var cant := -0.38 if full else -0.26
+	var lift := 0.12 if full else 0.07
 	_track(a, "clip_rot", [
-		[0.0, Vector3.ZERO], [0.16, Vector3(0.08, -0.10, -0.30)],
-		[0.52, Vector3(0.10, -0.08, -0.33)], [0.76, Vector3(0.04, -0.02, -0.11)],
+		[0.0, Vector3.ZERO], [0.16, Vector3(lift, -0.10, cant)],
+		[0.52, Vector3(lift + 0.02, -0.08, cant - 0.03)],
+		[0.76, Vector3(0.04, -0.02, -0.11)],
 		[0.88, Vector3(0.02, 0.0, -0.04)], [1.0, Vector3.ZERO]])
 	# Empty reload shifts further right/down: the right hand's
 	# rack travel to the charging handle otherwise crosses centre.
@@ -1073,7 +1078,10 @@ func _clip_reload(full: bool) -> Animation:
 	# the measured removal direction. Tactical seats at 0.78; empty
 	# seats earlier at 0.64 to leave time for the right-hand rack.
 	var out1: Vector3 = MAG_REMOVE_DIR * 0.05
-	var out2: Vector3 = MAG_REMOVE_DIR * 0.16 + Vector3(-0.015, 0.0, 0.01)
+	# Tactical mag is retained in hand (shorter travel); empty
+	# mag drops clear before the rack.
+	var out2: Vector3 = (MAG_REMOVE_DIR * 0.16 \
+		+ Vector3(-0.015, 0.0, 0.01)) * (1.0 if full else 0.8)
 	if full:
 		_track(a, "mag_offset", [
 			[0.0, Vector3.ZERO], [0.24, Vector3.ZERO], [0.36, out1],

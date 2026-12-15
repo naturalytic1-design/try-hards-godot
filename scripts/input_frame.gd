@@ -41,13 +41,14 @@ enum Btn {
 	FIRE = 8,
 	ADS = 16,
 	RELOAD = 32,
-	SLIDE = 64, # dedicated SLIDE button tap; the sim treats it as a crouch tap
+	SLIDE = 64, # slide tap edge (bots); players slide with crouch while running — no slide button
 	SWAP = 128,
 	KNIFE = 256,
 	GRENADE = 512, # held = charging; released edge = throw (sim times the hold)
 	INSPECT = 1024, # pressed edge = start weapon inspect (§4/§5, Step 2)
 	LEAN_LEFT = 2048, # held = lean left (§3 Layer C spine roll)
 	LEAN_RIGHT = 4096, # held = lean right
+	SPRINT_BTN = 8192, # dedicated SPRINT button toggled ON: sprint (5.5) in stick direction without full deflection; stick past edge / Shift (SPRINT) stays tac (7.0)
 }
 
 var tick: int = 0

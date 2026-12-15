@@ -22,10 +22,14 @@
 ##   direction. Pull DOWN = sprint backwards.
 ## - Right thumb drag: aim (TOUCH_AIM_GAIN 2.0x mouse sensitivity).
 ## - Buttons: FIRE (big, blood red — the one broken rule), JUMP (hold =
-##   bunny hop), SLIDE (tap while sprinting, goes in the joystick
-##   direction), CROUCH (hold in air = dive / G-slide), ADS (hold-zoom,
-##   works during slide), RLD, SWAP (tap = swap, rapid double-tap = YY),
-##   KNIFE, NADES (hold to charge).
+##   bunny hop), CROUCH (tap while running = slide in the joystick
+##   direction; hold = crouch/prone), JUMP triple-tap = dive,
+##   ADS (hold-zoom, works during slide), RLD, SWAP (tap = swap,
+##   rapid double-tap = YY), KNIFE, NADES (hold to charge),
+##   SPRINT (tap once = sprint on in the stick direction without
+##   pushing the stick to the edge, tap again = sprint off; stick
+##   to edge still sprints, past edge still tac-sprints).
+##   There is NO dedicated slide button (Patrick 2026-12-15).
 ##
 ## Layout: 1920x1080 landscape reference space, centre-relative positions
 ## from HudBuilder.cs, scaled by (viewport height / 1080) so the HUD never
@@ -54,13 +58,13 @@ const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 const BUTTON_ICONS := {
 	"FIRE": preload("res://assets/ui/icons/fire.svg"),
 	"JUMP": preload("res://assets/ui/icons/jump.svg"),
-	"SLIDE": preload("res://assets/ui/icons/slide.svg"),
 	"ADS": preload("res://assets/ui/icons/ads.svg"),
 	"CROUCH": preload("res://assets/ui/icons/crouch.svg"),
 	"KNIFE": preload("res://assets/ui/icons/knife.svg"),
 	"RLD": preload("res://assets/ui/icons/reload.svg"),
 	"SWAP": preload("res://assets/ui/icons/swap.svg"),
 	"NADES": preload("res://assets/ui/icons/nades.svg"),
+	"SPRINT": preload("res://assets/ui/icons/sprint.svg"),
 }
 
 # Stick calibration (2026-12-15, after the multi-touch fix; all
@@ -89,13 +93,13 @@ const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
 const BTN_LAYOUT := {
 	"FIRE": [Vector2(770.0, -360.0), Vector2(200.0, 200.0), true],
 	"JUMP": [Vector2(540.0, -360.0), Vector2(150.0, 150.0), true],
-	"SLIDE": [Vector2(330.0, -360.0), Vector2(150.0, 150.0), false],
 	"ADS": [Vector2(770.0, -140.0), Vector2(150.0, 150.0), true],
 	"CROUCH": [Vector2(540.0, -140.0), Vector2(150.0, 150.0), true],
 	"KNIFE": [Vector2(330.0, -140.0), Vector2(150.0, 150.0), false],
 	"RLD": [Vector2(860.0, 80.0), Vector2(130.0, 130.0), false],
 	"SWAP": [Vector2(860.0, 250.0), Vector2(130.0, 130.0), false],
 	"NADES": [Vector2(860.0, 420.0), Vector2(130.0, 130.0), true],
+	"SPRINT": [Vector2(330.0, 80.0), Vector2(150.0, 150.0), true],
 }
 
 var movement: PlayerMovement
@@ -146,7 +150,8 @@ var _crouch_held := false
 var _fire_held := false
 var _ads_held := false
 var _grenade_held := false
-var _pending_pressed := 0 # tap-button edges since the last tick (SLIDE/KNIFE/RLD/SWAP)
+var _sprint_toggled := false # dedicated SPRINT button: tap on / tap off
+var _pending_pressed := 0 # tap-button edges since the last tick (KNIFE/RLD/SWAP)
 var _pending_look := Vector2.ZERO # radians accumulated since the last tick
 var _prev_buttons := 0 # last tick's held mask, for edge derivation
 var _frame_tick := 0
@@ -566,7 +571,7 @@ func _build_hud() -> void:
 	# the bots) and fades out after 4 s, so it never nags mid-match.
 	# Dive has no button (Patrick 2026-12-15 could not find it):
 	# it is a gesture on the crouch button, so the hint names it.
-	_match_hint = _make_label("PUSH THE LEFT STICK TO MOVE  •  SPRINT TO THE BOTS\nSLIDE: TAP SLIDE WHILE SPRINTING  •  DIVE: HOLD CROUCH MID-SLIDE", Vector2(-700.0, 100.0), Vector2(1400.0, 90.0), 28)
+	_match_hint = _make_label("PUSH THE LEFT STICK TO MOVE  •  TAP SPRINT: SPRINT ON/OFF\nSTICK TO EDGE = SPRINT  •  PAST EDGE = TAC SPRINT\nSLIDE: TAP CROUCH WHILE RUNNING  •  DIVE: TRIPLE-TAP JUMP", Vector2(-700.0, 100.0), Vector2(1400.0, 130.0), 28)
 	_match_hint.name = "MatchHint"
 	_match_hint.visible = false
 
@@ -827,13 +832,6 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 		"JUMP":
 			btn.button_down.connect(func() -> void: _jump_held = true)
 			btn.button_up.connect(func() -> void: _jump_held = false)
-		"SLIDE":
-			# Fix-all 2026-12-15: tap actions fire on button_DOWN.
-			# Button.pressed defaults to release, so SLIDE only
-			# registered when the thumb lifted — late, and never if
-			# the thumb slid off the button first. While sprinting
-			# with the stick held that read as unpredictable slide.
-			btn.button_down.connect(_on_slide_pressed)
 		"ADS":
 			btn.button_down.connect(func() -> void: _set_ads(true))
 			btn.button_up.connect(func() -> void: _set_ads(false))
@@ -853,6 +851,19 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 		"NADES":
 			btn.button_down.connect(func() -> void: _grenade_held = true)
 			btn.button_up.connect(func() -> void: _grenade_held = false)
+		"SPRINT":
+			# Tap-toggle sprint (Patrick 2026-12-15): tap once =
+			# sprint on, tap again = sprint off. Fires on
+			# button_DOWN like every tap action; the pressed
+			# stylebox stays lit while toggled on.
+			btn.toggle_mode = true
+			btn.set_pressed_no_signal(_sprint_toggled)
+			btn.button_down.connect(func() -> void:
+				if hud_edit_mode or get_tree().paused:
+					btn.set_pressed_no_signal(_sprint_toggled)
+					return
+				_sprint_toggled = not _sprint_toggled
+				btn.set_pressed_no_signal(_sprint_toggled))
 	return btn
 
 func wire_player(p_movement: PlayerMovement, p_combat: PlayerCombat, p_viewmodel: Node = null) -> void:
@@ -1116,11 +1127,6 @@ func set_timer(secs_left: float) -> void:
 		return
 	var total: int = int(ceil(secs_left))
 	_timer_label.text = "%d:%02d" % [total / 60, total % 60]
-
-func _on_slide_pressed() -> void:
-	# Tap while sprinting: slide goes in the JOYSTICK direction.
-	# The tap rides the next frame as the SLIDE pressed edge.
-	_pending_pressed |= InputFrame.Btn.SLIDE
 
 func _set_ads(on: bool) -> void:
 	# Held state only; combat toggles ADS from the frame button.
@@ -1515,6 +1521,8 @@ func _physics_process(_delta: float) -> void:
 		buttons |= InputFrame.Btn.CROUCH
 	if stick.length() >= STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT):
 		buttons |= InputFrame.Btn.SPRINT
+	if _sprint_toggled:
+		buttons |= InputFrame.Btn.SPRINT_BTN
 	if _fire_held or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		buttons |= InputFrame.Btn.FIRE
 	if _ads_held:
@@ -1562,10 +1570,9 @@ func _physics_process(_delta: float) -> void:
 		movement.enqueue_input(InputFrame.new(_frame_tick, Vector2.ZERO,
 			Vector2.ZERO, edit_buttons, 0, 0, _frame_tick))
 		return
-	# Edges from the held-mask diff. CROUCH pressed is masked out:
-	# the crouch BUTTON never was a crouch tap (only the SLIDE
-	# button taps) — preserving that exactly keeps slide entry on
-	# the SLIDE button, crouch entry on hold.
+	# Edges from the held-mask diff. CROUCH pressed is masked out
+	# here because the sim derives the crouch tap from the held
+	# rising edge itself (tap crouch while running = slide).
 	var pressed: int = (buttons & ~_prev_buttons & ~InputFrame.Btn.CROUCH) \
 		| _pending_pressed
 	var released: int = _prev_buttons & ~buttons

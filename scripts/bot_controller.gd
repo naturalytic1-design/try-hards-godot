@@ -114,6 +114,17 @@ var brain_state: int = BrainState.PATROL
 var _engaged := false # inside the strafe band (hysteresis state)
 var _seeking := false # closing distance (debug/readout compat)
 var _los_cached := false # target visible at last perception tick
+# Fire-gate chest LOS cache: re-rayed at 20 Hz on this bot's
+# perception phase, not every physics tick (was 1 ray x 60 Hz x
+# every engaged bot; the 0.1 s perception cache already gates
+# entry, so 50 ms of chest staleness cannot open fire through a
+# wall the bot never saw past — it only delays/extends a burst
+# edge by <=2 ticks).
+var _chest_cache_body_id := 0
+var _chest_cache_result := false
+var _chest_cache_tick := -100
+const CHEST_LOS_PERIOD_TICKS := 3 # 60 Hz / 3 = 20 Hz
+var _ladder_scan_cooldown := 0.0 # group scans are not per-tick
 var _has_last_seen := false
 var _last_seen_pos := Vector3.ZERO
 var _memory_left := 0.0
@@ -199,6 +210,9 @@ func set_seed(seed_value: int) -> void:
 ## the phase forever (_perceive adds the interval, never resets).
 func set_perception_phase(tick_phase: int) -> void:
 	_perception_phase_ticks = tick_phase
+	# Nav repaths stagger on the same phase (0.4 s cycle): 4 bots
+	# never ask the nav server for a path on the same tick either.
+	_repath_timer = float(posmod(tick_phase, 4)) * 0.1
 	var cycle_ticks := maxi(1, int(round(PERCEPTION_INTERVAL * 60.0)))
 	# +1 tick: _perceive fires when the timer reaches <= 0, so
 	# phase p must start at (p+1) ticks to fire on tick p+1.
@@ -566,10 +580,23 @@ func _los_to(body: Node3D, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Di
 		or eye.distance_to(hit["position"]) >= eye.distance_to(aim) - 0.3
 	return {"any": chest, "chest": chest}
 
-## Fresh single chest ray for the fire gate (1 ray; the old code
-## re-ran the full three-point LOS every physics tick while
-## engaged — 3 rays x 60 Hz x every engaged bot).
+## Chest ray for the fire gate, cached at 20 Hz staggered by
+## perception phase (see _chest_cache_*). A new target body always
+## re-rays immediately; the first call always rays.
 func _chest_now(body: Node3D) -> bool:
+	var body_id := body.get_instance_id()
+	var phase := maxi(0, _perception_phase_ticks)
+	if body_id == _chest_cache_body_id \
+			and _frame_tick - _chest_cache_tick < CHEST_LOS_PERIOD_TICKS \
+			and (_frame_tick + phase) % CHEST_LOS_PERIOD_TICKS != 0:
+		return _chest_cache_result
+	var result := _chest_ray(body)
+	_chest_cache_body_id = body_id
+	_chest_cache_result = result
+	_chest_cache_tick = _frame_tick
+	return result
+
+func _chest_ray(body: Node3D) -> bool:
 	var space := get_world_3d().direct_space_state
 	var eye := eye_position()
 	var model := body.get_node_or_null("WorldModel") as WorldModel
@@ -1065,7 +1092,8 @@ func _steer_to(dest: Vector3, delta: float) -> Vector3:
 ## base facing the climb direction (the sim grabs), then hold
 ## forward to climb; the sim's top-exit steps off. Returns the
 ## move direction override, or ZERO when no ladder is needed.
-func _ladder_steer(_delta: float) -> Vector3:
+func _ladder_steer(delta: float) -> Vector3:
+	_ladder_scan_cooldown = maxf(0.0, _ladder_scan_cooldown - delta)
 	if state == State.LADDER:
 		return Vector3(0.0, 0.0, -1.0).rotated(Vector3.UP, aim_yaw())
 	if not _has_destination:
@@ -1073,7 +1101,11 @@ func _ladder_steer(_delta: float) -> Vector3:
 	if _destination.y - global_position.y < 1.2:
 		_ladder_target = null
 		return Vector3.ZERO
-	if _ladder_target == null or not is_instance_valid(_ladder_target):
+	if (_ladder_target == null or not is_instance_valid(_ladder_target)) \
+			and _ladder_scan_cooldown <= 0.0:
+		# get_nodes_in_group allocates + scans: at most 2x/s while
+		# hunting a ladder, not every physics tick.
+		_ladder_scan_cooldown = 0.5
 		var best: LadderVolume = null
 		var best_dist := INF
 		for node in get_tree().get_nodes_in_group(LadderVolume.GROUP):

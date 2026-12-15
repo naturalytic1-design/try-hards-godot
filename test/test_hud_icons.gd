@@ -16,7 +16,7 @@ extends GutTest
 const ICON_PATHS := {
 	"FIRE": "res://assets/ui/icons/fire.svg",
 	"JUMP": "res://assets/ui/icons/jump.svg",
-	"SLIDE": "res://assets/ui/icons/slide.svg",
+	"SPRINT": "res://assets/ui/icons/sprint.svg",
 	"ADS": "res://assets/ui/icons/ads.svg",
 	"CROUCH": "res://assets/ui/icons/crouch.svg",
 	"KNIFE": "res://assets/ui/icons/knife.svg",

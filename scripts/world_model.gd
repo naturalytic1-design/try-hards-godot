@@ -464,11 +464,11 @@ func muzzle_global_position() -> Vector3:
 
 ## Drive the AnimationTree + hitbox stance from replicated state.
 ## Position/yaw are the caller's (interpolation); this is pose only.
-func drive_from_snapshot(snap: PlayerSnapshot) -> void:
+func drive_from_snapshot(snap: PlayerSnapshot, turn_rate: float = 0.0) -> void:
 	if character_anim == null or snap == null:
 		return
 	character_anim.drive_remote(snap.speed, snap.movement_state, snap.ads,
-		snap.move_dir, snap.pitch, snap.lean, snap.ladder_dir)
+		snap.move_dir, snap.pitch, snap.lean, snap.ladder_dir, turn_rate)
 	set_stance(snap.stance)
 	if snap.weapon_id != "" and snap.weapon_id != weapon_id:
 		set_weapon_id(snap.weapon_id)
@@ -477,7 +477,11 @@ func drive_from_snapshot(snap: PlayerSnapshot) -> void:
 	if hitboxes != null:
 		hitboxes.set_active(snap.alive)
 
+## Guarded (snapshot drive + bot brain call this per tick; the
+## Hitboxes guard is the second line, this avoids even the call).
 func set_stance(stance: int) -> void:
+	if stance == _stance:
+		return
 	_stance = stance
 	if hitboxes != null:
 		hitboxes.set_stance(stance)
@@ -652,6 +656,7 @@ func update_lod(distance_m: float) -> int:
 	if tier == _lod_tier:
 		return tier
 	_lod_tier = tier
+	refresh_perf_quality()
 	_anim_accum = 0.0
 	if character_anim != null and character_anim.anim_tree != null:
 		# AnimationMixer callback_mode_process: 1 = Idle, 2 = Manual
@@ -674,6 +679,26 @@ func update_lod(distance_m: float) -> int:
 
 func lod_tier() -> int:
 	return _lod_tier
+
+## Apply the live graphics level's per-tier costs: TPS hand-IK
+## quality (full close, reduced mid, off far — profile table in
+## FeelAdaptiveQuality) and far-tier shadow casting (a 32 m+ body
+## shadow is sub-pixel but still pays every shadow cascade).
+## Called on tier change and by main on every settings apply, so a
+## mid-match level step reaches bodies already in the world. The
+## owner never LODs: full IK, shadow-only body untouched.
+func refresh_perf_quality() -> void:
+	if character_anim != null and character_anim.hand_ik_driver != null:
+		character_anim.hand_ik_driver.set_quality(2 if is_owner else
+			FeelAdaptiveQuality.ik_quality_for(
+				FeelAdaptiveQuality.current_level, _lod_tier))
+	if not is_owner:
+		var cast := GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
+			if _lod_tier < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for slot in _slot_meshes:
+			var mi: MeshInstance3D = _slot_meshes[slot]
+			if mi != null and mi.cast_shadow != cast:
+				mi.cast_shadow = cast
 
 ## Current animation tick rate (0 = every frame / full rate).
 func anim_rate_hz() -> float:
