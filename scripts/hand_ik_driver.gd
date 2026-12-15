@@ -15,6 +15,12 @@
 ## are disabled while sliding/prone/diving/mantling/dead/drawing
 ## (CharacterAnimation owns that policy and calls set_allowed()).
 ##
+## Perf quality (FeelAdaptiveQuality IK_BY_LOD, driven by
+## WorldModel's distance tier): 2 full CCD, 1 reduced iterations,
+## 0 off — far bodies keep the authored clip pose instead of
+## solving 2 hands x 12 CCD iterations x 3 joints every pose tick.
+## Default full, so close/owner behaviour is unchanged.
+##
 ## A SkeletonModifier3D like TwistDriver/AdditiveDriver: the engine
 ## applies it after the AnimationTree writes the pose. Headless
 ## tests call _process_modification() by hand (the established
@@ -38,6 +44,18 @@ var _override_l_on := false
 var _override_r_on := false
 var _override_l := Vector3.ZERO
 var _override_r := Vector3.ZERO
+var _quality := 2 # 0 off / 1 reduced / 2 full (see header)
+## Perf probes: hand solves run + CCD iterations spent.
+static var perf_ik_solves := 0
+static var perf_ik_iterations := 0
+const REDUCED_ITERS := 4
+
+## Set IK quality (WorldModel LOD tier x graphics level).
+func set_quality(quality: int) -> void:
+	_quality = clampi(quality, 0, 2)
+
+func quality() -> int:
+	return _quality
 
 func _ready() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
@@ -155,6 +173,8 @@ func _palm_point(skeleton: Skeleton3D, hand_idx: int) -> Vector3:
 	return pose.origin + pose.basis.orthonormalized().y * 0.06
 
 func _process_modification() -> void:
+	if _quality == 0:
+		return # far tier: authored pose carries the hands
 	var skeleton: Skeleton3D = get_skeleton()
 	if skeleton == null:
 		return
@@ -191,7 +211,10 @@ func _solve(skeleton: Skeleton3D, chain: Array[int], target: Vector3, weight: fl
 	# joint in skeleton space so the hand swings toward the target.
 	var ccd_order: Array[int] = joints.duplicate()
 	ccd_order.reverse() # elbow first, clavicle last
-	for _iter in range(BlendEngine.IK_CCD_ITERS):
+	perf_ik_solves += 1
+	var iters := BlendEngine.IK_CCD_ITERS if _quality >= 2 else REDUCED_ITERS
+	for _iter in range(iters):
+		perf_ik_iterations += 1
 		for joint in ccd_order:
 			var joint_pos: Vector3 = skeleton.get_bone_global_pose(joint).origin
 			var end_pos: Vector3 = skeleton.get_bone_global_pose(hand_idx).origin

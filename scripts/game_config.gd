@@ -63,8 +63,20 @@ const MOVE_ACCEL := 10.0 # base_accel: accel rate = MOVE_ACCEL * target_speed
 const MOVE_FRICTION := 3.5 # base_friction: ground drop = speed * MOVE_FRICTION
 const MOVE_DEACCEL := 3.0 # base_deaccel: friction floor at low speed
 const MOVE_AIR_ACCEL_MULT := 0.5 # air control: 50% of ground accel (0.45-0.55 band); total air speed is capped in cod_core so strafing cannot gain speed
-const MOVE_SPRINT_ACCEL_MULT := 0.7 # sprint_accel_mult: sprint ramps slower
-const MOVE_TAC_ACCEL_MULT := 0.5 # tac_sprint_accel_mult: tac ramps slowest
+const MOVE_SPRINT_ACCEL_MULT := 0.7 # sprint burst: quick to 5.5, tight stop
+const MOVE_TAC_ACCEL_MULT := 0.42 # tac: heavy ramp to 7.0, momentum carries (distinct feel, 2026-12-15 feel pass)
+# Momentum curves (clean-room): accel bursts off the line then tapers
+# to the base rate at target; reversing into the wish brakes harder
+# (pivot); grounded lateral grip bleeds sideways momentum on a
+# direction change (tac widest arc, walk/crouch tightest). Air: none.
+const MOVE_BURST := 0.4 # extra accel fraction at rest, tapering to 0 at target speed
+const MOVE_PIVOT_BRAKE := 1.8 # extra friction fraction when wish opposes velocity
+const GRIP_IDLE := 9.0 # lateral-momentum bleed rate /s, grounded only
+const GRIP_WALK := 9.0
+const GRIP_SPRINT := 5.5
+const GRIP_TAC := 3.8
+const GRIP_CROUCH := 10.0
+const GRIP_PRONE := 8.0
 
 # --- Omnimovement directional multipliers (sprint/tac only) ---
 # Sprint/tac work in EVERY direction; the multiplier keys off
@@ -84,15 +96,15 @@ const OMNI_BACK_MULT := 0.92
 const ACCEL_IDLE := 10.0
 const ACCEL_WALK := 10.0
 const ACCEL_SPRINT := 7.0 # = MOVE_ACCEL * MOVE_SPRINT_ACCEL_MULT
-const ACCEL_TAC := 5.0 # = MOVE_ACCEL * MOVE_TAC_ACCEL_MULT
+const ACCEL_TAC := 4.2 # = MOVE_ACCEL * MOVE_TAC_ACCEL_MULT
 const ACCEL_CROUCH := 12.0 # snappy crouch ramp (0.25 s crouch-walk window before prone)
 const ACCEL_PRONE := 9.0
 const ACCEL_AIR := 5.0 # = MOVE_ACCEL * MOVE_AIR_ACCEL_MULT (0.5)
 const ACCEL_DOWNED := 9.0
 const FRICTION_IDLE := 6.0 # release-stick stop is decisive
 const FRICTION_WALK := 3.5
-const FRICTION_SPRINT := 3.2
-const FRICTION_TAC := 3.0
+const FRICTION_SPRINT := 3.4 # sprint stops tight
+const FRICTION_TAC := 2.6 # tac carries momentum on release
 const FRICTION_CROUCH := 4.0 # accel/friction must beat MOVE_DEACCEL/target or crouch can never reach 2.5
 const FRICTION_PRONE := 4.5 # same constraint at prone target 2.0
 const FRICTION_AIR := 0.0
@@ -134,7 +146,12 @@ const SLIDE_SECS := 0.95 # omni slide duration (0.8-1.1 s band); was 1.2
 const SLIDE_ENTRY_SPEED := 7.15 # RUN_SPEED * SLIDE_SPEED_BOOST + 1.1, in stick direction
 const SLIDE_MAX_UPHILL_GRADE := 0.35
 const SLIDE_COOLDOWN_SECS := 0.4
-const SLIDE_STEER := 0.15
+const SLIDE_STEER := 0.15 # legacy blend weight (kept for readers)
+const SLIDE_END_SPEED := 4.4 # flat slide decays entry 7.15 -> this by timer end
+const SLIDE_STEER_RATE := 1.7 # rad/s the slide direction can bend toward the stick
+const SLIDE_STEER_MAX_DEG := 100.0 # stick past this cannot reverse a slide
+const SLIDE_SLOPE_ACCEL := 9.0 # m/s^2 per unit downhill grade (sin of slope)
+const SLIDE_MIN_END_SPEED := 3.2 # uphill slide slower than this ends early
 const BACK_SLIDE_SPEED_SCALE := 1.0
 const SIDE_SLIDE_SPEED_SCALE := 1.0
 
@@ -145,15 +162,16 @@ const YY_FIRE_DELAY_SECS := 0.25
 const YY_REPEAT_SECS := 0.15
 
 # --- Mantle ---
-const MANTLE_MAX_HEIGHT := 1.4
+const MANTLE_MAX_HEIGHT := 2.2 # neon containers/caravans top at 2.0 m — 1.4 made them unclimbable (Patrick 2026-12-15)
 const MANTLE_MED_HEIGHT := 1.1
 const MANTLE_MIN_HEIGHT := 0.7
-const MANTLE_REACH := 0.9
-const MANTLE_PROBE_HEIGHTS := [0.35, 0.55, 0.8, 1.05, 1.25] # forward face rays, low->high (was only 0.55/1.2)
+const MANTLE_REACH := 1.1
+const MANTLE_PROBE_HEIGHTS := [0.35, 0.55, 0.8, 1.05, 1.25, 1.5, 1.85] # forward face rays, low->high
 const MANTLE_TOP_OFFSETS := [0.3, 0.5, 0.7] # downward ledge-top rays past the face, near->far
 const MANTLE_CLEARANCE_HEIGHT := 1.8 # headroom ray above the landing point; blocked top rejects the mantle
 const MANTLE_CLIMB_SECS := 0.5 # scripted climb, low ledge (<= 1.1 m) — pull up, then swing over
 const MANTLE_CLIMB_SECS_TALL := 0.65 # scripted climb, med ledge (> 1.1 m)
+const MANTLE_CLIMB_SECS_CONTAINER := 0.9 # container top (~2.0 m): longer pull-up
 const CLIP_BLEND_SECS := 0.12
 const TRANSITION_BLEND_SECS := 0.08
 const TRANSITION_SECS := 7.0 / 24.0
@@ -170,6 +188,7 @@ const CROUCH_TO_PRONE_SECS := 0.25 # hold Crouch this long while crouched to dro
 
 # --- Dive ---
 const DIVE_HOLD_SECS := 0.25
+const DIVE_TRIPLE_TAP_SECS := 0.5 # each JUMP tap within this of the previous; third tap airborne dives (Patrick 2026-12-15)
 const DIVE_UP_SPEED := 3.5
 const DIVE_FORWARD_BOOST := 1.5
 const DIVE_COOLDOWN_SECS := 0.4
@@ -199,6 +218,10 @@ const LANDING_HARD_MIN_FALL := 12.0
 const LANDING_HARD_DIP_DEPTH := 0.14
 const LANDING_HARD_DIP_SECS := 0.32
 const LANDING_HARD_SLOW_SECS := 0.45 # re-jump holdoff after a hard landing
+const FALL_GRAVITY_MULT := 1.3 # falling is snappier than rising (jump arc asymmetry)
+const APEX_GRAVITY_MULT := 0.85 # brief hang near apex (|vy| < APEX_BAND)
+const APEX_BAND := 1.5 # m/s vertical speed band around apex
+const JUMP_CUT_MULT := 0.55 # releasing Jump while rising cuts vy to this (variable height; bhop hold unaffected)
 const LADDER_CLIMB_SPEED := 3.0 # vertical climb at full stick
 const LADDER_STRAFE_SPEED := 1.5 # lateral shuffle along the ladder
 const DOWNED_CRAWL_SPEED := 2.0 # downed crawl (= prone speed; BR revive is Step 6)

@@ -18,7 +18,7 @@ config/icon="res://icon.svg"
 boot_splash/bg_color=Color(0.04, 0.04, 0.04, 1)
 boot_splash/image="res://icon.svg"
 boot_splash/fullsize=false
-run/low_processor_usage_mode=true
+run/low_processor_usage_mode=false
 
 [autoload]
 

@@ -349,7 +349,7 @@ func _add_ledge(height: float, ceiling: bool = false) -> void:
 		var cbody := StaticBody3D.new()
 		var cshape := CollisionShape3D.new()
 		var cbox := BoxShape3D.new()
-		cbox.size = Vector3(4.0, 0.2, 3.0)
+		cbox.size = Vector3(4.0, 1.2, 3.0) # top above mantle max: cannot climb onto the ceiling itself
 		cshape.shape = cbox
 		cshape.position = Vector3(0.0, height + 1.0, -1.6)
 		cbody.add_child(cshape)

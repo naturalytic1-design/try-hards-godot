@@ -16,6 +16,13 @@
 ## ~0.5 m, prone lying), and set_stance() scales capsule radius/
 ## length (crouch 0.92, slide 0.88, prone 0.82) so a tucked body is
 ## a smaller target than the same pose standing.
+##
+## Perf: capsule shapes are SHARED per (bone, stance) across every
+## character (11 bones x 4 stances = 44 resources total, not 11 per
+## bot) and set_stance()/set_active() are guarded — callers invoke
+## them every physics tick (bot brain, main, snapshot drive), and a
+## same-stance call must not rewrite 22 shape properties + 22
+## monitorable/disabled flags into the physics server per tick.
 class_name Hitboxes
 extends Node3D
 
@@ -52,15 +59,41 @@ const STANCE_SCALE := {
 	PlayerSnapshot.Stance.PRONE: 0.82,
 }
 
+## Shared capsule per "bone|stance" (see header). Shapes are never
+## mutated after creation, so sharing across characters is safe.
+static var _shape_cache: Dictionary = {}
+## Perf probes: shape-resource swaps and active-flag writes that
+## actually reached the physics server (guarded calls count 0).
+static var perf_shape_writes := 0
+static var perf_active_writes := 0
+
 var _skeleton: Skeleton3D = null
 var _boxes: Array[Hitbox] = []
 var _bone_idx: Array[int] = []
+var _bone_names: Array[String] = []
 var _offsets: Array[float] = []
+var _shape_nodes: Array[CollisionShape3D] = []
 var _shapes: Array[CapsuleShape3D] = []
-var _base_radius: Array[float] = []
-var _base_height: Array[float] = []
 var _stance: int = PlayerSnapshot.Stance.STAND
 var _active := true
+var _active_applied := true # boxes start monitorable/enabled
+
+static func _shared_shape(bone_name: String, stance: int) -> CapsuleShape3D:
+	var key := bone_name + "|" + str(stance)
+	var cached: CapsuleShape3D = _shape_cache.get(key, null)
+	if cached != null:
+		return cached
+	var def: Array = DEFS[bone_name]
+	var scale_factor: float = STANCE_SCALE.get(stance, 1.0)
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = float(def[1]) * scale_factor
+	capsule.height = float(def[2]) * scale_factor
+	_shape_cache[key] = capsule
+	return capsule
+
+## Distinct shared capsule resources created so far (<= 44).
+static func shared_shape_count() -> int:
+	return _shape_cache.size()
 
 func _ready() -> void:
 	# After the AnimationTree + CharacterAnimation's late modifier
@@ -87,18 +120,18 @@ func setup(skeleton: Skeleton3D, owner_body: Node, damage_target: Node) -> void:
 		box.setup(String(def[0]), bone_name, owner_body, damage_target)
 		var shape_node := CollisionShape3D.new()
 		shape_node.name = "Shape"
-		var capsule := CapsuleShape3D.new()
-		capsule.radius = float(def[1])
-		capsule.height = float(def[2])
+		var capsule := _shared_shape(bone_name, _stance)
 		shape_node.shape = capsule
 		box.add_child(shape_node)
 		add_child(box)
 		_boxes.append(box)
 		_bone_idx.append(idx)
+		_bone_names.append(bone_name)
 		_offsets.append(float(def[3]))
+		_shape_nodes.append(shape_node)
 		_shapes.append(capsule)
-		_base_radius.append(float(def[1]))
-		_base_height.append(float(def[2]))
+	if not _active:
+		_apply_active() # set_active(false) landed before setup
 	update_now()
 
 func _process(_delta: float) -> void:
@@ -117,12 +150,19 @@ func update_now() -> void:
 		pose.basis = pose.basis.orthonormalized()
 		_boxes[i].global_transform = pose
 
+## Guarded: same stance = zero physics writes (the per-tick call
+## sites are the hot path). A real change swaps each capsule for
+## the shared (bone, stance) resource — 11 reference writes, and
+## the shape itself is already built.
 func set_stance(stance: int) -> void:
+	if stance == _stance:
+		return
 	_stance = stance
-	var scale_factor: float = STANCE_SCALE.get(stance, 1.0)
 	for i in _shapes.size():
-		_shapes[i].radius = _base_radius[i] * scale_factor
-		_shapes[i].height = _base_height[i] * scale_factor
+		var capsule := _shared_shape(_bone_names[i], stance)
+		_shapes[i] = capsule
+		_shape_nodes[i].shape = capsule
+		perf_shape_writes += 1
 
 func stance() -> int:
 	return _stance
@@ -130,14 +170,20 @@ func stance() -> int:
 func stance_scale() -> float:
 	return STANCE_SCALE.get(_stance, 1.0)
 
-## Dead characters are not hittable (respawn re-enables).
+## Dead characters are not hittable (respawn re-enables). Guarded:
+## main/bots call this every frame with the same value.
 func set_active(active: bool) -> void:
 	_active = active
-	for box in _boxes:
-		box.monitorable = active
-		var shape_node := box.get_node_or_null("Shape") as CollisionShape3D
-		if shape_node != null:
-			shape_node.disabled = not active
+	if active == _active_applied:
+		return
+	_apply_active()
+
+func _apply_active() -> void:
+	_active_applied = _active
+	for i in _boxes.size():
+		_boxes[i].monitorable = _active
+		_shape_nodes[i].disabled = not _active
+		perf_active_writes += 1
 
 func is_active() -> bool:
 	return _active

@@ -9,7 +9,8 @@
 ## drag-to-move in the panel) lands after the prototype.
 ##
 ## Buttons are the TouchUI.BTN_LAYOUT keys (FIRE, JUMP, SLIDE, ADS,
-## CROUCH, KNIFE, RLD, SWAP, NADES) plus JOYSTICK (the stick base).
+## CROUCH, KNIFE, RLD, SWAP, NADES, SPRINT) plus JOYSTICK (the stick base).
+## (No SLIDE button: crouch while running slides.)
 ## Positions are centre-relative reference-space Vector2s, exactly
 ## like BTN_LAYOUT; scale multiplies the button's reference size.
 ## Overrides are stored as plain data:
@@ -18,7 +19,7 @@ class_name FeelHudLayout
 extends RefCounted
 
 const KNOWN_BUTTONS: Array[String] = [
-	"FIRE", "JUMP", "SLIDE", "ADS", "CROUCH", "KNIFE", "RLD", "SWAP", "NADES", "JOYSTICK",
+	"FIRE", "JUMP", "ADS", "CROUCH", "KNIFE", "RLD", "SWAP", "NADES", "SPRINT", "JOYSTICK",
 ]
 const DEFAULT_JOYSTICK_POS := Vector2(-780.0, 360.0) # TouchUI._stick_base_pos
 

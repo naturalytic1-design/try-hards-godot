@@ -1,32 +1,35 @@
-## FeelAdaptiveQuality — adaptive quality scaling, pure logic (gap #8f).
+## FeelAdaptiveQuality — Low/Med/High profiles + adaptive scaling.
 ##
 ## Graphics Quality and Frame Rate are SEPARATE settings (CODM
-## playbook §8: a steady 40–60 FPS beats a spiky 120). The adaptive
-## scaler watches the average FPS over a window and steps the
-## graphics level down when the phone cannot hold the target, and
-## back up only after sustained good windows — so one bad window
-## (a loading hitch) never ratchets the game down, and one good
-## window never bounces it back up. Pure logic: no Engine, no
-## viewport, no tree — unit-testable headless.
+## playbook §8: a steady 40–60 FPS beats a spiky 120). One profile
+## table rules every cost a level controls, end to end:
+##   world viewport MSAA + 3D render scale, sun shadows (on/off,
+##   cascades, distance, atlas, soft filter), FPV SubViewport MSAA +
+##   3D render scale (the viewmodel is a second full-screen render —
+##   at native res + MSAA it can cost as much fill as the world),
+##   CPU-particle budgets (EffectsManager pool amounts), TPS hand-IK
+##   quality per distance-LOD tier (WorldModel/HandIKDriver), and
+##   the animation-rate label. main._apply_settings() is the single
+##   wiring point; consumers read profile_for()/current_level.
 ##
-## Levels: 0 Low / 1 Medium / 2 High (TryHardsSettings constants).
-## Step-down threshold is 45 fps (main.gd's existing rule); step-up
-## needs 3 consecutive windows at >= 95% of target fps.
-## The scaler never saves anything: like main.gd's session-only
-## step-down, the player's saved level is untouched.
-##
-## WIRING: main._apply_settings() calls apply_level(level, sun, viewport,
-## shadow_override) at startup and on every settings change — that is
-## the single place a graphics level becomes MSAA / render scale /
-## shadow state. main's adaptive step-down (fps sag, session-only,
-## honours settings.adaptive_quality) re-runs _apply_settings().
-## evaluate()'s step-UP half is deliberately not wired: it could raise
-## the level above the player's saved choice.
+## Adaptive scaling is frame-TIME based (feed_frame): real frame
+## milliseconds in ~2 s windows, judged on p95/p99 against the frame
+## budget (1000/target_fps), not average FPS — an average hides the
+## hitches the player feels. Hysteresis: step DOWN when p95 exceeds
+## 1.35x budget (or p99 exceeds 2.2x), step UP only after 4
+## consecutive windows with p95 under 0.85x budget AND 20 s since
+## the last change, never above the player's saved level (ceiling).
+## The band between holds and resets the good streak, so the level
+## cannot oscillate around one threshold. An 8 s cooldown after a
+## step-down and a spawn/loading grace window stop one hitch (or
+## the bot-spawn stagger) ratcheting the session down. Session
+## only: nothing here saves; the saved level is the player's.
+## evaluate() (average-FPS) is kept for its existing tests/callers.
 class_name FeelAdaptiveQuality
 extends RefCounted
 
-const STEP_DOWN_FPS := 45.0 # below this, step down (main.gd's rule)
-const STEP_UP_WINDOWS := 3 # consecutive good windows before stepping up
+const STEP_DOWN_FPS := 45.0 # legacy evaluate() rule
+const STEP_UP_WINDOWS := 3 # legacy evaluate() rule
 const SHADOW_DISTANCES := [50.0, 65.0, 80.0] # Low/Med/High (CODM: 80 -> 50)
 const ANIMATION_RATES := [2, 1, 0] # Low/Med/High: 2 = quarter rate, 0 = full
 # Per-level rendering profile (2019 low-end phone is the Medium target):
@@ -45,14 +48,134 @@ const POSITIONAL_ATLAS_SIZES := [512, 1024, 2048] # no positional shadow lights 
 const SOFT_SHADOW_QUALITY := [RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_SOFT_LOW]
+# FPV SubViewport (CoD viewmodel): transparent full-screen second
+# render. Scale is the big lever (fill), MSAA the second. Medium
+# 0.8x/no-MSAA keeps the gun readable — it is large on screen, so
+# bilinear upscale softness is far less visible than world aliasing.
+const VM_MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED,
+	Viewport.MSAA_2X]
+const VM_RENDER_SCALES := [0.6, 0.8, 1.0]
+const VM_POSITIONAL_ATLAS := 256 # fill omni casts no shadow; cap anyway
+# CPU particles per burst (EffectsManager pools: 6 spark / 4 death /
+# 4 smoke). Totals: Low 108, Medium 168, High 216 (the old cap).
+const PARTICLE_SPARK := [6, 10, 12]
+const PARTICLE_DEATH := [12, 18, 24]
+const PARTICLE_SMOKE := [6, 9, 12]
+# TPS hand-IK quality by WorldModel LOD tier [close, mid, far]:
+# 2 = full CCD (12 iters), 1 = reduced (4 iters), 0 = off (the
+# authored clip pose carries the hands; at 32 m+ a hand is a few
+# pixels). The owner never LODs, so own shadow hands stay full.
+const IK_BY_LOD := [[2, 0, 0], [2, 1, 0], [2, 2, 1]]
 
-var _good_windows := 0 # consecutive windows at >= 95% of target
+## Level last applied via apply_level (Medium until main applies
+## settings). Distance-LOD consumers (WorldModel IK) read this so a
+## tier change mid-match uses the live level without a signal web.
+static var current_level := 1
+
+# --- Frame-time adaptive state ---------------------------------------
+const WINDOW_MS := 2000.0 # judge ~2 s of frames at a time
+const WINDOW_MIN_FRAMES := 30
+const DOWN_P95_FACTOR := 1.35 # p95 > 1.35x budget: step down
+const DOWN_P99_FACTOR := 2.2 # p99 > 2.2x budget: hitchy, step down
+const UP_P95_FACTOR := 0.85 # p95 < 0.85x budget counts as good
+const UP_P99_FACTOR := 1.2
+const UP_WINDOWS := 4 # consecutive good windows before stepping up
+const DOWN_COOLDOWN_S := 8.0 # no second step-down inside this
+const UP_MIN_INTERVAL_S := 20.0 # no step-up inside this after a change
+const SAMPLE_CLAMP_MS := 250.0 # one loading hitch cannot poison p99
+
+var _good_windows := 0 # legacy evaluate() streak
+var _samples: Array[float] = []
+var _window_ms := 0.0
+var _grace_s := 0.0
+var _cooldown_s := 0.0
+var _since_change_s := 1e9
+var _up_streak := 0
+var _ceiling := 2
+## Readouts from the last judged window (tests + diagnostics).
+var last_p95_ms := 0.0
+var last_p99_ms := 0.0
+var windows_evaluated := 0
+var level_changes := 0
 
 func reset() -> void:
 	_good_windows = 0
 
-## One window's verdict: the graphics level to run next. Returns the
-## current level when nothing should change.
+## Start (or restart) frame-time adaptation for a match/session.
+## `ceiling` is the player's saved level: adaptation may recover
+## toward it after a step-down but never above it. `grace_s`
+## ignores the spawn/loading seconds at match start.
+func reset_adaptive(ceiling: int, grace_s: float = 4.0) -> void:
+	_ceiling = clampi(ceiling, 0, 2)
+	_grace_s = grace_s
+	_samples.clear()
+	_window_ms = 0.0
+	_cooldown_s = 0.0
+	_since_change_s = 1e9
+	_up_streak = 0
+	windows_evaluated = 0
+	level_changes = 0
+
+## Player changed the saved level: adaptation ceiling follows.
+func set_ceiling(ceiling: int) -> void:
+	_ceiling = clampi(ceiling, 0, 2)
+	_up_streak = 0
+
+## Feed one real frame time; returns the level to run (unchanged
+## unless a window just judged a step). Caller applies + re-runs
+## its settings path only when the return differs from `level`.
+func feed_frame(frame_ms: float, level: int, target_fps: int) -> int:
+	level = clampi(level, 0, 2)
+	var dt_s := clampf(frame_ms, 0.0, SAMPLE_CLAMP_MS) / 1000.0
+	_since_change_s += dt_s
+	_cooldown_s = maxf(0.0, _cooldown_s - dt_s)
+	if _grace_s > 0.0:
+		_grace_s -= dt_s
+		return level
+	_samples.append(clampf(frame_ms, 0.0, SAMPLE_CLAMP_MS))
+	_window_ms += _samples[_samples.size() - 1]
+	if _window_ms < WINDOW_MS or _samples.size() < WINDOW_MIN_FRAMES:
+		return level
+	var budget := 1000.0 / maxf(1.0, float(target_fps))
+	last_p95_ms = percentile(_samples, 0.95)
+	last_p99_ms = percentile(_samples, 0.99)
+	_samples.clear()
+	_window_ms = 0.0
+	windows_evaluated += 1
+	var bad := last_p95_ms > budget * DOWN_P95_FACTOR \
+		or last_p99_ms > budget * DOWN_P99_FACTOR
+	var good := last_p95_ms < budget * UP_P95_FACTOR \
+		and last_p99_ms < budget * UP_P99_FACTOR
+	if bad:
+		_up_streak = 0
+		if level > 0 and _cooldown_s <= 0.0:
+			_cooldown_s = DOWN_COOLDOWN_S
+			_since_change_s = 0.0
+			level_changes += 1
+			return level - 1
+		return level
+	if good:
+		_up_streak += 1
+		if level < _ceiling and _up_streak >= UP_WINDOWS \
+				and _since_change_s >= UP_MIN_INTERVAL_S:
+			_up_streak = 0
+			_since_change_s = 0.0
+			level_changes += 1
+			return level + 1
+	else:
+		_up_streak = 0 # hysteresis band: hold, streak broken
+	return level
+
+## Nearest-rank percentile of frame samples (pure, testable).
+static func percentile(samples: Array[float], q: float) -> float:
+	if samples.is_empty():
+		return 0.0
+	var sorted := samples.duplicate()
+	sorted.sort()
+	return sorted[clampi(int(q * float(sorted.size() - 1) + 0.5),
+		0, sorted.size() - 1)]
+
+## Legacy average-FPS verdict (kept; feed_frame is the live path).
 func evaluate(avg_fps: float, level: int, target_fps: int) -> int:
 	level = clampi(level, 0, 2)
 	if avg_fps < STEP_DOWN_FPS and level > 0:
@@ -71,7 +194,13 @@ func evaluate(avg_fps: float, level: int, target_fps: int) -> int:
 static func shadow_distance_for(level: int) -> float:
 	return SHADOW_DISTANCES[clampi(level, 0, 2)]
 
-## The full rendering profile for a level (pure data, testable).
+## TPS hand-IK quality (0 off / 1 reduced / 2 full) for a graphics
+## level at a WorldModel distance-LOD tier (0 close / 1 mid / 2 far).
+static func ik_quality_for(level: int, lod_tier: int) -> int:
+	return IK_BY_LOD[clampi(level, 0, 2)][clampi(lod_tier, 0, 2)]
+
+## The full profile for a level (pure data, testable). Every cost a
+## level controls is in this one dictionary — no side tables.
 static func profile_for(level: int) -> Dictionary:
 	var l := clampi(level, 0, 2)
 	return {
@@ -84,26 +213,41 @@ static func profile_for(level: int) -> Dictionary:
 		"positional_atlas": POSITIONAL_ATLAS_SIZES[l],
 		"soft_shadow_quality": SOFT_SHADOW_QUALITY[l],
 		"animation_rate": ANIMATION_RATES[l],
+		"vm_msaa": VM_MSAA_LEVELS[l],
+		"vm_render_scale": VM_RENDER_SCALES[l],
+		"particle_spark": PARTICLE_SPARK[l],
+		"particle_death": PARTICLE_DEATH[l],
+		"particle_smoke": PARTICLE_SMOKE[l],
+		"particle_total": 6 * PARTICLE_SPARK[l] + 4 * PARTICLE_DEATH[l] \
+			+ 4 * PARTICLE_SMOKE[l],
+		"ik_by_lod": IK_BY_LOD[l].duplicate(),
 	}
 
-
-## Apply one graphics level to the live scene, all runtime-safe (the
-## directional shadow atlas IS settable live via RenderingServer —
-## no restart needed): viewport MSAA + 3D render scale + positional
-## atlas, sun shadow on/off + cascade splits + max distance, atlas
-## size + soft-shadow filter quality. `shadow_distance_override` > 0
-## is the player's manual GFX slider (settings.shadow_distance, used
-## when adaptive quality is off); -1 lets the level rule. Returns the
-## animation LOD for the level (0 full / 1 half / 2 quarter) — no anim
-## consumer exists yet, so the rate is returned, not applied here.
+## Apply one graphics level to the live scene, all runtime-safe:
+## world viewport MSAA + 3D scale + positional atlas, sun shadow
+## on/off + cascades + distance, atlas + soft-filter quality, and
+## (when passed) the FPV SubViewport's MSAA + 3D scale and the
+## EffectsManager particle budget. `shadow_distance_override` > 0
+## is the player's manual slider (used when adaptive is off); -1
+## lets the level rule. Returns the animation-rate label.
 static func apply_level(level: int, sun: DirectionalLight3D,
-		viewport: Viewport = null, shadow_distance_override: float = -1.0) -> int:
-	var profile := profile_for(level)
+		viewport: Viewport = null, shadow_distance_override: float = -1.0,
+		vm_viewport: Viewport = null, effects: Node = null) -> int:
+	var l := clampi(level, 0, 2)
+	current_level = l
+	var profile := profile_for(l)
 	if viewport != null:
 		viewport.msaa_3d = profile["msaa"]
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.scaling_3d_scale = profile["render_scale"]
 		viewport.positional_shadow_atlas_size = profile["positional_atlas"]
+	if vm_viewport != null:
+		vm_viewport.msaa_3d = profile["vm_msaa"]
+		vm_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vm_viewport.scaling_3d_scale = profile["vm_render_scale"]
+		vm_viewport.positional_shadow_atlas_size = VM_POSITIONAL_ATLAS
+	if effects != null and effects.has_method("set_graphics_level"):
+		effects.call("set_graphics_level", l)
 	if sun != null:
 		sun.shadow_enabled = profile["shadows"]
 		sun.directional_shadow_mode = profile["shadow_mode"]

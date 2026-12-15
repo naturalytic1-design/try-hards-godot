@@ -52,10 +52,10 @@ var _killed_by_sync: PlayerSync = null # the local sync whose killed_by is conne
 var _bot_footsteps_connected: Dictionary = {} # instance id -> true; bots spawn dynamically, each connects once.
 var _settings: TryHardsSettings
 var _settings_panel: SettingsPanel
-var _adaptive_t := 0.0 # adaptive quality: seconds since the last check
-var _adaptive_fps_sum := 0.0
-var _adaptive_fps_n := 0
-var _adaptive_cooldown := 0.0
+var _adaptive := FeelAdaptiveQuality.new() # frame-time p95/p99 scaler
+var _adaptive_applying := false # true while a scaler step re-applies
+var _graphics_ceiling := 1 # player's saved level; scaler never exceeds it
+var _last_frame_usec := 0
 var _demo := false
 var _demo_t := 0.0
 var _demo_shot := false
@@ -67,6 +67,15 @@ var _tick_t := 0.0
 var _elapsed := 0.0
 
 func _ready() -> void:
+	# low_processor_usage_mode REJECTED for gameplay (perf pass):
+	# it sleeps low_processor_usage_mode_sleep_usec (default
+	# 6900 us, ~41% of a 60 fps frame budget) between frames —
+	# input-latency + frame-pacing jitter in a twitch FPS, for a
+	# battery saving the frame cap + adaptive quality already
+	# bound. It was also silently inert here (project setting true,
+	# OS reported false on desktop), so nothing measurable is lost.
+	# project.godot now says false; this pins it at runtime too.
+	OS.low_processor_usage_mode = false
 	var args := OS.get_cmdline_user_args()
 	_demo = "--demo" in args
 	_build_environment()
@@ -134,6 +143,8 @@ func _ready() -> void:
 	# Settings (Depth 2): loaded from user://settings.cfg, applied now,
 	# edited from the menu's SETTINGS button.
 	_settings = TryHardsSettings.load_settings()
+	_graphics_ceiling = _settings.graphics
+	_adaptive.reset_adaptive(_graphics_ceiling)
 	_settings_panel = SettingsPanel.new()
 	_settings_panel.name = "SettingsPanel"
 	add_child(_settings_panel)
@@ -186,6 +197,9 @@ func _wire_match() -> void:
 	_match_controller.bots_needed_changed.connect(_on_bots_needed_changed)
 
 func _on_play_started() -> void:
+	# Adaptive quality: fresh grace window per match (bot-spawn
+	# stagger + first-render hitches must not step the level down).
+	_adaptive.reset_adaptive(_graphics_ceiling)
 	# Gunsmith (BUILD 10): the equipped loadout's tuned resources reach
 	# combat and the viewmodel at match start — the loadout's primary is
 	# the starting weapon, and a tuned mag/reload/damage is what fires.
@@ -301,12 +315,10 @@ func _live_enemy_positions() -> Array[Vector3]:
 func _wire_audio() -> void:
 	_combat.hit_confirmed.connect(func(_dmg: float, _head: bool, killed: bool) -> void:
 		AudioManager.play_hit(killed))
-	_movement.stepped.connect(func() -> void:
-		AudioManager.play_footstep_local()
+	_movement.stepped_detail.connect(func(kind: String, surface: String, left_foot: bool) -> void:
+		AudioManager.play_footstep_local(kind, surface, left_foot)
 		# Enemies hear the gait radius (§6); local step stays 2D.
-		AudioManager.emit_sound_event(
-			TryHardsAudioManager.footstep_kind(_movement.state, _movement.speed),
-			_movement.global_position))
+		AudioManager.emit_sound_event(kind, _movement.global_position))
 	_movement.state_changed.connect(func(_from: int, to: int) -> void:
 		if to == PlayerMovement.State.MANTLE:
 			AudioManager.emit_sound_event("mantle", _movement.global_position)
@@ -469,11 +481,31 @@ func _apply_settings() -> void:
 	if _settings == null:
 		return
 	Engine.max_fps = _settings.frame_rate
+	if not _adaptive_applying:
+		# A settings-panel change is the player's saved choice: it
+		# becomes the ceiling adaptation may recover toward.
+		_graphics_ceiling = _settings.graphics
+		_adaptive.set_ceiling(_graphics_ceiling)
 	var sun := find_child("Sun", true, false) as DirectionalLight3D
 	var shadow_override := -1.0 if _settings.adaptive_quality \
 		else _settings.shadow_distance
+	# FPV SubViewport found generically (the viewmodel owns its
+	# tree; perf only sets MSAA + 3D scale on its viewport).
+	var vm_viewport: Viewport = null
+	if _viewmodel != null:
+		var vps := _viewmodel.find_children("*", "SubViewport", true, false)
+		if not vps.is_empty():
+			vm_viewport = vps[0] as Viewport
 	FeelAdaptiveQuality.apply_level(_settings.graphics, sun, get_viewport(),
-		shadow_override)
+		shadow_override, vm_viewport, _effects)
+	# Per-tier costs (TPS IK quality, far shadow casting) follow
+	# the new level on bodies already in the world.
+	if _movement != null and _movement.world_model != null:
+		_movement.world_model.refresh_perf_quality()
+	if _spawner != null:
+		for b in _spawner.spawned_bots:
+			if b != null and b.world_model != null:
+				b.world_model.refresh_perf_quality()
 	if _touch_ui != null:
 		_touch_ui.look_sensitivity = _settings.look_sensitivity
 		# FeelWire (BUILD 10): damage numbers, per-scope sens, gyro,
@@ -529,30 +561,30 @@ func _process(delta: float) -> void:
 				for b in _spawner.spawned_bots:
 					parts.append("%s(%.1f,%.1f,%.1f)" % [b.name, b.global_position.x, b.global_position.y, b.global_position.z]) # Review F10: Y included, so the log proves bots stay on the ground.
 				print("  BOTS: " + " ".join(parts))
-	# Adaptive quality (Depth 2, CODM lesson): while PLAYING, if the 5 s
-	# average frame rate is under 45, step the graphics down one level
-	# (never below Low), then wait 10 s before stepping again.
-	# Round-2 F6: the step-down is SESSION-ONLY — it is NOT saved.
-	# Saving it made the ratchet permanent: one bad 5 s window (a
-	# loading hitch, a thermal dip) downgraded the game forever until
-	# the player found the Settings panel and re-raised it by hand.
-	# The saved level is the player's choice; the adaptive step-down
-	# only applies for this session and re-evaluates on the next launch.
-	if _menu != null and _menu.state == MenuController.GameState.PLAYING and _settings != null and _settings.adaptive_quality:
-		_adaptive_fps_sum += float(Engine.get_frames_per_second())
-		_adaptive_fps_n += 1
-		_adaptive_t += delta
-		_adaptive_cooldown = maxf(0.0, _adaptive_cooldown - delta)
-		if _adaptive_t >= 5.0:
-			var avg: float = _adaptive_fps_sum / maxf(1.0, float(_adaptive_fps_n))
-			_adaptive_t = 0.0
-			_adaptive_fps_sum = 0.0
-			_adaptive_fps_n = 0
-			if avg < 45.0 and _settings.graphics > TryHardsSettings.GRAPHICS_LOW and _adaptive_cooldown <= 0.0:
-				_settings.graphics -= 1
-				_apply_settings()
-				_adaptive_cooldown = 10.0
-				print("[TryHards] Adaptive quality: avg %.0f fps < 45, graphics stepped down to %d (session only, not saved)" % [avg, _settings.graphics])
+	# Adaptive quality: frame-time p95/p99 windows (FeelAdaptive-
+	# Quality.feed_frame) while PLAYING. Steps are SESSION-ONLY —
+	# _settings.graphics moves but is never saved, and the scaler
+	# never steps above the player's saved level (ceiling), so one
+	# bad window cannot ratchet the game down forever and recovery
+	# cannot override the player's choice. Hysteresis + cooldowns
+	# in the scaler stop oscillation.
+	var now_usec := Time.get_ticks_usec()
+	var frame_ms := float(now_usec - _last_frame_usec) / 1000.0 \
+		if _last_frame_usec > 0 else 16.7
+	_last_frame_usec = now_usec
+	if _menu != null and _menu.state == MenuController.GameState.PLAYING \
+			and _settings != null and _settings.adaptive_quality:
+		var next_level := _adaptive.feed_frame(frame_ms,
+			_settings.graphics, _settings.frame_rate)
+		if next_level != _settings.graphics:
+			print("[TryHards] Adaptive quality: p95 %.1f ms p99 %.1f ms (target %d fps), graphics %d -> %d (session only, ceiling %d)" % [
+				_adaptive.last_p95_ms, _adaptive.last_p99_ms,
+				_settings.frame_rate, _settings.graphics, next_level,
+				_graphics_ceiling])
+			_settings.graphics = next_level
+			_adaptive_applying = true
+			_apply_settings()
+			_adaptive_applying = false
 	# Pass 1 answer (menu backdrop): the viewmodel gun is hidden while
 	# the menu is up, so the arena shows through the translucent menu
 	# bg without the gun silhouette bleeding through (the Pass 1 fix

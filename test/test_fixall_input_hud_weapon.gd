@@ -68,11 +68,13 @@ func test_slide_combo_stick_jitter_does_not_drop_tac() -> void:
 	var start := _stick_push(touch, 0, 1.3)
 	assert_gte(touch._stick.length(), TouchUI.STICK_TAC,
 		"past-edge push = tac sprint bit set")
-	# SLIDE tap while the stick is held: fires on button_down.
-	var slide_btn: Button = touch._hud_buttons["SLIDE"]
-	slide_btn.button_down.emit()
-	assert_true((touch._pending_pressed & InputFrame.Btn.SLIDE) != 0,
-		"slide edge queued on tap-down while stick held")
+	# No dedicated slide button (Patrick 2026-12-15): crouch
+	# while running slides (sim derives tap from held rising).
+	assert_false(touch._hud_buttons.has("SLIDE"), "no slide button")
+	var crouch_btn: Button = touch._hud_buttons["CROUCH"]
+	crouch_btn.button_down.emit()
+	assert_true(touch._crouch_held, "crouch held while stick held")
+	crouch_btn.button_up.emit()
 	# Thumb jitter easing slightly off full push must NOT drop the
 	# SPRINT bit (that re-edge is what cancelled slides).
 	_stick_drag_to(touch, 0, start, 1.08)
@@ -90,7 +92,7 @@ func test_slide_combo_stick_jitter_does_not_drop_tac() -> void:
 func test_tap_buttons_fire_on_down_not_release() -> void:
 	var touch := TouchUI.new()
 	add_child_autofree(touch)
-	for label in ["SLIDE", "KNIFE", "RLD", "SWAP"]:
+	for label in ["KNIFE", "RLD", "SWAP"]:
 		touch._pending_pressed = 0
 		(touch._hud_buttons[label] as Button).pressed.emit()
 		assert_eq(touch._pending_pressed, 0,

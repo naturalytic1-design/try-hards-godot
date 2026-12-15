@@ -7,7 +7,7 @@
 class_name ViewmodelController
 extends Node3D
 
-enum StanceState { IDLE_WALK, SPRINT, TAC_SPRINT, CROUCH, PRONE, SLIDE }
+enum StanceState { IDLE_WALK, SPRINT, TAC_SPRINT, CROUCH, PRONE, SLIDE, MANTLE, DIVE }
 var stance: StanceState = StanceState.IDLE_WALK
 var _stance_pos := Vector3.ZERO
 var _stance_rot := Vector3.ZERO
@@ -40,8 +40,12 @@ func set_stance(s: StanceState) -> void:
 func _stance_target() -> Array:
 	match stance:
 		StanceState.SPRINT:
-			return [hip_position + Vector3(-0.04, -0.01, -0.02),
-				hip_rotation_deg + Vector3(-15, 23, -11)]
+			# Low ready carry, muzzle slightly down-left but the
+			# gun stays diagonal lower-right (was -15/23/-11: gun
+			# lay flat across the bottom, muzzle pointing left).
+			# Tac sprint is the muzzle-UP carry; sprint is not.
+			return [hip_position + Vector3(-0.02, -0.03, -0.01),
+				hip_rotation_deg + Vector3(-8, 21, -8)]
 		StanceState.TAC_SPRINT:
 			# Muzzle up but out to the right shoulder, stock low:
 			# canted carry that never crosses centre.
@@ -50,6 +54,18 @@ func _stance_target() -> Array:
 		StanceState.SLIDE:
 			return [hip_position + Vector3(0.02, -0.04, -0.01),
 				hip_rotation_deg + Vector3(2, 8, -14)]
+		StanceState.DIVE:
+			# Airborne dive: gun thrust forward and DOWN toward
+			# the landing, canted opposite the slide (-14 roll)
+			# so slide and dive never read as the same pose.
+			# Was PRONE stance (near-hip), indistinguishable.
+			return [hip_position + Vector3(-0.03, -0.07, -0.05),
+				hip_rotation_deg + Vector3(16, -4, 14)]
+		StanceState.MANTLE:
+			# Weapon lowers out of the way while climbing, recovers
+			# via the stance blend when the climb ends.
+			return [hip_position + Vector3(0.05, -0.14, 0.03),
+				hip_rotation_deg + Vector3(24, -14, -18)]
 		StanceState.CROUCH, StanceState.PRONE:
 			return [hip_position + Vector3(0.0, -0.005, 0.0),
 				hip_rotation_deg + Vector3(0, 0, -2)]
@@ -110,7 +126,9 @@ func start_swap(duration: float) -> void:
 	_swap_duration = clampf(duration, 0.5, 0.65)
 	_swap_t = 0.0
 	_swap_mid_fired = false
-	ads_weight = 0.0 # ADS cancelled on swap
+	# ADS cancelled on swap: update_viewmodel forces is_aiming
+	# false for the whole swing, so ads_weight DECAYS through
+	# the normal ADS lerp instead of snapping to hip in 1 frame.
 
 func cancel_swap() -> void:
 	_swap_t = -1.0
@@ -178,7 +196,8 @@ func start_melee(duration: float = 0.6) -> void:
 	cancel_centre_guard()
 	_melee_duration = clampf(duration, 0.2, 1.2)
 	_melee_t = 0.0
-	ads_weight = 0.0 # melee cancels ADS
+	# ADS cancelled: is_aiming forced false during the swing,
+	# ads_weight decays via the ADS lerp (no 1-frame snap).
 
 func cancel_melee() -> void:
 	_melee_t = -1.0
@@ -241,6 +260,9 @@ var _rot_spring := Vector3.ZERO
 var _rot_vel := Vector3.ZERO
 var _look_delta := Vector2.ZERO
 var _bob_timer := 0.0
+var _bob_weight := 0.0 # fades in/out, never phase-resets (no pop)
+var _prev_body_vel := Vector3.ZERO
+var _inertia := Vector3.ZERO # accel-lag offset (weapon mass)
 
 @onready var _sub_viewport: SubViewport = get_viewport() as SubViewport
 @onready var _vm_camera: Camera3D = get_parent() as Camera3D
@@ -326,13 +348,50 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	var rot_force := (target_rot - _rot_spring) * spring_stiffness
 	_rot_vel = (_rot_vel + rot_force * delta) * clampf(1.0 - spring_damping * delta, 0.0, 1.0)
 	_rot_spring += _rot_vel * delta
+	# Speed bob (feel pass): phase advances by DISTANCE travelled
+	# (footfall-locked, same stride family as footsteps), amplitude
+	# grows with gait (walk < sprint < tac), weight fades instead
+	# of resetting phase. Weapon inertia: gun lags body accel.
 	var bob_offset := Vector3.ZERO
-	if is_grounded and move_input.length_squared() > 0.05:
-		_bob_timer += delta * bob_frequency * move_input.length()
-		bob_offset.x = cos(_bob_timer * 0.5) * bob_amplitude.x * hip_factor
-		bob_offset.y = -absf(sin(_bob_timer)) * bob_amplitude.y * hip_factor
-	else:
-		_bob_timer = 0.0
+	var body_speed := 0.0
+	var landing_dip := 0.0
+	if player_body != null:
+		var vel: Vector3 = player_body.velocity
+		body_speed = Vector2(vel.x, vel.z).length()
+		var accel_h: Vector3 = (Vector3(vel.x, 0.0, vel.z) - _prev_body_vel) / maxf(delta, 0.001)
+		_prev_body_vel = Vector3(vel.x, 0.0, vel.z)
+		var local_accel: Vector3 = accel_h
+		if player_body.has_method("camera_yaw"):
+			local_accel = Basis(Vector3.UP, player_body.call("camera_yaw")).inverse() * accel_h
+		var inertia_target := Vector3(
+			clampf(-local_accel.x * 0.0016, -0.02, 0.02),
+			clampf(-absf(local_accel.length()) * 0.0004, -0.012, 0.0),
+			clampf(local_accel.z * 0.0016, -0.02, 0.025)) * hip_factor
+		_inertia = _inertia.lerp(inertia_target, clampf(8.0 * delta, 0.0, 1.0))
+		var dip_v: Variant = player_body.get("landing_dip")
+		if dip_v != null:
+			landing_dip = float(dip_v)
+	if player_body == null:
+		body_speed = move_input.length() * 5.5 # tools/tests without a body
+	# No stride bob in slide/dive/mantle (no footfalls there);
+	# crouch/prone bob damped. Gait amplitude above handles
+	# walk<sprint<tac scaling.
+	var stance_bob := 1.0
+	match stance:
+		StanceState.SLIDE, StanceState.DIVE, StanceState.MANTLE:
+			stance_bob = 0.0
+		StanceState.CROUCH, StanceState.PRONE:
+			stance_bob = 0.6
+	var bob_target := stance_bob if (is_grounded and body_speed > 0.6) else 0.0
+	_bob_weight = move_toward(_bob_weight, bob_target, delta * 5.0)
+	if _bob_weight > 0.001 and body_speed > 0.1:
+		var stride: float = clampf(0.75 + 0.26 * body_speed, 1.1, 2.7)
+		_bob_timer += body_speed * delta / stride * PI
+		var gait_amp: float = clampf(0.7 + body_speed * 0.11, 0.7, 1.5)
+		bob_offset.x = cos(_bob_timer * 0.5) * bob_amplitude.x * gait_amp * hip_factor * _bob_weight
+		bob_offset.y = -absf(sin(_bob_timer)) * bob_amplitude.y * gait_amp * hip_factor * _bob_weight
+	bob_offset += _inertia
+	bob_offset.y -= landing_dip * 0.35 * hip_factor # gun dips with the landing, same timing as camera
 	var st := _stance_target()
 	var k := clampf(delta * STANCE_BLEND, 0.0, 1.0)
 	if _stance_pos == Vector3.ZERO and _stance_rot == Vector3.ZERO:

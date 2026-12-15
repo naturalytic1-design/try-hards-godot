@@ -50,6 +50,15 @@
 ##   Covers the ground (and block tops as islands); no ramps.
 ## - Performance: 22,322 tris for the whole map (vs the 250,000
 ##   on-screen budget) + ~25 collision boxes + 4 perimeter walls.
+##   50 draw calls (25 glossy blocks/cubes + 25 emissive strips,
+##   measured) x shadow cascades is the real cost, not tris: the
+##   emissive strips (6,000 tris, insets on the blocks) do not cast
+##   shadows — _add_map_visual turns their casting off, saving 25
+##   shadow draws per cascade; glossy cover keeps casting (its
+##   shadow is gameplay-readable). Two materials total, no
+##   textures; the glossy blue is metallic 0.367 / roughness 0.057
+##   (specular highlight cost on mobile, kept for the neon look —
+##   Low disables sun shadows entirely via the graphics profile).
 class_name ArenaNeon
 extends Node3D
 
@@ -271,6 +280,17 @@ func _add_map_visual(root: Node3D) -> void:
 		return
 	scene.name = "MapVisual"
 	scene.position = Vector3(0.0, FLOOR_LIFT, 0.0)
+	# Emissive neon strips never cast (see header): inset glow
+	# geometry paying every shadow cascade for an invisible shadow.
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for surf in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(surf) as StandardMaterial3D
+			if mat != null and mat.emission_enabled:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				break
 	root.add_child(scene)
 
 func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float = 0.0) -> void:
@@ -361,6 +381,7 @@ func _add_ladder(root: Node3D) -> void:
 		rung_mesh.size = Vector3(0.66, 0.05, 0.05)
 		rung_mesh.material = rung_mat
 		rung.mesh = rung_mesh
+		rung.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rung.position = Vector3(-0.34, rung_y, -2.2)
 		root.add_child(rung)
 		rung_y += 0.35
