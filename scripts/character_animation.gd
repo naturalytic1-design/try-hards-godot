@@ -283,12 +283,19 @@ var _finger_curl_ready := false
 var _grip_desired_dir := Vector3(0.05, -0.28, 1.0).normalized()
 var _grip_strength := 0.9
 const RIFLE_PROP_PATH := "res://assets/weapons/rifle-quaternius-zombie.glb"
-const RIFLE_PROP_SCALE := 0.45 # SOURCES.md: the viewmodel uses the same scale
-# Basic Shooter wrist prop offset (Patrick 2026-12-13: rifle not held
-# properly in TPS — stock through neck, hands off grip/handguard).
-# Grip-offset space: +Z along barrel toward muzzle, +Y down-ish after
-# carry correction. Shifts mesh AND markers/IK targets together.
-var _rifle_prop_offset := Vector3(0.0, 0.17, 0.08)
+const RIFLE_PROP_SCALE := 0.5 # native mesh is 1.82 m long -> 0.91 m rifle
+# Prop offset seating the PISTOL GRIP on the hand origin (Patrick
+# 2026-12-13, watched frames: rifle read tiny, both hands clustered
+# on the receiver/magazine, left hand never on the handguard).
+# Measured mesh (side profile): pistol grip centre native
+# (0, 0.22, -0.25), handguard centre (0, 0.42, 0.50), stock z -0.89,
+# muzzle z 0.93. With the UAL roll (0,0,PI) a mesh point p lands at
+# offset + (-s*p.x, -s*p.y, s*p.z), so offset (0, s*0.22, s*0.25)
+# puts the grip at the hand, handguard 0.375 m ahead of it (real
+# two-hand spread, was 0.22 m), stock 0.32 m behind, muzzle 0.59 m
+# ahead. Previous offset (0, 0.17, 0.08) at scale 0.45 seated the
+# receiver on the hands instead.
+var _rifle_prop_offset := Vector3(0.0, 0.11, 0.125)
 # UAL merged animation library (Stream B, tools/build_ual_library.gd):
 # 85 clips from UAL1 + UAL2 (A_TPose deduped). The driver adds it as
 # the "extra" library on the UAL rig — that is where the slide's grip
@@ -333,16 +340,14 @@ var _ads_vel := 0.0
 var _tac_vel := 0.0
 var _hold_vel := 0.0
 var _crouch_vel := 0.0
-# Gun markers on the rifle prop (attach space; prop AABB measured
-# 2026-12-11: muzzle +Z to 0.51, stock -0.31, receiver centre y -0.03
-# at scale 0.5 with the UAL roll). Grip at the hand origin, Foregrip
-# 0.22 m forward along the barrel at receiver height (handguard).
+# Gun markers on the rifle prop (grip-offset space, scale 0.5, UAL
+# roll — see _rifle_prop_offset): grip at the hand origin, handguard
+# centre 0.375 m ahead and 0.10 m above the grip line, muzzle tip
+# 0.59 m ahead at barrel height. §6: remote muzzle flash and tracer
+# originate at the muzzle marker, not at chest height.
 const GRIP_MARKER_POS := Vector3.ZERO
-const FOREGRIP_MARKER_POS := Vector3(0.0, -0.03, 0.22)
-# Muzzle in attach space: prop AABB muzzle tip +Z 0.51 at receiver
-# height (measured 2026-12-11, see GRIP comment above). §6: remote
-# muzzle flash and tracer originate here, not at chest height.
-const MUZZLE_MARKER_POS := Vector3(0.0, -0.03, 0.51)
+const FOREGRIP_MARKER_POS := Vector3(0.0, -0.10, 0.32) # rear handguard, reachable at idle
+const MUZZLE_MARKER_POS := Vector3(0.0, -0.10, 0.59)
 # UAL right-hand finger bones, overwritten with the grip source along
 # with the arm chain: the authored UAL2 slide's right fingers are a
 # light 17-degree curl (too open for a rifle grip); the pistol-aim
@@ -741,8 +746,12 @@ func _ensure_gun_markers() -> void:
 	if _muzzle_marker == null:
 		_muzzle_marker = Marker3D.new()
 		_muzzle_marker.name = "Muzzle"
-		_muzzle_marker.position = MUZZLE_MARKER_POS + _rifle_prop_offset
 		host.add_child(_muzzle_marker)
+	# Always re-seat: a packed scene can carry stale marker positions
+	# from an older prop tuning.
+	_grip_marker.position = GRIP_MARKER_POS
+	_foregrip_marker.position = FOREGRIP_MARKER_POS
+	_muzzle_marker.position = MUZZLE_MARKER_POS
 	for marker in [_grip_marker, _foregrip_marker, _muzzle_marker]:
 		if marker.get_parent() != host:
 			marker.get_parent().remove_child(marker)
@@ -3003,7 +3012,10 @@ func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir
 		_grip_desired_dir = Vector3(0.05, -0.18, 1.0).normalized()
 		_grip_strength = 0.85
 	else:
-		_grip_desired_dir = Vector3(0.05, -0.16, 1.0).normalized() # idle low ready
+		# Idle low ready, angled across the body toward the left
+		# shoulder: straight-forward put the handguard beyond the
+		# left arm's reach (measured 0.18 m short, hand floating).
+		_grip_desired_dir = Vector3(0.65, -0.30, 1.0).normalized()
 		_grip_strength = 1.0
 
 ## Arc-rotate WeaponGripOffset so the muzzle (+Z in grip space)
@@ -3030,24 +3042,30 @@ func _update_weapon_grip_offset() -> void:
 		hand_ik_driver.set_targets(GRIP_MARKER_POS, _grip_corr_q * FOREGRIP_MARKER_POS)
 
 ## Finger curl overlay: BS/Kevin retargets leave fingers open/splayed
-## (Patrick 2026-12-13 TPS gun not held properly). Copy the AimFixed
-## grip finger rotations onto both hands while carrying; left hand
-## releases during reload (clip drives it to the magazine).
+## (Patrick 2026-12-13, watched frames: left fingers straight up off
+## the handguard). The old overlay copied AimFixed finger rotations,
+## but measured those ARE the open rest pose — it changed nothing.
+## Authored curl instead: rotate each finger joint about its local
+## +X (bone Y runs along the finger, local Z faces the palm, so +X
+## curls toward the palm on both hands — measured on the UAL rest
+## pose). Left hand releases during reload (clip drives it).
 func _apply_finger_curl() -> void:
 	if skeleton == null or _dead_latch:
 		return
 	if not _finger_curl_ready:
 		_finger_curl_ready = true
-		if anim_player != null and anim_player.has_animation("aimfix/AimFixed"):
-			var clip: Animation = anim_player.get_animation("aimfix/AimFixed")
-			for bone_name in UAL_SLIDE_FINGER_BONES + UAL_JUMP_FINGER_BONES_L:
-				var idx := skeleton.find_bone(bone_name)
-				if idx < 0:
-					continue
-				for t in range(clip.get_track_count()):
-					if clip.track_get_type(t) == Animation.TYPE_ROTATION_3D and str(clip.track_get_path(t)).ends_with(":" + bone_name):
-						_finger_curl[idx] = clip.rotation_track_interpolate(t, 0.08)
-						break
+		for bone_name in UAL_SLIDE_FINGER_BONES + UAL_JUMP_FINGER_BONES_L:
+			var idx := skeleton.find_bone(bone_name)
+			if idx < 0:
+				continue
+			var joint := int(bone_name.get_slice("_", 1)) # 01/02/03
+			var angle: float = [0.9, 1.0, 0.7][joint - 1]
+			if bone_name.begins_with("thumb"):
+				angle = [0.5, 0.6, 0.4][joint - 1]
+			elif bone_name == "index_01_r" or bone_name.begins_with("index_") and bone_name.ends_with("_r"):
+				angle *= 0.6 # trigger finger, less curled
+			var rest_q := skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
+			_finger_curl[idx] = rest_q * Quaternion(Vector3.RIGHT, angle)
 	for idx in _finger_curl:
 		var bone_name := skeleton.get_bone_name(idx)
 		if bone_name.ends_with("_l") and _reload_hold_t > 0.0:
