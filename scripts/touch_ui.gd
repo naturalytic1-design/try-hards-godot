@@ -564,7 +564,9 @@ func _build_hud() -> void:
 	# and the demo proved it by ending KILLS 15 standing still. The
 	# hint names the move the opening wants (push the stick, sprint to
 	# the bots) and fades out after 4 s, so it never nags mid-match.
-	_match_hint = _make_label("PUSH THE LEFT STICK TO MOVE  •  SPRINT TO THE BOTS", Vector2(-400.0, 120.0), Vector2(800.0, 50.0), 28)
+	# Dive has no button (Patrick 2026-12-15 could not find it):
+	# it is a gesture on the crouch button, so the hint names it.
+	_match_hint = _make_label("PUSH THE LEFT STICK TO MOVE  •  SPRINT TO THE BOTS\nSLIDE: TAP SLIDE WHILE SPRINTING  •  DIVE: HOLD CROUCH MID-SLIDE", Vector2(-700.0, 100.0), Vector2(1400.0, 90.0), 28)
 	_match_hint.name = "MatchHint"
 	_match_hint.visible = false
 
@@ -959,11 +961,11 @@ func _update_weapon_label() -> void:
 		_weapon_label.text = "%s • %s" % [str(def.get("name", "?")), "AUTO" if bool(def.get("automatic", true)) else "SEMI"]
 
 func show_match_hint() -> void:
-	# Round-3 F3: called on PLAY — shows the opening cue for 4 s,
-	# then _process hides it. It names the move the opening wants.
+	# Round-3 F3: called on PLAY — shows the opening cue for 6 s
+	# (two lines now, incl. the dive gesture), then _process hides it.
 	if _match_hint != null:
 		_match_hint.visible = true
-		_match_hint_timer = 4.0
+		_match_hint_timer = 6.0
 
 ## BUILD 13 Stream I: the NADES button is an icon now, so its grenade
 ## count ("x1"/"x0") lives on this small badge in the button's
