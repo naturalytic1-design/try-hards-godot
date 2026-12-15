@@ -1,6 +1,6 @@
 ## Stream C Phase 2 — tac-sprint gate + tac->slide edge-trigger regressions.
 ## Phase 1 found both bugs in the input path, not in the movement math:
-##   (1) Tac gate: external joystick full push clamps past STICK_TAC
+##   (1) Tac gate: custom stick full push clamps past STICK_TAC
 ##       (1.15) but the feed required strictly greater, so sprint_held
 ##       was never true from the touch stick. Fix: >= in the feed.
 ##   (2) Slide-cancel: the level-triggered cancel ran in the same
@@ -74,18 +74,17 @@ func _full_stick_up(ui: TouchUI) -> void:
 	var vp: Vector2 = ui.get_viewport().get_visible_rect().size
 	var centre := Vector2(vp.x * 0.25, vp.y * 0.7) # inside joystick area
 	_stick_drag(ui, centre, centre + Vector2(0.0, -500.0))
-## Drive the external joystick: press at `from`, drag to `to`, poll.
+## Drive our custom stick: press at `from`, drag to `to`.
 func _stick_drag(ui: TouchUI, from: Vector2, to: Vector2) -> void:
 	var press := InputEventScreenTouch.new()
 	press.index = 0
 	press.pressed = true
 	press.position = from
-	ui._joystick._input(press)
+	ui._on_aim_gui_input(press)
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
 	drag.position = to
-	ui._joystick._input(drag)
-	ui._poll_joystick()
+	ui._on_aim_gui_input(drag)
 
 
 # --- (1) Tac gate: full-deflection stick engages tac sprint ---

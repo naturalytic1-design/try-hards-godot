@@ -1,14 +1,5 @@
 # Credits — third-party assets (Try Hards, smg-hands branch)
 
-## Virtual Joystick (mobile analog stick, integrated 2026-12-13)
-- Author: **Marco Fazio** (MarcoFazioRandom)
-- Source: https://github.com/MarcoFazioRandom/Virtual-Joystick-Godot
-- License: **MIT** (full text in `addons/virtual_joystick/LICENSE`)
-- Use: external analog joystick replacing our custom stick (Patrick's order);
-  DYNAMIC mode over the left half, home position/size/opacity driven by our
-  custom HUD layout editor. Only change from upstream: `class_name
-  VirtualJoystick` removed (Godot 4.7 ships a native class of that name).
-
 ## SMG FPS Animations (SET ASIDE 2026-12-11 — Patrick rejected its FPV: "hands twisted gun not properly holding"; replaced by the BS-architecture rig below)
 - Author: **Cransh**
 - License: **CC-BY-4.0**
