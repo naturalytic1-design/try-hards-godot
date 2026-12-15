@@ -1,6 +1,6 @@
 ## Anim stream tests — readable gait at PvP distance.
 ## UAL RIG (BUILD 11, Stream B): the rig is the 65-joint UAL rig
-## (character-ual-standard.glb + ual_library.tres, no weapon library).
+## (character-ual-standard.glb + ual_library.res, no weapon library).
 ## Measured UAL natives (foot-travel method, 2026-12-06): Walk 0.92,
 ## Jog_Fwd 2.49, Sprint 3.01, Crouch_Fwd 0.58. The UAL Sprint native
 ## (3.01) is well below tac sprint (7.0), so game speeds play the clip
@@ -15,7 +15,7 @@ extends GutTest
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.tres") as AnimationLibrary
+	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
 	assert_not_null(extra, "the extra library loads")
 	# No weapon library on UAL — pass null; fire/reload/ADS skip gracefully.
 	var anim := CharacterAnimation.new()
@@ -118,24 +118,23 @@ func test_prone_branch_is_flat_not_crouch() -> void:
 	assert_true(alive.has_node("ProneEntryShot"), "the prone entry OneShot is in the tree")
 	assert_true(alive.has_node("ProneExitShot"), "the prone exit OneShot is in the tree")
 	assert_true(anim._has_prone, "the driver knows the prone branch")
-	# The derived clips exist: entry is LayToIdle REVERSED (its first
-	# key equals the source's last key), hold is the first frame held.
-	assert_true(anim.anim_player.has_animation("pronefix/ProneEntry"), "the reversed prone entry clip is registered")
-	assert_true(anim.anim_player.has_animation("pronefix/ProneHold"), "the held lying pose clip is registered")
-	var lay: Animation = anim.anim_player.get_animation("extra/LayToIdle")
-	var entry: Animation = anim.anim_player.get_animation("pronefix/ProneEntry")
-	assert_almost_eq(entry.length, lay.length, 0.01, "the entry is the full LayToIdle reversed (%.2f s)" % lay.length)
-	var hold: Animation = anim.anim_player.get_animation("pronefix/ProneHold")
+	# Rig overhaul: entry is the 0.9 s pose chain stand -> crouch ->
+	# prone-crawl hold (head +Z like the crawl; the old reversed
+	# LayToIdle hold was supine head -Z and flipped into the crawl).
+	assert_true(anim.anim_player.has_animation("rigfix/ProneEntry"), "the prone entry clip is registered")
+	assert_true(anim.anim_player.has_animation("rigfix/ProneHold"), "the held prone pose clip is registered")
+	var entry: Animation = anim.anim_player.get_animation("rigfix/ProneEntry")
+	var hold: Animation = anim.anim_player.get_animation("rigfix/ProneHold")
 	assert_eq(hold.loop_mode, Animation.LOOP_LINEAR, "the hold loops (a prone that outlasts the clip never freezes)")
-	assert_almost_eq(entry.length, 1.53, 0.05, "LayToIdle is 1.53 s (measured)")
-	# Go prone: the entry (1.53 s) + the blend ramp (~0.1 s) need ~2 s.
+	assert_almost_eq(entry.length, 0.9, 0.05, "prone entry pose chain is 0.9 s")
+	# Go prone: entry + blend ramp settle within 2 s.
 	for i in range(120):
 		anim.drive_remote(0.0, CharacterAnimation.RemoteState.PRONE)
 		await get_tree().physics_frame
 	assert_almost_eq(anim.current_prone_blend(), 1.0, 0.05, "prone blend converges to 1")
 	assert_almost_eq(anim.current_crouch_blend(), 0.0, 0.05, "prone does NOT stack on the crouch branch")
-	assert_true(_hips_y(anim) < 0.15, "prone lies flat (global pelvis %.2f m, not the 0.47-0.52 m crouch)" % _hips_y(anim))
-	# Standing back up releases the branch (exit is 1.53 s too).
+	assert_true(_hips_y(anim) < 0.25, "prone lies flat (global pelvis %.2f m, not the 0.47-0.52 m crouch)" % _hips_y(anim))
+	# Standing back up releases the branch (exit is 0.9 s).
 	for i in range(120):
 		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
 		await get_tree().physics_frame

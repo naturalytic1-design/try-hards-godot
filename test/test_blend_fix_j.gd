@@ -33,7 +33,7 @@ func after_each() -> void:
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.tres") as AnimationLibrary
+	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
 	assert_not_null(extra, "the extra library loads")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
@@ -146,9 +146,10 @@ func test_fade_in_prone_entry_is_in_band() -> void:
 	assert_almost_eq(BlendEngine.FADE_IN_PRONE_ENTRY, 0.35, 0.001, "FADE_IN_PRONE_ENTRY is 0.35 s")
 
 func test_prone_blend_rate_matches_entry_clip() -> void:
-	# The hold ramps 0 -> 1 over ~1.54 s, matching the 1.53 s entry/exit
-	# clips — the clip, not the blend, does the visible lie-down.
-	assert_almost_eq(BlendEngine.PRONE_BLEND_RATE * 1.53, 1.0, 0.05, "PRONE_BLEND_RATE ramps the hold over the entry-clip length")
+	# The crawl space ramps 0 -> 1 over ~0.9 s, matching the rig-
+	# overhaul entry/exit pose chain — the clip, not the blend,
+	# does the visible lie-down.
+	assert_almost_eq(BlendEngine.PRONE_BLEND_RATE * 0.9, 1.0, 0.05, "PRONE_BLEND_RATE ramps the crawl space over the entry-clip length")
 	assert_lt(BlendEngine.PRONE_BLEND_RATE, BlendEngine.CROUCH_LERP_RATE, "prone ramps far slower than the 10/s crouch rate")
 
 func test_lying_getup_xfades_are_short_same_pose_joins() -> void:

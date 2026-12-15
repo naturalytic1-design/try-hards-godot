@@ -374,7 +374,7 @@ func test_derived_clip_libraries_built_once() -> void:
 	var anim3: CharacterAnimation = third["anim"]
 	assert_true(anim3.anim_player.has_animation("jumpfix/JumpFixed"))
 	assert_true(anim3.anim_player.has_animation("aimfix/AimFixed"))
-	assert_true(anim3.anim_player.has_animation("pronefix/ProneEntry"))
+	assert_true(anim3.anim_player.has_animation("rigfix/ProneEntry"))
 	var anim1: CharacterAnimation = first["anim"]
 	assert_same(
 		anim1.anim_player.get_animation("jumpfix/JumpFixed"),

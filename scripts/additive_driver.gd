@@ -50,6 +50,8 @@ var _lean := 0.0 # current lean -1..1, damped toward _lean_target
 var _lean_target := 0.0
 var _flinch_t := -1.0 # seconds since trigger; <0 = inactive
 var _flinch_strength := 1.0
+var _posture_pitch := 0.0 # damped spine hunch (rad, + = forward); tac sprint
+var _posture_target := 0.0
 
 func _ready() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
@@ -117,6 +119,15 @@ static func aim_offset_weights(nx: float, ny: float) -> Array:
 func set_lean(value: float) -> void:
 	_lean_target = clampf(value, -1.0, 1.0)
 
+## Spine hunch (rad, + = pitch forward over the gun). Tac sprint sets
+## ~0.16 so its posture reads lower/forward of plain sprint, whose
+## gait clip it shares — posture + carry, not timescale alone.
+func set_posture_pitch(value: float) -> void:
+	_posture_target = clampf(value, -0.3, 0.4)
+
+func posture_pitch() -> float:
+	return _posture_pitch
+
 ## Hit reaction: restart the 0.15 s flinch envelope.
 func trigger_flinch(strength: float = 1.0) -> void:
 	_flinch_t = 0.0
@@ -128,6 +139,7 @@ func tick(delta: float) -> void:
 	_recoil = move_toward(_recoil, 0.0, delta / BlendEngine.RECOIL_DECAY_SECS)
 	_sway = move_toward(_sway, _sway_target, BlendEngine.SWAY_DAMP_RATE * delta)
 	_lean = move_toward(_lean, _lean_target, BlendEngine.LEAN_RATE * delta)
+	_posture_pitch = move_toward(_posture_pitch, _posture_target, 6.0 * delta)
 	if _flinch_t >= 0.0:
 		_flinch_t += delta
 		if _flinch_t >= BlendEngine.FLINCH_SECS:
@@ -164,7 +176,8 @@ func _process_modification() -> void:
 	var bend: float = aim_bend()
 	var flinch: float = flinch_amount()
 	if is_zero_approx(_recoil) and is_zero_approx(_sway) and is_zero_approx(bend) \
-			and is_zero_approx(_lean) and is_zero_approx(flinch) and is_zero_approx(_aim_yaw):
+			and is_zero_approx(_lean) and is_zero_approx(flinch) and is_zero_approx(_aim_yaw) \
+			and is_zero_approx(_posture_pitch):
 		return
 	# Recoil + sway on spine_02 (the original additive layer, unchanged).
 	var q: Quaternion = skeleton.get_bone_pose_rotation(_spine)
@@ -176,7 +189,7 @@ func _process_modification() -> void:
 	# flinch jerk (back = negative X, plus roll).
 	if _spines.is_empty():
 		return
-	var total_pitch: float = -bend - flinch * BlendEngine.FLINCH_PITCH_RAD
+	var total_pitch: float = -bend - flinch * BlendEngine.FLINCH_PITCH_RAD + _posture_pitch
 	var total_roll: float = _lean * BlendEngine.LEAN_MAX_RAD + flinch * BlendEngine.FLINCH_ROLL_RAD
 	var total_yaw: float = clampf(_aim_yaw * 0.8, -0.96, 0.96)
 	if is_zero_approx(total_pitch) and is_zero_approx(total_roll) and is_zero_approx(total_yaw):

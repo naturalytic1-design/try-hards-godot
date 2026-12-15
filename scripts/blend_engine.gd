@@ -117,16 +117,21 @@ const FADE_IN_PRONE_ENTRY := 0.35 # prone entry OneShot (reversed
 	# window, so the morph starts from near-idle, not mid-sprint.
 	# Prone EXIT keeps FADE_IN_TRANSIENT: its clip starts lying and
 	# the hold it fades in from is lying too, so 0.08 s is clean there.
-const PRONE_BLEND_RATE := 0.65 # per second: the ProneBlend hold ramps
-	# 0 -> 1 over ~1.54 s, matching the 1.53 s prone entry/exit clips.
+const PRONE_BLEND_RATE := 1.1 # per second: the ProneBlend crawl space
+	# ramps 0 -> 1 over ~0.9 s, matching the rig-overhaul prone
+	# entry/exit clips (rigfix ProneEntry/ProneExit, 0.9 s pose chain
+	# stand -> crouch -> prone-crawl hold, head +Z like the crawl).
+	# The old 0.65/s matched the 1.53 s reversed LayToIdle, whose hold
+	# was supine head -Z — blending that into the +Z crawl flipped the
+	# body, so entry/hold/exit were rebuilt facing +Z together.
 	# BUILD 11 Stream J: the old CROUCH_LERP_RATE (10/s) slammed the
 	# hold from a mid-sprint pose to lying-flat in 0.1 s UNDER the
 	# entry OneShot, so the first 2 frames of every prone entry were
-	# a fast morph the fade-in could not mask. At 0.65/s the hold
-	# arrives exactly when the entry clip ends (and leaves exactly
-	# when the exit clip ends), so the clip — not the blend — does the
-	# visible work. Crouch keeps CROUCH_LERP_RATE (10/s): crouch is a
-	# 0.1 s lower, not a 1.5 s lie-down.
+	# a fast morph the fade-in could not mask. At 1.1/s the crawl
+	# space arrives exactly when the entry clip ends (and leaves
+	# exactly when the exit clip ends), so the clip — not the blend —
+	# does the visible work. Crouch keeps CROUCH_LERP_RATE (10/s):
+	# crouch is a 0.1 s lower, not a 0.9 s lie-down.
 const XFADE_DEATH := 0.25 # Alive -> Dead crossfade (was already 0.25, kept)
 const XFADE_START := 0.0 # Start -> Alive: explicit zero (Start has no pose;
 	# entry is by travel("Alive") — see character_animation._build_tree)
@@ -260,6 +265,67 @@ static func blended_native_2d(v: Vector2) -> float:
 	var dir: Vector2 = v.normalized()
 	var top: float = absf(dir.x) * 2.56 + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE
 	return clampf(v.length(), FIRST_MOVING_NATIVE, maxf(top, FIRST_MOVING_NATIVE))
+
+
+## Signed direction change between two body-local move directions
+## (x = strafe/right, y = forward), radians in [-PI, PI]; 0 when
+## either direction is (near) zero — no steering info, no pivot.
+## Positive = turning toward the character's right. Drives pivot /
+## sprint-stop-variant decisions and the timeline audit.
+static func direction_change(prev_dir: Vector2, dir: Vector2) -> float:
+	if prev_dir.length() < 0.01 or dir.length() < 0.01:
+		return 0.0
+	var a := prev_dir.normalized()
+	var b := dir.normalized()
+	return atan2(a.x * b.y - a.y * b.x, a.dot(b))
+
+## Direction helper for the crouch/prone BlendSpace2Ds: given blend
+## points [[clip, Vector2 native pos], ...] (centre at origin) and a
+## move direction, the native speed of the blend hull in that
+## direction (ray vs point polygon). Blend position is then
+## dir * min(speed, native) — inside the hull, on the measured
+## natives — and timescale = speed / native (capped by the caller),
+## so the stance foot/hand plants instead of sliding at rate 1.
+static func direction_native(points: Array, dir: Vector2) -> float:
+	if dir.length() < 0.01:
+		return 0.0
+	var d := dir.normalized()
+	var ring: Array[Vector2] = []
+	for point in points:
+		var pos: Vector2 = point[1]
+		if pos.length() > 0.001:
+			ring.append(pos)
+	if ring.is_empty():
+		return 0.0
+	ring.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return atan2(a.y, a.x) < atan2(b.y, b.x))
+	# Ray vs hull edge in the sector containing d.
+	for i in range(ring.size()):
+		var a: Vector2 = ring[i]
+		var b: Vector2 = ring[(i + 1) % ring.size()]
+		var edge := b - a
+		var denom := d.x * edge.y - d.y * edge.x
+		if absf(denom) < 0.000001:
+			continue
+		var t := (a.x * edge.y - a.y * edge.x) / denom
+		var u := (a.x * d.y - a.y * d.x) / denom
+		if t > 0.0 and u >= -0.001 and u <= 1.001:
+			return t
+	# Fallback: nearest point projection.
+	var best := 0.0
+	for pos in ring:
+		best = maxf(best, pos.dot(d))
+	return best
+
+## BlendSpace2D position (Vector2 param) for a body-local velocity
+## vector against measured-native points: direction preserved,
+## magnitude clamped to the hull native in that direction.
+static func blend_position_for_velocity(points: Array, velocity: Vector2) -> Vector2:
+	var speed := velocity.length()
+	if speed < 0.01:
+		return Vector2.ZERO
+	var dir := velocity / speed
+	return dir * minf(speed, direction_native(points, dir))
 
 ## The OneShot exit request the engine issues for every transient exit.
 ## ABORT is never used: it cuts in one frame (diag4). FADE_OUT blends

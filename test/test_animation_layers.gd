@@ -16,7 +16,7 @@ const STEP := 1.0 / 60.0
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.tres") as AnimationLibrary
+	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)
