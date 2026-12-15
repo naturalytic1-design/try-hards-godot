@@ -39,38 +39,35 @@ func _drag_event(index: int, pos: Vector2) -> InputEventScreenDrag:
 	ev.position = pos
 	return ev
 
-## Press the stick in the left half and drag up to a target addon
-## output magnitude (0..1). Returns the press point.
-func _stick_push(touch: TouchUI, index: int, output_mag: float) -> Vector2:
+## Press our custom stick in the left half and drag up to a target
+## raw magnitude (1.0 = base edge, 1.15 = tac edge). Returns press point.
+func _stick_push(touch: TouchUI, index: int, raw_mag: float) -> Vector2:
 	var vp: Vector2 = touch.get_viewport().get_visible_rect().size
 	var start := Vector2(vp.x * 0.25, vp.y * 0.7)
-	touch._joystick._input(_touch_event(index, true, start))
-	_stick_drag_to(touch, index, start, output_mag)
+	touch._on_aim_gui_input(_touch_event(index, true, start))
+	_stick_drag_to(touch, index, start, raw_mag)
 	return start
 
-func _stick_drag_to(touch: TouchUI, index: int, start: Vector2, output_mag: float) -> void:
-	var dead: float = touch._joystick.get("deadzone_size")
-	var clampz: float = touch._joystick.get("clampzone_size")
-	var dist := dead + output_mag * (clampz - dead) if output_mag > 0.0 else 0.0
-	touch._joystick._input(_drag_event(index, start + Vector2(0.0, -dist)))
-	touch._poll_joystick()
+func _stick_drag_to(touch: TouchUI, index: int, start: Vector2, raw_mag: float) -> void:
+	var dist := raw_mag * touch._stick_radius_px
+	touch._on_aim_gui_input(_drag_event(index, start + Vector2(0.0, -dist)))
 
 # --- 1. Analog + slide combo ---
 
 func test_tac_latch_hysteresis_pure() -> void:
-	assert_false(TouchUI.tac_latch(false, 0.95), "below engage: no tac")
-	assert_true(TouchUI.tac_latch(false, 1.0), "full push engages tac")
-	assert_true(TouchUI.tac_latch(true, 0.95), "jitter inside band keeps tac")
-	assert_true(TouchUI.tac_latch(true, 0.91), "still latched above release")
-	assert_false(TouchUI.tac_latch(true, 0.85), "real ease-off releases tac")
+	assert_false(TouchUI.tac_latch(false, 1.10), "below engage: no tac")
+	assert_true(TouchUI.tac_latch(false, 1.16), "past-edge push engages tac")
+	assert_true(TouchUI.tac_latch(true, 1.08), "jitter inside band keeps tac")
+	assert_true(TouchUI.tac_latch(true, 1.05), "still latched above release")
+	assert_false(TouchUI.tac_latch(true, 1.0), "real ease-off releases tac")
 	assert_false(TouchUI.tac_latch(false, 0.0), "released stick: no tac")
 
 func test_slide_combo_stick_jitter_does_not_drop_tac() -> void:
 	var touch := TouchUI.new()
 	add_child_autofree(touch)
-	var start := _stick_push(touch, 0, 1.0)
+	var start := _stick_push(touch, 0, 1.3)
 	assert_gte(touch._stick.length(), TouchUI.STICK_TAC,
-		"full push = tac sprint bit set")
+		"past-edge push = tac sprint bit set")
 	# SLIDE tap while the stick is held: fires on button_down.
 	var slide_btn: Button = touch._hud_buttons["SLIDE"]
 	slide_btn.button_down.emit()
@@ -78,17 +75,16 @@ func test_slide_combo_stick_jitter_does_not_drop_tac() -> void:
 		"slide edge queued on tap-down while stick held")
 	# Thumb jitter easing slightly off full push must NOT drop the
 	# SPRINT bit (that re-edge is what cancelled slides).
-	_stick_drag_to(touch, 0, start, 0.94)
+	_stick_drag_to(touch, 0, start, 1.08)
 	assert_gte(touch._stick.length(), TouchUI.STICK_TAC,
-		"jitter to 0.94 output keeps tac latched (no sprint re-edge)")
-	_stick_drag_to(touch, 0, start, 0.99)
+		"jitter to 1.08 raw keeps tac latched (no sprint re-edge)")
+	_stick_drag_to(touch, 0, start, 1.14)
 	assert_gte(touch._stick.length(), TouchUI.STICK_TAC, "still tac")
 	# A real ease-off releases it, and only then can it re-engage.
-	_stick_drag_to(touch, 0, start, 0.80)
+	_stick_drag_to(touch, 0, start, 1.0)
 	assert_lt(touch._stick.length(), TouchUI.STICK_TAC,
-		"easing to 0.80 output releases tac")
-	touch._joystick._input(_touch_event(0, false, start))
-	touch._poll_joystick()
+		"easing to 1.0 raw releases tac")
+	touch._on_aim_gui_input(_touch_event(0, false, start))
 	assert_eq(touch._stick, Vector2.ZERO, "release zeroes the stick")
 
 func test_tap_buttons_fire_on_down_not_release() -> void:
@@ -106,24 +102,21 @@ func test_tap_buttons_fire_on_down_not_release() -> void:
 func test_joystick_resets_when_paused_or_hidden() -> void:
 	var touch := TouchUI.new()
 	add_child_autofree(touch)
-	var start := _stick_push(touch, 0, 1.0)
+	var start := _stick_push(touch, 0, 1.3)
 	assert_ne(touch._stick, Vector2.ZERO, "stick live before pause")
-	# Pause overlay up: poll must disable AND reset the addon, so a
-	# release delivered (or missed) under the overlay cannot leave
-	# ghost output / a claimed touch index behind.
+	# Pause overlay up: gate must reset the stick, so a release
+	# delivered (or missed) under the overlay cannot leave ghost
+	# movement / a claimed touch index behind.
 	get_tree().paused = true
-	touch._poll_joystick()
+	touch._gate_stick()
 	assert_eq(touch._stick, Vector2.ZERO, "paused: stick zero")
-	assert_eq(touch._joystick.get("output"), Vector2.ZERO,
-		"paused: addon output reset, not frozen")
-	assert_false(bool(touch._joystick.call("is_touch_active")),
-		"paused: touch index released")
+	assert_eq(touch._stick_touch, -1, "paused: touch index released")
 	get_tree().paused = false
 	# Next touch (new index) works immediately after resume.
-	_stick_push(touch, 1, 1.0)
+	_stick_push(touch, 1, 1.3)
 	assert_gte(touch._stick.length(), TouchUI.STICK_TAC,
 		"stick works on first touch after resume")
-	touch._joystick._input(_touch_event(1, false, start))
+	touch._on_aim_gui_input(_touch_event(1, false, start))
 
 func test_rebuild_clears_held_and_defers_mid_touch() -> void:
 	var touch := TouchUI.new()
@@ -135,12 +128,11 @@ func test_rebuild_clears_held_and_defers_mid_touch() -> void:
 	assert_false(touch._jump_held, "rebuild clears stuck JUMP")
 	# Viewport resize mid-touch defers instead of killing the stick.
 	var start := _stick_push(touch, 0, 0.6)
-	var joy_before: Control = touch._joystick
+	var base_before: Control = touch._stick_base
 	touch._on_viewport_size_changed()
 	assert_true(touch._rebuild_pending, "resize mid-touch is deferred")
-	assert_same(touch._joystick, joy_before, "joystick not freed mid-touch")
-	touch._joystick._input(_touch_event(0, false, start))
-	touch._poll_joystick()
+	assert_same(touch._stick_base, base_before, "stick not freed mid-touch")
+	touch._on_aim_gui_input(_touch_event(0, false, start))
 	touch._physics_process(1.0 / 60.0)
 	assert_false(touch._rebuild_pending, "deferred rebuild lands once free")
 
@@ -152,8 +144,8 @@ func test_joystick_does_not_claim_button_touch() -> void:
 	touch.move_hud_button("FIRE", Vector2(-700.0, 0.0))
 	var fire_centre: Vector2 = (touch._hud_buttons["FIRE"] as Button) \
 		.get_global_rect().get_center()
-	touch._joystick._input(_touch_event(0, true, fire_centre))
-	assert_false(bool(touch._joystick.call("is_touch_active")),
+	touch._on_aim_gui_input(_touch_event(0, true, fire_centre))
+	assert_eq(touch._stick_touch, -1,
 		"touch on a left-half button is not claimed by the stick")
 
 # --- 1b. CoD movement core (TheHyper-Dev mechanism, MIT) ---

@@ -14,14 +14,14 @@ func _init() -> void:
 	press.index = 0
 	press.pressed = true
 	press.position = Vector2(320, 820)
-	touch._joystick._input(press)
+	touch._on_aim_gui_input(press)
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
 	drag.position = Vector2(320, 700)
-	touch._joystick._input(drag)
+	touch._on_aim_gui_input(drag)
 	await process_frame
 	await process_frame
 	var img := root.get_texture().get_image()
 	img.save_png("res://out/joystick/hud-joystick.png")
-	print("saved stick=", touch._stick, " output=", touch._joystick.get("output"))
+	print("saved stick=", touch._stick, " touch=", touch._stick_touch)
 	quit()

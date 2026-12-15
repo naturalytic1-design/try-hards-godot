@@ -586,11 +586,11 @@ func test_touch_ui_produces_frames_sim_consumes() -> void:
 	press.index = 0
 	press.pressed = true
 	press.position = centre
-	ui._joystick._input(press)
+	ui._on_aim_gui_input(press)
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
 	drag.position = centre + Vector2(0.0, -500.0)
-	ui._joystick._input(drag)
+	ui._on_aim_gui_input(drag)
 	ui._physics_process(DT)
 	assert_eq(m.queued_input_count(), 1, "producer enqueued exactly one frame")
 	var queued: InputFrame = m._input_queue[0]
@@ -613,7 +613,7 @@ func test_touch_ui_produces_frames_sim_consumes() -> void:
 	rel.index = 0
 	rel.pressed = false
 	rel.position = centre
-	ui._joystick._input(rel) # thumb up: stick zeroes via poll
+	ui._on_aim_gui_input(rel) # thumb up: stick zeroes
 	var yaw0: float = m.view_rig.rotation.y
 	ui._apply_aim_delta(Vector2(100.0, 0.0))
 	ui._physics_process(DT)

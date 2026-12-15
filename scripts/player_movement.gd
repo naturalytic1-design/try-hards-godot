@@ -8,7 +8,7 @@
 ## Theirs is C#; cod_core() below is a GDScript port of its
 ## mechanism (Quake-style ground friction + projected acceleration,
 ## sprint/tac/air accel multipliers), driven by our InputFrame and
-## 13-state machine so the Marco touch joystick, bots, slide,
+## 13-state machine so our touch joystick, bots, slide,
 ## mantle, prone and FOV kick keep working. Adaptations are marked
 ## inline at cod_core(). Floor-snap/look-clamp remnants of the
 ## previous Garbaj core remain (MIT, credited in CREDITS.md).

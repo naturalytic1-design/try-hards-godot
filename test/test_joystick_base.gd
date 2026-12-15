@@ -1,16 +1,14 @@
-## External joystick regression tests (Patrick 2026-12-13: source an
-## external analog). The stick is MarcoFazioRandom's
-## Virtual-Joystick-Godot addon (MIT) in DYNAMIC mode over the left
-## half; TouchUI polls its output and converts through stick_vector().
-## These tests drive the addon's real _input path with viewport-space
-## touch events, exactly as Godot delivers them, and check the stick
-## vector TouchUI derives — direction sign, base-under-thumb, release
-## zeroing, and HUD-layout move/resize of the joystick home.
+## Custom joystick regression tests (Patrick 2026-12-15: external
+## joystick was sick, old one back). Our follow-thumb stick: centre
+## = exact thumb landing point, base recentres under the thumb in
+## the left half, drag direction = move direction, deadzone 0.14,
+## sprint at edge, past-edge tac. These tests drive the real
+## AimArea gui_input path with viewport-space touch events, exactly
+## as Godot delivers them, and check direction sign, base-under-
+## thumb, release zeroing, and HUD-layout move/resize of the home.
 ## Run headless:
 ##   godot --headless -s addons/gut/gut_cmdln.gd -gtest=res://test/test_joystick_base.gd -gexit
 extends GutTest
-
-const DRAG_REF_PX := 60.0
 
 func _make_touch() -> TouchUI:
 	var touch := TouchUI.new()
@@ -19,32 +17,31 @@ func _make_touch() -> TouchUI:
 
 func _press_and_drag(touch: TouchUI, dir: Vector2) -> Vector2:
 	var base: Control = touch._stick_base
-	var s: float = touch._scale
-	# Press inside the left-half joystick area (headless viewport is
-	# square, so the layout home can sit off-screen there).
 	var vp: Vector2 = touch.get_viewport().get_visible_rect().size
 	var start_vp: Vector2 = Vector2(vp.x * 0.25, vp.y * 0.7)
 	var press := InputEventScreenTouch.new()
 	press.index = 0
 	press.pressed = true
 	press.position = start_vp
-	touch._joystick._input(press)
+	touch._on_aim_gui_input(press)
+	assert_eq(touch._stick_touch, 0, "left-half press claims the stick")
+	assert_eq(touch._stick, Vector2.ZERO,
+		"no phantom offset: stick is zero until the thumb drags")
 	var centre_after: Vector2 = base.get_global_rect().get_center()
 	assert_lt(centre_after.distance_to(start_vp), 2.0,
-		"dynamic base appears under the thumb, nowhere else")
+		"base appears under the thumb, nowhere else")
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
-	drag.position = start_vp + dir * (30.0 + DRAG_REF_PX) * s
-	touch._joystick._input(drag)
-	touch._poll_joystick()
+	drag.position = start_vp + dir * touch._stick_radius_px * 0.6
+	touch._on_aim_gui_input(drag)
 	var stick: Vector2 = touch._stick
 	var release := InputEventScreenTouch.new()
 	release.index = 0
 	release.pressed = false
 	release.position = drag.position
-	touch._joystick._input(release)
-	touch._poll_joystick()
+	touch._on_aim_gui_input(release)
 	assert_eq(touch._stick, Vector2.ZERO, "releasing the thumb zeroes the stick")
+	assert_eq(touch._stick_touch, -1, "release frees the touch index")
 	return stick
 
 func test_drag_up_moves_forward() -> void:
@@ -67,16 +64,26 @@ func test_drag_right_strafes_right() -> void:
 	assert_gt(stick.x, 0.3, "dragging right strafes right (stick.x %.2f)" % stick.x)
 	assert_lt(absf(stick.y), 0.15)
 
-func test_output_conversion_sign_and_tac() -> void:
-	# Addon output is screen space (y down): up = (0,-1) at full push.
-	assert_gt(TouchUI.joystick_output_to_stick(Vector2(0.0, -1.0)).y, 1.15,
-		"full push up = forward past tac edge")
-	assert_gt(TouchUI.joystick_output_to_stick(Vector2(1.0, 0.0)).x, 1.15)
-	assert_eq(TouchUI.joystick_output_to_stick(Vector2.ZERO), Vector2.ZERO)
-	var half := TouchUI.joystick_output_to_stick(Vector2(0.0, -0.5))
-	assert_gt(half.y, 0.3)
-	assert_lt(half.length(), GameConfig.STICK_SPRINT_THRESHOLD,
+func test_past_edge_is_tac_and_half_push_is_not_sprint() -> void:
+	var touch := _make_touch()
+	var vp: Vector2 = touch.get_viewport().get_visible_rect().size
+	var start := Vector2(vp.x * 0.25, vp.y * 0.7)
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = start
+	touch._on_aim_gui_input(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = start + Vector2(0.0, -0.5) * touch._stick_radius_px
+	touch._on_aim_gui_input(drag)
+	assert_gt(touch._stick.y, 0.3)
+	assert_lt(touch._stick.length(), GameConfig.STICK_SPRINT_THRESHOLD,
 		"half push does not sprint")
+	drag.position = start + Vector2(0.0, -1.3) * touch._stick_radius_px
+	touch._on_aim_gui_input(drag)
+	assert_gt(touch._stick.y, TouchUI.STICK_TAC,
+		"past-edge push up = forward past tac edge")
 
 func test_hud_layout_moves_and_resizes_joystick() -> void:
 	var touch := _make_touch()
@@ -89,5 +96,8 @@ func test_hud_layout_moves_and_resizes_joystick() -> void:
 		"joystick home follows HUD layout position")
 	assert_almost_eq(touch._stick_base.size.x, 280.0 * 1.5 * touch._scale, 1.0,
 		"joystick base resizes with HUD layout")
+	assert_almost_eq(touch._stick_radius_px,
+		TouchUI.JOYSTICK_RADIUS * touch._scale * 1.5, 1.0,
+		"knob travel scales with the resized stick")
 	var back := FeelHudLayout.from_dict(touch.hud_layout.to_dict())
 	assert_eq(back.button_rect("JOYSTICK")["pos"], Vector2(-600.0, 300.0))
