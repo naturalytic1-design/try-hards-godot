@@ -154,7 +154,8 @@ var hand_ik_driver: HandIKDriver # §3 Layer C hands IK (Grip/Foregrip markers)
 var _rig: Node # the instantiated rig scene root (its AnimationPlayer is a direct child)
 
 var _bank := 0.0
-var _prev_yaw := 0.0
+var _prev_yaw := 0.0 # last drive() camera yaw (turn rate / banking)
+var _has_prev_yaw := false # first drive() must not spike the turn rate
 var _has_ads := false
 var _ads := false
 var _ads_blend := 0.0 # current AdsBlend amount (lerped toward the target)
@@ -282,6 +283,23 @@ var _finger_curl := {} # bone idx -> Quaternion (AimFixed grip fingers)
 var _finger_curl_ready := false
 var _grip_desired_dir := Vector3(0.05, -0.28, 1.0).normalized()
 var _grip_strength := 0.9
+# Per-weapon TPS models (TpsWeaponHold): the generic rifle prop is
+# the fallback until set_tps_weapon() names a gun; then that gun's
+# own model (CAR-15/AK/D9/1911) shows, with its measured
+# Foregrip/Muzzle marker positions driving the left-hand IK.
+const TPS_HOLD := preload("res://scripts/tps_weapon_hold.gd")
+var _tps_weapon_id := ""
+var _tps_models := {} # profile_id -> Node3D under WeaponGripOffset
+var _fore_marker_pos := FOREGRIP_MARKER_POS
+var _fore_contact_pos := FOREGRIP_MARKER_POS # measured palm contact (hand space)
+var _muzzle_marker_pos := MUZZLE_MARKER_POS
+var _fire_pose_t := 0.0 # >0 just after play_fire (trigger-pull fingers)
+var _finger_dt := 1.0 / 60.0 # last drive dt, for finger pose blending
+var _finger_angles := {} # bone idx -> float (current curl, rad)
+var _finger_rest := {} # bone idx -> Quaternion (rest rotation)
+var _finger_pose_name := "idle"
+var _pistol_push := 0.0 # 0..1 pistol ADS arm extension blend
+var _fore_scale := 1.0 # idle: support hand slides rearward (reach)
 const RIFLE_PROP_PATH := "res://assets/weapons/rifle-quaternius-zombie.glb"
 const RIFLE_PROP_SCALE := 0.5 # native mesh is 1.82 m long -> 0.91 m rifle
 # Prop offset seating the PISTOL GRIP on the hand origin (Patrick
@@ -757,14 +775,14 @@ func _ensure_gun_markers() -> void:
 	# Always re-seat: a packed scene can carry stale marker positions
 	# from an older prop tuning.
 	_grip_marker.position = GRIP_MARKER_POS
-	_foregrip_marker.position = FOREGRIP_MARKER_POS
-	_muzzle_marker.position = MUZZLE_MARKER_POS
+	_foregrip_marker.position = _fore_marker_pos
+	_muzzle_marker.position = _muzzle_marker_pos
 	for marker in [_grip_marker, _foregrip_marker, _muzzle_marker]:
 		if marker.get_parent() != host:
 			marker.get_parent().remove_child(marker)
 			host.add_child(marker)
 	if hand_ik_driver != null:
-		hand_ik_driver.set_targets(GRIP_MARKER_POS, FOREGRIP_MARKER_POS)
+		hand_ik_driver.set_targets(GRIP_MARKER_POS, _fore_marker_pos)
 
 ## §6 marker accessors (WorldModel / bot + remote fire origin).
 func grip_marker() -> Marker3D:
@@ -775,6 +793,87 @@ func foregrip_marker() -> Marker3D:
 
 func muzzle_marker() -> Marker3D:
 	return _muzzle_marker
+
+## Per-weapon TPS model (TpsWeaponHold): show this gun's own model
+## on the body and move the Foregrip/Muzzle markers + left-hand IK
+## target to its measured hardpoints. Called by WorldModel on
+## spawn/swap/snapshot weapon change. Unknown id keeps the current
+## model and warns (never a placeholder swap). Models build once
+## per gun and toggle visible, so a swap is free after first use.
+func set_tps_weapon(gun_id: String) -> bool:
+	if gun_id == _tps_weapon_id and not _tps_models.is_empty():
+		return true
+	var prof := TPS_HOLD.profile_for(gun_id)
+	if prof.is_empty():
+		push_warning("[TryHards] CharacterAnimation: no TPS profile for gun '%s' — keeping current model" % gun_id)
+		return false
+	if _weapon_grip_offset == null:
+		_ensure_gun_markers()
+	if _weapon_grip_offset == null:
+		return false
+	var pid: String = prof["profile_id"]
+	if not _tps_models.has(pid):
+		var model := _build_tps_model(prof)
+		if model == null:
+			return false
+		_tps_models[pid] = model
+	for id in _tps_models:
+		(_tps_models[id] as Node3D).visible = id == pid
+	# The generic rifle hides once a real gun is named.
+	var generic := _weapon_grip_offset.get_node_or_null("Rifle") as Node3D
+	if generic != null:
+		generic.visible = false
+	_tps_weapon_id = gun_id
+	_fore_marker_pos = prof["foregrip_pos"]
+	_fore_contact_pos = prof["fore_contact_pos"]
+	_muzzle_marker_pos = prof["muzzle_pos"]
+	if _foregrip_marker != null:
+		_foregrip_marker.position = _fore_marker_pos
+	if _muzzle_marker != null:
+		_muzzle_marker.position = _muzzle_marker_pos
+	if hand_ik_driver != null:
+		hand_ik_driver.set_targets(GRIP_MARKER_POS, _grip_corr_q * _fore_marker_pos)
+	return true
+
+func tps_weapon_id() -> String:
+	return _tps_weapon_id
+
+## Visible TPS gun model node (tests/captures), or null on generic.
+func tps_weapon_model() -> Node3D:
+	var pid := TPS_HOLD.profile_id_for(_tps_weapon_id)
+	return _tps_models.get(pid, null)
+
+func _build_tps_model(prof: Dictionary) -> Node3D:
+	var path: String = prof["path"]
+	if not ResourceLoader.exists(path):
+		push_warning("[TryHards] CharacterAnimation: TPS gun GLB missing: " + path)
+		return null
+	var scene := ResourceLoader.load(path) as PackedScene
+	if scene == null:
+		push_warning("[TryHards] CharacterAnimation: TPS gun GLB failed: " + path)
+		return null
+	var root := Node3D.new()
+	root.name = "TpsGun_" + String(prof["profile_id"])
+	root.transform = prof["model_xf"]
+	_weapon_grip_offset.add_child(root)
+	var model: Node = scene.instantiate()
+	model.name = "Model"
+	root.add_child(model)
+	var hide_name: String = prof["hide_node"]
+	if hide_name != "":
+		var dup := model.find_child(hide_name, true, false) as Node3D
+		if dup != null:
+			dup.visible = false
+	# D9 magazine is authored dropped below the grip; seat it along
+	# its axis (FPV profile mag_seat, mapped to grip-offset space).
+	var mag_name: String = prof["mag_node"]
+	var mag_seat: Vector3 = prof["mag_seat_tps"]
+	if mag_name != "" and mag_seat.length() > 0.0001 and is_inside_tree():
+		var mag := model.find_child(mag_name, true, false) as Node3D
+		if mag != null:
+			var seat_world: Vector3 = _weapon_grip_offset.global_transform.basis * mag_seat
+			mag.global_transform = Transform3D(Basis.IDENTITY, seat_world) * mag.global_transform
+	return root
 
 func _create_hand_ik() -> void:
 	if skeleton == null or skeleton.get_node_or_null("HandIKDriver") != null:
@@ -2502,6 +2601,10 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	if anim_tree == null:
 		return
 	var dt: float = maxf(get_physics_process_delta_time(), 1.0 / 60.0)
+	_finger_dt = dt
+	_ads = ads # remote path feeds ads here, not via set_ads()
+	if _fire_pose_t > 0.0:
+		_fire_pose_t -= dt
 	# Damped blend vector (BlendEngine): the target is the body-local
 	# move direction scaled by the real speed — (strafe, forward) — and
 	# the vector eases toward it instead of jumping, so a speed step
@@ -2663,7 +2766,8 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			and not _prone and not _diving and not _mantling and not _ladder \
 			and not _drawing
 		hand_ik_driver.set_allowed(
-			carry and _reload_hold_t <= 0.0 and not _inspecting, carry)
+			(carry or _drawing) and _reload_hold_t <= 0.0 and not _inspecting
+				and not _dead_latch, carry)
 		hand_ik_driver.tick(dt)
 	_update_grip_carry_target(speed, crouched, ads, move_dir, prone, aim_pitch, tac)
 	# Weapon draw (BUILD 13 Stream V): advanced here, in the shared
@@ -2735,6 +2839,14 @@ func hand_marker_distances() -> Vector2:
 		return Vector2(-1.0, -1.0)
 	return hand_ik_driver.hand_marker_distances()
 
+## Palm-centre contact distances (right grip, left foregrip), m.
+func palm_contact_distances() -> Vector2:
+	if hand_ik_driver == null:
+		return Vector2(-1.0, -1.0)
+	var contact := _fore_contact_pos
+	contact.z *= _fore_scale
+	return hand_ik_driver.palm_contact_distances(_grip_corr_q * contact)
+
 func ik_weights() -> Vector2:
 	if hand_ik_driver == null:
 		return Vector2.ZERO
@@ -2753,24 +2865,40 @@ func drive(movement: PlayerMovement) -> void:
 	# branches do not stack (see _apply_locomotion).
 	var crouched: bool = pose == PlayerMovement.Pose.CROUCH
 	var prone: bool = pose == PlayerMovement.Pose.PRONE
-	# Body-local move direction for the 2D blend space (x = strafe,
-	# y = forward): the real horizontal velocity in body space, so the
-	# blend follows where the body actually goes — including slides and
-	# knockback, not just the stick.
-	var vel_local: Vector3 = movement.transform.basis.inverse() * Vector3(movement.velocity.x, 0.0, movement.velocity.z)
+	# CAMERA-relative move direction for the 2D blend space
+	# (x = strafe, y = forward): the real horizontal velocity in
+	# camera-yaw space, so the blend follows where the body
+	# actually goes relative to where it faces — including slides
+	# and knockback, not just the stick. The local player's body
+	# node never rotates (look yaws the view rig alone), so the
+	# old body-basis read turned a camera-forward run after a
+	# 90 deg turn into a strafe clip. Bots are unaffected: their
+	# rig yaw folds into body yaw, so camera yaw == aim yaw.
+	var cam_basis: Basis = movement.camera_yaw_basis()
+	var vel_local: Vector3 = cam_basis.inverse() * Vector3(movement.velocity.x, 0.0, movement.velocity.z)
 	var move_dir := Vector2(vel_local.x, -vel_local.z)
 	# Turn rate + lateral velocity (banking lean + additive sway share
 	# these inputs; computed once, before the locomotion core).
-	var yaw: float = movement.rotation.y
-	var turn_rate: float = wrapf(yaw - _prev_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
+	# Camera yaw, not body yaw: body yaw is 0 forever for the player,
+	# so banking/sway/turn-in-place never fired on a look turn.
+	var yaw: float = movement.camera_yaw()
+	var turn_rate := 0.0
+	if _has_prev_yaw:
+		turn_rate = wrapf(yaw - _prev_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
 	_prev_yaw = yaw
-	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(movement.transform.basis.x)
+	_has_prev_yaw = true
+	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(cam_basis.x)
 	var sway_target: float = clampf(-turn_rate * BlendEngine.SWAY_TURN_GAIN, -BlendEngine.SWAY_MAX, BlendEngine.SWAY_MAX)
 	var aim_pitch: float = movement.view_rig.rotation.x if movement.view_rig != null else 0.0
-	# 2D aim offset yaw: camera heading relative to body heading
+	# The mesh itself yaws to the camera heading (below), so the
+	# spine aim-offset yaw residual is 0 — passing the full
+	# camera-vs-body yaw here would double-twist the torso now
+	# that the legs/body face the camera. Pitch offset stays.
 	var aim_yaw := 0.0
-	if movement.view_rig != null:
-		aim_yaw = wrapf(movement.view_rig.global_rotation.y - movement.global_rotation.y, -PI, PI)
+	# Mesh heading relative to the body node: face the camera.
+	# Without this the shadow/own-legs body faced world -Z forever
+	# while the blend (now camera-relative) played a forward run.
+	var mesh_yaw: float = wrapf(yaw - movement.global_rotation.y, -PI, PI)
 	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone,
 		aim_pitch, movement.lean_target, movement.is_tac_sprinting, aim_yaw)
 	if pose == PlayerMovement.Pose.STAND:
@@ -2833,9 +2961,11 @@ func drive(movement: PlayerMovement) -> void:
 		_airborne = true
 
 	# Banking lean: roll into turns + strafes, capped, smoothed.
+	# Yaw = mesh faces the camera heading (see mesh_yaw above);
+	# rotation order YXZ rolls about the facing axis.
 	var target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN + lateral * GameConfig.BANK_STRAFE_GAIN, -GameConfig.BANK_MAX, GameConfig.BANK_MAX)
 	_bank = move_toward(_bank, target, GameConfig.BANK_SMOOTH * get_physics_process_delta_time())
-	rotation = Vector3(0.0, 0.0, _bank)
+	rotation = Vector3(0.0, mesh_yaw, _bank)
 
 ## Remote-player drive — THE Net contract. Call once per frame with the
 ## replicated speed (m/s, horizontal) and state (RemoteState). It is the
@@ -2950,6 +3080,7 @@ func _set_guarded(param: String, value: float) -> void:
 
 # --- One-shot triggers (OneShot request = FIRE; BoomerShooter pattern) ---
 func play_fire() -> void:
+	_fire_pose_t = 0.12 # trigger-pull finger pose (see FINGER_POSES)
 	if _has_fire:
 		anim_tree.set(P_FIRE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 	# Additive recoil kick on the body (Spine1 pitch-back) — the FireShot
@@ -2971,6 +3102,23 @@ func play_reload(is_rifle: bool = false, duration_secs: float = 0.0) -> void:
 		anim_tree.set(P_RELOAD_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 	elif _has_reload_rifle:
 		anim_tree.set(P_RELOAD_RIFLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+## Reload interrupt (swap / tac-sprint cancel / death, combat §3):
+## fade both reload OneShots out NOW and release the hold, so the
+## body does not keep reloading under the draw/sprint and the left
+## hand IK comes back. Combat's _cancel_reload calls this; the draw
+## path calls it too (remote swaps never pass through combat).
+func cancel_reload() -> void:
+	_reload_hold_t = 0.0
+	if anim_tree == null:
+		return
+	if _has_reload:
+		anim_tree.set(P_RELOAD_REQ, BlendEngine.exit_request())
+	if _has_reload_rifle:
+		anim_tree.set(P_RELOAD_RIFLE_REQ, BlendEngine.exit_request())
+
+func is_reloading_anim() -> bool:
+	return _reload_hold_t > 0.0
 
 ## Weapon swap, third person (BUILD 13 Stream V): fires the Swap
 ## OneShot when the rig has one (Cinevva weapon library), and starts
@@ -3008,6 +3156,8 @@ func draw_progress() -> float:
 
 
 func _start_draw(duration_secs: float) -> void:
+	# A swap interrupts a reload (§3): the draw owns the arms now.
+	cancel_reload()
 	_drawing = true
 	_draw_t = 0.0
 	_draw_duration = maxf(duration_secs, 0.05)
@@ -3070,6 +3220,18 @@ func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir
 		# left arm's reach (measured 0.18 m short, hand floating).
 		_grip_desired_dir = Vector3(0.65, -0.30, 1.0).normalized()
 		_grip_strength = 1.0
+	# Pistol ADS: rifle-aim clips hold the hands at chest height;
+	# a pistol aims with both arms extended. Blend a skeleton-
+	# anchored right-hand push (see _update_weapon_grip_offset).
+	var pistol := TPS_HOLD.is_pistol(TPS_HOLD.profile_id_for(_tps_weapon_id))
+	var push_target := 1.0 if (pistol and ads and _reload_hold_t <= 0.0) else 0.0
+	_pistol_push = move_toward(_pistol_push, push_target, _finger_dt * 4.0)
+	# Idle low-ready: support hand slides back along the handguard
+	# (still on the gun) instead of floating short of the fore
+	# contact beyond the left arm's comfortable reach.
+	var fore_target := 0.74 if (speed < 0.5 and not ads and not pistol
+		and _reload_hold_t <= 0.0) else 1.0
+	_fore_scale = move_toward(_fore_scale, fore_target, _finger_dt * 3.0)
 
 ## Arc-rotate WeaponGripOffset so the muzzle (+Z in grip space)
 ## points along the desired carry direction. Pivot is the grip
@@ -3092,7 +3254,25 @@ func _update_weapon_grip_offset() -> void:
 	_grip_corr_q = _grip_corr_q.slerp(target_q, 0.6).normalized()
 	_weapon_grip_offset.transform = Transform3D(Basis(_grip_corr_q), Vector3.ZERO)
 	if hand_ik_driver != null:
-		hand_ik_driver.set_targets(GRIP_MARKER_POS, _grip_corr_q * FOREGRIP_MARKER_POS)
+		var fore := _fore_marker_pos
+		fore.z *= _fore_scale
+		hand_ik_driver.set_targets(GRIP_MARKER_POS, _grip_corr_q * fore)
+		# Skeleton-space overrides: pistol ADS extension (right
+		# hand pushed to full aim reach in front of the chest) and
+		# swap left-hand ready (chest height, not stuck out in air
+		# where the aim clip leaves it once IK releases).
+		var spine_idx := skeleton.find_bone("spine_03")
+		if spine_idx < 0:
+			spine_idx = skeleton.find_bone("Spine2")
+		var chest := Vector3(0, 1.35, 0)
+		if spine_idx >= 0:
+			chest = skeleton.get_bone_global_pose(spine_idx).origin
+		var right_on := _pistol_push > 0.01
+		var right_pos := chest + _grip_desired_dir * (0.30 + 0.28 * _pistol_push) \
+			+ Vector3(0, 0.10 * _pistol_push, 0)
+		var left_on := _drawing
+		var left_pos := chest + Vector3(0.16, -0.12, 0.30)
+		hand_ik_driver.set_override(left_on, left_pos, right_on, right_pos)
 
 ## Finger curl overlay: BS/Kevin retargets leave fingers open/splayed
 ## (Patrick 2026-12-13, watched frames: left fingers straight up off
@@ -3101,7 +3281,67 @@ func _update_weapon_grip_offset() -> void:
 ## Authored curl instead: rotate each finger joint about its local
 ## +X (bone Y runs along the finger, local Z faces the palm, so +X
 ## curls toward the palm on both hands — measured on the UAL rest
-## pose). Left hand releases during reload (clip drives it).
+## pose). Per-action poses below replace the one fixed curl.
+## Per-action finger poses (rad per joint 01/02/03, curl about
+## finger-local +X toward the palm — measured on the UAL rest pose,
+## tools/tps_hold_audit.gd). One fixed curl read as a mannequin
+## claw in every state; each action now has its own hand shape:
+## idle low-ready relaxed, aim firm with trigger finger staged,
+## fire trigger pulled + squeeze, reload right firm/index off
+## trigger + left magazine grip, swap right hand open reaching for
+## the draw, inspect left open. Angles blend (fire snaps, the rest
+## ease) so no pose pops. Pistol left hand wraps the grip panel
+## (tighter, thumb over) instead of a handguard tube.
+const FINGER_POSES := {
+	"idle": {
+		"r": {"index": [0.35, 0.45, 0.30], "mid": [0.75, 0.85, 0.55], "thumb": [0.45, 0.50, 0.35]},
+		"l": {"index": [0.80, 0.90, 0.60], "mid": [0.80, 0.90, 0.60], "thumb": [0.50, 0.55, 0.40]},
+	},
+	"aim": {
+		"r": {"index": [0.55, 0.70, 0.45], "mid": [0.95, 1.05, 0.75], "thumb": [0.55, 0.60, 0.40]},
+		"l": {"index": [0.95, 1.05, 0.70], "mid": [0.95, 1.05, 0.70], "thumb": [0.55, 0.60, 0.40]},
+	},
+	"fire": {
+		"r": {"index": [1.00, 1.15, 0.80], "mid": [1.05, 1.15, 0.85], "thumb": [0.60, 0.65, 0.45]},
+		"l": {"index": [1.00, 1.10, 0.75], "mid": [1.00, 1.10, 0.75], "thumb": [0.60, 0.65, 0.45]},
+	},
+	"reload": {
+		"r": {"index": [0.15, 0.20, 0.15], "mid": [0.95, 1.05, 0.75], "thumb": [0.55, 0.60, 0.40]},
+		"l": {"index": [0.55, 0.70, 0.50], "mid": [0.55, 0.70, 0.50], "thumb": [0.35, 0.45, 0.30]},
+	},
+	"swap": {
+		"r": {"index": [0.25, 0.30, 0.20], "mid": [0.25, 0.30, 0.20], "thumb": [0.20, 0.25, 0.20]},
+		"l": {"index": [0.35, 0.40, 0.30], "mid": [0.35, 0.40, 0.30], "thumb": [0.30, 0.35, 0.25]},
+	},
+	"inspect": {
+		"r": {"index": [0.35, 0.45, 0.30], "mid": [0.75, 0.85, 0.55], "thumb": [0.45, 0.50, 0.35]},
+		"l": {"index": [0.20, 0.25, 0.20], "mid": [0.20, 0.25, 0.20], "thumb": [0.15, 0.20, 0.15]},
+	},
+}
+
+func finger_pose_name() -> String:
+	return _finger_pose_name
+
+## Current curl angle (rad) for e.g. ("index", "r", 1). Tests.
+func finger_angle(finger: String, side: String, joint: int) -> float:
+	if skeleton == null:
+		return -1.0
+	var idx := skeleton.find_bone("%s_%02d_%s" % [finger, joint, side])
+	return float(_finger_angles.get(idx, -1.0))
+
+func _finger_target_pose() -> String:
+	if _drawing:
+		return "swap"
+	if _reload_hold_t > 0.0:
+		return "reload"
+	if _fire_pose_t > 0.0:
+		return "fire"
+	if _inspecting:
+		return "inspect"
+	if _ads:
+		return "aim"
+	return "idle"
+
 func _apply_finger_curl() -> void:
 	if skeleton == null or _dead_latch:
 		return
@@ -3111,19 +3351,30 @@ func _apply_finger_curl() -> void:
 			var idx := skeleton.find_bone(bone_name)
 			if idx < 0:
 				continue
-			var joint := int(bone_name.get_slice("_", 1)) # 01/02/03
-			var angle: float = [0.9, 1.0, 0.7][joint - 1]
-			if bone_name.begins_with("thumb"):
-				angle = [0.5, 0.6, 0.4][joint - 1]
-			elif bone_name == "index_01_r" or bone_name.begins_with("index_") and bone_name.ends_with("_r"):
-				angle *= 0.6 # trigger finger, less curled
-			var rest_q := skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
-			_finger_curl[idx] = rest_q * Quaternion(Vector3.RIGHT, angle)
-	for idx in _finger_curl:
+			_finger_rest[idx] = skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
+			_finger_angles[idx] = 0.0
+	_finger_pose_name = _finger_target_pose()
+	var pose: Dictionary = FINGER_POSES[_finger_pose_name]
+	var pistol := TPS_HOLD.is_pistol(TPS_HOLD.profile_id_for(_tps_weapon_id))
+	# Fire snaps in ~40 ms; other pose changes ease over ~100 ms.
+	var rate := 25.0 if _finger_pose_name == "fire" else 10.0
+	var blend := 1.0 - exp(-rate * maxf(_finger_dt, 0.001))
+	for idx in _finger_rest:
 		var bone_name := skeleton.get_bone_name(idx)
-		if bone_name.ends_with("_l") and _reload_hold_t > 0.0:
-			continue
-		skeleton.set_bone_pose_rotation(idx, _finger_curl[idx])
+		var side := "l" if bone_name.ends_with("_l") else "r"
+		var joint := int(bone_name.get_slice("_", 1)) # 01/02/03
+		var group := "mid"
+		if bone_name.begins_with("thumb"):
+			group = "thumb"
+		elif bone_name.begins_with("index"):
+			group = "index"
+		var target: float = pose[side][group][joint - 1]
+		if pistol and side == "l" and _finger_pose_name in ["idle", "aim", "fire"]:
+			target *= 1.15 # wrap the slim grip panel, not a tube
+		var angle: float = lerpf(float(_finger_angles[idx]), target, blend)
+		_finger_angles[idx] = angle
+		skeleton.set_bone_pose_rotation(idx,
+			(_finger_rest[idx] as Quaternion) * Quaternion(Vector3.RIGHT, angle))
 
 func pump_modifiers() -> void:
 	if additive_driver != null:
@@ -3208,6 +3459,9 @@ func has_ladder_down_clip() -> bool:
 	return _has_ladder_down
 
 func play_death() -> void:
+	# No reload OneShot may survive into the next life: it lives in
+	# the Alive subtree and would resume on respawn.
+	cancel_reload()
 	_dead_latch = true
 	_travel("Dead")
 

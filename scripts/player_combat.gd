@@ -756,6 +756,14 @@ func _cancel_reload() -> void:
 		ammo_in_mag = _reload_ammo_snapshot
 	_reload_timer = 0.0
 	_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
+	# Tell the animation layers the reload is over NOW (swap /
+	# tac-sprint / death): without this the body OneShot and the
+	# viewmodel clip kept reloading to the original duration under
+	# the draw/sprint. The viewmodel poll remains as a fallback.
+	if character_anim != null and character_anim.has_method("cancel_reload"):
+		character_anim.cancel_reload()
+	if viewmodel != null and viewmodel.has_method("cancel_reload"):
+		viewmodel.cancel_reload()
 
 ## Weapon swap (YY double-tap rules unchanged). Cancels a reload in
 ## flight with exact magazine restore; mag/reserve/fire-mode travel
@@ -813,12 +821,16 @@ func knife_slash() -> void:
 		return
 	cancel_inspect()
 	_melee_timer = GameConfig.KNIFE_SLASH_SECS
+	if viewmodel != null and viewmodel.has_method("play_melee"):
+		viewmodel.play_melee(GameConfig.KNIFE_SLASH_SECS)
 	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE, false)
 
 func knife_stab() -> void:
 	if is_dead or _melee_timer > 0.0 or _weapon_locked_by_movement():
 		return
 	_melee_timer = GameConfig.KNIFE_STAB_SECS
+	if viewmodel != null and viewmodel.has_method("play_melee"):
+		viewmodel.play_melee(GameConfig.KNIFE_STAB_SECS)
 	_melee_attack(GameConfig.KNIFE_STAB_DAMAGE, true)
 
 func _melee_attack(damage: float, stab: bool = false) -> void:

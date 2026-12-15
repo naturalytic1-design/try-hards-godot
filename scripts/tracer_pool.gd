@@ -4,6 +4,9 @@
 ## reused. No particles — on the Compatibility renderer GPUParticles
 ## silently fail, and a mesh is cheaper than a particle system anyway.
 ## One pool is shared by the player and all 4 bots (created by main.gd).
+## Inactive tracers are hidden + process_mode DISABLED + never cast
+## shadows, and the pool set_process(false) while idle — zero callbacks
+## per frame until the next shot (same contract as EffectsManager).
 class_name TracerPool
 extends Node3D
 
@@ -25,10 +28,22 @@ func _ready() -> void:
 		var t := MeshInstance3D.new()
 		t.mesh = mesh
 		t.material_override = mat
-		t.visible = false
+		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(t)
+		_deactivate(t)
 		_tracers.append(t)
 		_timers.append(0.0)
+	set_process(false) # idle pool: zero callbacks until the first shot
+
+
+static func _activate(t: MeshInstance3D) -> void:
+	t.process_mode = Node.PROCESS_MODE_INHERIT
+	t.visible = true
+
+
+static func _deactivate(t: MeshInstance3D) -> void:
+	t.visible = false
+	t.process_mode = Node.PROCESS_MODE_DISABLED
 
 ## Show a tracer from `from` to `to` for TRACER_LIFETIME. Round-robins
 ## the pool, so a burst of shots never allocates.
@@ -42,12 +57,18 @@ func fire(from: Vector3, to: Vector3) -> void:
 	var mid: Vector3 = (from + to) * 0.5
 	t.global_transform = Transform3D(Basis.looking_at(to - from), mid)
 	t.scale = Vector3(1.0, 1.0, dist)
-	t.visible = true
+	_activate(t)
 	_timers[idx] = TRACER_LIFETIME
+	set_process(true)
 
 func _process(delta: float) -> void:
+	var any_live := false
 	for i in _tracers.size():
 		if _timers[i] > 0.0:
 			_timers[i] -= delta
 			if _timers[i] <= 0.0:
-				_tracers[i].visible = false
+				_deactivate(_tracers[i])
+			else:
+				any_live = true
+	if not any_live:
+		set_process(false) # idle again: zero callbacks until next shot

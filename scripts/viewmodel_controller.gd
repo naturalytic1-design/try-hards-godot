@@ -12,15 +12,47 @@ var stance: StanceState = StanceState.IDLE_WALK
 var _stance_pos := Vector3.ZERO
 var _stance_rot := Vector3.ZERO
 const STANCE_BLEND := 10.0
+## PROTECTED CENTRE (Patrick guide): the crosshair area no
+## non-ADS viewmodel animation may sweep — inspect / melee /
+## reload / swap / draw / stances all stay out; hip sits
+## lower-right of it. Screen fractions: x 0.44..0.56,
+## y 0.38..0.56 (154x130 px at 1280x720, centred on the
+## crosshair horizontally, extending further up than down
+## because hands legitimately occupy bottom-centre).
+## Measured on rendered pixels by tools/vm_centre_probe.gd.
+## ADS is exempt: the sight belongs on the centre axis.
+const PROTECTED_CENTRE := Rect2(0.44, 0.38, 0.12, 0.18)
+## Hip alignment target (Patrick guide): muzzle/bore reference
+## sits +65 px right of screen centre at 1280x720 (below centre,
+## bore line still through the crosshair), every weapon.
+const HIP_ALIGNMENT_TARGET_PX := 65.0
+const HIP_ALIGNMENT_REF_SIZE := Vector2(1280.0, 720.0)
+
 func set_stance(s: StanceState) -> void:
 	stance = s
+
+## Stance poses are OFFSETS from the per-weapon hip pose, never
+## absolute: the old absolute sprint/tac/slide values were tuned
+## against a hip at (0.09,-0.12) and, after hip moved lower-right
+## to ~(0.13,-0.21), tac/slide raised the gun straight through
+## the protected centre (probe: 9-22k intrusion px/frame).
+## Every offset keeps the gun lower-right of PROTECTED_CENTRE.
 func _stance_target() -> Array:
 	match stance:
-		StanceState.SPRINT: return [Vector3(0.09,-0.20,-0.26), Vector3(-12,28,-15)]
-		StanceState.TAC_SPRINT: return [Vector3(0.04,-0.11,-0.22), Vector3(38,22,24)]
-		StanceState.SLIDE: return [Vector3(0.11,-0.18,-0.25), Vector3(6,14,-22)]
+		StanceState.SPRINT:
+			return [hip_position + Vector3(-0.04, -0.01, -0.02),
+				hip_rotation_deg + Vector3(-15, 23, -11)]
+		StanceState.TAC_SPRINT:
+			# Muzzle up but out to the right shoulder, stock low:
+			# canted carry that never crosses centre.
+			return [hip_position + Vector3(0.07, -0.05, 0.01),
+				hip_rotation_deg + Vector3(18, -18, -20)]
+		StanceState.SLIDE:
+			return [hip_position + Vector3(0.02, -0.04, -0.01),
+				hip_rotation_deg + Vector3(2, 8, -14)]
 		StanceState.CROUCH, StanceState.PRONE:
-			return [hip_position + Vector3(-0.015,0.01,0.01), hip_rotation_deg + Vector3(0,2,-4)]
+			return [hip_position + Vector3(0.0, -0.005, 0.0),
+				hip_rotation_deg + Vector3(0, 0, -2)]
 		_: return [hip_position, hip_rotation_deg]
 
 @export_group("References")
@@ -66,13 +98,15 @@ func _stance_target() -> Array:
 ## per-weapon grips untouched. Offset rides on stance+ADS blending.
 signal swap_midpoint
 signal swap_finished
-const SWAP_BACK_POS := Vector3(0.42, 0.27, -0.10) # up/right over shoulder, stays in front
-const SWAP_BACK_ROT := Vector3(78.0, -24.0, -30.0) # muzzle up/back over shoulder
+const SWAP_BACK_POS := Vector3(0.46, 0.12, -0.04) # up/right over shoulder; lower than before so the arc stays right of PROTECTED_CENTRE
+const SWAP_BACK_ROT := Vector3(54.0, -28.0, -32.0) # muzzle up/back over shoulder
 var _swap_t := -1.0 # <0 idle, else 0..1
 var _swap_duration := 0.58
 var _swap_mid_fired := false
 
 func start_swap(duration: float) -> void:
+	cancel_melee()
+	cancel_centre_guard()
 	_swap_duration = clampf(duration, 0.5, 0.65)
 	_swap_t = 0.0
 	_swap_mid_fired = false
@@ -80,6 +114,7 @@ func start_swap(duration: float) -> void:
 
 func cancel_swap() -> void:
 	_swap_t = -1.0
+	_swap_mid_fired = false
 
 func is_swapping() -> bool:
 	return _swap_t >= 0.0
@@ -124,9 +159,73 @@ func _swap_offset() -> Array:
 	var wr := clampf(w * 1.05, 0.0, 1.0)
 	# Arc lift: path bulges up over the shoulder, not a straight slide.
 	var pos := SWAP_BACK_POS * w
-	pos.y += sin(w * PI) * 0.04
-	pos.x += sin(w * PI) * 0.04
+	pos.y += sin(w * PI) * 0.02
+	pos.x += sin(w * PI) * 0.06
 	return [pos, SWAP_BACK_ROT * wr]
+
+## MELEE (Patrick guide): butt-strike swing that stays in the
+## lower-right quadrant — gun dips right/down, muzzle swings
+## RIGHT (negative yaw), never across the protected centre.
+## Envelope sin(pi*t): starts/ends exactly at hip, no stuck
+## offset. Interrupts inspect/reload at the variant level;
+## swap/draw cancel it here.
+const MELEE_POS := Vector3(0.06, -0.045, -0.03)
+const MELEE_ROT := Vector3(-14.0, -26.0, -18.0)
+var _melee_t := -1.0
+var _melee_duration := 0.6
+
+func start_melee(duration: float = 0.6) -> void:
+	cancel_centre_guard()
+	_melee_duration = clampf(duration, 0.2, 1.2)
+	_melee_t = 0.0
+	ads_weight = 0.0 # melee cancels ADS
+
+func cancel_melee() -> void:
+	_melee_t = -1.0
+
+func is_melee() -> bool:
+	return _melee_t >= 0.0
+
+func melee_progress() -> float:
+	return _melee_t
+
+func _melee_offset() -> Array:
+	if _melee_t < 0.0:
+		return [Vector3.ZERO, Vector3.ZERO]
+	var w := sin(PI * clampf(_melee_t, 0.0, 1.0))
+	return [MELEE_POS * w, MELEE_ROT * w]
+
+## CENTRE GUARD: pivot offset envelope for authored clips that
+## cannot be re-authored (AK74U INSPEC/RELOAD sweep the centre
+## as authored). The owner arms it for the clip duration; the
+## envelope ramps in/out (trapezoid) and always returns to
+## exactly zero — cancelling mid-clip leaves no stuck offset.
+var _guard_t := -1.0
+var _guard_duration := 1.0
+var _guard_pos := Vector3.ZERO
+var _guard_rot := Vector3.ZERO
+
+func start_centre_guard(pos: Vector3, rot_deg: Vector3, duration: float) -> void:
+	_guard_pos = pos
+	_guard_rot = rot_deg
+	_guard_duration = maxf(duration, 0.1)
+	_guard_t = 0.0
+
+func cancel_centre_guard() -> void:
+	_guard_t = -1.0
+	_guard_pos = Vector3.ZERO
+	_guard_rot = Vector3.ZERO
+
+func is_centre_guard() -> bool:
+	return _guard_t >= 0.0
+
+func _guard_offset() -> Array:
+	if _guard_t < 0.0:
+		return [Vector3.ZERO, Vector3.ZERO]
+	var u := clampf(_guard_t, 0.0, 1.0)
+	var w := clampf(minf(u / 0.06, (1.0 - u) / 0.12), 0.0, 1.0)
+	w = w * w * (3.0 - 2.0 * w)
+	return [_guard_pos * w, _guard_rot * w]
 
 var ads_weight := 0.0
 ## Movement FOV kick (deg: sprint +5 / tac +8 / slide +10),
@@ -169,6 +268,14 @@ var _aiming := false
 func set_aiming(on: bool) -> void:
 	_aiming = on
 
+## Viewmodel camera FOV in effect right now (hip->ADS smoothstep
+## lerp). Projection/measurement code uses this, never a constant.
+func current_vm_fov() -> float:
+	var w := ads_weight * ads_weight * (3.0 - 2.0 * ads_weight)
+	return lerpf(hip_viewmodel_fov, ads_viewmodel_fov, w)
+
+var _vm_fov_applied := -1.0 # last FOV written to the VM camera
+
 func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is_aiming: bool, is_grounded: bool) -> void:
 	if _swap_t >= 0.0:
 		_swap_t += delta / _swap_duration
@@ -179,13 +286,27 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 			_swap_t = -1.0
 			swap_finished.emit()
 		is_aiming = false # ADS cancelled for the whole swing
+	if _melee_t >= 0.0:
+		_melee_t += delta / _melee_duration
+		if _melee_t >= 1.0:
+			_melee_t = -1.0
+		is_aiming = false # ADS cancelled for the swing
+	if _guard_t >= 0.0:
+		_guard_t += delta / _guard_duration
+		if _guard_t >= 1.0:
+			cancel_centre_guard()
 	var target_ads := 1.0 if is_aiming else 0.0
 	ads_weight = lerpf(ads_weight, target_ads, clampf(delta * ads_speed, 0.0, 1.0))
 	# Smoothstep ADS curve: gentle raise, settle into centre (no snap).
 	var ads_w := ads_weight * ads_weight * (3.0 - 2.0 * ads_weight)
 	var hip_factor := lerpf(1.0, 0.15, ads_w)
 	if _vm_camera:
-		_vm_camera.fov = lerpf(hip_viewmodel_fov, ads_viewmodel_fov, ads_w)
+		# Only write when changed: at hip/ADS rest the FOV is
+		# constant and the per-frame write was pure churn.
+		var vm_fov_now := lerpf(hip_viewmodel_fov, ads_viewmodel_fov, ads_w)
+		if absf(vm_fov_now - _vm_fov_applied) > 0.001:
+			_vm_fov_applied = vm_fov_now
+			_vm_camera.fov = vm_fov_now
 	if main_camera:
 		# Single final FOV write: hip/ADS lerp + movement kick
 		# (kick fades out as ADS zooms in).
@@ -218,15 +339,28 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		_stance_pos = hip_position; _stance_rot = hip_rotation_deg
 	_stance_pos = _stance_pos.lerp(st[0], k)
 	_stance_rot = _stance_rot.lerp(st[1], k)
-	# ADS overrides stance; swap swing rides on top of both.
+	# ADS overrides stance; swap/melee/guard ride on top of both.
+	# Guard/melee/swap are mutually exclusive by construction
+	# (starting one cancels the others), so offsets never stack.
 	var swap := _swap_offset()
-	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset + swap[0]
-	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring + swap[1]
+	var melee := _melee_offset()
+	var guard := _guard_offset()
+	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset \
+		+ swap[0] + melee[0] + guard[0]
+	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring \
+		+ swap[1] + melee[1] + guard[1]
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick
 	_rot_vel += rot_kick_deg
 
 func _sync_viewport_size() -> void:
-	if _sub_viewport:
-		_sub_viewport.size = get_tree().root.get_visible_rect().size
+	if _sub_viewport == null:
+		return
+	# With a stretch SubViewportContainer parent the container
+	# drives the size; setting it manually is an engine error.
+	var parent := _sub_viewport.get_parent()
+	if parent is SubViewportContainer \
+			and (parent as SubViewportContainer).stretch:
+		return
+	_sub_viewport.size = get_tree().root.get_visible_rect().size

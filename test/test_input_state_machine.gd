@@ -402,15 +402,17 @@ func test_landing_dip_thresholds_and_slow() -> void:
 	print("[STEP1] drop 1.0m fall=%.2f dip=%.3f speed=%.2f" % [
 		mm.last_landing_fall_speed, med["max_dip"], mm.speed])
 	assert_gt(mm.last_landing_fall_speed, GameConfig.LANDING_DIP_MIN_FALL)
-	assert_almost_eq(float(med["max_dip"]), GameConfig.LANDING_DIP_DEPTH, 0.015,
-		"dip peaks at 0.08 m")
+	assert_almost_eq(float(med["max_dip"]), GameConfig.LANDING_SOFT_DIP_DEPTH, 0.015,
+		"soft-tier dip peaks at 0.05 m")
+	assert_eq(mm.landing_tier, 1, "medium drop is the soft tier")
 	# Big drop: fall ~13.2 m/s > 12 -> dip + clamp to walk speed.
 	var big: Dictionary = await _drop_test(3.0, 7.0)
 	var bm := big["m"] as PlayerMovement
 	print("[STEP1] drop 3.0m fall=%.2f dip=%.3f land_speed=%.2f" % [
 		bm.last_landing_fall_speed, big["max_dip"], big["land_speed"]])
 	assert_gt(bm.last_landing_fall_speed, GameConfig.LANDING_SLOW_FALL)
-	assert_almost_eq(float(big["max_dip"]), GameConfig.LANDING_DIP_DEPTH, 0.015)
+	assert_almost_eq(float(big["max_dip"]), GameConfig.LANDING_HARD_DIP_DEPTH, 0.02, "hard-tier dip peaks at 0.14 m")
+	assert_eq(bm.landing_tier, 2, "big drop is the hard tier")
 	assert_almost_eq(float(big["land_speed"]), GameConfig.WALK_SPEED, 0.3,
 		"hard landing clamps to walk speed")
 

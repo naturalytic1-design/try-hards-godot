@@ -52,11 +52,22 @@ func _ready() -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		l.visible = false
 		add_child(l)
+		_deactivate(l) # pooled: hidden + process-disabled, zero idle cost
 		_pool.append(l)
 		_pool_age.append(-1.0)
 		_pool_start.append(Vector2.ZERO)
+	set_process(false) # idle pool: zero callbacks until the next hit
+
+
+static func _activate(l: Label) -> void:
+	l.process_mode = Node.PROCESS_MODE_INHERIT
+	l.visible = true
+
+
+static func _deactivate(l: Label) -> void:
+	l.visible = false
+	l.process_mode = Node.PROCESS_MODE_DISABLED
 
 ## Spawn one floating number. `amount` is the damage dealt (0 for a
 ## dummy/practice hit — still shows, like the dummy hitmarker).
@@ -71,7 +82,8 @@ func show_damage_number(screen_pos: Vector2, amount: float, killed: bool = false
 	# Centre the label on the hit point (its size is set before positioning).
 	l.size = Vector2(120, 50)
 	l.position = screen_pos - l.size / 2.0
-	l.visible = true
+	_activate(l)
+	set_process(true)
 	l.modulate = Color(1, 1, 1, 1)
 	_pool_age[slot] = 0.0
 	_pool_start[slot] = l.position
@@ -86,6 +98,7 @@ func pulse_crosshair(target: Control) -> void:
 		return
 	_pulse_target = target
 	_pulse_t = 0.0
+	set_process(true)
 	target.pivot_offset = target.size / 2.0
 	target.scale = Vector2.ONE * PULSE_PEAK
 
@@ -106,7 +119,7 @@ func _process(delta: float) -> void:
 		_pool_age[i] += delta
 		var age: float = _pool_age[i]
 		if age >= LIFETIME_SECS:
-			_pool[i].visible = false
+			_deactivate(_pool[i])
 			_pool_age[i] = -1.0
 			continue
 		_pool[i].position = _pool_start[i] + Vector2(0, -RISE_PX_PER_SEC * age)
@@ -125,3 +138,5 @@ func _process(delta: float) -> void:
 			var p: float = _pulse_t / PULSE_SECS
 			var s: float = 1.0 + (PULSE_PEAK - 1.0) * (1.0 - p)
 			_pulse_target.scale = Vector2.ONE * s
+	if active_count() == 0 and _pulse_t < 0.0:
+		set_process(false) # idle again: zero callbacks until next hit

@@ -457,26 +457,23 @@ func _connect_bot_footsteps() -> void:
 		b.bot_stepped.connect(func(pos: Vector3, kind: String) -> void:
 			AudioManager.play_footstep_kind(pos, kind))
 
-## Settings apply (Depth 2): MSAA + sun shadows + frame cap + the
-## touch sensitivity + the viewmodel hip FOV. All runtime-safe (the
-## viewport MSAA and the light's shadow flag change live; the shadow
-## atlas size in ProjectSettings would need a restart, so it is not
-## touched here).
+## Settings apply (Depth 2): graphics level + frame cap + the touch
+## sensitivity + the viewmodel hip FOV. The level's full rendering
+## profile (MSAA, 3D render scale, sun shadows on/off, cascade splits,
+## shadow distance, shadow atlas size, soft-shadow quality) is applied
+## live by FeelAdaptiveQuality.apply_level — including the atlas, which
+## RenderingServer can resize at runtime. The manual shadow-distance
+## slider rules only while adaptive quality is off; while adaptive is
+## on, the level's distance rules (session-only step-downs included).
 func _apply_settings() -> void:
 	if _settings == null:
 		return
 	Engine.max_fps = _settings.frame_rate
-	var vp: Viewport = get_viewport()
-	match _settings.graphics:
-		TryHardsSettings.GRAPHICS_LOW:
-			vp.msaa_3d = Viewport.MSAA_DISABLED
-			_set_sun_shadows(false)
-		TryHardsSettings.GRAPHICS_MEDIUM:
-			vp.msaa_3d = Viewport.MSAA_2X
-			_set_sun_shadows(true)
-		_:
-			vp.msaa_3d = Viewport.MSAA_4X
-			_set_sun_shadows(true)
+	var sun := find_child("Sun", true, false) as DirectionalLight3D
+	var shadow_override := -1.0 if _settings.adaptive_quality \
+		else _settings.shadow_distance
+	FeelAdaptiveQuality.apply_level(_settings.graphics, sun, get_viewport(),
+		shadow_override)
 	if _touch_ui != null:
 		_touch_ui.look_sensitivity = _settings.look_sensitivity
 		# FeelWire (BUILD 10): damage numbers, per-scope sens, gyro,
@@ -484,11 +481,6 @@ func _apply_settings() -> void:
 		_touch_ui.apply_feel_settings(_settings)
 	if _viewmodel != null and "hip_fov_override" in _viewmodel:
 		_viewmodel.hip_fov_override = _settings.hip_fov
-
-func _set_sun_shadows(enabled: bool) -> void:
-	var sun := find_child("Sun", true, false) as DirectionalLight3D
-	if sun != null:
-		sun.shadow_enabled = enabled
 
 func _process(delta: float) -> void:
 	_elapsed += delta
@@ -546,7 +538,7 @@ func _process(delta: float) -> void:
 	# the player found the Settings panel and re-raised it by hand.
 	# The saved level is the player's choice; the adaptive step-down
 	# only applies for this session and re-evaluates on the next launch.
-	if _menu != null and _menu.state == MenuController.GameState.PLAYING and _settings != null:
+	if _menu != null and _menu.state == MenuController.GameState.PLAYING and _settings != null and _settings.adaptive_quality:
 		_adaptive_fps_sum += float(Engine.get_frames_per_second())
 		_adaptive_fps_n += 1
 		_adaptive_t += delta

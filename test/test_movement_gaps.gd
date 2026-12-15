@@ -339,12 +339,13 @@ func test_slide_cancel_into_ads() -> void:
 	var c := _make_combat(m)
 	await get_tree().physics_frame
 	_reach_slide(m)
-	# ADS engages mid-slide (BO6 core) and does not cancel the slide.
+	# ADS press mid-slide CANCELS the slide (omnimovement core
+	# rule); ADS itself stays engaged through the cancel.
 	c.toggle_ads(true)
 	assert_true(c.is_ads, "ADS engages while sliding")
-	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE, "ADS does not cancel the slide")
 	_step_movement(m, 10)
-	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE, "still sliding with ADS held")
+	assert_ne(m.current_pose, PlayerMovement.Pose.SLIDE, "ADS press cancels the slide")
+	assert_true(c.is_ads, "ADS survives the slide-cancel")
 	# Jump-cancel out of the slide: ADS survives the cancel.
 	assert_true(_jump_until_airborne(m), "the cancel hop fires")
 	assert_gt(m.global_position.y, 0.3, "the cancel hops")

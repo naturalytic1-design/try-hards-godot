@@ -116,7 +116,7 @@ func test_measured_slide_and_mantle_timing() -> void:
 func test_cod_movement_core_constants() -> void:
 	# TheHyper-Dev CoD movement core replaced Garbaj (Patrick 2026-12-15).
 	assert_eq(GameConfig.MOVE_ACCEL, 10.0, "CoD base accel")
-	assert_eq(GameConfig.MOVE_AIR_ACCEL_MULT, 0.3, "CoD air accel mult")
+	assert_eq(GameConfig.MOVE_AIR_ACCEL_MULT, 0.5, "air control accel mult (0.45-0.55 band)")
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_step_n(m, 40)

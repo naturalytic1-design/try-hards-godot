@@ -367,6 +367,19 @@ const SMG_SPARE_MAG_NODE := "Object_96"
 const VM_FOV := 69.0
 const VM_FOV_ADS := 52.0 # ADS magnifies gun+sight too (Patrick: ADS zoom not big)
 var _vm_shader_mats: Array = [] # Phase 4: was 77; narrower VM FOV magnifies gun+arms together, preserving hand contact
+## Last FOV actually written to the shader materials. _update_fov
+## only rewrites the uniform when the lerped value moves (>0.001
+## deg): at hip/ADS rest it is constant, so the per-frame write to
+## every material was pure churn. -1 = nothing applied yet.
+var _vm_fov_applied := -1.0
+
+
+## The viewmodel FOV in effect RIGHT NOW: hip VM_FOV lerped to
+## VM_FOV_ADS by the (clamped) ADS blend — the same value the
+## shader uniform carries. All projection/measurement code must
+## use this, not the hip constant, or ADS readings are wrong.
+func current_vm_fov() -> float:
+	return lerpf(VM_FOV, VM_FOV_ADS, clampf(_ads_blend, 0.0, 1.0))
 const VM_DEPTH_SCALE := 0.5
 const VM_FOV_SHADER_PATH := "res://shaders/viewmodel_fov.gdshader"
 # Muzzle tip in the SMG gun's rest geometry (skeleton space).
@@ -878,7 +891,7 @@ func _apply_vm_fov_shader() -> void:
 			var sm: StandardMaterial3D = mi.mesh.surface_get_material(s) as StandardMaterial3D
 			var shmat := ShaderMaterial.new()
 			shmat.shader = shader
-			shmat.set_shader_parameter("fov", VM_FOV)
+			shmat.set_shader_parameter("fov", current_vm_fov())
 			shmat.set_shader_parameter("depth_scale", VM_DEPTH_SCALE)
 			if sm != null:
 				shmat.set_shader_parameter("albedo_color", sm.albedo_color)
@@ -1352,6 +1365,7 @@ func play_take(duration_secs: float = -1.0) -> void:
 ## gun + arms sink below the frame (spring, stiffness 140 / damping
 ## 18) and stay hidden until play_take() or a weapon swap.
 func play_hide() -> void:
+	cancel_inspect()
 	_hidden = true
 	current_state = WeaponState.HIDE
 	if _reloading:
@@ -1421,13 +1435,14 @@ func inspect_clip_name() -> String:
 ## sweeps across (yaw) and dips (pitch) and springs back over
 ## `duration_secs`, while the arms play the knife-swing clip.
 func play_melee(duration_secs: float = 0.6) -> void:
+	cancel_inspect()
 	_melee = true
 	_melee_t = 0.0
 	_melee_duration = maxf(duration_secs, 0.1)
-	_reloading = false
-	_reload_t = 0.0
-	_reload_full = false
-	_reload_full_t = 0.0
+	# Melee does NOT interrupt a reload (combat §3: swap / tac-sprint
+	# only): the reload timer keeps running under the swing and the
+	# state returns to RELOAD when the swing ends. Clearing the flags
+	# here made the combat poll restart the reload clip from zero.
 	current_state = WeaponState.MELEE
 	if _arms != null:
 		_arms.play_melee()
@@ -1442,6 +1457,7 @@ func is_melee_anim() -> bool:
 ## phase in the last 22% of the motion. `duration_secs` <= 0 uses
 ## reload_secs + 0.6 s.
 func play_reload_full(duration_secs: float = -1.0) -> void:
+	cancel_inspect()
 	var dur: float = duration_secs
 	if dur <= 0.0:
 		var base: float = _weapon.reload_secs if _weapon != null else 2.3
@@ -1469,7 +1485,12 @@ func is_reload_full_anim() -> bool:
 ## and returns to IDLE ~0.12 s later. Called automatically from the
 ## combat `fired` signal; a probe or test may call it directly.
 func fire() -> void:
-	current_state = WeaponState.FIRE
+	cancel_inspect() # §4: fire cancels inspect
+	# Do not clobber an in-flight reload/melee/draw state: combat
+	# gates fire during those, but a stray call must not strand the
+	# state machine at IDLE while the reload flag still runs.
+	if not _reloading and not _reload_full and not _melee and not _drawing:
+		current_state = WeaponState.FIRE
 	_fire_t = 0.0
 	if _weapon != null:
 		add_recoil(_weapon.recoil)
@@ -1548,6 +1569,27 @@ func play_reload(duration_secs: float) -> void:
 
 func is_reloading_anim() -> bool:
 	return _reloading
+
+
+## Reload interrupt (swap / tac-sprint cancel / death, combat §3):
+## clear both reload flags AND hand the arms clip back to idle now.
+## Clearing flags alone left the SMG/BS reload clip playing to its
+## end (locomotion refuses to replace a one-shot clip), so the arms
+## finished a reload combat had already cancelled.
+func cancel_reload() -> void:
+	if not _reloading and not _reload_full:
+		return
+	_reloading = false
+	_reload_t = 0.0
+	_reload_full = false
+	_reload_full_t = 0.0
+	if current_state == WeaponState.RELOAD or current_state == WeaponState.RELOAD_FULL:
+		current_state = WeaponState.IDLE
+	if _bs_active and _bs_rig.current_clip() in ["reload", "reload_full"]:
+		_bs_rig.play_clip("idle")
+	elif _smg_active and _smg_clip in [SMG_CLIP_RELOAD_FAST, SMG_CLIP_RELOAD_FULL]:
+		_smg_clip = ""
+		_smg_play(SMG_CLIP_IDLE)
 
 
 func is_drawing_anim() -> bool:
@@ -1761,10 +1803,14 @@ func _update_fov(delta: float) -> void:
 	if _weapon != null:
 		ads = _weapon.ads_fov
 	_camera.fov = lerpf(hip, ads, _ads_blend) + _fov_kick
-	var vm_fov_now := lerpf(VM_FOV, VM_FOV_ADS, clampf(_ads_blend, 0.0, 1.0))
-	for m in _vm_shader_mats:
-		if is_instance_valid(m):
-			m.set_shader_parameter("fov", vm_fov_now)
+	# Shader uniform only when the value actually changed (ADS
+	# transition), never per-frame at rest.
+	var vm_fov_now := current_vm_fov()
+	if absf(vm_fov_now - _vm_fov_applied) > 0.001:
+		_vm_fov_applied = vm_fov_now
+		for m in _vm_shader_mats:
+			if is_instance_valid(m):
+				m.set_shader_parameter("fov", vm_fov_now)
 
 
 # --- Recoil: Jeh3no two-phase (target decays, current chases target) ---
@@ -1874,7 +1920,9 @@ func hand_screen_fracs(camera: Camera3D) -> Array[Vector2]:
 
 
 ## Project a WORLD-space viewmodel point to screen fractions using the
-## viewmodel's own FOV (VM_FOV, the E19 shader) — NOT the camera FOV.
+## viewmodel's own CURRENT FOV (current_vm_fov(): hip VM_FOV lerped
+## to VM_FOV_ADS in ADS, the E19 shader value) — NOT the camera FOV
+## and NOT the hip constant.
 ## camera.unproject_position() uses the world camera's projection, so
 ## it reads the wrong position for anything on the rig once the shader
 ## is applied. All viewmodel measurements (muzzle, hands, gun width,
@@ -1888,7 +1936,7 @@ func vm_screen_frac(camera: Camera3D, world_pos: Vector3) -> Vector2:
 	var view: Vector3 = camera.global_transform.affine_inverse() * world_pos
 	if view.z >= -0.001:
 		return Vector2(-1, -1)
-	var tan_half: float = tan(deg_to_rad(VM_FOV * 0.5))
+	var tan_half: float = tan(deg_to_rad(current_vm_fov() * 0.5))
 	var aspect: float = size.x / size.y
 	var ndc_x: float = (view.x / -view.z) / (tan_half * aspect)
 	var ndc_y: float = (view.y / -view.z) / tan_half
@@ -1971,12 +2019,7 @@ func _update_reload_state(delta: float) -> void:
 			# Combat cancelled the reload (swap / death) — snap the
 			# gun back instead of finishing a reload that no longer
 			# exists. The mag pose resets in _update_gun_transform().
-			_reloading = false
-			_reload_t = 0.0
-			_reload_full = false
-			_reload_full_t = 0.0
-			if current_state == WeaponState.RELOAD or current_state == WeaponState.RELOAD_FULL:
-				current_state = WeaponState.IDLE
+			cancel_reload()
 	if _reloading:
 		_reload_t += delta
 		if _reload_t >= _reload_duration:
@@ -2003,7 +2046,13 @@ func _update_melee_state(delta: float) -> void:
 			_melee = false
 			_melee_t = 0.0
 			if current_state == WeaponState.MELEE:
-				current_state = WeaponState.IDLE
+				# A reload under the swing (§3) resumes its state.
+				if _reload_full:
+					current_state = WeaponState.RELOAD_FULL
+				elif _reloading:
+					current_state = WeaponState.RELOAD
+				else:
+					current_state = WeaponState.IDLE
 
 
 func _update_draw_state(delta: float) -> void:

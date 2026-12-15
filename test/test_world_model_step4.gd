@@ -324,21 +324,23 @@ func test_line_of_sight_three_points() -> void:
 func test_distance_lod_and_anim_rates() -> void:
 	var rig := _make_body()
 	var wm: WorldModel = rig["wm"]
-	assert_eq(wm.update_lod(50.0), 0, "full detail inside 80 m")
-	assert_eq(wm.anim_rate_hz(), 0.0, "full rate inside 80 m")
-	assert_eq(wm.update_lod(100.0), 1, "mid tier past 80 m")
-	assert_almost_eq(wm.anim_rate_hz(), 30.0, 0.01, "30 Hz past 80 m")
-	assert_eq(wm.update_lod(200.0), 2, "far tier past 150 m")
-	assert_almost_eq(wm.anim_rate_hz(), 15.0, 0.01, "15 Hz past 150 m")
+	# Thresholds sized for the 46x22 m ArenaNeon map (diagonal
+	# ~51 m): the old 80/150 m tiers never engaged in play.
+	assert_eq(wm.update_lod(10.0), 0, "full detail inside 18 m")
+	assert_eq(wm.anim_rate_hz(), 0.0, "full rate inside 18 m")
+	assert_eq(wm.update_lod(25.0), 1, "mid tier past 18 m")
+	assert_almost_eq(wm.anim_rate_hz(), 30.0, 0.01, "30 Hz past 18 m")
+	assert_eq(wm.update_lod(40.0), 2, "far tier past 32 m")
+	assert_almost_eq(wm.anim_rate_hz(), 15.0, 0.01, "15 Hz past 32 m")
 	assert_false(wm.slot_mesh("gloves").visible, "far tier hides small slots (low detail)")
 	assert_true(wm.slot_mesh("torso").visible, "far tier keeps torso")
 	# Measured tick counts over a simulated second at each tier.
-	wm.update_lod(100.0)
+	wm.update_lod(25.0)
 	var before := wm.anim_ticks()
 	for i in 60:
 		wm.tick_animation(1.0 / 60.0)
 	var mid_ticks := wm.anim_ticks() - before
-	wm.update_lod(200.0)
+	wm.update_lod(40.0)
 	before = wm.anim_ticks()
 	for i in 60:
 		wm.tick_animation(1.0 / 60.0)

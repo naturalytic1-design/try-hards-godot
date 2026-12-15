@@ -37,8 +37,9 @@ func _settle(rig: TryHardsFpvBsRig) -> void:
 	rig.advance(0.0)
 
 
-func _vm_frac(world_pos: Vector3) -> Vector2:
-	var tan_half := tan(deg_to_rad(52.0 * 0.5))
+func _vm_frac(world_pos: Vector3, fov := 56.0) -> Vector2:
+	# Current viewmodel FOVs: hip 56, ADS 45 (controller).
+	var tan_half := tan(deg_to_rad(fov * 0.5))
 	var aspect := 1280.0 / 720.0
 	return Vector2(
 		0.5 + (world_pos.x / -world_pos.z) / (tan_half * aspect) * 0.5,
@@ -166,10 +167,10 @@ func test_ads_sight_centre() -> void:
 	rig.force_clip("idle")
 	_step(rig, 10)
 	await _settle(rig)
-	var frac := _vm_frac(rig.hardpoints["HP_sight"].global_position)
+	var frac := _vm_frac(rig.hardpoints["HP_sight"].global_position, 45.0)
 	assert_almost_eq(frac.x, 0.5, 0.01, "ADS sight centred x (%.3f)" % frac.x)
 	assert_almost_eq(frac.y, 0.5, 0.01, "ADS sight centred y (%.3f)" % frac.y)
-	var tip_frac := _vm_frac(rig.hardpoints["HP_tip"].global_position)
+	var tip_frac := _vm_frac(rig.hardpoints["HP_tip"].global_position, 45.0)
 	assert_gt(tip_frac.y, 0.5, "ADS gun low: muzzle below centre (%.3f)" % tip_frac.y)
 
 

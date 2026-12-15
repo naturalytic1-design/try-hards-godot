@@ -17,9 +17,29 @@
 ##   see your shadow, not your body. Legs+boots duplicates on the
 ##   own-legs layer show only in slide/mantle/prone (§5).
 ## - Hitboxes child (§6 zones on the hitbox layer, bone-following).
-## - Distance LOD: past 80 m the AnimationTree ticks at 30 Hz, past
-##   150 m at 15 Hz with small slots hidden (low-detail). Monotonic
-##   reading of §6's "30 Hz, then 15 Hz" — nearer is never slower.
+## - Heading yaw: the OWNER's body node never rotates (look yaws
+##   the view rig; CharacterAnimation.drive() yaws the mesh node
+##   to the camera heading), and this node is the mesh's sibling
+##   under that unrotated body — so the owner WorldModel syncs
+##   its yaw to the mesh node every frame (sync_heading_yaw),
+##   keeping its frame and the Hitboxes node's frame on the
+##   camera heading instead of stuck facing world -Z. Bots and
+##   remotes never sync: their body node carries the heading
+##   (bot fold / snapshot yaw), so a WorldModel yaw there would
+##   double it.
+## - Distance LOD: past 18 m the AnimationTree ticks at 30 Hz, past
+##   32 m at 15 Hz with small slots hidden (low-detail) and hitbox
+##   refresh gated to the anim tick. Thresholds are sized for the
+##   played map (ArenaNeon 46x22 m, diagonal ~51 m): the old §6
+##   80/150 m tiers could NEVER engage there, so every bot posed at
+##   full rate across the whole arena. At 18 m a 1.8 m operator is
+##   ~1/10 of screen height on a phone — 30 Hz pose steps are
+##   sub-pixel; at 32 m (cross-map) 15 Hz + hidden gloves/boots is
+##   likewise invisible. The owner (own body/hands) never LODs.
+##   Monotonic reading of §6's "30 Hz, then 15 Hz". Tier changes
+##   carry hysteresis (enter mid >18 m / far >32 m, leave only
+##   below 16 m / 29 m) so a bot hovering at a threshold cannot
+##   thrash pose rate or pop gloves/boots every LOD check.
 ## - LOS helper: raycasts to head/chest/feet (Step 5 bots consume).
 ## - Snapshot drive: replicated state feeds the same AnimationTree
 ##   (pitch aim-offset, lean, stance, weapon, outfit).
@@ -27,8 +47,10 @@ class_name WorldModel
 extends Node3D
 
 const OWN_LEGS_LAYER_BIT := 1 << 2 # render layer 3: own camera only
-const LOD_MID_DISTANCE := 80.0
-const LOD_FAR_DISTANCE := 150.0
+const LOD_MID_DISTANCE := 18.0 # enter mid (30 Hz) past 18 m
+const LOD_FAR_DISTANCE := 32.0 # enter far (15 Hz) past 32 m
+const LOD_MID_EXIT := 16.0 # leave mid only below 16 m (hysteresis)
+const LOD_FAR_EXIT := 29.0 # leave far only below 29 m
 const ANIM_RATE_MID_HZ := 30.0
 const ANIM_RATE_FAR_HZ := 15.0
 ## Slots hidden in the far low-detail tier (head/torso/legs stay).
@@ -36,6 +58,7 @@ const FAR_HIDDEN_SLOTS: Array[String] = ["gloves", "boots", "hair_helmet", "back
 
 var character_anim: CharacterAnimation = null
 var owner_body: Node = null
+var _damage_target: Node = null # combat (owner gun sync source)
 var is_owner := false
 var hitboxes: Hitboxes = null
 var outfit_id := ""
@@ -83,6 +106,7 @@ func setup(p_character_anim: CharacterAnimation, p_owner_body: Node,
 	_setup_done = true
 	character_anim = p_character_anim
 	owner_body = p_owner_body
+	_damage_target = damage_target
 	is_owner = p_is_owner
 	if character_anim == null or character_anim.skeleton == null:
 		push_error("[TryHards] WorldModel: no character rig — body missing")
@@ -278,15 +302,28 @@ func slot_tri_count(slot: String) -> int:
 
 # --- Outfits ----------------------------------------------------------
 
+## Outfit data cache: id -> OutfitData, resolved once per id
+## instead of an ItemDB call / resource load on every apply.
+static var _outfit_cache: Dictionary = {}
+## Perf probe counter: outfit applies that did real work
+## (same-id re-applies are deduped and do not count).
+static var perf_outfit_applies := 0
+var _outfit_applied_id := ""
+
 func apply_outfit_by_id(p_outfit_id: String) -> void:
-	var outfit: OutfitData = null
-	if is_inside_tree() and get_node_or_null("/root/ItemDB") != null:
-		outfit = get_node("/root/ItemDB").call("outfit", p_outfit_id) as OutfitData
+	if p_outfit_id == _outfit_applied_id:
+		return # already wearing it; spawn path re-applies 2-3x
+	var outfit: OutfitData = _outfit_cache.get(p_outfit_id, null)
 	if outfit == null:
-		# Headless tests without the autoload: load the data directly.
-		var path := "res://resources/outfits/" + p_outfit_id + ".tres"
-		if ResourceLoader.exists(path):
-			outfit = load(path) as OutfitData
+		if is_inside_tree() and get_node_or_null("/root/ItemDB") != null:
+			outfit = get_node("/root/ItemDB").call("outfit", p_outfit_id) as OutfitData
+		if outfit == null:
+			# Headless tests without the autoload: load data directly.
+			var path := "res://resources/outfits/" + p_outfit_id + ".tres"
+			if ResourceLoader.exists(path):
+				outfit = load(path) as OutfitData
+		if outfit != null:
+			_outfit_cache[p_outfit_id] = outfit
 	if outfit != null:
 		apply_outfit(outfit)
 
@@ -296,6 +333,10 @@ func apply_outfit_by_id(p_outfit_id: String) -> void:
 func apply_outfit(outfit: OutfitData) -> void:
 	if outfit == null:
 		return
+	if outfit.outfit_id == _outfit_applied_id:
+		return # dedupe: identical re-apply is pure overhead
+	_outfit_applied_id = outfit.outfit_id
+	perf_outfit_applies += 1
 	outfit_id = outfit.outfit_id
 	for node in _slot_part_nodes:
 		if is_instance_valid(node):
@@ -343,6 +384,33 @@ static func _slot_material(outfit: OutfitData, slot: String) -> Material:
 	_material_cache[key] = mat
 	return mat
 
+# --- Heading yaw (owner only) -----------------------------------------
+
+## Yaw this node (and with it the Hitboxes frame) to the mesh
+## node's heading. Owner only: drive() sets the mesh yaw to
+## camera-yaw minus body-yaw, and mesh and WorldModel are
+## siblings under the same body, so copying the local yaw puts
+## this frame on the camera heading exactly. Bots/remotes are
+## body-relative already and must not copy it (double heading).
+## Yaw only — the mesh node's banking roll is not copied.
+##
+## The capsules are children of this node but snapped to
+## skeleton-global bone poses by Hitboxes.update_now(); rotating
+## the parent would carry them on top of that snap (double
+## heading) until the next refresh, so re-snap in the same call:
+## no physics tick ever sees carried boxes. Runs from _process
+## (priority 0, before the hitboxes' own 110 refresh) and is a
+## no-op when the heading has not moved.
+func sync_heading_yaw() -> void:
+	if not is_owner or character_anim == null:
+		return
+	var target: float = character_anim.rotation.y
+	if absf(wrapf(target - rotation.y, -PI, PI)) < 0.0001:
+		return
+	rotation.y = target
+	if hitboxes != null:
+		hitboxes.update_now()
+
 # --- Own-player visibility --------------------------------------------
 
 func _apply_owner_visibility() -> void:
@@ -368,9 +436,17 @@ func own_legs_visible() -> bool:
 # --- Weapon / markers ---------------------------------------------------
 
 func set_weapon_id(p_weapon_id: String) -> void:
+	if p_weapon_id == weapon_id and p_weapon_id != "":
+		return
 	weapon_id = p_weapon_id
-	# Per-gun world models are GunData.model_scene data; empty today
-	# (shared rifle prop for every gun — Step 3 state, no fake swap).
+	# Per-weapon TPS model: this gun's own mesh (CAR-15/AK/D9/1911)
+	# seated on its measured grip, markers + left-hand IK target
+	# moved to its hardpoints (TpsWeaponHold). Bots call this on
+	# spawn/swap, remotes via snapshot, owner via _process sync.
+	if character_anim != null and p_weapon_id != "":
+		character_anim.set_tps_weapon(p_weapon_id)
+		if is_owner:
+			_apply_owner_visibility() # new model meshes: shadow-only
 
 func grip_marker() -> Marker3D:
 	return character_anim.grip_marker() if character_anim != null else null
@@ -426,12 +502,65 @@ func los_points() -> Dictionary:
 	points["feet"] = (foot_l + foot_r) * 0.5 + Vector3.UP * 0.05
 	return points
 
+var _bone_idx_cache: Dictionary = {} # bone name -> index (per skeleton)
+var _bone_idx_skeleton: Skeleton3D = null
+
 func _bone_global(skeleton: Skeleton3D, bone_name: String, offset: Vector3) -> Vector3:
-	var idx := skeleton.find_bone(bone_name)
+	# find_bone is a name search over the whole skeleton; LOS asks
+	# for the same 4 bones every perception sweep / fire tick, so
+	# resolve each name once per skeleton and cache the index.
+	if _bone_idx_skeleton != skeleton:
+		_bone_idx_skeleton = skeleton
+		_bone_idx_cache.clear()
+	var idx: int = _bone_idx_cache.get(bone_name, -2)
+	if idx == -2:
+		idx = skeleton.find_bone(bone_name)
+		_bone_idx_cache[bone_name] = idx
 	if idx < 0:
 		return global_position
 	var pose := skeleton.global_transform * skeleton.get_bone_global_pose(idx)
 	return pose.origin + offset
+
+## One LOS point ("head"/"chest"/"feet") without building the
+## whole dictionary — the chest fire gate asks 60x/s per bot.
+func los_point(key: String) -> Vector3:
+	if character_anim == null or character_anim.skeleton == null:
+		var base := (owner_body as Node3D).global_position if owner_body is Node3D else global_position
+		match key:
+			"head":
+				return base + Vector3.UP * 1.62
+			"feet":
+				return base + Vector3.UP * 0.1
+			_:
+				return base + Vector3.UP * 1.3
+	var skeleton := character_anim.skeleton
+	match key:
+		"head":
+			return _bone_global(skeleton, "Head", Vector3.UP * 0.1)
+		"feet":
+			var foot_l := _bone_global(skeleton, "foot_l", Vector3.ZERO)
+			var foot_r := _bone_global(skeleton, "foot_r", Vector3.ZERO)
+			return (foot_l + foot_r) * 0.5 + Vector3.UP * 0.05
+		_:
+			return _bone_global(skeleton, "spine_03", Vector3.ZERO)
+
+## Perf probe counter: every LOS raycast this class fires. Tests
+## read deltas to prove the early-outs below actually save rays;
+## one integer increment per ray is the whole runtime cost.
+static var perf_ray_count := 0
+
+func _los_ray(space: PhysicsDirectSpaceState3D, from: Vector3,
+		target: Vector3, exclude: Array) -> bool:
+	perf_ray_count += 1
+	var query := PhysicsRayQueryParameters3D.create(from, target)
+	query.collision_mask = 1 # world only
+	var ex: Array[RID] = []
+	for rid in exclude:
+		ex.append(rid)
+	query.exclude = ex
+	var hit := space.intersect_ray(query)
+	return hit.is_empty() \
+		or from.distance_to(hit["position"]) >= from.distance_to(target) - 0.3
 
 ## Which body points are visible from `from` (world-layer raycasts;
 ## hitboxes and body capsules do not block sight). Step 5 bots use
@@ -443,38 +572,83 @@ func line_of_sight(space: PhysicsDirectSpaceState3D, from: Vector3,
 		return result
 	var points := los_points()
 	for key in ["head", "chest", "feet"]:
-		var target: Vector3 = points[key]
-		var query := PhysicsRayQueryParameters3D.create(from, target)
-		query.collision_mask = 1 # world only
-		var ex: Array[RID] = []
-		for rid in exclude:
-			ex.append(rid)
-		query.exclude = ex
-		var hit := space.intersect_ray(query)
-		var visible := hit.is_empty() \
-			or from.distance_to(hit["position"]) >= from.distance_to(target) - 0.3
+		var visible := _los_ray(space, from, points[key], exclude)
 		result[key] = visible
 		if visible:
 			result["any"] = true
 	return result
 
+## Bot-perception LOS: only {any, chest} are consumed, so ray the
+## chest FIRST — visible chest settles both answers in ONE ray
+## (the open-ground common case) instead of always paying three.
+## Head/feet are rayed only when the chest is blocked, where the
+## any-point answer is still undecided. Identical {any, chest} to
+## line_of_sight() in every case.
+func los_any_chest(space: PhysicsDirectSpaceState3D, from: Vector3,
+		exclude: Array = []) -> Dictionary:
+	if space == null:
+		return {"any": false, "chest": false}
+	if _los_ray(space, from, los_point("chest"), exclude):
+		return {"any": true, "chest": true}
+	var any_visible := _los_ray(space, from, los_point("head"), exclude) \
+		or _los_ray(space, from, los_point("feet"), exclude)
+	return {"any": any_visible, "chest": false}
+
+## Single chest ray — the bots' per-tick fire gate. One ray, not
+## the three-point set: the gate never read head/feet.
+func chest_visible(space: PhysicsDirectSpaceState3D, from: Vector3,
+		exclude: Array = []) -> bool:
+	if space == null:
+		return false
+	return _los_ray(space, from, los_point("chest"), exclude)
+
 # --- Distance LOD / animation rate ---------------------------------------
+
+var _lod_checked := false
 
 func _process(delta: float) -> void:
 	if is_owner:
-		return
-	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if camera != null and owner_body is Node3D:
-		update_lod(camera.global_position.distance_to((owner_body as Node3D).global_position))
+		sync_heading_yaw() # frame follows mesh/camera (see header)
+		# Own TPS gun follows combat's current gun (swap changes
+		# the shadow/legs model; combat owns the swap itself).
+		if _damage_target != null and _damage_target.has_method("current_gun"):
+			var gun: Variant = _damage_target.call("current_gun")
+			if gun != null and String(gun.gun_id) != weapon_id:
+				set_weapon_id(String(gun.gun_id))
+		return # own body/hands: full rate, always
+	# Distance re-check staggered: tier changes are not frame-
+	# critical, so each character re-measures every 6th process
+	# frame on its own phase instead of every character measuring
+	# every frame. tick_animation still runs every frame (it only
+	# accumulates until the tier step is due).
+	if not _lod_checked \
+			or (Engine.get_process_frames() + int(get_instance_id() % 6)) % 6 == 0:
+		_lod_checked = true
+		var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+		if camera != null and owner_body is Node3D:
+			update_lod(camera.global_position.distance_to((owner_body as Node3D).global_position))
 	tick_animation(delta)
 
 ## Set the LOD tier from camera distance. Returns the tier.
+## The owner never LODs (own body/shadow/legs at full rate).
 func update_lod(distance_m: float) -> int:
-	var tier := 0
+	if is_owner:
+		return 0
+	# Hysteresis: the exit threshold sits 2-3 m inside the entry
+	# threshold, so distance noise / a bot strafing across the
+	# line holds its tier instead of toggling pose rate (and, at
+	# far, slot visibility) on every staggered LOD check.
+	var tier := _lod_tier
 	if distance_m > LOD_FAR_DISTANCE:
+		tier = 2
+	elif tier == 2 and distance_m >= LOD_FAR_EXIT:
 		tier = 2
 	elif distance_m > LOD_MID_DISTANCE:
 		tier = 1
+	elif tier >= 1 and distance_m >= LOD_MID_EXIT:
+		tier = 1
+	else:
+		tier = 0
 	if tier == _lod_tier:
 		return tier
 	_lod_tier = tier
@@ -487,6 +661,15 @@ func update_lod(distance_m: float) -> int:
 		var mi: MeshInstance3D = _slot_meshes.get(slot, null)
 		if mi != null:
 			mi.visible = tier < 2
+	# Hitboxes follow the pose, so in reduced tiers they refresh
+	# on the anim tick (tick_animation) instead of every frame —
+	# 11 capsule transform writes + broadphase updates per
+	# character per frame saved, and hitbox stays glued to the
+	# visible (equally ticked) pose: shots hit what you see.
+	if hitboxes != null:
+		hitboxes.set_process(tier == 0)
+		if tier > 0:
+			hitboxes.update_now()
 	return tier
 
 func lod_tier() -> int:
@@ -522,3 +705,5 @@ func tick_animation(delta: float) -> void:
 		if character_anim != null and character_anim.anim_tree != null:
 			character_anim.anim_tree.advance(advance_by)
 			character_anim.pump_modifiers()
+		if hitboxes != null:
+			hitboxes.update_now()
