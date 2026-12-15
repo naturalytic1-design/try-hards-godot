@@ -39,9 +39,15 @@
 ## - Materials: the GLB's own two materials — glossy neon blue
 ##   (metallic 0.367, roughness 0.057) and red emissive strips
 ##   (emissive red, strength 10.0). No image textures.
-## - Navmesh: baked like the old arena (agent height 1.8, radius 0.4,
-##   max slope 50 deg) — covers the ground; the 2 m blocks are not
-##   walkable (no ramps on this map).
+## - Navmesh: PRE-BAKED (resources/neon_navmesh.tres, agent height
+##   1.8, radius 0.4, max slope 50 deg, static colliders only) and
+##   loaded at build — zero startup bake. The old runtime
+##   bake_navigation_mesh(true) parsed the region's own children
+##   (none), so the shipped navmesh was empty (0 polygons) and bots
+##   always direct-steered; a correct startup bake measured ~9-17 ms
+##   on desktop, several times that on phone. Regenerate after any
+##   BLOCKS/perimeter/floor change: tools/regen_neon_navmesh.gd.
+##   Covers the ground (and block tops as islands); no ramps.
 ## - Performance: 22,322 tris for the whole map (vs the 250,000
 ##   on-screen budget) + ~25 collision boxes + 4 perimeter walls.
 class_name ArenaNeon
@@ -191,19 +197,35 @@ func build() -> void:
 
 	_bake_navmesh(root)
 
+## Pre-baked navmesh (see header). Loaded, never baked at startup:
+## the map is static, so the bake belongs in the repo, not in the
+## player's first frame. Shared resource — read-only at runtime.
+const NAVMESH_PATH := "res://resources/neon_navmesh.tres"
+
 func _bake_navmesh(root: Node3D) -> void:
 	var region := NavigationRegion3D.new()
 	region.name = "NavRegion"
 	root.add_child(region)
-	var nav := NavigationMesh.new()
-	nav.cell_size = 0.3
-	nav.cell_height = 0.25
-	nav.agent_height = 1.8
-	nav.agent_radius = 0.4
-	nav.agent_max_climb = 0.4
-	nav.agent_max_slope = 50.0
+	var nav := ResourceLoader.load(NAVMESH_PATH, "NavigationMesh") as NavigationMesh
+	if nav == null or nav.get_polygon_count() == 0:
+		# Missing/corrupt pre-bake must be loud, never a silent
+		# empty navmesh again: fall back to a one-off synchronous
+		# bake from the static colliders (the ~10-20 ms desktop
+		# hitch this path exists to avoid, paid only when broken).
+		push_error("[ArenaNeon] pre-baked navmesh missing/empty at %s — baking from colliders" % NAVMESH_PATH)
+		nav = NavigationMesh.new()
+		nav.cell_size = 0.3
+		nav.cell_height = 0.25
+		nav.agent_height = 1.8
+		nav.agent_radius = 0.4
+		nav.agent_max_climb = 0.4
+		nav.agent_max_slope = 50.0
+		nav.geometry_parsed_geometry_type = \
+			NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+		var src := NavigationMeshSourceGeometryData3D.new()
+		NavigationServer3D.parse_source_geometry_data(nav, src, root)
+		NavigationServer3D.bake_from_source_geometry_data(nav, src)
 	region.navigation_mesh = nav
-	region.bake_navigation_mesh(true)
 
 ## Load the map visual. TWO paths, because the file on disk differs
 ## between the source tree and an exported pack (this was the

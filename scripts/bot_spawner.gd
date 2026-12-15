@@ -103,6 +103,14 @@ func spawn_next() -> bool:
 	# (in a headless test the same ordering launched a player standing
 	# at the origin upward by 1.28 m). Init first, add second.
 	bot.init_bot(spec[2], spec[0], spec[1], spec[3], spec[4])
+	# Perception stagger: slot = tick phase of the 0.1 s (6-tick)
+	# perception cycle, so the 4 bots' LOS sweeps land on 4
+	# different physics ticks, never all raycasting at once.
+	bot.set_perception_phase(slot)
+	# Outfit BEFORE entering the tree: _ready applies outfit_id
+	# once. Setting it after add_child applied "default" in
+	# setup, "default" again in _ready, then the real outfit.
+	bot.set_outfit(["default", "desert", "night", "desert"][slot % 4])
 	add_child(bot)
 	bot.name = "Bot%d" % (slot + 1) # Review F10: named, so the TICK log reads Bot1..Bot4, not @CharacterBody3D@117.
 	# Review F3: a bot shows its bind/T-pose until the AnimationTree
@@ -110,8 +118,6 @@ func spawn_next() -> bool:
 	# its first two _process frames (BotController._hide_frames).
 	bot.visible = false
 	bot.roster_id = "bot-%d" % (slot + 1)
-	# §6 outfits rotate so bots read as different operators.
-	bot.set_outfit(["default", "desert", "night", "desert"][slot % 4])
 	bot.target_player = target_player
 	bot.target_combat = target_combat
 	bot.tracer_pool = tracer_pool

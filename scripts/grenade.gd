@@ -7,6 +7,11 @@ extends RigidBody3D
 var _thrower: Node3D
 var _fuse := GameConfig.GRENADE_FUSE_SECS
 var _exploded := false
+## Server grenade id from throw registration (0 = offline/bots, or
+## registration refused: the blast then cannot damage remote players,
+## the server rejects claims with no tracked grenade behind them).
+var _net_grenade_id := 0
+var _in_match := false
 
 func _ready() -> void:
 	var shape := CollisionShape3D.new()
@@ -27,6 +32,19 @@ func _ready() -> void:
 func init(throw_velocity: Vector3, thrower: Node3D) -> void:
 	linear_velocity = throw_velocity
 	_thrower = thrower
+	# In a match, register the throw with the server NOW (origin is
+	# already set by the thrower): the explosion claim later names
+	# the acked grenade id, and the server bounds the blast by this
+	# tracked origin/velocity/fuse. Offline/bots skip this entirely.
+	if is_inside_tree():
+		var net := get_tree().get_first_node_in_group("tryhards_net_manager")
+		if net != null and net.has_method("is_in_match") and net.is_in_match():
+			_in_match = true
+			net.report_grenade_throw(global_position, throw_velocity,
+				Callable(self, "_on_net_grenade_registered"))
+
+func _on_net_grenade_registered(grenade_id: int) -> void:
+	_net_grenade_id = grenade_id
 
 func _physics_process(delta: float) -> void:
 	_fuse -= delta
@@ -73,7 +91,17 @@ func _explode() -> void:
 			# credits accuracy, like a gun kill. The thrower hurting
 			# itself is not a kill for it (its own apply_damage
 			# handles its death).
-			var killed: bool = collider.apply_damage(dmg, false, global_position)
+			# Remote players in a match: claim against the tracked
+			# grenade id. Bots, the thrower's own body and offline
+			# keep the direct local path (self-damage is then
+			# reported to the server, which checks it against the
+			# same tracked grenade's explosion window).
+			var killed: bool
+			if _in_match and root is PlayerSync:
+				killed = (root as PlayerSync).report_grenade_hit(
+					dmg, global_position, _net_grenade_id)
+			else:
+				killed = collider.apply_damage(dmg, false, global_position)
 			if _thrower != null and _thrower.has_method("register_grenade_hit") and collider != _thrower and not is_thrower_body:
 				_thrower.register_grenade_hit(dmg, killed, _victim_id_for(collider))
 	queue_free()

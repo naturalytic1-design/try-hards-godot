@@ -12,11 +12,15 @@
 ##     interpolates toward the state the server relays. Its apply_damage()
 ##     is the interface the local hitscan already calls — in a match it
 ##     routes to the server instead of applying locally.
-##     The rig is driven from the interpolated movement: speed is derived
-##     from the position delta per frame (state packets carry pos/yaw/
-##     pitch only) and fed to CharacterAnimation.drive_remote(), the same
-##     drive path the bots use — so a remote player who is running LOOKS
-##     like they are running on your screen. The collision capsule is the
+##     The rig is driven from the replicated omnimovement state:
+##     state packets carry pos/yaw/pitch + movement_state (RemoteState:
+##     slide/dive/prone/crouch/sprint-as-MOVE), move_dir (strafe,
+##     forward relative to yaw) and speed, fed through the snapshot
+##     buffer to CharacterAnimation.drive_remote() / WorldModel — so a
+##     remote player sliding, diving, prone or tac-sprinting backward
+##     LOOKS like it on your screen. Legacy packets without the omni
+##     fields (movement_state -1) fall back to speed derived from the
+##     position delta + IDLE/MOVE. The collision capsule is the
 ##     HITBOX, not the visual: it stays, the capsule MESH is gone.
 ##
 ## Authority: the host (peer 1) owns all health/kills. State flows
@@ -50,6 +54,12 @@ var _applying_server_health := false
 var _target_position := Vector3.ZERO
 var _target_yaw := 0.0
 var _target_pitch := 0.0
+## Replicated omnimovement state (sanitized by NetManager):
+## RemoteState (-1 = unknown/legacy packet), unit move direction
+## (strafe, forward) relative to yaw, horizontal speed (-1 unknown).
+var _target_movement_state := -1
+var _target_move_dir := Vector2.ZERO
+var _target_speed := -1.0
 var _has_target := false
 var _shape: CollisionShape3D = null
 var _label: Label3D = null
@@ -135,18 +145,27 @@ func _process(delta: float) -> void:
 	if not _has_target:
 		return
 	_clock += delta
-	# Packet path (pos/yaw/pitch only, parked LAN protocol): a changed
-	# target is a new snapshot on the local clock. Full snapshots
-	# (apply_snapshot) push themselves and skip this synthesis.
+	# Packet path (pos/yaw/pitch + omnimovement state): a changed
+	# target is a new snapshot on the local clock. The omni fields
+	# count as changes on their own — going prone or starting a
+	# slide at (nearly) the same spot must still reach the puppet.
+	# Full snapshots (apply_snapshot) push themselves and skip this.
 	if not _full_snapshots:
 		if _last_pushed == null or _target_position != _last_pushed.position \
 				or not is_equal_approx(_target_yaw, _last_pushed.yaw) \
-				or not is_equal_approx(_target_pitch, _last_pushed.pitch):
+				or not is_equal_approx(_target_pitch, _last_pushed.pitch) \
+				or _target_movement_state != _last_pushed.movement_state \
+				or _target_move_dir != _last_pushed.move_dir \
+				or not is_equal_approx(_target_speed, _last_pushed.speed):
 			var snap := PlayerSnapshot.new()
 			snap.time = _clock
 			snap.position = _target_position
 			snap.yaw = _target_yaw
 			snap.pitch = _target_pitch
+			snap.movement_state = _target_movement_state
+			snap.move_dir = _target_move_dir
+			snap.speed = _target_speed
+			snap.stance = stance_for_state(_target_movement_state)
 			snap.alive = health > 0.0
 			_push_snapshot(snap)
 	var sample := _buffer.sample(_clock)
@@ -216,30 +235,49 @@ func _reveal_rig_when_ready() -> void:
 		character_anim.visible = true
 		_rig_revealed = true
 
-## Drive the rig from the interpolated movement. State packets carry
-## pos/yaw/pitch only, so speed is derived from the horizontal position
-## delta this frame — no protocol change. A snap (teleport) is not
-## movement, so it drives speed 0 instead of a spike. Dead drives the
-## DEAD state so the tree is back in Alive on respawn (the node is
-## hidden while dead — apply_remote_health — so the fall itself is not
-## seen, but the state machine stays correct across death/respawn).
+## Hitbox/anim stance for a replicated movement state (WorldModel
+## stance: slide/prone/crouch bodies sit lower than standing).
+static func stance_for_state(movement_state: int) -> int:
+	match movement_state:
+		CharacterAnimation.RemoteState.SLIDE:
+			return PlayerSnapshot.Stance.SLIDE
+		CharacterAnimation.RemoteState.PRONE, \
+		CharacterAnimation.RemoteState.DEAD:
+			return PlayerSnapshot.Stance.PRONE
+		CharacterAnimation.RemoteState.CROUCH:
+			return PlayerSnapshot.Stance.CROUCH
+		_:
+			return PlayerSnapshot.Stance.STAND
+
+## Drive the rig from the interpolated snapshot: replicated
+## movement_state/move_dir/speed when the packet carried them
+## (slide/dive/prone/crouch/omni-sprint animate as themselves),
+## else the legacy derivation — speed from the horizontal position
+## delta, IDLE/MOVE only. Dead drives the DEAD state so the tree
+## is back in Alive on respawn (the node is hidden while dead —
+## apply_remote_health — so the fall itself is not seen, but the
+## state machine stays correct across death/respawn).
 func _drive_from_snapshot(sample: PlayerSnapshot, prev_pos: Vector3, delta: float) -> void:
 	if character_anim == null:
 		return
 	if health <= 0.0:
 		character_anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
 		return
-	# Speed: replicated when present, else derived from the
-	# interpolated movement (packet path carries no speed).
+	# Speed: replicated when present (>= 0; a replicated 0 is a
+	# stationary prone/crouch, not missing data), else derived from
+	# the interpolated movement.
 	var speed := sample.speed
-	if speed <= 0.0 and delta > 0.0:
-		var moved: Vector3 = global_position - prev_pos
-		moved.y = 0.0
-		speed = moved.length() / delta
+	if speed < 0.0:
+		speed = 0.0
+		if delta > 0.0:
+			var moved: Vector3 = global_position - prev_pos
+			moved.y = 0.0
+			speed = moved.length() / delta
 		sample.speed = speed
-	if not _full_snapshots:
+	if sample.movement_state < 0:
 		sample.movement_state = CharacterAnimation.RemoteState.IDLE \
 			if speed < 0.1 else CharacterAnimation.RemoteState.MOVE
+		sample.stance = stance_for_state(sample.movement_state)
 	# Pitch feeds the spine aim-offset (§6 aim visibility) — the
 	# replicated pitch was stored but never applied before Step 4.
 	if world_model != null:
@@ -303,14 +341,19 @@ func _build_visual() -> void:
 
 ## Called by the owning peer every physics tick (throttled to 20 Hz by
 ## NetManager). Clients send to the server; the server relays to all.
+## The omnimovement fields (movement_state/move_dir/speed) ride the
+## same unreliable packet; defaults are the legacy unknown values.
 func broadcast_state(pos: Vector3, yaw: float, pitch: float,
-		weapon_kind: int = -1) -> void:
+		weapon_kind: int = -1, movement_state: int = -1,
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
 	if net_manager == null or not net_manager.is_in_match():
 		return
 	if net_manager.is_server():
-		rpc("_rpc_state", peer_id, pos, yaw, pitch, weapon_kind)
+		rpc("_rpc_state", peer_id, pos, yaw, pitch, weapon_kind,
+			movement_state, move_dir, speed)
 	else:
-		rpc_id(1, "_rpc_state_to_server", pos, yaw, pitch, weapon_kind)
+		rpc_id(1, "_rpc_state_to_server", pos, yaw, pitch, weapon_kind,
+			movement_state, move_dir, speed)
 
 ## Broadcast a weapon swap (BUILD 13 Stream V): the draw is a
 ## transient event (~0.5 s), not continuous state, so it travels as a
@@ -336,12 +379,17 @@ func apply_remote_swap() -> void:
 		character_anim.play_draw()
 
 ## Snap to a state immediately (tests + first sighting of a remote player).
-func set_state_direct(pos: Vector3, yaw: float, pitch: float) -> void:
+func set_state_direct(pos: Vector3, yaw: float, pitch: float,
+		movement_state: int = -1, move_dir: Vector2 = Vector2.ZERO,
+		speed: float = -1.0) -> void:
 	global_position = pos
 	rotation.y = yaw
 	_target_position = pos
 	_target_yaw = yaw
 	_target_pitch = pitch
+	_target_movement_state = movement_state
+	_target_move_dir = move_dir
+	_target_speed = speed
 	_has_target = true
 	# Teleport/respawn exception: reset the buffer at the new spot.
 	var snap := PlayerSnapshot.new()
@@ -349,6 +397,10 @@ func set_state_direct(pos: Vector3, yaw: float, pitch: float) -> void:
 	snap.position = pos
 	snap.yaw = yaw
 	snap.pitch = pitch
+	snap.movement_state = movement_state
+	snap.move_dir = move_dir
+	snap.speed = speed
+	snap.stance = stance_for_state(movement_state)
 	snap.alive = health > 0.0
 	_buffer.reset(snap)
 	_last_pushed = snap.duplicate_snapshot()
@@ -378,11 +430,26 @@ func report_melee_hit(amount: float, hit_position: Vector3, stab: bool) -> bool:
 		return false
 	return apply_damage(amount, false, hit_position)
 
+## Grenade blast reported by Grenade._explode with the SERVER
+## grenade id from registration. In a match this is a claim the
+## server checks against its tracked grenade (thrower, fuse window,
+## blast travel bound); an id of 0 (registration refused) cannot
+## damage remote players. Standalone/bots apply locally.
+func report_grenade_hit(amount: float, blast_position: Vector3,
+		grenade_id: int) -> bool:
+	if net_manager != null and net_manager.is_in_match():
+		net_manager.report_hit(peer_id, amount, false, {
+			"kind": "other", "blast_position": blast_position,
+			"grenade_id": grenade_id})
+		return false
+	return apply_damage(amount, false, blast_position)
+
 ## The hitscan interface (player_combat.gd calls collider.apply_damage).
 ## Gun/melee hits arrive via report_gun_hit/report_melee_hit with
-## claim geometry; anything landing here in a match (grenade blast)
-## is an "other" claim bounded server-side by blast distance.
-## Standalone it applies here.
+## claim geometry; grenade blasts via report_grenade_hit. Anything
+## landing here in a match is a bare "other" claim with no tracked
+## grenade behind it, which the server now rejects. Standalone it
+## applies here.
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
 	if net_manager != null and net_manager.is_in_match():
 		net_manager.report_hit(peer_id, amount, _headshot, {
@@ -429,36 +496,86 @@ func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int)
 # authority); server -> all calls are "any_peer" too, and their handlers
 # only accept the server (sender id 1) — or 0 for direct test calls.
 
-## Client -> server: my new state. Server applies it locally and relays.
+## Client -> server: my new state CLAIM. The server validates it
+## against the sender's last validated position (state-aware
+## speed/teleport caps in NetManager._server_accept_state) and
+## relays only the accepted (possibly clamped) position plus the
+## sanitized omnimovement state; a rejected teleport moves nothing.
+## The sender may only move its OWN node.
 @rpc("any_peer", "unreliable")
 func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float,
-		weapon_kind: int = -1) -> void:
+		weapon_kind: int = -1, movement_state: int = -1,
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0:
 		sender = peer_id
-	_target_position = pos
+	if sender != peer_id:
+		return
+	var verdict := net_manager._server_accept_state(sender, pos, yaw,
+		pitch, weapon_kind, -1, movement_state, move_dir, speed)
+	if not bool(verdict.get("ok", false)):
+		return
+	var accepted: Vector3 = verdict["position"]
+	_target_position = accepted
 	_target_yaw = yaw
 	_target_pitch = pitch
+	_target_movement_state = int(verdict["movement_state"])
+	_target_move_dir = verdict["move_dir"]
+	_target_speed = float(verdict["speed"])
 	_has_target = true
-	net_manager._update_registry_state(sender, pos, yaw, pitch, weapon_kind)
-	rpc("_rpc_state", sender, pos, yaw, pitch, weapon_kind)
+	rpc("_rpc_state", sender, accepted, yaw, pitch, weapon_kind,
+		_target_movement_state, _target_move_dir, _target_speed)
 
-## Server relay -> all: peer <peer_id> is at (pos, yaw, pitch).
+## Client -> server: I threw a grenade from <origin> at <velocity>.
+## Sender is the thrower; the server registers it (origin checked
+## against the thrower's validated position) and acks the grenade
+## id the explosion claim must later name. A direct call with no
+## sender is not trusted.
+@rpc("any_peer", "reliable")
+func _rpc_grenade_throw_to_server(origin: Vector3, velocity: Vector3) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0 or sender != peer_id:
+		return
+	var grenade_id := net_manager.register_grenade_throw(sender, origin, velocity)
+	rpc_id(sender, "_rpc_grenade_registered", grenade_id)
+
+## Server -> thrower only: your grenade id (0 = registration refused).
+@rpc("any_peer", "reliable")
+func _rpc_grenade_registered(grenade_id: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	if net_manager != null:
+		net_manager._on_grenade_registered(grenade_id)
+
+## Server relay -> all: peer <peer_id> is at (pos, yaw, pitch) in
+## omnimovement state <movement_state> moving <move_dir> at <speed>.
 @rpc("any_peer", "unreliable")
 func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float,
-		weapon_kind: int = -1) -> void:
+		weapon_kind: int = -1, movement_state: int = -1,
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != 0 and sender != 1:
 		return # only the server relays state
 	if net_manager == null or relayed_peer_id == net_manager.local_peer_id():
 		return # our own echo; the local player is driven by input, not net
+	# Relayed state is server-sanitized already; sanitize again so a
+	# direct/legacy call can never poison the puppet with NaN/huge
+	# direction or an out-of-range state.
+	var omni := TryHardsNetManager.sanitize_omni(movement_state, move_dir, speed)
 	_target_position = pos
 	_target_yaw = yaw
 	_target_pitch = pitch
+	_target_movement_state = int(omni["movement_state"])
+	_target_move_dir = omni["move_dir"]
+	_target_speed = float(omni["speed"])
 	_has_target = true
-	net_manager._update_registry_state(relayed_peer_id, pos, yaw, pitch, weapon_kind)
+	net_manager._update_registry_state(relayed_peer_id, pos, yaw, pitch,
+		weapon_kind, _target_movement_state, _target_move_dir, _target_speed)
 
 ## Client -> server: I swapped weapons. Server applies it locally
 ## (its own puppet for this peer) and relays it to all.

@@ -153,17 +153,17 @@ func test_tac_slide_survives_more_than_one_frame() -> void:
 	assert_true(m.is_sliding, "is_sliding is true")
 	assert_almost_eq(m.stamina, before_slide - GameConfig.SLIDE_STAMINA_COST, 0.03,
 		"the slide charged its 0.25 cost exactly once (stamina %.3f)" % m.stamina)
-	# And it STAYS sliding: 30 frames in (half the 1.2 s slide) the
+	# And it STAYS sliding: 30 frames in (half the 0.95 s slide) the
 	# held sprint must not have cancelled it.
 	_step_ui(ui, m, 30)
 	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE,
 		"30 frames in with sprint still held, still sliding")
-	_step_ui(ui, m, 30)
+	_step_ui(ui, m, 15)
 	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE,
-		"60 frames in with sprint still held, still sliding")
-	# The slide ends on its 1.2 s timer (72 frames), not on the sprint.
+		"45 frames in with sprint still held, still sliding")
+	# The slide ends on its 0.95 s timer (57 frames), not on the sprint.
 	_step_ui(ui, m, 20)
-	assert_false(m.is_sliding, "the slide ends on its timer after ~1.2 s")
+	assert_false(m.is_sliding, "the slide ends on its timer after ~0.95 s")
 
 func test_tac_slide_survives_movement_level() -> void:
 	# Same as above, but with sprint_held set directly (the keyboard
@@ -179,9 +179,9 @@ func test_tac_slide_survives_movement_level() -> void:
 	_step_movement(m, 1)
 	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE,
 		"slide started with sprint held is SLIDE after 1 frame")
-	_step_movement(m, 60)
+	_step_movement(m, 45)
 	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE,
-		"still SLIDE 60 frames later with sprint held")
+		"still SLIDE 45 frames later with sprint held (0.95 s slide)")
 
 # --- (3) A FRESH sprint press mid-slide still cancels ---
 

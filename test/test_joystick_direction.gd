@@ -50,7 +50,10 @@ func test_diagonal_never_faster_than_straight() -> void:
 
 func test_deadzone_remap_endpoints() -> void:
 	assert_almost_eq(TouchUI.stick_vector(Vector2(0.14, 0.0)).length(), 0.0, 0.001)
-	assert_almost_eq(TouchUI.stick_vector(Vector2(0.57, 0.0)).length(), 0.5, 0.01)
+	# Response curve (STICK_RESPONSE_EXP 1.15): half travel is
+	# finer than linear, endpoints unchanged.
+	assert_almost_eq(TouchUI.stick_vector(Vector2(0.57, 0.0)).length(),
+		pow(0.5, TouchUI.STICK_RESPONSE_EXP), 0.01)
 	assert_almost_eq(TouchUI.stick_vector(Vector2(1.0, 0.0)).length(), 1.0, 0.001)
 
 func test_sprint_threshold_at_near_full_stick() -> void:

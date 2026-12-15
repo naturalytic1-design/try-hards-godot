@@ -267,8 +267,16 @@ func test_client_cannot_heal_itself_via_health_report() -> void:
 		"health report cannot heal")
 	assert_eq(_health(7), 40.0)
 	assert_false(_net._handle_respawned(7), "alive player cannot respawn-heal")
-	assert_true(_net._handle_report_health(7, 10.0),
-		"grenade self-damage report applies")
+	assert_false(_net._handle_report_health(7, 10.0, 100000),
+		"bare self-damage report with no tracked grenade is rejected")
+	assert_eq(_health(7), 40.0)
+	# With a server-tracked grenade in its explosion window, the
+	# self-damage report applies (shooter 7 is at the origin).
+	var grenade_id := _net.register_grenade_throw(7,
+		Vector3(0.0, 1.4, 0.0), Vector3(0.0, 2.0, -8.0), 100000)
+	assert_gt(grenade_id, 0, "throw registers with the server")
+	assert_true(_net._handle_report_health(7, 10.0, 102500),
+		"tracked-grenade self-damage report applies")
 	assert_eq(_health(7), 10.0)
 	(_net._players[7] as Dictionary)["health"] = 0.0
 	assert_true(_net._handle_respawned(7), "dead player may respawn")
@@ -288,10 +296,20 @@ func test_melee_and_explosive_claims_bounded() -> void:
 	assert_true(bool(verdict["ok"]), "melee in reach passes: %s" % verdict["reason"])
 	assert_almost_eq(float(verdict["damage"]), GameConfig.KNIFE_SLASH_DAMAGE,
 		0.001, "melee damage recomputed, claim ignored")
-	# Explosive claim caps at grenade falloff from the blast point.
+	# A bare explosive claim (no tracked grenade) is forged: rejected.
 	verdict = _net.validate_damage_request(8, 9999.0, false, 7,
 		{"kind": "other", "blast_position": Vector3(0.0, 0.0, -1.2)}, 100000)
-	assert_true(bool(verdict["ok"]), "bounded explosive passes")
+	assert_false(bool(verdict["ok"]), "untracked explosive claim rejected")
+	assert_eq(String(verdict["reason"]), "untracked_grenade")
+	# The same blast naming a server-tracked grenade (thrown by 7 at
+	# t=100000, fuse ends 102500) caps at grenade falloff.
+	var grenade_id := _net.register_grenade_throw(7,
+		Vector3(0.0, 1.4, 0.0), Vector3(0.0, 2.0, -8.0), 100000)
+	assert_gt(grenade_id, 0, "throw registers with the server")
+	verdict = _net.validate_damage_request(8, 9999.0, false, 7,
+		{"kind": "other", "blast_position": Vector3(0.0, 0.0, -1.2),
+			"grenade_id": grenade_id}, 102500)
+	assert_true(bool(verdict["ok"]), "tracked explosive passes: %s" % verdict["reason"])
 	assert_lt(float(verdict["damage"]), GameConfig.GRENADE_DAMAGE,
 		"explosive damage capped below grenade centre damage")
 	assert_gt(float(verdict["damage"]), 80.0, "point-blank blast still hurts")

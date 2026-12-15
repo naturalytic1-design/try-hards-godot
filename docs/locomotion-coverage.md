@@ -64,3 +64,53 @@ pelvis jump ≤0.10 m.
 Start/stop clips, prone crawl, crouch strafe/back, ADS diagonals.
 Banked unused: bs_jump (UAL jumpfix preferred), bs_reload (Kevin
 reload proven), kevin_run_* (family consistency), Jump_Start/Land.
+
+## Re-audit 2026-12-15 (prone / start-stop / crouch-strafe)
+
+Source GLBs parsed directly (animation names, not docs):
+
+- **Basic Shooter** (`basic-shooter/basic_shooter.glb`, 16 clips):
+  aim_idle, fire, hit_reaction, jump, reload, rifle_run, run_back,
+  strafe L/R, strafe_run L/R, toss_grenade, turn L/R45, walk,
+  walk_back. No prone, no crouch, no start/stop.
+- **Kevin** (`kevin-soldier/kevin_soldier.glb`, 9 clips):
+  military_idle, rifle_aim/reload/shoot, run fwd/L/R, walk L/R.
+  No prone, no crouch, no start/stop.
+- **UAL + UAL2** (43 + 43 clips): crouch is `Crouch_Fwd` +
+  `Crouch_Idle` only; prone is `LayToIdle` (entry/exit/hold) only;
+  no locomotion start/stop (`Jump_Start`, `Slide_Start/Exit` are
+  jump/slide phases, already wired as such).
+
+Confirmed missing on the UAL rig: **prone crawl, start clip, stop
+clip, crouch strafe L/R, crouch back/diagonals.** Current fallbacks
+stand: prone = held lie (body slides without crawl gait), start/stop
+= smooth-damp blend, crouch = 1D idle→fwd (strafe/back input plays
+the fwd clip at speed rate — direction wrong, height right).
+
+One owned source does have crouch 8-way + a start clip, on the
+**retired Mixamo rig**: `character-cinevva-wz-adjusted.glb` —
+`Crouch Backward/Left/Right` + 4 diagonals, `Crouch Enter/Exit`,
+`Sprint Enter` (sprint start only; still no stop, no prone crawl).
+Not wired: `extra_library.tres` is retired as the base and these
+clips are not retargeted to the UAL rig. Wiring route if wanted:
+clone `tools/retarget_basic_shooter_ual.gd` (same Mixamo bone map;
+verify pelvis scale — Cinevva is metre-scale, BS source was cm),
+retarget the whole crouch family (no UAL/Cinevva family mix),
+upgrade CrouchLocomotion BlendSpace1D→2D, visual gate before ship.
+
+## Interruption matrix (2026-12-15)
+
+Reload/inspect/melee/swap/fire, body OneShots + viewmodel states.
+Rules: combat §3 reload interrupted only by swap/tac-sprint (death
+too); §4 fire cancels inspect; inspect refused during any action.
+
+| Interrupt | Before | After fix |
+|---|---|---|
+| Swap during reload | VM flags cleared by draw; **body ReloadShot + hold ran to full duration under the draw** | `CharacterAnimation.cancel_reload()` from `_start_draw` + combat notify |
+| Tac-sprint / mantle-lock / death cancel reload | Combat cancelled ammo/state only; **body + VM clip kept reloading** (VM poll cleared flags, arms clip finished) | Combat `_cancel_reload` notifies body + `Viewmodel.cancel_reload()` (flags + clip back to idle) |
+| Melee during reload | VM `play_melee` cleared reload flags → combat poll **restarted reload clip from zero** and killed melee | Reload timer runs under swing (§3); state returns to RELOAD; body knife masks reload OneShot, hold expires on schedule |
+| Melee / reload-full / hide during inspect | Inspect flag/timer kept running under the new action | All three `cancel_inspect()` first (reload/swap/fire already did) |
+| Fire during reload (stray call) | VM state clobbered RELOAD→FIRE→IDLE while reload flag ran | `fire()` cancels inspect, does not clobber reload/melee/draw state |
+| Fire↔reload, inspect during action, swap during melee/inspect | Clean (OneShot chain order; inspect refused; draw clears melee) | unchanged |
+
+Tests: `test/test_anim_interruption.gd` (body + viewmodel matrix).

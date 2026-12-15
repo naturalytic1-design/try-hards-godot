@@ -62,9 +62,42 @@ const TOUCH_AIM_GAIN := 2.0
 const MOVE_ACCEL := 10.0 # base_accel: accel rate = MOVE_ACCEL * target_speed
 const MOVE_FRICTION := 3.5 # base_friction: ground drop = speed * MOVE_FRICTION
 const MOVE_DEACCEL := 3.0 # base_deaccel: friction floor at low speed
-const MOVE_AIR_ACCEL_MULT := 0.3 # base_air_accel: air accel is 30% of ground
+const MOVE_AIR_ACCEL_MULT := 0.5 # air control: 50% of ground accel (0.45-0.55 band); total air speed is capped in cod_core so strafing cannot gain speed
 const MOVE_SPRINT_ACCEL_MULT := 0.7 # sprint_accel_mult: sprint ramps slower
 const MOVE_TAC_ACCEL_MULT := 0.5 # tac_sprint_accel_mult: tac ramps slowest
+
+# --- Omnimovement directional multipliers (sprint/tac only) ---
+# Sprint/tac work in EVERY direction; the multiplier keys off
+# dot(wish_dir, camera_forward): forward 1.0, pure strafe 0.95,
+# pure backpedal 0.92, diagonals interpolate (fwd-diag ~0.985,
+# back-diag ~0.929). Diagonal stick magnitude is clamped to 1
+# before this, so diagonal is never sqrt(2) fast.
+const OMNI_FORWARD_MULT := 1.0
+const OMNI_STRAFE_MULT := 0.95
+const OMNI_BACK_MULT := 0.92
+
+# --- Per-state accel / friction ---
+# Accel coefficient: accel_speed = ACCEL * delta * target_speed
+# (projected, addspeed-clamped). Friction: ground speed drop =
+# max(speed, MOVE_DEACCEL) * FRICTION * delta. Air friction is 0
+# (momentum preserved); slide friction is near-zero (hold-speed).
+const ACCEL_IDLE := 10.0
+const ACCEL_WALK := 10.0
+const ACCEL_SPRINT := 7.0 # = MOVE_ACCEL * MOVE_SPRINT_ACCEL_MULT
+const ACCEL_TAC := 5.0 # = MOVE_ACCEL * MOVE_TAC_ACCEL_MULT
+const ACCEL_CROUCH := 12.0 # snappy crouch ramp (0.25 s crouch-walk window before prone)
+const ACCEL_PRONE := 9.0
+const ACCEL_AIR := 5.0 # = MOVE_ACCEL * MOVE_AIR_ACCEL_MULT (0.5)
+const ACCEL_DOWNED := 9.0
+const FRICTION_IDLE := 6.0 # release-stick stop is decisive
+const FRICTION_WALK := 3.5
+const FRICTION_SPRINT := 3.2
+const FRICTION_TAC := 3.0
+const FRICTION_CROUCH := 4.0 # accel/friction must beat MOVE_DEACCEL/target or crouch can never reach 2.5
+const FRICTION_PRONE := 4.5 # same constraint at prone target 2.0
+const FRICTION_AIR := 0.0
+const FRICTION_DOWNED := 4.5
+const FRICTION_SLIDE := 0.15
 
 # --- Camera roll / tilt (BUILD 11, Stream A) ---
 # Slide roll is pre-existing (8 deg); sprint/tac tilt is the COD
@@ -74,6 +107,21 @@ const CAMERA_TILT_SPRINT_DEG := 2.0
 const CAMERA_TILT_TAC_DEG := 3.5
 const CAMERA_ROLL_RATE := 30.0 # deg/s toward the target roll
 
+# --- Layered camera offsets (PlayerMovement.camera_offset) ---
+# Additive on top of pose eye height; every layer eases back to
+# ZERO when its state ends (no permanent offset), ADS zeroes all
+# layers (stable aim), reduced-motion scales them by
+# REDUCED_MOTION_SCALE. Local space: y down-negative, z negative =
+# forward lean. Landing layer is (0, -landing_dip, 0).
+const CAM_OFFSET_SPRINT := Vector3(0.0, -0.04, -0.05)
+const CAM_OFFSET_TAC := Vector3(0.0, -0.06, -0.07)
+const CAM_OFFSET_SLIDE := Vector3(0.0, -0.08, -0.03)
+const CAM_OFFSET_DIVE := Vector3(0.0, -0.12, -0.08)
+const CAM_OFFSET_RATE := 1.2 # m/s the offset vector eases toward its target
+const CAM_PITCH_SLIDE_DEG := 3.0 # exposed pitch layer (consumer-applied; rig pitch is look-owned)
+const CAM_PITCH_DIVE_DEG := 6.0
+const REDUCED_MOTION_SCALE := 0.25 # offset/roll/FOV-kick/dip scale when reduced motion is on
+
 # --- Bunny hop / air ---
 const BHOP_ENABLED := true
 const BHOP_MAX_SPEED := 8.0
@@ -82,7 +130,8 @@ const BHOP_LAND_SLOW_SECS := 0.35
 # --- Slide ---
 const SLIDE_MIN_SPEED := 5.0
 const SLIDE_SPEED_BOOST := 1.1 # start at 6.6 m/s
-const SLIDE_SECS := 1.2
+const SLIDE_SECS := 0.95 # omni slide duration (0.8-1.1 s band); was 1.2
+const SLIDE_ENTRY_SPEED := 7.15 # RUN_SPEED * SLIDE_SPEED_BOOST + 1.1, in stick direction
 const SLIDE_MAX_UPHILL_GRADE := 0.35
 const SLIDE_COOLDOWN_SECS := 0.4
 const SLIDE_STEER := 0.15
@@ -100,6 +149,9 @@ const MANTLE_MAX_HEIGHT := 1.4
 const MANTLE_MED_HEIGHT := 1.1
 const MANTLE_MIN_HEIGHT := 0.7
 const MANTLE_REACH := 0.9
+const MANTLE_PROBE_HEIGHTS := [0.35, 0.55, 0.8, 1.05, 1.25] # forward face rays, low->high (was only 0.55/1.2)
+const MANTLE_TOP_OFFSETS := [0.3, 0.5, 0.7] # downward ledge-top rays past the face, near->far
+const MANTLE_CLEARANCE_HEIGHT := 1.8 # headroom ray above the landing point; blocked top rejects the mantle
 const MANTLE_CLIMB_SECS := 0.5 # scripted climb, low ledge (<= 1.1 m) — pull up, then swing over
 const MANTLE_CLIMB_SECS_TALL := 0.65 # scripted climb, med ledge (> 1.1 m)
 const CLIP_BLEND_SECS := 0.12
@@ -121,19 +173,32 @@ const DIVE_HOLD_SECS := 0.25
 const DIVE_UP_SPEED := 3.5
 const DIVE_FORWARD_BOOST := 1.5
 const DIVE_COOLDOWN_SECS := 0.4
+const DIVE_LAUNCH_SPEED := 6.8 # minimum horizontal launch speed, in stick direction
+const DIVE_MAX_SPEED := 8.0 # dive launch cap (= BHOP_MAX_SPEED)
 
 # --- G-slide ---
 const GSLIDE_BOOST := 1.38
 const GSLIDE_MIN_AIR_SECS := 0.15
 
 # --- ENGINE-SPEC §2 additions (Step 1) ---
-const COYOTE_SECS := 0.08 # jump still fires this long after leaving a ledge; AIR state after it
+const COYOTE_SECS := 0.12 # jump still fires this long after leaving a ledge; AIR state after it (was 0.08)
+const JUMP_BUFFER_SECS := 0.12 # jump pressed this long before landing still fires on touchdown (bhop)
 const ADS_MOVE_MULT := 0.55 # ADS target-speed multiplier (was missing: ADS never slowed movement)
 const SLIDE_CAPSULE_HEIGHT := 0.9 # slide capsule shrink (was missing: slide kept stand height)
-const LANDING_DIP_MIN_FALL := 6.0 # fall speed (m/s) that triggers the landing camera dip
-const LANDING_DIP_DEPTH := 0.08 # metres the camera dips at the envelope peak
-const LANDING_DIP_SECS := 0.2 # dip envelope duration
-const LANDING_SLOW_FALL := 12.0 # fall speed (m/s) that also clamps landing speed to walk
+const LANDING_DIP_MIN_FALL := 6.0 # legacy alias of the soft-tier threshold
+const LANDING_DIP_DEPTH := 0.05 # legacy alias of the soft-tier dip depth
+const LANDING_DIP_SECS := 0.18 # legacy alias of the soft-tier dip duration
+const LANDING_SLOW_FALL := 12.0 # legacy alias of the hard-tier threshold
+# Landing tiers by fall speed: soft = dip only, momentum kept to
+# sprint cap; hard = deeper/longer dip + clamp to walk + re-jump
+# holdoff. Below soft: no dip, no clamp beyond sprint cap.
+const LANDING_SOFT_MIN_FALL := 6.0
+const LANDING_SOFT_DIP_DEPTH := 0.05 # metres, envelope peak
+const LANDING_SOFT_DIP_SECS := 0.18
+const LANDING_HARD_MIN_FALL := 12.0
+const LANDING_HARD_DIP_DEPTH := 0.14
+const LANDING_HARD_DIP_SECS := 0.32
+const LANDING_HARD_SLOW_SECS := 0.45 # re-jump holdoff after a hard landing
 const LADDER_CLIMB_SPEED := 3.0 # vertical climb at full stick
 const LADDER_STRAFE_SPEED := 1.5 # lateral shuffle along the ladder
 const DOWNED_CRAWL_SPEED := 2.0 # downed crawl (= prone speed; BR revive is Step 6)

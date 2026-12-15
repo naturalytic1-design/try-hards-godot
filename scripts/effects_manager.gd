@@ -10,9 +10,14 @@
 ##
 ## PERFORMANCE: every effect is pooled (no allocation per shot), capped
 ## (see the MAX_* consts), short-lived, and self-terminating — _process()
-## hides each effect when its timer expires, so nothing ever emits
-## forever. Total worst-case live particles: 6 sparks x 10 + 4 deaths
-## x 24 + 4 smoke x 12 = 216, and only for a fraction of a second.
+## retires each effect when its timer expires, so nothing ever emits
+## forever. A pooled (inactive) node is hidden AND process_mode
+## DISABLED (no _process/_physics_process, no internal CPUParticles
+## update) and never casts a shadow; the manager itself set_process(false)
+## while idle, so an idle pool costs zero callbacks per frame (measured:
+## 90 descendants, all process-enabled + manager scanning 72 slots/frame
+## before this; 0 callbacks idle after). Total worst-case live particles:
+## 6 sparks x 10 + 4 deaths x 24 + 4 smoke x 12 = 216, briefly.
 ##
 ## THE LOCAL MUZZLE FLASH already exists in the viewmodel (Gun stream:
 ## viewmodel.gd flash pool, camera-child quads). muzzle_flash() here is
@@ -141,6 +146,50 @@ func _ready() -> void:
 	_build_projectile_pool()
 	_build_kill_confirm()
 	allocated_nodes = find_children("*", "", true, false).size()
+	set_process(false) # idle pool: zero callbacks until the first spawn
+
+
+## --- Pool activation: inactive = hidden + process-disabled ---
+## visible=false alone still leaves CPUParticles3D in the process list
+## (internal update called every frame) and every node in the tree's
+## process/physics iteration. DISABLED removes the whole subtree from
+## both; rendering is governed by `visible`, so re-activating is just
+## process_mode back to INHERIT + visible. No pooled node has a physics
+## body (projectiles raycast from the manager), so DISABLED also covers
+## the physics side.
+static func _activate(node: Node) -> void:
+	node.process_mode = Node.PROCESS_MODE_INHERIT
+	for child in node.find_children("*", "", true, false):
+		child.process_mode = Node.PROCESS_MODE_INHERIT
+	if node is Node3D:
+		(node as Node3D).visible = true
+	elif node is CanvasItem:
+		(node as CanvasItem).visible = true
+
+
+static func _deactivate(node: Node) -> void:
+	if node is Node3D:
+		(node as Node3D).visible = false
+	elif node is CanvasItem:
+		(node as CanvasItem).visible = false
+	node.process_mode = Node.PROCESS_MODE_DISABLED
+	for child in node.find_children("*", "", true, false):
+		child.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+func _wake() -> void:
+	set_process(true)
+
+
+func _any_live() -> bool:
+	if _kill_t > 0.0:
+		return true
+	for timers in [_flash_timers, _spark_timers, _tracer_timers,
+			_death_timers, _smoke_timers, _decal_timers, _casing_timers]:
+		for t in timers:
+			if t > 0.0:
+				return true
+	return active_projectile_count() > 0
 
 
 func _process(delta: float) -> void:
@@ -150,17 +199,18 @@ func _process(delta: float) -> void:
 		if _flash_timers[i] > 0.0:
 			_flash_timers[i] -= delta
 			if _flash_timers[i] <= 0.0:
-				_flash_pool[i].visible = false
+				_deactivate(_flash_pool[i])
 	for i in _spark_pool.size():
 		if _spark_timers[i] > 0.0:
 			_spark_timers[i] -= delta
 			if _spark_timers[i] <= 0.0:
-				_spark_pool[i].visible = false
+				_spark_pool[i].emitting = false
+				_deactivate(_spark_pool[i])
 	for i in _tracers.size():
 		if _tracer_timers[i] > 0.0:
 			_tracer_timers[i] -= delta
 			if _tracer_timers[i] <= 0.0:
-				_tracers[i].visible = false
+				_deactivate(_tracers[i])
 	for i in _death_pool.size():
 		if _death_timers[i] > 0.0:
 			_death_timers[i] -= delta
@@ -175,18 +225,20 @@ func _process(delta: float) -> void:
 				c.a = 0.55 * t
 				mat.albedo_color = c
 			if _death_timers[i] <= 0.0:
-				_death_pool[i].visible = false
-				ring.visible = false
+				_death_pool[i].emitting = false
+				_deactivate(_death_pool[i])
+				_deactivate(ring)
 	for i in _smoke_pool.size():
 		if _smoke_timers[i] > 0.0:
 			_smoke_timers[i] -= delta
 			if _smoke_timers[i] <= 0.0:
-				_smoke_pool[i].visible = false
+				_smoke_pool[i].emitting = false
+				_deactivate(_smoke_pool[i])
 	for i in _decal_pool.size():
 		if _decal_timers[i] > 0.0:
 			_decal_timers[i] -= delta
 			if _decal_timers[i] <= 0.0:
-				_decal_pool[i].visible = false
+				_deactivate(_decal_pool[i])
 	for i in _casing_pool.size():
 		if _casing_timers[i] > 0.0:
 			_casing_timers[i] -= delta
@@ -200,11 +252,13 @@ func _process(delta: float) -> void:
 				_casing_vel[i].x *= 0.6
 				_casing_vel[i].z *= 0.6
 			if _casing_timers[i] <= 0.0:
-				casing.visible = false
+				_deactivate(casing)
 	_update_projectiles(delta)
 	if _kill_t > 0.0:
 		_kill_t -= delta
 		_update_kill_confirm(delta)
+	if not _any_live():
+		set_process(false) # idle again: zero callbacks until next spawn
 
 
 ## Basis whose -Z points along `dir`, safe for near-vertical directions
@@ -237,8 +291,9 @@ func muzzle_flash(at: Vector3, direction: Vector3) -> void:
 	node.rotation.z = randf() * TAU
 	var s: float = randf_range(0.85, 1.25)
 	node.scale = Vector3(s, s, s)
-	node.visible = true
+	_activate(node)
 	_flash_timers[idx] = FLASH_VISIBLE_SECS
+	_wake()
 
 
 ## --- 2. Hit spark: a small CPU-particle burst at the impact point ---
@@ -252,9 +307,10 @@ func hit_spark(at: Vector3, normal: Vector3) -> void:
 	if n.length_squared() < 0.01:
 		n = Vector3.UP
 	p.global_transform = Transform3D(_basis_along(n), at)
+	_activate(p) # before restart(): a disabled emitter does not update
 	p.restart()
-	p.visible = true
 	_spark_timers[idx] = p.lifetime + 0.1
+	_wake()
 
 
 ## --- 3. Bullet tracer: a brief stretched quad from gun to hit point ---
@@ -273,8 +329,9 @@ func tracer(from: Vector3, to: Vector3) -> void:
 	var mid: Vector3 = (from + to) * 0.5
 	t.global_transform = Transform3D(_basis_along(to - from), mid)
 	t.scale = Vector3(1.0, 1.0, dist)
-	t.visible = true
+	_activate(t)
 	_tracer_timers[idx] = TRACER_LIFETIME
+	_wake()
 
 
 ## --- 4. Death burst: red/orange burst + expanding ground ring + smoke ---
@@ -285,9 +342,10 @@ func death_burst(at: Vector3) -> void:
 	_death_next = (_death_next + 1) % DEATH_POOL_SIZE
 	var p: CPUParticles3D = _death_pool[idx]
 	p.global_position = at
+	_activate(p)
 	p.restart()
-	p.visible = true
 	_death_timers[idx] = p.lifetime + 0.1
+	_wake()
 	var ring: MeshInstance3D = _death_rings[idx]
 	ring.global_position = Vector3(at.x, 0.06, at.z)
 	ring.scale = Vector3.ONE
@@ -296,7 +354,7 @@ func death_burst(at: Vector3) -> void:
 		var c: Color = mat.albedo_color
 		c.a = 0.55
 		mat.albedo_color = c
-	ring.visible = true
+	_activate(ring)
 	# Every death leaves a short smoke puff at the body.
 	smoke_puff(at + Vector3.UP * 0.4)
 
@@ -306,7 +364,9 @@ func kill_confirm() -> void:
 	if _kill_label == null:
 		return
 	_kill_t = KILL_CONFIRM_SECS
+	_activate(_kill_layer) # layer + label were process-disabled pooled
 	_kill_label.visible = true
+	_wake()
 	_kill_label.scale = Vector2(1.3, 1.3)
 	_kill_label.modulate = Color(1, 1, 1, 1)
 
@@ -323,9 +383,10 @@ func smoke_puff(at: Vector3) -> void:
 	_smoke_next = (_smoke_next + 1) % SMOKE_POOL_SIZE
 	var p: CPUParticles3D = _smoke_pool[idx]
 	p.global_position = at
+	_activate(p)
 	p.restart()
-	p.visible = true
 	_smoke_timers[idx] = p.lifetime + 0.1
+	_wake()
 
 
 ## --- 7. Impact decal: pooled quad on the hit surface (§4) ---
@@ -346,8 +407,9 @@ func impact_decal(at: Vector3, normal: Vector3) -> void:
 	d.rotate_object_local(Vector3.FORWARD, randf() * TAU)
 	var sc: float = randf_range(0.8, 1.3)
 	d.scale = Vector3(sc, sc, sc)
-	d.visible = true
+	_activate(d)
 	_decal_timers[idx] = DECAL_LIFETIME
+	_wake()
 
 ## --- 8. Shell casing: pooled brass, ejected from EjectPort (§4) ---
 func eject_casing(at: Vector3, right: Vector3, up: Vector3) -> void:
@@ -358,11 +420,12 @@ func eject_casing(at: Vector3, right: Vector3, up: Vector3) -> void:
 	var c := _casing_pool[idx]
 	c.global_position = at
 	c.rotation = Vector3(randf() * TAU, randf() * TAU, 0.0)
-	c.visible = true
+	_activate(c)
 	_casing_vel[idx] = right.normalized() * randf_range(1.2, 1.8) \
 		+ up.normalized() * randf_range(1.6, 2.2)
 	_casing_spin[idx] = Vector3(randf_range(-14.0, 14.0), randf_range(-10.0, 10.0), 0.0)
 	_casing_timers[idx] = CASING_LIFETIME
+	_wake()
 
 ## --- 9. Projectile: pooled travelling shot (§4 projectile guns) ---
 ## Integrates the same ballistic math as ShotPipeline.
@@ -376,7 +439,8 @@ func fire_projectile(origin: Vector3, direction: Vector3, speed_mps: float,
 	_projectile_next = (_projectile_next + 1) % PROJECTILE_POOL_SIZE
 	var node := _projectile_pool[idx]
 	node.global_position = origin
-	node.visible = true
+	_activate(node)
+	_wake()
 	_projectile_state[idx] = {
 		"active": true, "vel": direction.normalized() * speed_mps,
 		"gravity": gravity, "left": range_m, "exclude": exclude,
@@ -406,14 +470,14 @@ func _update_projectiles(delta: float) -> void:
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
 			st["active"] = false
-			node.visible = false
+			_deactivate(node)
 			node.global_position = hit["position"]
 			var cb: Callable = st["on_hit"]
 			if cb.is_valid():
 				cb.call(hit)
 		elif float(st["left"]) <= 0.0:
 			st["active"] = false
-			node.visible = false
+			_deactivate(node)
 		else:
 			node.global_position = to
 
@@ -512,6 +576,7 @@ func _build_flash_pool() -> void:
 			qm.size = Vector2(0.30, 0.30)
 			quad.mesh = qm
 			quad.material_override = mat
+			quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			quad.rotation.y = float(j) * PI / 2.0
 			node.add_child(quad)
 		var core := MeshInstance3D.new()
@@ -521,9 +586,10 @@ func _build_flash_pool() -> void:
 		sphere.height = 0.12
 		core.mesh = sphere
 		core.material_override = core_mat
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(core)
-		node.visible = false
 		add_child(node)
+		_deactivate(node)
 		_flash_pool.append(node)
 		_flash_timers.append(0.0)
 
@@ -553,8 +619,9 @@ func _build_spark_pool() -> void:
 		p.mesh = quad
 		quad.material = mat
 		p.emitting = false
-		p.visible = false
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(p)
+		_deactivate(p)
 		_spark_pool.append(p)
 		_spark_timers.append(0.0)
 
@@ -568,8 +635,9 @@ func _build_tracer_pool() -> void:
 		t.name = "InternalTracer%d" % i
 		t.mesh = mesh
 		t.material_override = mat
-		t.visible = false
+		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(t)
+		_deactivate(t)
 		_tracers.append(t)
 		_tracer_timers.append(0.0)
 
@@ -603,8 +671,9 @@ func _build_death_pool() -> void:
 		p.color_ramp = grad
 		p.mesh = quad
 		p.emitting = false
-		p.visible = false
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(p)
+		_deactivate(p)
 		_death_pool.append(p)
 		_death_timers.append(0.0)
 		# Expanding ground ring: "someone died here" marker.
@@ -624,8 +693,9 @@ func _build_death_pool() -> void:
 		rmat.emission = Color(1.0, 0.2, 0.1)
 		rmat.emission_energy_multiplier = 1.5
 		ring.material_override = rmat
-		ring.visible = false
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(ring)
+		_deactivate(ring)
 		_death_rings.append(ring)
 
 
@@ -657,8 +727,9 @@ func _build_smoke_pool() -> void:
 		p.damping_max = 1.0
 		p.mesh = quad
 		p.emitting = false
-		p.visible = false
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(p)
+		_deactivate(p)
 		_smoke_pool.append(p)
 		_smoke_timers.append(0.0)
 
@@ -679,8 +750,9 @@ func _build_kill_confirm() -> void:
 	_kill_label.position = Vector2(-110, 70)
 	_kill_label.pivot_offset = Vector2(110, 20)
 	_kill_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_kill_label.visible = false
 	_kill_layer.add_child(_kill_label)
+	_kill_label.visible = false
+	_deactivate(_kill_layer)
 
 
 func _update_kill_confirm(_delta: float) -> void:
@@ -688,6 +760,7 @@ func _update_kill_confirm(_delta: float) -> void:
 		return
 	if _kill_t <= 0.0:
 		_kill_label.visible = false
+		_deactivate(_kill_layer)
 		_kill_label.scale = Vector2.ONE
 		return
 	# Pop in fast, hold, fade out over the last 0.3 s.
@@ -722,8 +795,8 @@ func _build_decal_pool() -> void:
 		d.name = "ImpactDecal%d" % i
 		d.mesh = quad
 		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		d.visible = false
 		add_child(d)
+		_deactivate(d)
 		allocated_nodes += 1
 		_decal_pool.append(d)
 		_decal_timers.append(0.0)
@@ -745,8 +818,8 @@ func _build_casing_pool() -> void:
 		c.name = "ShellCasing%d" % i
 		c.mesh = cyl
 		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		c.visible = false
 		add_child(c)
+		_deactivate(c)
 		allocated_nodes += 1
 		_casing_pool.append(c)
 		_casing_vel.append(Vector3.ZERO)
@@ -765,8 +838,8 @@ func _build_projectile_pool() -> void:
 		n.name = "Projectile%d" % i
 		n.mesh = sphere
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		n.visible = false
 		add_child(n)
+		_deactivate(n)
 		allocated_nodes += 1
 		_projectile_pool.append(n)
 		_projectile_state.append({"active": false})

@@ -63,8 +63,24 @@ const BUTTON_ICONS := {
 	"NADES": preload("res://assets/ui/icons/nades.svg"),
 }
 
-const JOYSTICK_RADIUS := 140.0 # = base radius (280/2): knob travel matches visual base # px in the 1920x1080 reference space (was 110: the stick hit full deflection on ~73 screen px, so a small thumb move was full speed — twitchy / uncontrollable)
+# Stick calibration (2026-12-15, after the multi-touch fix; all
+# distances in 1920x1080 reference px, scaled by _scale on device):
+# - Travel: JOYSTICK_RADIUS 140 = the visual base radius (280/2),
+#   ~13% of screen height to full deflection (was 110: full speed
+#   on a ~73 px thumb move — twitchy / uncontrollable).
+# - Deadzone: 0.14 of travel = ~20 px of thumb roll ignored, then
+#   rescaled so speed still ramps from 0 (no jump at the edge).
+# - Analog response: remapped magnitude ^ STICK_RESPONSE_EXP.
+#   1.15 makes low/mid stick finer than linear (half of the
+#   remapped travel = 0.45 speed, quarter = 0.20) for precise
+#   strafing, while full travel is still exactly 1.0.
+# - Sprint: GameConfig.STICK_SPRINT_THRESHOLD (remapped 0.88) is
+#   reached at ~0.91 raw travel (~128 px, just inside the ring);
+#   tac sprint past the edge at 1.15 raw (~161 px) with the
+#   1.04 release latch (TAC_ENGAGE_MAG / TAC_RELEASE_MAG below).
+const JOYSTICK_RADIUS := 140.0 # = base radius (280/2): knob travel matches visual base, px in the 1920x1080 reference space
 const STICK_DEADZONE := 0.14 # external tuning adopted 2026-12-13 (was 0.18): earlier response, rescale ramp keeps it smooth; ignore tiny thumb offsets so the player does not drift
+const STICK_RESPONSE_EXP := 1.15 # analog curve exponent (see calibration note above)
 const STICK_TAC := 1.15 # past the edge = tac sprint
 const LOOK_SENS_RAD := 0.0012 # per px, mouse; touch multiplies by TOUCH_AIM_GAIN
 const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
@@ -234,7 +250,10 @@ static func stick_vector(local: Vector2) -> Vector2:
 		return Vector2.ZERO
 	# Deadzone remap: inverse_lerp gives 0 at the deadzone edge and
 	# 1 at full deflection, so speed ramps smoothly with no jump.
-	var t := clampf(inverse_lerp(STICK_DEADZONE, 1.0, mag), 0.0, 1.0)
+	# The response exponent then softens low/mid stick (finer
+	# analog control) without moving either endpoint.
+	var t := pow(clampf(inverse_lerp(STICK_DEADZONE, 1.0, mag), 0.0, 1.0),
+		STICK_RESPONSE_EXP)
 	if mag > STICK_TAC:
 		t = STICK_TAC + 0.01
 	var dir := local / mag
@@ -331,12 +350,16 @@ static func tac_latch(prev: bool, local_mag: float) -> bool:
 ## Gate the stick off in menu / HUD edit / demo / pause and reset
 ## it on the way out: a finger lifted while gated never delivers
 ## its release, so without this the touch index stayed claimed and
-## the stick ghost-moved on re-enable (pause/settings fix).
+## the stick ghost-moved on re-enable (pause/settings fix). Aim
+## gets the same reset — a stranded _aim_touch blocked every
+## later aim press until that index happened to be reused.
 func _gate_stick() -> void:
 	var active := visible and not hud_edit_mode and not demo_mode \
 		and not get_tree().paused
-	if not active and _stick_touch != -1:
-		_end_stick()
+	if not active:
+		if _stick_touch != -1:
+			_end_stick()
+		_aim_touch = -1
 
 # --- Joystick: follow-thumb, base recentres on first touch ---
 ## One place begins a stick touch: the base control's gui_input AND
@@ -369,17 +392,53 @@ func _end_stick() -> void:
 	if _stick_base != null and _stick_knob != null:
 		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
 
+## Multi-touch routing (2026-12-15): the stick and aim own
+## INDEPENDENT touch indices, claimed by screen half in either
+## landing order. Every handler (AimArea, stick base, and _input
+## for fingers ending over buttons) funnels drags/releases
+## through these two helpers, so a finger always drives/frees
+## exactly its own control wherever it ends up. Returns true when
+## the index was claimed (the event is ours).
+func _drag_touch(index: int, viewport_pos: Vector2) -> bool:
+	if index != -1 and index == _stick_touch:
+		_update_stick(viewport_pos)
+		return true
+	if index != -1 and index == _aim_touch:
+		_apply_aim_delta(viewport_pos - _aim_last)
+		_aim_last = viewport_pos
+		return true
+	return false
+
+func _release_touch(index: int) -> bool:
+	if index != -1 and index == _stick_touch:
+		_end_stick()
+		return true
+	if index != -1 and index == _aim_touch:
+		_aim_touch = -1
+		return true
+	return false
+
 func _on_stick_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed and _stick_touch == -1:
-			_begin_stick(_base_local_to_viewport(touch.position), touch.index)
-		elif not touch.pressed and touch.index == _stick_touch:
-			_end_stick()
+		if touch.pressed:
+			# A press on the base is a stick press even while aim
+			# is held; a second press while the stick is held is
+			# ignored (never becomes aim).
+			if _stick_touch == -1 and touch.index != _aim_touch \
+					and not hud_edit_mode and not get_tree().paused:
+				_begin_stick(_base_local_to_viewport(touch.position), touch.index)
+		else:
+			# Releases are never gated: an aim finger ending over
+			# the base frees aim, the stick finger frees the stick.
+			_release_touch(touch.index)
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
-		if drag.index == _stick_touch:
-			_update_stick(_base_local_to_viewport(drag.position))
+		if hud_edit_mode or get_tree().paused:
+			if drag.index == _aim_touch:
+				_aim_last = _base_local_to_viewport(drag.position)
+			return
+		_drag_touch(drag.index, _base_local_to_viewport(drag.position))
 
 # gui_input positions are LOCAL to the receiving control, but
 # _begin_stick/_update_stick work in viewport space (the base's
@@ -388,8 +447,17 @@ func _on_stick_gui_input(event: InputEvent) -> void:
 # its local positions raw, so a thumb landing ON the base recentred
 # it to a clamped corner and every drag computed from the wrong
 # origin — the stick did not follow the drag direction (BUILD 13).
+# Coordinate spaces (verified headless at 960x540 / 2560x1080
+# windows, stretch canvas_items + aspect expand): the viewport
+# applies the stretch transform BEFORE delivering _input/gui_input,
+# so event positions, get_global_rect() and get_visible_rect() are
+# all in canvas space — applying get_global_transform_with_canvas
+# or the stretch transform again would double-transform. The one
+# real flaw in rect.position + local was ignoring the base's own
+# scale/rotation; the global transform handles both and reduces to
+# the old sum for the unscaled base we ship.
 func _base_local_to_viewport(base_local: Vector2) -> Vector2:
-	return _stick_base.get_global_rect().position + base_local
+	return _stick_base.get_global_transform() * base_local
 
 func _update_stick(screen_pos: Vector2) -> void:
 	var local: Vector2 = (screen_pos - _stick_centre) / _stick_radius_px
@@ -1073,30 +1141,45 @@ func _ads_sensitivity_mult() -> float:
 ## base + buttons sit above the AimArea, so a touch on them never
 ## reaches here; only free-area touches arrive.
 func _on_aim_gui_input(event: InputEvent) -> void:
-	# Edit mode / pause: aim must not claim a touch (it would strand
-	# _aim_touch and fight the editor drag for the same finger).
-	if hud_edit_mode or get_tree().paused:
-		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed and _aim_touch == -1:
-			var vp: Vector2 = get_viewport().get_visible_rect().size
-			if touch.position.x < vp.x / 2.0 and _stick_touch == -1:
+		if not touch.pressed:
+			# Releases are never gated by edit mode / pause: a
+			# finger lifted under an overlay must still free its
+			# index, or the claim strands and blocks the next press.
+			_release_touch(touch.index)
+			return
+		# Edit mode / pause: nothing may claim a touch (it would
+		# strand the index and fight the editor drag).
+		if hud_edit_mode or get_tree().paused:
+			return
+		if touch.index == _stick_touch or touch.index == _aim_touch:
+			return # duplicate press for an already-claimed finger
+		# Claim by screen half, independently of the other thumb:
+		# gating this on _aim_touch == -1 (the old code) meant an
+		# aim-first landing blocked the stick entirely, and a
+		# second left touch fell through and stole aim.
+		var vp: Vector2 = get_viewport().get_visible_rect().size
+		if touch.position.x < vp.x / 2.0:
+			if _stick_touch == -1:
 				_begin_stick(touch.position, touch.index)
-				return
+			# Stick already held: a second left touch is ignored,
+			# never aim. A left touch on a customised button also
+			# lands here (_begin_stick refuses it) and stays unclaimed.
+			return
+		if _aim_touch == -1:
 			_aim_touch = touch.index
 			_aim_last = touch.position
-		elif not touch.pressed and touch.index == _aim_touch:
-			_aim_touch = -1
-		elif not touch.pressed and touch.index == _stick_touch:
-			_end_stick()
+		# Aim already held: a second right touch is ignored.
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
-		if drag.index == _stick_touch:
-			_update_stick(drag.position)
-		elif drag.index == _aim_touch:
-			_apply_aim_delta(drag.position - _aim_last)
-			_aim_last = drag.position
+		if hud_edit_mode or get_tree().paused:
+			# No look/stick motion under an overlay, but track the
+			# aim finger so resume does not jump by the gated delta.
+			if drag.index == _aim_touch:
+				_aim_last = drag.position
+			return
+		_drag_touch(drag.index, drag.position)
 
 func _apply_aim_delta(delta: Vector2) -> void:
 	# Touch path: TOUCH_AIM_GAIN (2.0x mouse sensitivity).
@@ -1305,6 +1388,32 @@ func _drag_hud_button_to(top_left: Vector2) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not hud_edit_mode:
+		# Claimed stick/aim fingers are routed here, before GUI
+		# hit-testing: gui_input only reaches the control under the
+		# finger, so a stick/aim drag or release ending over a
+		# button (or the base/AimArea boundary) was swallowed and
+		# the index stranded. _input positions are viewport space,
+		# same as the AimArea handler. Unclaimed indices (button
+		# fingers) pass through untouched. Marking handled stops
+		# the same drag/release being delivered again via gui_input.
+		if event is InputEventScreenTouch:
+			var touch := event as InputEventScreenTouch
+			if not touch.pressed and _release_touch(touch.index):
+				get_viewport().set_input_as_handled()
+		elif event is InputEventScreenDrag:
+			var drag := event as InputEventScreenDrag
+			if drag.index != -1 and (drag.index == _stick_touch \
+					or drag.index == _aim_touch):
+				# _input fires even when the HUD is hidden (menu)
+				# or in demo mode, where gui_input never would:
+				# releases above still free the index, but a
+				# still-down finger must not drag stick/aim there.
+				if get_tree().paused or not visible or demo_mode:
+					if drag.index == _aim_touch:
+						_aim_last = drag.position
+				else:
+					_drag_touch(drag.index, drag.position)
+				get_viewport().set_input_as_handled()
 		return
 	# Edit mode swallows gameplay input: a touch on a button drags
 	# the button, a touch anywhere else does nothing (it must not aim

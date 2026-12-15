@@ -106,9 +106,11 @@ func test_swap_swings_from_back_fire_locked_ads_cancelled() -> void:
 	# Mid-holster: gun slung UP/back over shoulder, muzzle back.
 	for i in 9:
 		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
-	assert_gt(_variant._pivot.position.y, _variant._pivot.hip_position.y + 0.08,
+	assert_gt(_variant._pivot.position.y, _variant._pivot.hip_position.y + 0.03,
 		"gun swung up over shoulder mid-swap, not down")
-	assert_gt(_variant._pivot.rotation_degrees.x, 45.0,
+	# Protected centre: the arc stays right of the crosshair, so
+	# pitch is capped vs the old centre-sweeping swing.
+	assert_gt(_variant._pivot.rotation_degrees.x, 20.0,
 		"muzzle rotated up/back over shoulder")
 	assert_gt(_variant._pivot.position.x, _variant._pivot.hip_position.x + 0.08,
 		"gun swung right past shoulder toward back")
@@ -118,7 +120,10 @@ func test_swap_swings_from_back_fire_locked_ads_cancelled() -> void:
 	# Sprint stance respected after draw settles.
 	for i in 30:
 		_variant._pivot.update_viewmodel(1.0 / 60.0, Vector2.ZERO, Vector2.ZERO, false, true)
-	assert_almost_eq(_variant._pivot.rotation_degrees.y, 28.0, 3.0,
+	# Sprint stance is a hip-relative offset now (was absolute,
+	# which raised the gun through the protected centre).
+	assert_almost_eq(_variant._pivot.rotation_degrees.y,
+		_variant._pivot.hip_rotation_deg.y + 23.0, 3.0,
 		"sprint stance yaw after swap")
 
 ## ONE-HAND back draw (Patrick 2026-12-13: only right hand draws;

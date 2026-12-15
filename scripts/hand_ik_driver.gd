@@ -31,6 +31,13 @@ var _weight_l := 0.0
 var _weight_r := 0.0
 var _allowed_l := false
 var _allowed_r := false
+# Skeleton-space target overrides (pistol ADS arm extension, swap
+# left-hand ready position). Anchored in skeleton space, NOT hand
+# space: a hand-space forward offset would chase its own hand.
+var _override_l_on := false
+var _override_r_on := false
+var _override_l := Vector3.ZERO
+var _override_r := Vector3.ZERO
 
 func _ready() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
@@ -90,6 +97,13 @@ func _marker_local(skeleton: Skeleton3D, offset: Vector3) -> Vector3:
 		return Vector3.ZERO
 	return skeleton.get_bone_global_pose(_hand_r_idx) * offset
 
+func set_override(left_on: bool, left_pos: Vector3,
+		right_on: bool, right_pos: Vector3) -> void:
+	_override_l_on = left_on
+	_override_l = left_pos
+	_override_r_on = right_on
+	_override_r = right_pos
+
 func set_allowed(left: bool, right: bool) -> void:
 	_allowed_l = left
 	_allowed_r = right
@@ -119,14 +133,39 @@ func hand_marker_distances() -> Vector2:
 	return Vector2(hand_r.distance_to(_marker_local(skeleton, _grip_offset)),
 		hand_l.distance_to(_marker_local(skeleton, _foregrip_offset)))
 
+## Palm-centre to gun-surface distances in metres, Vector2(right
+## grip, left foregrip contact). The wrist bone sits ~0.06 m behind
+## the palm centre along hand-local +Y (finger direction; finger
+## bases at y~0.12, audit tools/tps_hold_audit.gd), so wrist-to-
+## marker distance alone overstates the float: this is the contact
+## number. foregrip_contact_offset is the measured palm contact in
+## hand_r space (TpsWeaponHold fore_contact_pos, grip-corrected by
+## the caller the same way as the IK target). -1 when missing.
+func palm_contact_distances(foregrip_contact_offset: Vector3) -> Vector2:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null or _chain_l.is_empty() or _chain_r.is_empty():
+		return Vector2(-1.0, -1.0)
+	var palm_r := _palm_point(skeleton, _chain_r[_chain_r.size() - 1])
+	var palm_l := _palm_point(skeleton, _chain_l[_chain_l.size() - 1])
+	return Vector2(palm_r.distance_to(_marker_local(skeleton, _grip_offset)),
+		palm_l.distance_to(_marker_local(skeleton, foregrip_contact_offset)))
+
+func _palm_point(skeleton: Skeleton3D, hand_idx: int) -> Vector3:
+	var pose := skeleton.get_bone_global_pose(hand_idx)
+	return pose.origin + pose.basis.orthonormalized().y * 0.06
+
 func _process_modification() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
 	if skeleton == null:
 		return
 	if _weight_r > 0.001 and not _chain_r.is_empty():
-		_solve(skeleton, _chain_r, _marker_local(skeleton, _grip_offset), _weight_r)
+		_solve(skeleton, _chain_r,
+			_override_r if _override_r_on else _marker_local(skeleton, _grip_offset),
+			_weight_r)
 	if _weight_l > 0.001 and not _chain_l.is_empty():
-		_solve(skeleton, _chain_l, _marker_local(skeleton, _foregrip_offset), _weight_l)
+		_solve(skeleton, _chain_l,
+			_override_l if _override_l_on else _marker_local(skeleton, _foregrip_offset),
+			_weight_l)
 
 func _solve(skeleton: Skeleton3D, chain: Array[int], target: Vector3, weight: float) -> void:
 	# Target already in skeleton-local space (bone global poses).
@@ -177,8 +216,72 @@ func _solve(skeleton: Skeleton3D, chain: Array[int], target: Vector3, weight: fl
 			skeleton.set_bone_pose_rotation(joint, local_basis.get_rotation_quaternion().normalized())
 		if skeleton.get_bone_global_pose(hand_idx).origin.distance_to(target) < 0.002:
 			break
+	_apply_elbow_pole(skeleton, chain)
 	# Blend in by weight (0.1 s re-enable ramp lives in tick()).
 	if weight < 0.999:
 		for i in range(joints.size()):
 			var post: Quaternion = skeleton.get_bone_pose_rotation(joints[i])
 			skeleton.set_bone_pose_rotation(joints[i], pre[i].slerp(post, weight).normalized())
+
+## Elbow pole: orbit the elbow around the shoulder->hand axis
+## toward down/out/back (skeleton space, character faces +Z, left
+## is +X) so CCD never leaves an elbow pointing up/forward (the
+## chicken-wing read). Rotating the upperarm about that axis keeps
+## the hand exactly on target. Capped at 0.6 rad per solve; the
+## clip bend plane is mostly kept, only a wrong-side elbow moves.
+func _apply_elbow_pole(skeleton: Skeleton3D, chain: Array[int]) -> void:
+	var hand_idx: int = chain[chain.size() - 1]
+	var elbow_idx: int = chain[chain.size() - 2]
+	var shoulder_idx: int = chain[chain.size() - 3]
+	var shoulder: Vector3 = skeleton.get_bone_global_pose(shoulder_idx).origin
+	var elbow: Vector3 = skeleton.get_bone_global_pose(elbow_idx).origin
+	var hand: Vector3 = skeleton.get_bone_global_pose(hand_idx).origin
+	var axis: Vector3 = hand - shoulder
+	if axis.length() < 0.05:
+		return
+	axis = axis.normalized()
+	var side := 1.0 if skeleton.get_bone_name(hand_idx).ends_with("_l") \
+		or "Left" in skeleton.get_bone_name(hand_idx) else -1.0
+	var pole := Vector3(0.45 * side, -1.0, -0.35)
+	var elbow_off: Vector3 = (elbow - shoulder) - axis * (elbow - shoulder).dot(axis)
+	var pole_off: Vector3 = pole - axis * pole.dot(axis)
+	if elbow_off.length() < 0.01 or pole_off.length() < 0.01:
+		return # arm near-straight: no elbow plane to correct
+	var angle := elbow_off.normalized().signed_angle_to(pole_off.normalized(), axis)
+	angle = clampf(angle, -0.6, 0.6)
+	if absf(angle) < 0.02:
+		return
+	var delta_basis := Basis(axis, angle)
+	var global_basis: Basis = skeleton.get_bone_global_pose(shoulder_idx).basis.orthonormalized()
+	var parent: int = skeleton.get_bone_parent(shoulder_idx)
+	var parent_global := Basis.IDENTITY
+	if parent >= 0:
+		parent_global = skeleton.get_bone_global_pose(parent).basis.orthonormalized()
+	var local_basis: Basis = parent_global.inverse() * (delta_basis * global_basis)
+	skeleton.set_bone_pose_rotation(shoulder_idx,
+		local_basis.get_rotation_quaternion().normalized())
+
+## Elbow flexion angles (rad, PI = straight) Vector2(right, left)
+## and wrist bend vs forearm (rad). Joint-limit validation reads:
+## elbow must stay in [0.15, 2.95] (no hyperextension/flip), wrist
+## bend under ~1.2 rad in carry states.
+func joint_angles() -> Dictionary:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null or _chain_l.is_empty() or _chain_r.is_empty():
+		return {}
+	var out := {}
+	for pair in [["r", _chain_r], ["l", _chain_l]]:
+		var chain: Array = pair[1]
+		var shoulder: Vector3 = skeleton.get_bone_global_pose(chain[chain.size() - 3]).origin
+		var elbow: Vector3 = skeleton.get_bone_global_pose(chain[chain.size() - 2]).origin
+		var hand: Vector3 = skeleton.get_bone_global_pose(chain[chain.size() - 1]).origin
+		out["elbow_" + pair[0]] = (shoulder - elbow).angle_to(hand - elbow)
+		# Wrist bend: forearm direction vs finger direction (hand +Y).
+		var finger_dir: Vector3 = skeleton.get_bone_global_pose(
+			chain[chain.size() - 1]).basis.orthonormalized().y
+		out["wrist_" + pair[0]] = (hand - elbow).normalized().angle_to(finger_dir)
+		# Elbow pole side: signed height of elbow vs shoulder-hand line.
+		var axis: Vector3 = (hand - shoulder).normalized()
+		var off: Vector3 = (elbow - shoulder) - axis * (elbow - shoulder).dot(axis)
+		out["elbow_off_" + pair[0]] = off
+	return out

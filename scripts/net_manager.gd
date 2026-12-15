@@ -28,8 +28,9 @@
 ##   - Topology: server-authoritative. The host (peer id 1) owns every
 ##     player's health/kills; clients send state + damage requests to the
 ##     host, the host relays state and broadcasts health/score to all.
-##   - State (position/yaw/pitch) is unreliable RPC at 20 Hz; health,
-##     kills, announce and roster are reliable RPCs.
+##   - State (position/yaw/pitch + omnimovement movement_state/
+##     move_dir/speed) is unreliable RPC at 20 Hz; health, kills,
+##     announce and roster are reliable RPCs.
 ##   - A client leaving never crashes the host: peer_disconnected removes
 ##     the registry entry + frees the remote player node, match continues.
 ##   - If the host leaves, clients get server_disconnected, clean up, and
@@ -66,7 +67,61 @@ const DAMAGE_ORIGIN_TOLERANCE_M := 2.5 # claimed eye vs server shooter pos
 const DAMAGE_HIT_TOLERANCE_M := 1.25 # claimed hit point vs target capsule
 const DAMAGE_RANGE_TOLERANCE_M := 5.0 # beyond GameConfig.SHOT_RANGE
 const DAMAGE_EYE_HEIGHT_M := 1.6
-const DAMAGE_OTHER_MIN_INTERVAL_MSEC := 2000 # explosive/other claims
+const DAMAGE_OTHER_MIN_INTERVAL_MSEC := 2000 # legacy; grenade claims are bound per tracked grenade+target instead
+
+## Server movement validation (anti-teleport/speed): a client's state
+## packet is a CLAIM, checked against its last VALIDATED position with
+## a leaky-bucket distance credit (credit refills at the speed cap, so
+## flooding packets cannot bank the per-packet slack). The refill rate
+## is STATE-AWARE (omnimovement): the packet's movement_state picks
+## the cap, each above that state's legit speed — tac sprint any
+## direction 7.0 (x1.1 knife = 7.7), bhop/air hard-capped 8.0, slide
+## start 5.5*1.1+1.1 = 7.15, dive = slide + 1.5 boost = 8.65,
+## g-slide = bhop-cap 8.0 * 1.38 = 11.04 (+ slide steer ~1.16x),
+## crouch 2.5, prone 2.0. The banked credit absorbs state-transition
+## packets (slide-end crouch still carrying slide velocity, dive
+## landing prone with the g-slide boost decaying). Slide/dive refill
+## is a BOUNDED boost window, not a permanent claim: after
+## MOVE_BOOST_WINDOW_MSEC of continuous slide/dive claims (a legit
+## slide is 1.2 s, slide->dive->prone fits inside) the refill falls
+## back to base until a non-boost state re-arms it, so claiming
+## SLIDE forever cannot sustain slide speed. A slow state honestly
+## reported (prone/crouch) refills slow; a cheater reporting MOVE
+## instead is still bounded by the MOVE/JUMP caps. Rise cap covers
+## jump velocity sqrt(2*29*1.8) ~= 10.2 m/s and mantle climbs; fall
+## cap covers long drops under gravity 29. Impossible-but-near
+## claims are CLAMPED to the credit; gross teleports are REJECTED
+## outright, whatever state they claim. Respawn and match start
+## reset the baseline (see _server_accept_state).
+const MOVE_MAX_SPEED_MPS := 11.6 # slide cap; also sizes the credit bucket
+const MOVE_BASE_SPEED_MPS := 8.6 # unknown/legacy state: bhop 8.0 + margin
+const MOVE_GROUND_SPEED_MPS := 8.2 # IDLE/MOVE: tac+knife 7.7 + margin
+const MOVE_AIR_SPEED_MPS := 8.6 # JUMP/MANTLE: bhop cap 8.0 / mantle peak
+const MOVE_SLIDE_SPEED_MPS := 11.6 # g-slide 11.04 + steer + margin
+const MOVE_DIVE_SPEED_MPS := 9.4 # dive 8.65 + margin
+const MOVE_CROUCH_SPEED_MPS := 3.2 # crouch-walk 2.5 + margin
+const MOVE_PRONE_SPEED_MPS := 2.6 # prone 2.0 + margin (credit eats bursts)
+const MOVE_LADDER_SPEED_MPS := 3.2 # ladder strafe/detach horizontal
+const MOVE_BOOST_WINDOW_MSEC := 2000 # max continuous slide/dive refill
+const MOVE_BOOST_REARM_MSEC := 350 # non-boost time that re-arms the window
+const MOVE_MAX_RISE_MPS := 12.0
+const MOVE_MAX_FALL_MPS := 45.0
+const MOVE_SLACK_M := 0.75 # burst allowance on top of the refill
+const MOVE_CREDIT_WINDOW_SECS := 0.25 # max banked credit, in seconds of cap
+const MOVE_GROSS_TELEPORT_M := 25.0 # beyond credit+this: reject, don't clamp
+
+## Server-tracked grenades: the throw is registered with the server
+## (thrower from the RPC sender, origin checked against the thrower's
+## VALIDATED position, speed capped at the combat throw lerp max
+## 22 m/s + margin, one per life like PlayerCombat.grenades). An
+## explosion claim must name a tracked grenade, land inside its fuse
+## window, and put the blast within the distance that grenade could
+## physically have travelled — a bare client blast claim is rejected.
+const GRENADE_MAX_THROW_SPEED_MPS := 23.5
+const GRENADE_ORIGIN_TOLERANCE_M := 2.5 # muzzle vs validated thrower pos
+const GRENADE_BLAST_SLACK_M := 2.0
+const GRENADE_EARLY_TOLERANCE_MSEC := 350 # claim this early vs fuse end
+const GRENADE_LATE_TOLERANCE_MSEC := 1500 # lag spike after fuse end
 
 enum NetState { OFFLINE, HOSTING, CLIENT }
 
@@ -138,8 +193,17 @@ var _sync_script: Script = load("res://scripts/player_sync.gd")
 ## fire interval). Keys: "<peer>:gun" / ":melee" / ":other".
 var _damage_next_allowed_msec: Dictionary = {}
 var _stock_guns: Dictionary = {} # WeaponKind -> GunData (server caps)
+## Server-only: grenade_id -> {thrower, origin, velocity, thrown_msec,
+## hit_targets: Dictionary, self_damage_reported: bool}.
+var _grenades: Dictionary = {}
+var _next_grenade_id := 1
+## Client-only: FIFO of Callables awaiting a grenade registration ack.
+var _pending_grenade_callbacks: Array = []
 
 func _ready() -> void:
+	# Grenade (spawned by PlayerCombat, which has no net reference)
+	# finds the manager through this group to register its throw.
+	add_to_group("tryhards_net_manager")
 	_players_root = Node3D.new()
 	_players_root.name = "Players"
 	add_child(_players_root)
@@ -228,6 +292,14 @@ func stop_match() -> void:
 func start_match_for_all() -> void:
 	if not is_server():
 		return
+	# Everyone is teleported to a spawn point for the (re)start: reset
+	# every movement baseline + grenade allowance so the spawn jump is
+	# not read as a teleport cheat.
+	for peer_id in _players.keys():
+		var entry: Dictionary = _players[peer_id]
+		entry["position_reset"] = true
+		entry["grenade_available"] = true
+	_grenades.clear()
 	rpc("_rpc_match_started")
 	match_start_broadcast.emit()
 
@@ -407,6 +479,21 @@ func _register_self() -> void:
 		"health": GameConfig.MAX_HEALTH, "kills": 0,
 		"weapon_kind": _combat.current_weapon if _combat != null \
 			else WeaponDefs.WeaponKind.AK,
+		# Movement validation baseline (server): last validated
+		# position lives in "position" above; these track the credit
+		# buckets and respawn/spawn resets. "position_reset" accepts
+		# the next state packet wherever it lands (spawn/respawn).
+		"has_validated_position": false, "position_reset": true,
+		"validated_msec": 0, "move_credit_m": _move_credit_cap(),
+		"rise_credit_m": _rise_credit_cap(),
+		"fall_credit_m": _fall_credit_cap(),
+		"pending_respawn_position": null,
+		"grenade_available": true,
+		# Omnimovement replication (last accepted/relayed state):
+		# RemoteState (-1 = unknown/legacy), body-local move
+		# direction (strafe, forward), horizontal speed m/s.
+		"movement_state": -1, "move_dir": Vector2.ZERO, "speed": -1.0,
+		"boost_started_msec": -1, "non_boost_since_msec": -1,
 	}
 
 func _ensure_local_sync() -> void:
@@ -436,6 +523,19 @@ func _add_remote_player(peer_id: int, p_name: String) -> PlayerSync:
 			# it); damage validation caps to THIS gun, never to a
 			# kind named in the damage claim itself.
 			"weapon_kind": WeaponDefs.WeaponKind.AK,
+			# Movement validation baseline (server): last validated
+			# position lives in "position" above; these track the credit
+			# buckets and respawn/spawn resets. "position_reset" accepts
+			# the next state packet wherever it lands (spawn/respawn).
+			"has_validated_position": false, "position_reset": true,
+			"validated_msec": 0, "move_credit_m": _move_credit_cap(),
+			"rise_credit_m": _rise_credit_cap(),
+			"fall_credit_m": _fall_credit_cap(),
+			"pending_respawn_position": null,
+			"grenade_available": true,
+			# Omnimovement replication (see _register_self).
+			"movement_state": -1, "move_dir": Vector2.ZERO, "speed": -1.0,
+			"boost_started_msec": -1, "non_boost_since_msec": -1,
 		}
 	else:
 		(_players[peer_id] as Dictionary)["name"] = p_name
@@ -450,6 +550,9 @@ func _add_remote_player(peer_id: int, p_name: String) -> PlayerSync:
 
 func _remove_remote_player(peer_id: int) -> void:
 	_players.erase(peer_id)
+	for grenade_id in _grenades.keys():
+		if int((_grenades[grenade_id] as Dictionary)["thrower"]) == peer_id:
+			_grenades.erase(grenade_id)
 	var node: Node = _players_root.get_node_or_null(str(peer_id))
 	if node != null:
 		node.queue_free()
@@ -457,6 +560,8 @@ func _remove_remote_player(peer_id: int) -> void:
 func _clear_match_state() -> void:
 	_players.clear()
 	_damage_next_allowed_msec.clear()
+	_grenades.clear()
+	_pending_grenade_callbacks.clear()
 	_discovered.clear()
 	if _local_sync != null:
 		_local_sync.queue_free()
@@ -473,24 +578,365 @@ func _broadcast_local_state() -> void:
 	if _movement.view_rig != null:
 		yaw = _movement.view_rig.rotation.y
 		pitch = _movement.view_rig.rotation.x
+	# Omnimovement state for the remote puppet: slide/dive/prone/
+	# crouch/sprint state + direction relative to the facing yaw, so
+	# a backward/strafe tac sprint animates as one (not a forward run).
+	var omni := omni_state_for(_movement.state, _movement.current_pose,
+		_movement.speed, _movement.velocity, yaw)
+	# Host's own registry mirrors the omni fields (position/credits
+	# stay untouched: the host is trusted and _server_position_of
+	# reads its movement node directly).
+	if is_server() and _players.has(local_peer_id()):
+		var own: Dictionary = _players[local_peer_id()]
+		own["movement_state"] = omni["movement_state"]
+		own["move_dir"] = omni["move_dir"]
+		own["speed"] = omni["speed"]
 	# Health/kills are NOT in the state packet: the server owns them
 	# (see _rpc_health / _rpc_score); a stale state packet must never
 	# overwrite a reliable health update.
 	_local_sync.broadcast_state(pos, yaw, pitch,
-		_combat.current_weapon if _combat != null else -1)
+		_combat.current_weapon if _combat != null else -1,
+		int(omni["movement_state"]), omni["move_dir"], float(omni["speed"]))
 
-## Registry write from a state packet (position/yaw/pitch only — health
-## and kills are server-authoritative and never come from state packets).
+## Local movement -> replicated omnimovement state. Pure mapping
+## (testable without a movement node): PlayerMovement.State/Pose +
+## horizontal velocity + facing yaw -> {movement_state: RemoteState,
+## move_dir: Vector2 (strafe, forward) unit direction relative to
+## yaw, speed: horizontal m/s}. Sprint/tac are MOVE + speed (the
+## puppet's drive_remote reads tac off speed > 6.2); direction is
+## what makes omnidirectional sprint read correctly. Dive is AIR
+## with Pose.DIVE (PlayerMovement._diving's public pose view).
+static func omni_state_for(move_state: int, pose: int, speed: float,
+		velocity: Vector3, yaw: float) -> Dictionary:
+	var remote := CharacterAnimation.RemoteState.MOVE
+	match move_state:
+		PlayerMovement.State.SLIDE:
+			remote = CharacterAnimation.RemoteState.SLIDE
+		PlayerMovement.State.PRONE, PlayerMovement.State.DOWNED:
+			remote = CharacterAnimation.RemoteState.PRONE
+		PlayerMovement.State.CROUCH_IDLE, PlayerMovement.State.CROUCH_WALK:
+			remote = CharacterAnimation.RemoteState.CROUCH
+		PlayerMovement.State.AIR:
+			remote = CharacterAnimation.RemoteState.DIVE \
+				if pose == PlayerMovement.Pose.DIVE \
+				else CharacterAnimation.RemoteState.JUMP
+		PlayerMovement.State.MANTLE:
+			remote = CharacterAnimation.RemoteState.MANTLE
+		PlayerMovement.State.LADDER:
+			remote = CharacterAnimation.RemoteState.LADDER
+		PlayerMovement.State.DEAD:
+			remote = CharacterAnimation.RemoteState.DEAD
+		PlayerMovement.State.IDLE:
+			remote = CharacterAnimation.RemoteState.IDLE \
+				if speed < 0.1 else CharacterAnimation.RemoteState.MOVE
+		_: # WALK / SPRINT / TAC_SPRINT: MOVE, speed tells them apart
+			remote = CharacterAnimation.RemoteState.MOVE
+	var horiz := Vector2(velocity.x, velocity.z).length()
+	# Mantle velocity is zeroed (scripted climb); its speed is not
+	# locomotion. Everywhere else take the fresher of the measured
+	# speed and the current velocity (slide/dive entry tick).
+	var out_speed := horiz if move_state == PlayerMovement.State.MANTLE \
+		else maxf(horiz, speed)
+	var move_dir := Vector2.ZERO
+	if horiz > 0.01:
+		var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		var flat := Vector3(velocity.x, 0.0, velocity.z)
+		move_dir = Vector2(flat.dot(right), flat.dot(forward)).normalized()
+	return {"movement_state": remote, "move_dir": move_dir,
+		"speed": out_speed}
+
+## Sanitize a claimed omnimovement state before it is stored,
+## relayed, or fed to a puppet: unknown state -> -1 (legacy/derive),
+## non-finite direction -> ZERO, direction clamped to unit length,
+## speed clamped to the slide cap (-1 = unknown stays unknown).
+## The claimed speed/direction are animation data only; movement
+## validation always measures the position delta itself.
+static func sanitize_omni(movement_state: int, move_dir: Vector2,
+		speed: float) -> Dictionary:
+	var clean_state := movement_state \
+		if movement_state >= CharacterAnimation.RemoteState.IDLE \
+		and movement_state <= CharacterAnimation.RemoteState.MANTLE \
+		else -1
+	var clean_dir := Vector2.ZERO
+	if move_dir.is_finite():
+		clean_dir = move_dir.limit_length(1.0)
+	var clean_speed := -1.0
+	if not is_nan(speed) and not is_inf(speed) and speed >= 0.0:
+		clean_speed = minf(speed, MOVE_MAX_SPEED_MPS)
+	return {"movement_state": clean_state, "move_dir": clean_dir,
+		"speed": clean_speed}
+
+## TRUSTED registry write (server relay received by a client, the
+## host's own state, test setup): position/yaw/pitch only — health and
+## kills are server-authoritative and never come from state packets.
+## A client's state claim on the SERVER must go through
+## _server_accept_state below, never straight here.
 func _update_registry_state(peer_id: int, pos: Vector3, yaw: float,
-		pitch: float, weapon_kind: int = -1) -> void:
+		pitch: float, weapon_kind: int = -1, movement_state: int = -1,
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
 	if not _players.has(peer_id):
 		return
 	var entry: Dictionary = _players[peer_id]
 	entry["position"] = pos
 	entry["yaw"] = yaw
 	entry["pitch"] = pitch
+	entry["has_validated_position"] = true
+	entry["position_reset"] = false
+	entry["validated_msec"] = Time.get_ticks_msec()
+	entry["move_credit_m"] = _move_credit_cap()
+	entry["rise_credit_m"] = _rise_credit_cap()
+	entry["fall_credit_m"] = _fall_credit_cap()
+	var omni := sanitize_omni(movement_state, move_dir, speed)
+	entry["movement_state"] = omni["movement_state"]
+	entry["move_dir"] = omni["move_dir"]
+	entry["speed"] = omni["speed"]
 	if GunData.GUN_PATHS.has(weapon_kind):
 		entry["weapon_kind"] = weapon_kind
+
+static func _move_credit_cap() -> float:
+	return MOVE_MAX_SPEED_MPS * MOVE_CREDIT_WINDOW_SECS + MOVE_SLACK_M
+
+static func _rise_credit_cap() -> float:
+	return MOVE_MAX_RISE_MPS * MOVE_CREDIT_WINDOW_SECS + MOVE_SLACK_M
+
+static func _fall_credit_cap() -> float:
+	return MOVE_MAX_FALL_MPS * MOVE_CREDIT_WINDOW_SECS + MOVE_SLACK_M
+
+## Horizontal credit refill rate (m/s) for a claimed movement state.
+## Slide/dive refill fast only inside the bounded boost window (see
+## MOVE_BOOST_*): the window starts on the first boost claim, keeps
+## running through brief non-boost packets (alternating SLIDE/MOVE
+## cannot restart it), and re-arms only after MOVE_BOOST_REARM_MSEC
+## of non-boost state. Mutates the entry's boost bookkeeping.
+func _move_refill_mps(entry: Dictionary, movement_state: int,
+		now: int) -> float:
+	var boost_mps := 0.0
+	if movement_state == CharacterAnimation.RemoteState.SLIDE:
+		boost_mps = MOVE_SLIDE_SPEED_MPS
+	elif movement_state == CharacterAnimation.RemoteState.DIVE:
+		boost_mps = MOVE_DIVE_SPEED_MPS
+	if boost_mps > 0.0:
+		entry["non_boost_since_msec"] = -1
+		if int(entry.get("boost_started_msec", -1)) < 0:
+			entry["boost_started_msec"] = now
+		if now - int(entry["boost_started_msec"]) \
+				<= MOVE_BOOST_WINDOW_MSEC:
+			return boost_mps
+		return MOVE_BASE_SPEED_MPS # window spent: slide claim no longer pays
+	if int(entry.get("boost_started_msec", -1)) >= 0:
+		if int(entry.get("non_boost_since_msec", -1)) < 0:
+			entry["non_boost_since_msec"] = now
+		elif now - int(entry["non_boost_since_msec"]) \
+				>= MOVE_BOOST_REARM_MSEC:
+			entry["boost_started_msec"] = -1
+			entry["non_boost_since_msec"] = -1
+	match movement_state:
+		CharacterAnimation.RemoteState.IDLE, \
+		CharacterAnimation.RemoteState.MOVE:
+			return MOVE_GROUND_SPEED_MPS
+		CharacterAnimation.RemoteState.JUMP, \
+		CharacterAnimation.RemoteState.MANTLE:
+			return MOVE_AIR_SPEED_MPS
+		CharacterAnimation.RemoteState.CROUCH:
+			return MOVE_CROUCH_SPEED_MPS
+		CharacterAnimation.RemoteState.PRONE:
+			return MOVE_PRONE_SPEED_MPS
+		CharacterAnimation.RemoteState.LADDER:
+			return MOVE_LADDER_SPEED_MPS
+		_:
+			return MOVE_BASE_SPEED_MPS
+
+## Server-only: validate one client's state CLAIM against its last
+## validated position. Returns {ok, position, reason, movement_state,
+## move_dir, speed}: on ok the registry baseline moves to <position>
+## (the claim itself, or the claim clamped to the distance credit
+## when it was merely too fast) and the sanitized omnimovement state
+## is stored for relay; on reject the baseline does not move and
+## nothing is relayed. Spawn/respawn resets (position_reset, set on
+## join, match start and respawn) accept the next packet wherever it
+## lands. A state packet from a dead player is stashed as the
+## pending respawn position and only becomes the baseline when the
+## respawn itself is honoured, so packet ordering (unreliable state
+## vs reliable respawn) cannot be used to teleport while alive.
+func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
+		pitch: float, weapon_kind: int = -1, now_msec: int = -1,
+		movement_state: int = -1, move_dir: Vector2 = Vector2.ZERO,
+		speed: float = -1.0) -> Dictionary:
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+	var omni := sanitize_omni(movement_state, move_dir, speed)
+	if not _players.has(peer_id):
+		return {"ok": false, "position": Vector3.ZERO, "reason": "unknown_peer"}
+	var entry: Dictionary = _players[peer_id]
+	var baseline: Vector3 = entry.get("position", Vector3.ZERO)
+	if not pos.is_finite() or is_nan(yaw) or is_inf(yaw) \
+			or is_nan(pitch) or is_inf(pitch):
+		return {"ok": false, "position": baseline, "reason": "bad_geometry"}
+	if float(entry["health"]) <= 0.0:
+		entry["pending_respawn_position"] = pos
+		entry["pending_respawn_yaw"] = yaw
+		entry["pending_respawn_pitch"] = pitch
+		entry["pending_respawn_movement_state"] = omni["movement_state"]
+		entry["pending_respawn_move_dir"] = omni["move_dir"]
+		entry["pending_respawn_speed"] = omni["speed"]
+		return {"ok": false, "position": baseline,
+			"reason": "dead_pending_respawn"}
+	if bool(entry.get("position_reset", false)) \
+			or not bool(entry.get("has_validated_position", false)):
+		_store_validated_state(entry, pos, yaw, pitch, weapon_kind, now,
+			int(omni["movement_state"]), omni["move_dir"],
+			float(omni["speed"]))
+		return {"ok": true, "position": pos, "reason": "spawn_reset",
+			"movement_state": omni["movement_state"],
+			"move_dir": omni["move_dir"], "speed": omni["speed"]}
+	# Refill the distance credits for the elapsed server time. The
+	# bucket caps are what stop packet flooding from banking slack:
+	# sustained speed can never exceed the state cap, however many
+	# packets arrive.
+	var dt := clampf(float(now - int(entry.get("validated_msec", now))) / 1000.0,
+		0.0, 1.0)
+	entry["validated_msec"] = now
+	var move_credit := minf(float(entry.get("move_credit_m", 0.0)) \
+		+ _move_refill_mps(entry, int(omni["movement_state"]), now) * dt,
+		_move_credit_cap())
+	var rise_credit := minf(float(entry.get("rise_credit_m", 0.0)) \
+		+ MOVE_MAX_RISE_MPS * dt, _rise_credit_cap())
+	var fall_credit := minf(float(entry.get("fall_credit_m", 0.0)) \
+		+ MOVE_MAX_FALL_MPS * dt, _fall_credit_cap())
+	var delta: Vector3 = pos - baseline
+	var horiz := Vector2(delta.x, delta.z)
+	var horiz_dist := horiz.length()
+	var vert_credit := rise_credit if delta.y >= 0.0 else fall_credit
+	if horiz_dist > move_credit + MOVE_GROSS_TELEPORT_M \
+			or absf(delta.y) > vert_credit + MOVE_GROSS_TELEPORT_M:
+		entry["move_credit_m"] = move_credit
+		entry["rise_credit_m"] = rise_credit
+		entry["fall_credit_m"] = fall_credit
+		return {"ok": false, "position": baseline, "reason": "teleport_rejected"}
+	var accepted := pos
+	var reason := "accepted"
+	if horiz_dist > move_credit:
+		var scaled := horiz * (move_credit / horiz_dist)
+		accepted.x = baseline.x + scaled.x
+		accepted.z = baseline.z + scaled.y
+		reason = "clamped_speed"
+	if absf(delta.y) > vert_credit:
+		accepted.y = baseline.y + signf(delta.y) * vert_credit
+		reason = "clamped_speed"
+	entry["move_credit_m"] = move_credit - minf(horiz_dist, move_credit)
+	if delta.y >= 0.0:
+		entry["rise_credit_m"] = rise_credit - minf(delta.y, rise_credit)
+		entry["fall_credit_m"] = fall_credit
+	else:
+		entry["fall_credit_m"] = fall_credit - minf(-delta.y, fall_credit)
+		entry["rise_credit_m"] = rise_credit
+	entry["position"] = accepted
+	entry["yaw"] = yaw
+	entry["pitch"] = pitch
+	entry["movement_state"] = omni["movement_state"]
+	entry["move_dir"] = omni["move_dir"]
+	entry["speed"] = omni["speed"]
+	if GunData.GUN_PATHS.has(weapon_kind):
+		entry["weapon_kind"] = weapon_kind
+	return {"ok": true, "position": accepted, "reason": reason,
+		"movement_state": omni["movement_state"],
+		"move_dir": omni["move_dir"], "speed": omni["speed"]}
+
+func _store_validated_state(entry: Dictionary, pos: Vector3, yaw: float,
+		pitch: float, weapon_kind: int, now: int,
+		movement_state: int = -1, move_dir: Vector2 = Vector2.ZERO,
+		speed: float = -1.0) -> void:
+	entry["position"] = pos
+	entry["yaw"] = yaw
+	entry["pitch"] = pitch
+	entry["has_validated_position"] = true
+	entry["position_reset"] = false
+	entry["validated_msec"] = now
+	entry["move_credit_m"] = _move_credit_cap()
+	entry["rise_credit_m"] = _rise_credit_cap()
+	entry["fall_credit_m"] = _fall_credit_cap()
+	var omni := sanitize_omni(movement_state, move_dir, speed)
+	entry["movement_state"] = omni["movement_state"]
+	entry["move_dir"] = omni["move_dir"]
+	entry["speed"] = omni["speed"]
+	# Spawn/respawn: a fresh life gets a fresh slide/dive window.
+	entry["boost_started_msec"] = -1
+	entry["non_boost_since_msec"] = -1
+	if GunData.GUN_PATHS.has(weapon_kind):
+		entry["weapon_kind"] = weapon_kind
+
+## Local player threw a grenade (Grenade.init finds us via group):
+## register it with the server so the explosion can be validated
+## against a tracked grenade. <on_registered> is called with the
+## server grenade id, or 0 when registration was refused/unavailable
+## (offline, not connected) — an id-0 grenade still explodes locally
+## for bots/offline, it just cannot damage remote players.
+func report_grenade_throw(origin: Vector3, velocity: Vector3,
+		on_registered: Callable) -> void:
+	if not is_in_match():
+		if on_registered.is_valid():
+			on_registered.call(0)
+		return
+	if is_server():
+		var grenade_id := register_grenade_throw(local_peer_id(), origin, velocity)
+		if on_registered.is_valid():
+			on_registered.call(grenade_id)
+		return
+	if _local_sync != null and _peer != null \
+			and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_pending_grenade_callbacks.append(on_registered)
+		_local_sync.rpc_id(1, "_rpc_grenade_throw_to_server", origin, velocity)
+	elif on_registered.is_valid():
+		on_registered.call(0)
+
+## Client: the server acked (or refused) our grenade registration.
+func _on_grenade_registered(grenade_id: int) -> void:
+	if _pending_grenade_callbacks.is_empty():
+		return
+	var callback: Callable = _pending_grenade_callbacks.pop_front()
+	if callback.is_valid():
+		callback.call(grenade_id)
+
+## Server-only: register a grenade throw. <thrower_peer_id> MUST come
+## from the RPC sender (or the host's own id). Returns the grenade id,
+## or 0 when refused: unknown/dead thrower, no grenade left this life,
+## origin not near the thrower's validated position, or a throw speed
+## the combat code cannot produce.
+func register_grenade_throw(thrower_peer_id: int, origin: Vector3,
+		velocity: Vector3, now_msec: int = -1) -> int:
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+	_prune_grenades(now)
+	if not _players.has(thrower_peer_id):
+		return 0
+	var entry: Dictionary = _players[thrower_peer_id]
+	if float(entry["health"]) <= 0.0:
+		return 0
+	if not bool(entry.get("grenade_available", true)):
+		return 0
+	if not origin.is_finite() or not velocity.is_finite():
+		return 0
+	if velocity.length() > GRENADE_MAX_THROW_SPEED_MPS:
+		return 0
+	var thrower_pos := _server_position_of(thrower_peer_id)
+	if origin.distance_to(thrower_pos + Vector3(0.0, 1.4, 0.0)) \
+			> GRENADE_ORIGIN_TOLERANCE_M:
+		return 0
+	var grenade_id := _next_grenade_id
+	_next_grenade_id += 1
+	_grenades[grenade_id] = {
+		"thrower": thrower_peer_id, "origin": origin,
+		"velocity": velocity, "thrown_msec": now,
+		"hit_targets": {}, "self_damage_reported": false,
+	}
+	entry["grenade_available"] = false
+	return grenade_id
+
+func _prune_grenades(now: int) -> void:
+	var fuse_msec := int(round(GameConfig.GRENADE_FUSE_SECS * 1000.0))
+	for grenade_id in _grenades.keys():
+		var thrown := int((_grenades[grenade_id] as Dictionary)["thrown_msec"])
+		if now > thrown + fuse_msec + GRENADE_LATE_TOLERANCE_MSEC + 5000:
+			_grenades.erase(grenade_id)
 
 ## Server-side: record a peer's equipped gun from its swap packet.
 func _update_registry_weapon(peer_id: int, weapon_kind: int) -> void:
@@ -516,6 +962,12 @@ func _handle_damage_request(target_peer_id: int, claimed_damage: float,
 	_damage_rate_consume(String(verdict["rate_key"]),
 		int(verdict["interval_msec"]),
 		now_msec if now_msec >= 0 else Time.get_ticks_msec())
+	# A tracked grenade damages each target at most once: consume
+	# this target on the grenade record now the claim is accepted.
+	var grenade_id := int(verdict.get("grenade_id", 0))
+	if grenade_id > 0 and _grenades.has(grenade_id):
+		((_grenades[grenade_id] as Dictionary)["hit_targets"] \
+			as Dictionary)[target_peer_id] = true
 	return _apply_damage_authoritative(target_peer_id,
 		float(verdict["damage"]), bool(verdict["headshot"]), shooter_peer_id)
 
@@ -636,36 +1088,67 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 				"zone": "torso", "reason": "melee_validated",
 				"rate_key": rate_key, "interval_msec": interval_msec}
 		"other":
-			# Explosive (grenade) claims: no server-simulated grenade
-			# exists, so bound them hard — blast must be within the
-			# grenade radius of the target and a plausible throw of
-			# the shooter, damage is recomputed from blast distance
-			# (capped at GRENADE_DAMAGE), one claim per 2 s. Own-
-			# grenade self-damage stays legal; kill credit for self
-			# is already suppressed in _apply_damage_authoritative.
+			# Explosive (grenade) claims: the blast must belong to a
+			# grenade the SERVER tracked from its throw (registered
+			# origin/velocity/time, thrower = this shooter). A bare
+			# client blast claim, an unknown/replayed grenade id, a
+			# claim outside the fuse window, or a blast further than
+			# that grenade could physically have travelled is
+			# rejected. Damage is recomputed from the blast distance
+			# to the target's VALIDATED position. Own-grenade
+			# self-damage stays legal; kill credit for self is
+			# suppressed in _apply_damage_authoritative. One hit per
+			# target per grenade replaces the old flat rate limit,
+			# so one blast can still hurt several players.
+			var grenade_id := int(claim.get("grenade_id", 0))
+			if grenade_id <= 0 or not _grenades.has(grenade_id):
+				return reject.call("untracked_grenade")
+			var grenade: Dictionary = _grenades[grenade_id]
+			if int(grenade["thrower"]) != shooter_peer_id:
+				return reject.call("grenade_not_yours")
+			if (grenade["hit_targets"] as Dictionary).has(target_peer_id):
+				return reject.call("grenade_target_already_hit")
+			var fuse_msec := int(round(GameConfig.GRENADE_FUSE_SECS * 1000.0))
+			var explode_msec := int(grenade["thrown_msec"]) + fuse_msec
+			if now < explode_msec - GRENADE_EARLY_TOLERANCE_MSEC:
+				return reject.call("grenade_not_exploded_yet")
+			if now > explode_msec + GRENADE_LATE_TOLERANCE_MSEC:
+				return reject.call("grenade_claim_too_late")
 			var blast_v: Variant = claim.get("blast_position", null)
 			if not (blast_v is Vector3):
 				return reject.call("missing_blast_position")
 			var blast: Vector3 = blast_v
 			if not blast.is_finite():
 				return reject.call("bad_geometry")
+			# Bounded by the tracked throw: horizontal travel cannot
+			# exceed horizontal throw speed x fuse (bounces/friction
+			# only shed speed), and the blast cannot sit above the
+			# throw's ballistic apex under gravity 29.
+			var origin: Vector3 = grenade["origin"]
+			var velocity: Vector3 = grenade["velocity"]
+			var horiz_travel := Vector2(blast.x - origin.x,
+				blast.z - origin.z).length()
+			var max_horiz := Vector2(velocity.x, velocity.z).length() \
+				* GameConfig.GRENADE_FUSE_SECS + GRENADE_BLAST_SLACK_M
+			if horiz_travel > max_horiz:
+				return reject.call("blast_beyond_grenade_travel")
+			var apex := origin.y + GRENADE_BLAST_SLACK_M
+			if velocity.y > 0.0:
+				apex += velocity.y * velocity.y / (2.0 * GameConfig.GRAVITY)
+			if blast.y > apex or blast.y < origin.y - 30.0:
+				return reject.call("blast_beyond_grenade_travel")
 			var blast_dist: float = blast.distance_to(
 				target_pos + Vector3(0.0, 0.9, 0.0))
 			if blast_dist > GameConfig.GRENADE_RADIUS + 1.0:
 				return reject.call("blast_too_far_from_target")
-			if blast.distance_to(shooter_pos) > 40.0:
-				return reject.call("blast_too_far_from_shooter")
 			var damage: float = GameConfig.GRENADE_DAMAGE * clampf(
 				1.0 - blast_dist / GameConfig.GRENADE_RADIUS, 0.0, 1.0)
 			if damage <= 0.0:
 				return reject.call("blast_no_damage")
-			var rate_key := "%d:other" % shooter_peer_id
-			if not _damage_rate_ok(rate_key, DAMAGE_OTHER_MIN_INTERVAL_MSEC, now):
-				return reject.call("rate_limited")
 			return {"ok": true, "damage": damage, "headshot": false,
-				"zone": "torso", "reason": "explosive_bounded",
-				"rate_key": rate_key,
-				"interval_msec": DAMAGE_OTHER_MIN_INTERVAL_MSEC}
+				"zone": "torso", "reason": "tracked_grenade",
+				"rate_key": "grenade:%d:%d" % [grenade_id, target_peer_id],
+				"interval_msec": 0, "grenade_id": grenade_id}
 		_:
 			return reject.call("unknown_claim_kind")
 
@@ -697,16 +1180,13 @@ func _equipped_gun_for(peer_id: int) -> GunData:
 		_stock_guns[kind] = GunData.load_for_kind(kind)
 	return _stock_guns[kind]
 
-## Server's best position for a peer: the host's real movement node,
-## a remote peer's latest state-packet target (not the interpolated
-## puppet, which lags 100 ms behind), else the registry entry.
+## Server's position for a peer, for damage/grenade validation: the
+## host's real movement node, or a remote peer's last VALIDATED
+## registry position. Never the puppet's interpolation target — that
+## is raw client-reported state and must not feed the validator.
 func _server_position_of(peer_id: int) -> Vector3:
 	if peer_id == local_peer_id() and _movement != null:
 		return _movement.global_position
-	var node: Node = _players_root.get_node_or_null(str(peer_id)) \
-		if _players_root != null else null
-	if node is PlayerSync and (node as PlayerSync)._has_target:
-		return (node as PlayerSync)._target_position
 	if _players.has(peer_id):
 		return (_players[peer_id] as Dictionary).get("position", Vector3.ZERO)
 	return Vector3.ZERO
@@ -804,26 +1284,57 @@ func _broadcast_score(peer_id: int, kills: int) -> void:
 		_local_sync.rpc("_rpc_score", peer_id, kills)
 
 ## Server-only: a client reports its OWN health dropped (grenade
-## self-damage). Bounded trust: health may only decrease, by at
-## most one grenade centre hit per report — a client can never
-## heal itself or set an arbitrary value through this path.
-func _handle_report_health(peer_id: int, new_health: float) -> bool:
+## self-damage). Bounded trust: health may only decrease, by at most
+## one grenade centre hit, AND the drop must match a server-tracked
+## grenade of this peer inside its explosion window (once per
+## grenade) — a bare claim cannot fake damage/death either.
+func _handle_report_health(peer_id: int, new_health: float,
+		now_msec: int = -1) -> bool:
 	if not _players.has(peer_id) or is_nan(new_health):
 		return false
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
 	var current: float = float((_players[peer_id] as Dictionary)["health"])
 	var clamped: float = clampf(new_health, 0.0, GameConfig.MAX_HEALTH)
 	if clamped >= current or current - clamped > GameConfig.GRENADE_DAMAGE:
 		return false
-	_server_set_health(peer_id, clamped)
-	return true
+	var fuse_msec := int(round(GameConfig.GRENADE_FUSE_SECS * 1000.0))
+	for grenade_id in _grenades.keys():
+		var grenade: Dictionary = _grenades[grenade_id]
+		if int(grenade["thrower"]) != peer_id \
+				or bool(grenade["self_damage_reported"]):
+			continue
+		var explode_msec := int(grenade["thrown_msec"]) + fuse_msec
+		if now >= explode_msec - GRENADE_EARLY_TOLERANCE_MSEC \
+				and now <= explode_msec + GRENADE_LATE_TOLERANCE_MSEC:
+			grenade["self_damage_reported"] = true
+			_server_set_health(peer_id, clamped)
+			return true
+	return false
 
 ## Server-only: a client says it respawned. Only a dead player may
-## respawn back to full health.
-func _handle_respawned(peer_id: int) -> bool:
+## respawn back to full health. Respawn also resets the movement
+## baseline (the spawn teleport is legal) and refills the grenade:
+## a state packet that arrived while dead becomes the baseline now;
+## otherwise the next state packet is accepted wherever it lands.
+func _handle_respawned(peer_id: int, now_msec: int = -1) -> bool:
 	if not _players.has(peer_id):
 		return false
-	if float((_players[peer_id] as Dictionary)["health"]) > 0.0:
+	var entry: Dictionary = _players[peer_id]
+	if float(entry["health"]) > 0.0:
 		return false
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+	entry["grenade_available"] = true
+	var pending: Variant = entry.get("pending_respawn_position", null)
+	if pending is Vector3:
+		_store_validated_state(entry, pending,
+			float(entry.get("pending_respawn_yaw", 0.0)),
+			float(entry.get("pending_respawn_pitch", 0.0)), -1, now,
+			int(entry.get("pending_respawn_movement_state", -1)),
+			entry.get("pending_respawn_move_dir", Vector2.ZERO),
+			float(entry.get("pending_respawn_speed", -1.0)))
+		entry["pending_respawn_position"] = null
+	else:
+		entry["position_reset"] = true
 	_server_set_health(peer_id, GameConfig.MAX_HEALTH)
 	return true
 
@@ -857,6 +1368,10 @@ func _on_local_respawned() -> void:
 	if not is_in_match() or _local_sync == null:
 		return
 	if is_server():
+		if _players.has(local_peer_id()):
+			var entry: Dictionary = _players[local_peer_id()]
+			entry["grenade_available"] = true
+			entry["position_reset"] = true
 		_server_set_health(local_peer_id(), GameConfig.MAX_HEALTH)
 	elif _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_local_sync.rpc_id(1, "_rpc_respawned")

@@ -66,27 +66,44 @@
 ## spec §0 keep existing constants; deviation record in
 ## game_config.gd):
 ## - BO6 OMNIMOVEMENT: sprint / tac sprint / slide / dive in ANY
-##   direction, same speed, no penalty. Slide direction =
-##   velocity/input direction, NOT where the camera faces.
+##   direction. Sprint/tac carry directional multipliers (forward
+##   1.0 / strafe 0.95 / back 0.92, diagonals interpolate; stick
+##   magnitude clamped to 1 so diagonal is never sqrt(2) fast).
+##   Slide/dive direction = stick direction, NOT camera facing.
 ## - Walk ~4.8 (87% stick), sprint 5.5 (full deflection), tac 7.0.
-## - Slide: speed > 5.0 + crouch tap, starts 7.15 m/s, 1.2 s
-##   hold-speed (spec table says decay to 0 over 0.8 s — deviation,
-##   kept), near-zero friction, hipfire + ADS allowed, downhill
-##   gain, steep uphill ends it. Capsule now shrinks to 0.9 m (§2).
+## - Slide: speed > 5.0 + crouch tap, starts 7.15 m/s in the stick
+##   direction, 0.95 s hold-speed, near-zero friction, downhill
+##   gain, steep uphill ends it. Capsule shrinks to 0.9 m (§2).
 ## - Slide-cancel: jump keeps momentum into a bunny hop; fresh
-##   sprint press cancels to sprint; ADS survives the cancel.
+##   sprint press cancels to sprint; crouch TAP (press+release,
+##   hold still dives) cancels to crouch; ADS press cancels the
+##   slide (ADS itself survives). ADS already held before the
+##   slide does not cancel it.
 ## - Tac sprint + slide share ONE stamina pool (3 s tac, slide
 ##   costs 0.25, lockout until half refill, knife out = unlimited).
-## - Bunny hop: hold Jump = auto re-jump on landing; landing from
-##   a real jump clamps speed to sprint + 0.35 s re-jump holdoff.
-##   Coyote time 0.08 s (§2, new): jump still fires just after
-##   leaving a ledge; AIR state begins after the window.
-## - Landing dip (§2, new): fall > 6 m/s dips the camera 0.08 m
-##   over 0.2 s; fall > 12 m/s also clamps landing speed to walk.
+## - Bunny hop: hold Jump (or press within the 0.12 s jump buffer)
+##   = auto re-jump on landing with momentum preserved, capped at
+##   BHOP_MAX_SPEED 8.0. Coyote time 0.12 s: jump still fires just
+##   after leaving a ledge; AIR state begins after the window.
+##   Air control accel is 0.5x ground, total air speed capped at
+##   max(entry speed, sprint) so air-strafing cannot gain speed.
+## - Landing tiers: soft (fall > 6 m/s) dips camera 0.05 m/0.18 s,
+##   momentum kept to sprint cap; hard (fall > 12 m/s) dips
+##   0.14 m/0.32 s, clamps to walk, 0.45 s re-jump holdoff.
+## - Layered camera: camera_offset (sprint/tac/slide/dive state
+##   layer + landing-dip layer) and camera_pitch_offset_deg are
+##   exposed; ADS zeroes every layer, reduced_motion scales them
+##   by 0.25, and all layers ease back to zero (no permanent
+##   offset). Pitch is consumer-applied: rig pitch is look-owned
+##   and camera-child rotation is recoil-owned (viewmodel).
 ## - ADS move multiplier 0.55 (§2, new) on target speed.
-## - Dive: hold Crouch 0.25 s mid-slide, or jump then hold Crouch.
+## - Dive: hold Crouch 0.25 s mid-slide, or crouch TAP mid-air;
+##   launch is in the stick direction (>= 6.8 m/s, cap 8.0),
+##   lands prone. Crouch held from before the jump still g-slides.
 ## - G-slide: jump, hold Crouch through the landing = +38% boost.
-## - Mantle: hold Jump near a ledge 0.7-1.4 m; scripted 0.5/0.65 s
+## - Mantle: hold Jump near a ledge 0.7-1.4 m toward the stick
+##   (camera forward on neutral stick); face probed at 5 heights,
+##   ledge top at 3 offsets, headroom checked; scripted 0.5/0.65 s
 ##   climb, input locked, never a teleport.
 ## - Drop shot: fire + Crouch drops to prone while still shooting.
 ## - Low poses: hold Crouch to crouch, hold 0.25 s more to prone,
@@ -196,6 +213,30 @@ var prone_ads_recoil_mult: float = GameConfig.PRONE_ADS_RECOIL_MULT
 ## current camera dip offset (metres, >= 0). Read by tests/HUD.
 var last_landing_fall_speed := 0.0
 var landing_dip := 0.0
+## Landing tier of the last touchdown: 0 none / 1 soft / 2 hard
+## (see GameConfig LANDING_SOFT_*/LANDING_HARD_*).
+var landing_tier := 0
+## Reduced-motion setting (consumer/settings writes this): scales
+## every layered camera value by GameConfig.REDUCED_MOTION_SCALE.
+var reduced_motion := false
+## Layered camera values, refreshed every tick. camera_offset is
+## the TOTAL applied offset (state layer + landing layer), local
+## space, added to pose eye height on the view rig. It eases back
+## to Vector3.ZERO whenever no layer is active.
+var camera_offset := Vector3.ZERO
+var camera_offset_layer := Vector3.ZERO # sprint/tac/slide/dive layer only
+var camera_pitch_offset_deg := 0.0 # slide/dive pitch layer (consumer-applied)
+
+func set_reduced_motion(on: bool) -> void:
+	reduced_motion = on
+
+func motion_scale() -> float:
+	return GameConfig.REDUCED_MOTION_SCALE if reduced_motion else 1.0
+
+## Current camera roll (deg), the sprint/tac tilt + slide roll layer.
+var camera_roll_deg: float:
+	get:
+		return _camera_roll
 
 ## Last frame the sim consumed (combat reads buttons from here,
 ## deduped by tick). Null until the first tick.
@@ -437,6 +478,16 @@ var _was_grounded := true
 var _camera: Camera3D
 var _step_accum := 0.0
 var _landing_dip_timer := 0.0
+var _landing_dip_depth_cur := 0.0 # active tier's dip depth/secs
+var _landing_dip_secs_cur := GameConfig.LANDING_SOFT_DIP_SECS
+var _jump_buffer_timer := 0.0
+var _slide_age := 0.0
+var _slide_just_started := false # entry tick: its crouch tap must not arm the crouch-cancel
+var _slide_crouch_cancel_armed := false
+var _prev_ads_active := false
+var _ads_slide_cancel_pending := false
+var _camera_offset_cur := Vector3.ZERO
+var _camera_pitch_cur := 0.0
 var _want_tac := false # this tick's tac request (stamina/FOV/tilt)
 
 func _ready() -> void:
@@ -500,6 +551,76 @@ static func wish_direction(basis: Basis, move: Vector2) -> Vector3:
 		return dir.normalized()
 	return Vector3.ZERO
 
+## Omnimovement directional multiplier for sprint/tac target speed,
+## keyed off dot(wish_dir, camera_forward): forward 1.0, strafe
+## 0.95, back 0.92, diagonals interpolate between the anchors.
+static func directional_multiplier(wish_dir: Vector3, cam_forward: Vector3) -> float:
+	if wish_dir.length_squared() < 0.0001:
+		return GameConfig.OMNI_FORWARD_MULT
+	var d: float = clampf(wish_dir.normalized().dot(cam_forward.normalized()), -1.0, 1.0)
+	if d >= 0.0:
+		return lerpf(GameConfig.OMNI_STRAFE_MULT, GameConfig.OMNI_FORWARD_MULT, d)
+	return lerpf(GameConfig.OMNI_STRAFE_MULT, GameConfig.OMNI_BACK_MULT, -d)
+
+## Per-state accel coefficient + ground friction (GameConfig
+## ACCEL_*/FRICTION_*). Returns Vector2(accel, friction).
+static func accel_friction_for_state(p_state: int, grounded: bool, want_tac: bool) -> Vector2:
+	if not grounded:
+		return Vector2(GameConfig.ACCEL_AIR, GameConfig.FRICTION_AIR)
+	if want_tac:
+		return Vector2(GameConfig.ACCEL_TAC, GameConfig.FRICTION_TAC)
+	match p_state:
+		State.SPRINT, State.TAC_SPRINT:
+			return Vector2(GameConfig.ACCEL_SPRINT, GameConfig.FRICTION_SPRINT)
+		State.CROUCH_IDLE, State.CROUCH_WALK:
+			return Vector2(GameConfig.ACCEL_CROUCH, GameConfig.FRICTION_CROUCH)
+		State.PRONE:
+			return Vector2(GameConfig.ACCEL_PRONE, GameConfig.FRICTION_PRONE)
+		State.DOWNED:
+			return Vector2(GameConfig.ACCEL_DOWNED, GameConfig.FRICTION_DOWNED)
+		State.SLIDE:
+			return Vector2(GameConfig.ACCEL_SPRINT, GameConfig.FRICTION_SLIDE)
+		State.WALK:
+			return Vector2(GameConfig.ACCEL_WALK, GameConfig.FRICTION_WALK)
+		_:
+			return Vector2(GameConfig.ACCEL_IDLE, GameConfig.FRICTION_IDLE)
+
+## Landing tier for a fall speed: 0 none / 1 soft / 2 hard.
+static func landing_tier_for_fall(fall_speed: float) -> int:
+	if fall_speed > GameConfig.LANDING_HARD_MIN_FALL:
+		return 2
+	if fall_speed > GameConfig.LANDING_SOFT_MIN_FALL:
+		return 1
+	return 0
+
+## Camera heading (yaw only, radians). The local player's BODY
+## never rotates — main.gd spawns it at rotation ZERO and look
+## input yaws the view rig alone — so the stick must be read
+## against the view rig's GLOBAL yaw, never transform.basis
+## (identity for the player: stick-up always ran world -Z no
+## matter where the camera pointed). Global, not rig-local, so
+## bots keep working: BotController folds rig yaw into body yaw
+## after each tick, and body+rig global yaw is the aim heading
+## either way. Pitch/roll are dropped (yaw-only basis below), so
+## looking up/down or slide-rolling never tilts movement.
+## No rig wired (unit tests/tools): fall back to the body yaw.
+func camera_yaw() -> float:
+	if view_rig != null:
+		return view_rig.global_rotation.y
+	return global_rotation.y
+
+## Yaw-only basis of the camera heading: stick forward/right in
+## world space, always horizontal.
+func camera_yaw_basis() -> Basis:
+	return Basis(Vector3.UP, camera_yaw())
+
+## Horizontal camera forward / right (slide fallback, mantle rays).
+func camera_forward() -> Vector3:
+	return -camera_yaw_basis().z
+
+func camera_right() -> Vector3:
+	return camera_yaw_basis().x
+
 func _physics_process(delta: float) -> void:
 	var frame := _consume_input()
 	_apply_look(frame)
@@ -514,7 +635,21 @@ func _physics_process(delta: float) -> void:
 	var crouch_held_now: bool = frame.is_held(InputFrame.Btn.CROUCH)
 	var crouch_tap: bool = frame.was_pressed(InputFrame.Btn.CROUCH) \
 		or frame.was_pressed(InputFrame.Btn.SLIDE)
-	var wish_dir: Vector3 = wish_direction(transform.basis, frame.move)
+	if frame.was_pressed(InputFrame.Btn.JUMP):
+		_jump_buffer_timer = GameConfig.JUMP_BUFFER_SECS
+	# ADS press while sliding cancels the slide (executed in the
+	# slide update once past the entry ticks). ADS already held
+	# before slide entry produces no rising edge here.
+	if ads_active and not _prev_ads_active and state == State.SLIDE:
+		_ads_slide_cancel_pending = true
+	if frame.was_pressed(InputFrame.Btn.ADS) and state == State.SLIDE:
+		_ads_slide_cancel_pending = true
+	_prev_ads_active = ads_active
+	# Camera-relative stick: yaw-only basis from the view rig's
+	# global yaw (see camera_yaw) — NOT the body basis, which is
+	# identity for the local player. Look is applied first, so a
+	# turn and a push in the same frame move along the new heading.
+	var wish_dir: Vector3 = wish_direction(camera_yaw_basis(), frame.move)
 	var wish_mag: float = clampf(frame.move.length(), 0.0, 1.0)
 
 	# --- DEAD: input ignored, body settles. Look still applies
@@ -602,7 +737,7 @@ func _physics_process(delta: float) -> void:
 			_stamina_locked_out = false
 
 	# --- Slide start: sprinting (> 5.0) + crouch tap, any direction ---
-	if crouch_tap and speed > GameConfig.SLIDE_MIN_SPEED and _slide_cooldown <= 0.0 \
+	if crouch_tap and is_on_floor() and speed > GameConfig.SLIDE_MIN_SPEED and _slide_cooldown <= 0.0 \
 			and state != State.SLIDE and state != State.PRONE:
 		_start_slide(wish_dir)
 
@@ -660,6 +795,10 @@ func _physics_process(delta: float) -> void:
 		target_speed = GameConfig.CROUCH_WALK_SPEED
 	elif state == State.PRONE:
 		target_speed = GameConfig.PRONE_SPEED
+	elif _want_tac or wish_mag >= GameConfig.STICK_SPRINT_THRESHOLD:
+		# Omni sprint/tac: every direction sprints, strafe/back at
+		# a sensible fraction of forward speed.
+		target_speed *= directional_multiplier(wish_dir, camera_forward())
 	if ads_active and state != State.SLIDE:
 		target_speed *= GameConfig.ADS_MOVE_MULT
 
@@ -670,23 +809,46 @@ func _physics_process(delta: float) -> void:
 	if state == State.SLIDE and sprint_pressed and wish_mag > 0.5:
 		_end_slide()
 		request_state(State.SPRINT)
+	# ADS-cancel: an ADS press during the slide ends it (ADS stays
+	# engaged; the player comes up crouched, then stands/ADS-walks).
+	if state == State.SLIDE and _ads_slide_cancel_pending and _slide_age > 0.05:
+		_ads_slide_cancel_pending = false
+		_end_slide()
+	# Crouch-cancel: a crouch TAP (press then release before the
+	# dive hold) ends the slide; holding through dives instead.
+	if state == State.SLIDE and crouch_tap and not _slide_just_started:
+		_slide_crouch_cancel_armed = true
+	if state == State.SLIDE and _slide_crouch_cancel_armed and not crouch_held_now:
+		_slide_crouch_cancel_armed = false
+		_end_slide()
 	if state == State.SLIDE:
+		_slide_age += delta
+		_slide_just_started = false
 		_slide_timer -= delta
 		var grade: float = _downhill_grade()
 		if grade < -GameConfig.SLIDE_MAX_UPHILL_GRADE:
 			_slide_timer = 0.0
-		var steer: Vector3 = wish_dir * GameConfig.SLIDE_STEER
+		# Steer bends the slide direction; it must not ADD speed
+		# (the old lerp target was 1.15x current speed, so a flat
+		# slide accelerated past entry). Flat cap = entry speed;
+		# downhill grade raises the cap, steep uphill ended it above.
+		var steer_dir: Vector3 = (_slide_dir + wish_dir * GameConfig.SLIDE_STEER).normalized()
+		var slide_cap: float = GameConfig.SLIDE_ENTRY_SPEED
+		if grade > 0.0:
+			slide_cap = minf(slide_cap * (1.0 + grade * 0.3), GameConfig.BHOP_MAX_SPEED + 0.5)
 		var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-		horizontal = horizontal.lerp(_slide_dir * speed + steer * speed, delta * 2.0)
+		horizontal = horizontal.lerp(steer_dir * minf(speed, slide_cap), delta * 2.0)
+		horizontal = horizontal.limit_length(slide_cap)
 		velocity.x = horizontal.x
 		velocity.z = horizontal.z
 		if _slide_timer <= 0.0:
 			_end_slide()
-		# Hold Crouch 0.25 s mid-slide = dive
+		# Hold Crouch 0.25 s mid-slide = dive, launched in the
+		# stick direction (slide direction on a neutral stick).
 		if crouch_held_now:
 			_crouch_hold_timer += delta
 			if _crouch_hold_timer >= GameConfig.DIVE_HOLD_SECS:
-				_start_dive()
+				_start_dive(wish_dir if wish_mag > 0.3 else _slide_dir)
 		else:
 			_crouch_hold_timer = 0.0
 	else:
@@ -701,14 +863,21 @@ func _physics_process(delta: float) -> void:
 		velocity.x = horizontal.x
 		velocity.z = horizontal.z
 
+	# --- Air dive: crouch TAP mid-air launches a directional dive.
+	# (Crouch held from before the jump has no press edge in air,
+	# so the g-slide landing below is preserved.)
+	if state == State.AIR and not _diving and crouch_tap and speed > 3.0:
+		_start_dive(wish_dir if wish_mag > 0.3 else Vector3(velocity.x, 0.0, velocity.z))
+
 	# --- Jump / bunny hop / coyote. Mantle takes priority over the
 	# jump when a ledge is in reach (grounded only, as before).
 	# Any grounded pose may jump (prone/crouch stand up into AIR);
-	# coyote extends the window 0.08 s past a ledge edge.
+	# coyote extends the window 0.12 s past a ledge edge.
 	var can_jump: bool = (is_on_floor() or _coyote_timer > 0.0) \
 		and _land_slow_timer <= 0.0
-	if jump_held_now and can_jump:
-		if is_on_floor() and _try_mantle():
+	if (jump_held_now or _jump_buffer_timer > 0.0) and can_jump:
+		_jump_buffer_timer = 0.0
+		if is_on_floor() and _try_mantle(wish_dir if wish_mag > 0.3 else Vector3.ZERO):
 			pass # climbing — the MANTLE branch drives the next frames
 		else:
 			snap = Vector3.ZERO # Garbaj: jump releases the snap
@@ -731,8 +900,15 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor() and not _just_jumped:
 		if not _was_grounded:
 			last_landing_fall_speed = fall_speed
-			if fall_speed > GameConfig.LANDING_DIP_MIN_FALL:
-				_landing_dip_timer = GameConfig.LANDING_DIP_SECS
+			landing_tier = landing_tier_for_fall(fall_speed)
+			if landing_tier == 2:
+				_landing_dip_depth_cur = GameConfig.LANDING_HARD_DIP_DEPTH
+				_landing_dip_secs_cur = GameConfig.LANDING_HARD_DIP_SECS
+				_landing_dip_timer = _landing_dip_secs_cur
+			elif landing_tier == 1:
+				_landing_dip_depth_cur = GameConfig.LANDING_SOFT_DIP_DEPTH
+				_landing_dip_secs_cur = GameConfig.LANDING_SOFT_DIP_SECS
+				_landing_dip_timer = _landing_dip_secs_cur
 			if _diving and _air_time > GameConfig.GSLIDE_MIN_AIR_SECS and crouch_held_now:
 				# Dive + Crouch held through landing: old net effect
 				# was g-slide boost velocity, prone pose. Keep both.
@@ -742,13 +918,18 @@ func _physics_process(delta: float) -> void:
 			elif _air_time > GameConfig.GSLIDE_MIN_AIR_SECS and crouch_held_now and not _diving:
 				_start_gslide() # G-slide: Crouch held through a real landing
 			else:
-				var clamp_speed: float = GameConfig.WALK_SPEED \
-					if fall_speed > GameConfig.LANDING_SLOW_FALL \
-					else GameConfig.RUN_SPEED
+				# Bhop: Jump held/buffered through a non-hard landing
+				# preserves momentum (capped) and re-jumps next tick.
+				# Otherwise soft/none clamps to sprint, hard to walk.
+				var bhop: bool = (jump_held_now or _jump_buffer_timer > 0.0) \
+					and landing_tier < 2
+				var clamp_speed: float = GameConfig.BHOP_MAX_SPEED if bhop \
+					else (GameConfig.WALK_SPEED if landing_tier == 2 else GameConfig.RUN_SPEED)
 				var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z).limit_length(clamp_speed)
 				velocity.x = horizontal.x
 				velocity.z = horizontal.z
-				_land_slow_timer = GameConfig.BHOP_LAND_SLOW_SECS
+				_land_slow_timer = 0.0 if bhop else \
+					(GameConfig.LANDING_HARD_SLOW_SECS if landing_tier == 2 else GameConfig.BHOP_LAND_SLOW_SECS)
 			_air_time = 0.0
 			if _diving:
 				_land_prone()
@@ -789,14 +970,15 @@ func _physics_process(delta: float) -> void:
 	_clamp_to_arena()
 
 func _tick_timers(delta: float) -> void:
+	_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
 	_slide_cooldown -= delta
 	_dive_cooldown -= delta
 	_land_slow_timer -= delta
 	_ladder_regrab_timer = maxf(0.0, _ladder_regrab_timer - delta)
 	if _landing_dip_timer > 0.0:
 		_landing_dip_timer = maxf(0.0, _landing_dip_timer - delta)
-		var t: float = 1.0 - _landing_dip_timer / GameConfig.LANDING_DIP_SECS
-		landing_dip = GameConfig.LANDING_DIP_DEPTH * sin(PI * clampf(t, 0.0, 1.0))
+		var t: float = 1.0 - _landing_dip_timer / _landing_dip_secs_cur
+		landing_dip = _landing_dip_depth_cur * sin(PI * clampf(t, 0.0, 1.0))
 	else:
 		landing_dip = 0.0
 
@@ -833,11 +1015,24 @@ func drop_shot() -> void:
 func _start_slide(dir: Vector3) -> void:
 	if not request_state(State.SLIDE):
 		return
-	_slide_dir = dir.normalized() if dir.length_squared() > 0.01 else -transform.basis.z
-	var horizontal: Vector3 = _slide_dir * (GameConfig.RUN_SPEED * GameConfig.SLIDE_SPEED_BOOST + 1.1)
+	# Stick direction first; neutral stick (coasting) keeps the
+	# velocity direction; only a stationary entry falls back to
+	# camera forward (never the identity body basis).
+	var vel_dir := Vector3(velocity.x, 0.0, velocity.z)
+	if dir.length_squared() > 0.01:
+		_slide_dir = dir.normalized()
+	elif vel_dir.length_squared() > 0.01:
+		_slide_dir = vel_dir.normalized()
+	else:
+		_slide_dir = camera_forward()
+	var horizontal: Vector3 = _slide_dir * GameConfig.SLIDE_ENTRY_SPEED
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	_slide_timer = GameConfig.SLIDE_SECS
+	_slide_age = 0.0
+	_slide_just_started = true
+	_slide_crouch_cancel_armed = false
+	_ads_slide_cancel_pending = false
 	stamina = maxf(0.0, stamina - GameConfig.SLIDE_STAMINA_COST)
 	if stamina <= 0.0:
 		_stamina_locked_out = true
@@ -849,18 +1044,42 @@ func _end_slide() -> void:
 	request_state(State.CROUCH_IDLE)
 	_slide_cooldown = GameConfig.SLIDE_COOLDOWN_SECS
 	_slide_timer = 0.0
+	_slide_age = 0.0
+	_slide_crouch_cancel_armed = false
+	_ads_slide_cancel_pending = false
 
-func _start_dive() -> void:
+## Directional dive launch: horizontal velocity is redirected
+## along `dir` (stick direction; slide/velocity/camera fallback),
+## at least DIVE_LAUNCH_SPEED, momentum + boost when diving along
+## travel, capped at DIVE_MAX_SPEED. Lands prone (landing block).
+func _start_dive(dir: Vector3 = Vector3.ZERO) -> void:
 	if _dive_cooldown > 0.0:
 		return
+	var was_sliding: bool = state == State.SLIDE
 	if not request_state(State.AIR):
 		return
 	_diving = true
 	_dive_cooldown = GameConfig.DIVE_COOLDOWN_SECS
-	var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z) + _slide_dir * GameConfig.DIVE_FORWARD_BOOST
-	velocity.x = horizontal.x
-	velocity.z = horizontal.z
+	_slide_crouch_cancel_armed = false
+	var vel := Vector3(velocity.x, 0.0, velocity.z)
+	var dive_dir: Vector3
+	if dir.length_squared() > 0.01:
+		dive_dir = dir.normalized()
+	elif was_sliding:
+		dive_dir = _slide_dir
+	elif vel.length_squared() > 0.01:
+		dive_dir = vel.normalized()
+	else:
+		dive_dir = camera_forward()
+	var align: float = dive_dir.dot(vel.normalized()) if vel.length_squared() > 0.01 else 0.0
+	var base: float = maxf(vel.length(), GameConfig.DIVE_LAUNCH_SPEED) if align >= 0.0 \
+		else GameConfig.DIVE_LAUNCH_SPEED
+	var launch: float = clampf(base + GameConfig.DIVE_FORWARD_BOOST * maxf(0.0, align),
+		0.0, GameConfig.DIVE_MAX_SPEED)
+	velocity.x = dive_dir.x * launch
+	velocity.z = dive_dir.z * launch
 	_vertical_speed = GameConfig.DIVE_UP_SPEED
+	_air_time = 0.0
 
 func _land_prone() -> void:
 	if request_state(State.PRONE):
@@ -874,44 +1093,58 @@ func _start_gslide() -> void:
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	_slide_timer = GameConfig.SLIDE_SECS
+	_slide_age = 0.0
+	_slide_just_started = true
 
-func _try_mantle() -> bool:
-	# Two forward rays (feet +0.55 / +1.2) find a face; a downward
-	# ray past the face finds the ledge top (0.7-1.4 m window).
-	# On success this STARTS the scripted climb — never a teleport.
+func _try_mantle(dir: Vector3 = Vector3.ZERO) -> bool:
+	# Face probed at MANTLE_PROBE_HEIGHTS (low->high) toward the
+	# stick direction (camera forward on neutral stick — the body
+	# basis is identity for the local player); ledge top probed
+	# downward at MANTLE_TOP_OFFSETS past the face; the landing
+	# point needs MANTLE_CLEARANCE_HEIGHT headroom. Ledge window
+	# 0.7-1.4 m. On success this STARTS the scripted climb.
 	if state in [State.MANTLE, State.SLIDE, State.LADDER] or _diving:
 		return false
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var forward: Vector3 = -transform.basis.z
-	for ray_height in [0.55, 1.2]:
-		var origin: Vector3 = global_position + Vector3.UP * ray_height
+	var forward: Vector3 = dir.normalized() if dir.length_squared() > 0.01 else camera_forward()
+	for ray_height in GameConfig.MANTLE_PROBE_HEIGHTS:
+		var origin: Vector3 = global_position + Vector3.UP * float(ray_height)
 		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + forward * GameConfig.MANTLE_REACH)
 		query.exclude = [get_rid()]
 		var wall: Dictionary = space.intersect_ray(query)
 		if wall.is_empty():
 			continue
 		var face: Vector3 = wall["position"]
-		var top_origin: Vector3 = face + forward * 0.35 + Vector3.UP * (GameConfig.MANTLE_MAX_HEIGHT + 0.3)
-		var query2: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(top_origin, top_origin + Vector3.DOWN * 2.5)
-		query2.exclude = [get_rid()]
-		var ledge: Dictionary = space.intersect_ray(query2)
-		if ledge.is_empty():
-			continue
-		var ledge_height: float = (ledge["position"] as Vector3).y - global_position.y
-		if ledge_height < GameConfig.MANTLE_MIN_HEIGHT or ledge_height > GameConfig.MANTLE_MAX_HEIGHT:
-			continue
-		_mantle_from = global_position
-		_mantle_to = (ledge["position"] as Vector3) + forward * 0.4
-		_mantle_timer = 0.0
-		var tall: bool = ledge_height > GameConfig.MANTLE_MED_HEIGHT
-		_mantle_duration = GameConfig.MANTLE_CLIMB_SECS_TALL if tall else GameConfig.MANTLE_CLIMB_SECS
-		if not request_state(State.MANTLE):
-			return false
-		velocity = Vector3.ZERO
-		_vertical_speed = 0.0
-		if character_anim != null and character_anim.has_method("play_mantle"):
-			character_anim.play_mantle(tall)
-		return true
+		for top_offset in GameConfig.MANTLE_TOP_OFFSETS:
+			var top_origin: Vector3 = face + forward * float(top_offset) + Vector3.UP * (GameConfig.MANTLE_MAX_HEIGHT + 0.3)
+			var query2: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(top_origin, top_origin + Vector3.DOWN * 2.5)
+			query2.exclude = [get_rid()]
+			var ledge: Dictionary = space.intersect_ray(query2)
+			if ledge.is_empty():
+				continue
+			var ledge_pos: Vector3 = ledge["position"]
+			var ledge_height: float = ledge_pos.y - global_position.y
+			if ledge_height < GameConfig.MANTLE_MIN_HEIGHT or ledge_height > GameConfig.MANTLE_MAX_HEIGHT:
+				continue
+			var landing: Vector3 = ledge_pos + forward * 0.4
+			# Headroom: nothing may block the capsule standing on top.
+			var clear_origin: Vector3 = landing + Vector3.UP * 0.1
+			var query3: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(clear_origin, clear_origin + Vector3.UP * GameConfig.MANTLE_CLEARANCE_HEIGHT)
+			query3.exclude = [get_rid()]
+			if not space.intersect_ray(query3).is_empty():
+				continue
+			_mantle_from = global_position
+			_mantle_to = landing
+			_mantle_timer = 0.0
+			var tall: bool = ledge_height > GameConfig.MANTLE_MED_HEIGHT
+			_mantle_duration = GameConfig.MANTLE_CLIMB_SECS_TALL if tall else GameConfig.MANTLE_CLIMB_SECS
+			if not request_state(State.MANTLE):
+				return false
+			velocity = Vector3.ZERO
+			_vertical_speed = 0.0
+			if character_anim != null and character_anim.has_method("play_mantle"):
+				character_anim.play_mantle(tall)
+			return true
 	return false
 
 func _update_mantle(delta: float) -> void:
@@ -1055,39 +1288,43 @@ func _jump_speed(height: float) -> float:
 ##   arena has no water.
 static func cod_core(horizontal: Vector3, wish_dir: Vector3,
 		target_speed: float, delta: float, grounded: bool,
-		accel_mult: float) -> Vector3:
+		accel_mult: float, friction: float = GameConfig.MOVE_FRICTION) -> Vector3:
 	var vel := horizontal
 	if grounded:
 		var hor_speed := vel.length()
 		if hor_speed > 0.0:
 			var control := maxf(hor_speed, GameConfig.MOVE_DEACCEL)
-			var drop := control * GameConfig.MOVE_FRICTION * delta
+			var drop := control * friction * delta
 			vel *= maxf(hor_speed - drop, 0.0) / hor_speed
 	if wish_dir.length_squared() < 0.0001 or target_speed <= 0.01:
-		return vel
+		return vel.limit_length(GameConfig.BHOP_MAX_SPEED) if not grounded else vel
 	var current_speed := vel.dot(wish_dir)
 	var add_speed := target_speed - current_speed
 	if add_speed <= 0.0:
-		return vel
+		return vel.limit_length(GameConfig.BHOP_MAX_SPEED) if not grounded else vel
 	var accel_speed := minf(
 		GameConfig.MOVE_ACCEL * accel_mult * delta * target_speed,
 		add_speed)
-	return vel + wish_dir * accel_speed
+	var out: Vector3 = vel + wish_dir * accel_speed
+	if not grounded:
+		# Air control steers, never gains: total air speed is capped
+		# at max(entry speed, sprint target) and at BHOP_MAX_SPEED,
+		# so perpendicular air-strafing cannot farm speed.
+		var cap: float = minf(GameConfig.BHOP_MAX_SPEED,
+			maxf(horizontal.length(), minf(target_speed, GameConfig.RUN_SPEED)))
+		out = out.limit_length(cap)
+	return out
 
 func _cod_core(horizontal: Vector3, wish_dir: Vector3,
 		target_speed: float, delta: float) -> Vector3:
 	direction = wish_dir
 	var grounded := is_on_floor()
-	var mult := 1.0
-	if not grounded:
-		mult = GameConfig.MOVE_AIR_ACCEL_MULT
-	elif _want_tac:
-		mult = GameConfig.MOVE_TAC_ACCEL_MULT
-	elif state == State.SPRINT or state == State.TAC_SPRINT:
-		mult = GameConfig.MOVE_SPRINT_ACCEL_MULT
-	accel = GameConfig.MOVE_ACCEL * mult
+	# Per-state accel/friction from GameConfig (air = 0.5x accel,
+	# zero friction; crouch/prone grip harder; tac ramps slowest).
+	var af: Vector2 = accel_friction_for_state(state, grounded, _want_tac)
+	accel = af.x
 	return cod_core(horizontal, wish_dir, target_speed, delta,
-		grounded, mult)
+		grounded, af.x / GameConfig.MOVE_ACCEL, af.y)
 
 ## Garbaj snap handling, adapted to Godot 4 CharacterBody3D:
 ## Garbaj sets `snap = -get_floor_normal()` on the floor,
@@ -1131,9 +1368,14 @@ func _update_pose_height(delta: float) -> void:
 		capsule.height = move_toward(capsule.height, collider_height, delta * 4.0)
 		shape.position.y = capsule.height / 2.0
 	if view_rig != null:
-		view_rig.position = Vector3(0.0, _eye_height - landing_dip, 0.0)
+		view_rig.position = Vector3(camera_offset.x,
+			_eye_height + camera_offset.y, camera_offset.z)
 
 func _update_fov_and_roll(delta: float) -> void:
+	# Layered camera: ADS zeroes every layer (stable aim),
+	# reduced_motion scales them, and every target is ZERO outside
+	# its state so offsets always ease back to nothing.
+	var scale: float = 0.0 if ads_active else motion_scale()
 	var target_kick: float = 0.0
 	if state == State.SLIDE:
 		target_kick = GameConfig.FOV_KICK_SLIDE_DEG
@@ -1141,22 +1383,48 @@ func _update_fov_and_roll(delta: float) -> void:
 		target_kick = GameConfig.FOV_KICK_TAC_DEG
 	elif speed > GameConfig.RUN_SPEED * 0.9:
 		target_kick = GameConfig.FOV_KICK_SPRINT_DEG
-	_fov_kick = move_toward(_fov_kick, target_kick, GameConfig.FOV_KICK_RATE * delta)
+	_fov_kick = move_toward(_fov_kick, target_kick * scale, GameConfig.FOV_KICK_RATE * delta)
 	if _camera != null:
 		_camera.fov = GameConfig.DEFAULT_FOV + _fov_kick
 
 	var target_roll: float = 0.0
 	if state == State.SLIDE:
 		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG
-	elif not ads_active and state != State.MANTLE:
+	elif state != State.MANTLE:
 		if _want_tac:
 			target_roll = GameConfig.CAMERA_TILT_TAC_DEG
 		elif speed > GameConfig.RUN_SPEED * 0.9:
 			target_roll = GameConfig.CAMERA_TILT_SPRINT_DEG
-	_camera_roll = move_toward(_camera_roll, target_roll, GameConfig.CAMERA_ROLL_RATE * delta)
+	_camera_roll = move_toward(_camera_roll, target_roll * scale, GameConfig.CAMERA_ROLL_RATE * delta)
 	if view_rig != null:
 		var euler: Vector3 = view_rig.rotation
 		view_rig.rotation = Vector3(euler.x, euler.y, deg_to_rad(_camera_roll))
+
+	# State offset layer (sprint/tac/slide/dive) + pitch layer.
+	var target_offset := Vector3.ZERO
+	var target_pitch := 0.0
+	if state == State.SLIDE:
+		target_offset = GameConfig.CAM_OFFSET_SLIDE
+		target_pitch = GameConfig.CAM_PITCH_SLIDE_DEG
+	elif state == State.AIR and _diving:
+		target_offset = GameConfig.CAM_OFFSET_DIVE
+		target_pitch = GameConfig.CAM_PITCH_DIVE_DEG
+	elif _want_tac:
+		target_offset = GameConfig.CAM_OFFSET_TAC
+	elif state == State.SPRINT or state == State.TAC_SPRINT:
+		target_offset = GameConfig.CAM_OFFSET_SPRINT
+	_camera_offset_cur = _camera_offset_cur.move_toward(
+		target_offset * scale, GameConfig.CAM_OFFSET_RATE * delta)
+	_camera_pitch_cur = move_toward(_camera_pitch_cur, target_pitch * scale,
+		GameConfig.CAMERA_ROLL_RATE * delta)
+	camera_offset_layer = _camera_offset_cur
+	camera_pitch_offset_deg = _camera_pitch_cur
+	# Landing layer rides on top, un-eased (its own sin envelope),
+	# scaled the same way; total returns to ZERO when all layers end.
+	camera_offset = _camera_offset_cur + Vector3(0.0, -landing_dip * scale, 0.0)
+	if view_rig != null:
+		view_rig.position = Vector3(camera_offset.x,
+			_eye_height + camera_offset.y, camera_offset.z)
 
 	if viewmodel != null:
 		var lowered := Vector3(0.05, -0.12, -0.05)

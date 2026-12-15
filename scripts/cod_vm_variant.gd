@@ -31,18 +31,21 @@ const MOD_RIG_OFFSET := Vector3(0.0, 0.0, -0.12)
 ## crosshair. Pivot only — authored per-weapon grips untouched.
 const MOD_HIP_POS := Vector3(0.13, -0.21, -0.24)
 const MOD_HIP_ROT := Vector3(3.5, 5.0, -4.0)
-const MOD_HIP_POS_PISTOL := Vector3(0.11, -0.18, -0.26)
-const MOD_HIP_ROT_PISTOL := Vector3(2.0, 9.0, -4.0)
+## Pistol hip aligned to the 65 px target (muzzle +65 px right,
+## ~44 px below centre at 1280x720; was +97/+23, sight level
+## with the crosshair). Lower + more yaw, gun not shrunk.
+const MOD_HIP_POS_PISTOL := Vector3(0.098, -0.228, -0.25)
+const MOD_HIP_ROT_PISTOL := Vector3(4.0, 12.0, -4.0)
 ## ADS brought back toward camera (Patrick 2026-12-13 01:29: gun
 ## too forward, scope should almost fill screen): pivot z
 ## -0.16 -> 0.04, sight centred, original A2000 scope, glass alpha only.
-const MOD_ADS_POS := Vector3(0.0, -0.174, 0.04)
+const MOD_ADS_POS := Vector3(0.0, -0.176, 0.04) # sight axis on centre: mean HP_sight cam y ~0 over idle cycle (tools/ads_sight_probe.gd)
 ## AK lowered (Patrick 2026-12-13 02:22: AK ain't perfect, too
 ## upwards): pivot down 5 cm, pitch +2.5 (up) -> -2.0 (barrel
 ## forward/level), yaw eased. Pivot only; authored rig untouched.
-const AK_HIP_POS := Vector3(0.12, -0.20, -0.18)
+const AK_HIP_POS := Vector3(0.135, -0.205, -0.18) # muzzle toward +65 px alignment, hand right/down out of centre
 const AK_HIP_ROT := Vector3(-2.0, 6.0, -4.0)
-const AK_ADS_POS := Vector3(0.03, -0.16, -0.10)
+const AK_ADS_POS := Vector3(0.03, -0.145, -0.10) # front post raised onto centre axis (was ~29 px low)
 
 var muzzle: Node3D
 var eject_port: Marker3D
@@ -76,6 +79,25 @@ var _weapon_id := "mega_ak"
 var _pending_weapon: Resource = null # rig swaps hidden behind back
 var _ak_left_ik: SkeletonIK3D # one-hand draw release (see below)
 var _ak_skel: Skeleton3D
+## Animation interruption state machine (Patrick guide):
+## inspect/melee/reload/swap/draw interrupt each other cleanly.
+## Exactly one state at a time; starting any one-shot cancels
+## the previous (clip back to idle, guard/melee offsets cleared,
+## ADS dropped where the action owns the gun). Timers advance in
+## advance_anim() (called from _process; probes/tests drive it
+## manually) and expiry returns to IDLE — no stuck states even
+## if an AnimationPlayer finished-signal is missed/interrupted.
+enum AnimState { IDLE, INSPECT, RELOAD, RELOAD_FULL, DRAW, SWAP, MELEE }
+var _anim_state: AnimState = AnimState.IDLE
+var _anim_t := 0.0
+var _anim_duration := 0.0
+## Centre-guard pivot offsets for the authored AK clips (the
+## GLB clips sweep the protected centre as authored; the pivot
+## shifts right/down for the clip, envelope in the controller).
+const AK_GUARD_INSPECT_POS := Vector3(0.085, -0.055, 0.0)
+const AK_GUARD_INSPECT_ROT := Vector3(0.0, -8.0, 5.0)
+const AK_GUARD_RELOAD_POS := Vector3(0.085, -0.055, 0.0)
+const AK_GUARD_RELOAD_ROT := Vector3(0.0, -10.0, 5.0)
 
 func setup(combat: PlayerCombat, movement: PlayerMovement, _feel: Resource, camera: Camera3D) -> void:
 	_combat = combat
@@ -194,7 +216,16 @@ func _build() -> void:
 	_player = rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if _player:
 		_player.animation_finished.connect(func(a):
-			if a in ["SHOOT", "DRAW", "RELOAD1", "RELOAD2", "INSPEC"]:
+			# Only settle to IDLE if this clip still owns the
+			# state — an interrupted clip finishing late must not
+			# stomp the animation that replaced it.
+			var owns: bool = (a == "INSPEC" and _anim_state == AnimState.INSPECT) \
+				or (a == "RELOAD1" and _anim_state == AnimState.RELOAD) \
+				or (a == "RELOAD2" and _anim_state == AnimState.RELOAD_FULL) \
+				or (a == "DRAW" and _anim_state == AnimState.DRAW) \
+				or a == "SHOOT"
+			if owns:
+				_anim_state = AnimState.IDLE
 				_play("IDLE"))
 
 func _play(clip: String, speed := 1.0) -> void:
@@ -204,10 +235,72 @@ func _play(clip: String, speed := 1.0) -> void:
 
 
 func _play_draw() -> void:
+	_anim_state = AnimState.DRAW
+	_anim_t = 0.0
 	if _using_ak:
 		_play("DRAW")
+		_anim_duration = _clip_len("DRAW", 0.6)
 	elif _mod_rig:
 		_mod_rig.force_clip("draw")
+		_anim_duration = _mod_rig.clip_length("draw")
+
+
+func _clip_len(clip: String, fallback: float) -> float:
+	if _player and _player.has_animation(clip):
+		return _player.get_animation(clip).length
+	return fallback
+
+
+func anim_state() -> AnimState:
+	return _anim_state
+
+
+func anim_state_name() -> String:
+	return AnimState.keys()[_anim_state]
+
+
+func is_inspecting_anim() -> bool:
+	return _anim_state == AnimState.INSPECT
+
+
+func is_reloading_anim() -> bool:
+	return _anim_state in [AnimState.RELOAD, AnimState.RELOAD_FULL]
+
+
+func is_melee_anim() -> bool:
+	return _anim_state == AnimState.MELEE \
+		or (_pivot != null and _pivot.is_melee())
+
+
+func is_drawing_anim() -> bool:
+	return _anim_state in [AnimState.DRAW, AnimState.SWAP]
+
+
+## Cancel whatever one-shot owns the gun and settle to idle.
+## The single interruption path every starter goes through, so
+## no combination can leave a clip/offset/timer stuck.
+func _interrupt_to_idle() -> void:
+	if _pivot:
+		_pivot.cancel_melee()
+		_pivot.cancel_centre_guard()
+	if _anim_state != AnimState.IDLE:
+		if _using_ak:
+			_play("IDLE")
+		elif _mod_rig:
+			_mod_rig.force_clip("idle")
+	_anim_state = AnimState.IDLE
+	_anim_t = 0.0
+	_anim_duration = 0.0
+
+
+## Advance the one-shot timer; expiry settles to IDLE (swap is
+## owned by the controller swing, draw by its clip length).
+func advance_anim(delta: float) -> void:
+	if _anim_state in [AnimState.IDLE, AnimState.SWAP]:
+		return
+	_anim_t += delta
+	if _anim_duration > 0.0 and _anim_t >= _anim_duration:
+		_interrupt_to_idle()
 
 
 ## Attachment swap passthrough (modular rig; optic is a real
@@ -264,6 +357,7 @@ func _process(delta: float) -> void:
 	elif _pivot and _pivot.is_swapping():
 		# Swap swing must finish even without movement input.
 		_pivot.update_viewmodel(delta, Vector2.ZERO, Vector2.ZERO, false, true)
+	advance_anim(delta)
 	apply_swap_left_release()
 	# no crosshair in ADS (iron sight aims)
 	if _crosshair == null:
@@ -272,6 +366,15 @@ func _process(delta: float) -> void:
 		_crosshair.visible = not _ads
 
 func _on_fired() -> void:
+	# Firing cancels inspect/melee overlay (combat §4; combat
+	# already cancels inspect, this keeps state honest anyway).
+	# Fire during reload does not clobber the reload state.
+	if _anim_state == AnimState.INSPECT:
+		_interrupt_to_idle()
+	elif _pivot and _pivot.is_melee():
+		_pivot.cancel_melee()
+		if _anim_state == AnimState.MELEE:
+			_anim_state = AnimState.IDLE
 	if _using_ak:
 		_play("SHOOT")
 	elif _mod_rig:
@@ -290,34 +393,90 @@ func is_ads() -> bool:
 	return _ads
 
 func play_reload(duration: float) -> void:
+	_interrupt_to_idle() # interrupts inspect/melee/draw
+	set_ads(false)
+	_anim_state = AnimState.RELOAD
+	_anim_t = 0.0
+	_anim_duration = maxf(duration, 0.1)
 	if _using_ak:
-		_play("RELOAD1", 2.23 / maxf(duration, 0.1))
+		_play("RELOAD1", 2.23 / _anim_duration)
+		if _pivot:
+			_pivot.start_centre_guard(AK_GUARD_RELOAD_POS,
+				AK_GUARD_RELOAD_ROT, _anim_duration)
 	elif _mod_rig:
 		_mod_rig.force_clip("reload",
-			_mod_rig.clip_length("reload") / maxf(duration, 0.1))
+			_mod_rig.clip_length("reload") / _anim_duration)
 
 func play_reload_full(duration: float = -1.0) -> void:
+	_interrupt_to_idle()
+	set_ads(false)
+	_anim_state = AnimState.RELOAD_FULL
+	_anim_t = 0.0
 	if _using_ak:
-		_play("RELOAD2", 3.47 / maxf(duration, 0.1))
+		_anim_duration = maxf(duration, 0.1)
+		_play("RELOAD2", 3.47 / _anim_duration)
+		if _pivot:
+			_pivot.start_centre_guard(AK_GUARD_RELOAD_POS,
+				AK_GUARD_RELOAD_ROT, _anim_duration)
 	elif _mod_rig:
 		var d := duration if duration > 0.0 else _mod_rig.clip_length("reload_full")
+		_anim_duration = maxf(d, 0.1)
 		_mod_rig.force_clip("reload_full",
-			_mod_rig.clip_length("reload_full") / maxf(d, 0.1))
+			_mod_rig.clip_length("reload_full") / _anim_duration)
+
+func cancel_reload() -> void:
+	if is_reloading_anim():
+		_interrupt_to_idle()
 
 func play_inspect() -> float:
+	_interrupt_to_idle() # interrupts reload/melee/draw
+	set_ads(false)
+	_anim_state = AnimState.INSPECT
+	_anim_t = 0.0
 	if _using_ak:
 		_play("INSPEC")
-		return 4.63
+		_anim_duration = _clip_len("INSPEC", 4.63)
+		if _pivot:
+			_pivot.start_centre_guard(AK_GUARD_INSPECT_POS,
+				AK_GUARD_INSPECT_ROT, _anim_duration)
+		return _anim_duration
 	if _mod_rig:
 		_mod_rig.force_clip("inspect")
-		return _mod_rig.clip_length("inspect")
+		_anim_duration = _mod_rig.clip_length("inspect")
+		return _anim_duration
+	_anim_state = AnimState.IDLE
 	return 0.0
 
 func cancel_inspect() -> void:
-	if _using_ak:
-		_play("IDLE")
-	elif _mod_rig:
-		_mod_rig.force_clip("idle")
+	if _anim_state == AnimState.INSPECT:
+		_interrupt_to_idle()
+
+## Melee butt-strike: interrupts inspect/draw, cancels ADS,
+## swings in the lower-right quadrant (controller offset),
+## returns to hip exactly. Combat §3: melee does NOT interrupt
+## a reload — it masks it (swing overlays, reload clip/state
+## keep running and end on their original schedule).
+## NOTE: player_combat does not call this yet (out of
+## viewmodel scope) — API is ready to wire.
+func play_melee(duration: float = 0.6) -> void:
+	set_ads(false)
+	var dur := clampf(duration, 0.2, 1.2)
+	if is_reloading_anim():
+		if _pivot:
+			_pivot.start_melee(dur) # overlay only; reload owns state
+		return
+	_interrupt_to_idle()
+	_anim_state = AnimState.MELEE
+	_anim_t = 0.0
+	_anim_duration = dur
+	if _pivot:
+		_pivot.start_melee(dur)
+
+func cancel_melee() -> void:
+	if _pivot:
+		_pivot.cancel_melee()
+	if _anim_state == AnimState.MELEE:
+		_interrupt_to_idle()
 
 ## Weapon switch: AK kind keeps the AK74U external rig untouched;
 ## every other gun runs on the modular part-rig. Controller hip/
@@ -365,10 +524,16 @@ func _swap_duration_for(res: Resource) -> float:
 ## ADS cancelled; firing locked by combat SWAPPING state for the
 ## same duration. Instant path for loadout/first equip.
 func set_weapon(res: Resource, animate := false) -> void:
+	# Swap/draw interrupts inspect/melee/reload cleanly, and a
+	# second swap call mid-swap re-targets instead of stacking.
+	_interrupt_to_idle()
 	if animate and _pivot != null and _resolve_vid(res) != _weapon_id:
 		_pending_weapon = res
 		set_ads(false)
-		_pivot.start_swap(_swap_duration_for(res))
+		_anim_state = AnimState.SWAP
+		_anim_t = 0.0
+		_anim_duration = _swap_duration_for(res)
+		_pivot.start_swap(_anim_duration)
 		return
 	_pending_weapon = null
 	if _pivot:

@@ -996,8 +996,11 @@ func _interaction_tracks(a: Animation, support: Array, mag: Array = [[0.0, 0.0]]
 
 func _clip_idle() -> Animation:
 	var a := _anim(2.4, true)
-	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [1.2, Vector3(0, 0.004, 0)], [2.4, Vector3.ZERO]])
-	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [1.2, Vector3(0.008, 0.006, 0)], [2.4, Vector3.ZERO]])
+	# Breathing kept small: at ADS this clip is what the sight
+	# rides on, and 4 mm of lift swung the sight +-0.04 of
+	# screen height off axis on the pistols (measured).
+	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [1.2, Vector3(0, 0.0015, 0)], [2.4, Vector3.ZERO]])
+	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [1.2, Vector3(0.003, 0.002, 0)], [2.4, Vector3.ZERO]])
 	_seat_parts(a)
 	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
@@ -1037,13 +1040,20 @@ func _clip_shot() -> Animation:
 ## 1.0 s clip; viewmodel rescales to GunData reload time.
 func _clip_reload(full: bool) -> Animation:
 	var a := _anim(1.0, false)
+	# Centre protection: the gun cants and shifts RIGHT/DOWN in
+	# the lower-right quadrant; it never lifts toward camera/
+	# centre (old pose: +0.035 up, +0.02 toward camera, roll
+	# -0.42 swept the receiver into the protected centre).
 	_track(a, "clip_rot", [
-		[0.0, Vector3.ZERO], [0.16, Vector3(0.10, -0.12, -0.38)],
-		[0.52, Vector3(0.12, -0.10, -0.42)], [0.76, Vector3(0.05, -0.03, -0.14)],
-		[0.88, Vector3(0.02, 0.0, -0.05)], [1.0, Vector3.ZERO]])
+		[0.0, Vector3.ZERO], [0.16, Vector3(0.08, -0.10, -0.30)],
+		[0.52, Vector3(0.10, -0.08, -0.33)], [0.76, Vector3(0.04, -0.02, -0.11)],
+		[0.88, Vector3(0.02, 0.0, -0.04)], [1.0, Vector3.ZERO]])
+	# Empty reload shifts further right/down: the right hand's
+	# rack travel to the charging handle otherwise crosses centre.
+	var shift := Vector3(0.065, -0.03, 0.0) if full else Vector3(0.04, -0.015, 0.0)
 	_track(a, "clip_pos", [
-		[0.0, Vector3.ZERO], [0.24, Vector3(0, 0.03, 0.02)],
-		[0.66, Vector3(0, 0.035, 0.02)], [1.0, Vector3.ZERO]])
+		[0.0, Vector3.ZERO], [0.24, shift * 0.9],
+		[0.66, shift], [0.9, shift], [1.0, Vector3.ZERO]])
 	if full:
 		# Left hand: support -> transit -> magazine -> transit ->
 		# support. Magazine seats at 0.64; support is restored before
@@ -1092,10 +1102,12 @@ func _clip_reload(full: bool) -> Animation:
 
 func _clip_draw() -> Animation:
 	var a := _anim(0.6, false)
+	# Draw rises from below-right; muzzle stays right of centre
+	# for the whole rise (no leftward sweep into the crosshair).
 	_track(a, "clip_pos", [
-		[0.0, Vector3(0.05, -0.22, 0.10)], [0.6, Vector3.ZERO]])
+		[0.0, Vector3(0.09, -0.24, 0.08)], [0.6, Vector3.ZERO]])
 	_track(a, "clip_rot", [
-		[0.0, Vector3(0.55, -0.25, 0.2)], [0.6, Vector3.ZERO]])
+		[0.0, Vector3(0.50, -0.32, 0.16)], [0.6, Vector3.ZERO]])
 	_seat_parts(a)
 	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
@@ -1103,12 +1115,17 @@ func _clip_draw() -> Animation:
 
 func _clip_inspect() -> Animation:
 	var a := _anim(INSPECT_SECS, false)
+	# Centre protection: inspect presents the gun's side in the
+	# LOWER-RIGHT quadrant — shifted right/down, yaw capped at
+	# -0.70. The old pose (-0.04 left, +0.05 up, +0.10 toward
+	# camera, yaw -1.25) filled the protected centre
+	# (probe: ~12.7k intrusion px/frame).
 	_track(a, "clip_pos", [
-		[0.0, Vector3.ZERO], [0.7, Vector3(-0.04, 0.05, 0.10)],
-		[2.4, Vector3(-0.04, 0.05, 0.10)], [INSPECT_SECS, Vector3.ZERO]])
+		[0.0, Vector3.ZERO], [0.7, Vector3(0.07, -0.03, 0.02)],
+		[2.4, Vector3(0.07, -0.03, 0.02)], [INSPECT_SECS, Vector3.ZERO]])
 	_track(a, "clip_rot", [
-		[0.0, Vector3.ZERO], [0.7, Vector3(0.25, -0.85, 0.55)],
-		[1.6, Vector3(0.1, -1.25, 0.75)], [2.4, Vector3(0.3, -0.6, 0.4)],
+		[0.0, Vector3.ZERO], [0.7, Vector3(0.18, -0.52, 0.34)],
+		[1.6, Vector3(0.08, -0.70, 0.46)], [2.4, Vector3(0.22, -0.42, 0.26)],
 		[INSPECT_SECS, Vector3.ZERO]])
 	_interaction_tracks(a, [[0.0, 1.0], [0.5, 0.0], [2.6, 0.0], [3.0, 1.0]], [[0.0, 0.0]], [[0.0, 0.0], [0.5, 1.0], [2.6, 1.0], [3.0, 0.0]])
 	_seat_parts(a)

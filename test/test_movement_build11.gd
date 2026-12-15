@@ -354,7 +354,7 @@ func test_tac_sprint_works_strafing_left() -> void:
 	m.move_input = Vector2(-1.0, 0.0) # strafe left, full deflection
 	_step_movement(m, 60)
 	assert_true(m.is_tac_sprinting, "tac sprint engages strafing left")
-	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "strafe-left tac sprint is 7.0 m/s")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED * GameConfig.OMNI_STRAFE_MULT, 0.3, "strafe-left tac sprint is 7.0 x 0.95")
 	assert_lt(m.velocity.x, -6.0, "…moving left (velocity.x %.2f), not forward" % m.velocity.x)
 	assert_almost_eq(m.velocity.z, 0.0, 0.5, "…with no forward drift")
 	assert_almost_eq(m.stamina, 2.0 / 3.0, 0.05, "…and the pool drains the same strafing as forward")
@@ -366,7 +366,7 @@ func test_tac_sprint_works_backwards() -> void:
 	m.move_input = Vector2(0.0, -1.0) # pull the stick DOWN = sprint backwards
 	_step_movement(m, 60)
 	assert_true(m.is_tac_sprinting, "tac sprint engages backwards")
-	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "backwards tac sprint is 7.0 m/s")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED * GameConfig.OMNI_BACK_MULT, 0.3, "backwards tac sprint is 7.0 x 0.92")
 	assert_gt(m.velocity.z, 6.0, "…moving backwards (velocity.z %.2f)" % m.velocity.z)
 	assert_almost_eq(m._camera_roll, GameConfig.CAMERA_TILT_TAC_DEG, 0.3, "…and the tac tilt leans the same backwards as forward")
 
@@ -377,7 +377,7 @@ func test_tac_sprint_works_strafing_right() -> void:
 	m.move_input = Vector2(1.0, 0.0) # strafe right, full deflection
 	_step_movement(m, 60)
 	assert_true(m.is_tac_sprinting, "tac sprint engages strafing right")
-	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED, 0.3, "strafe-right tac sprint is 7.0 m/s")
+	assert_almost_eq(m.speed, GameConfig.TAC_SPRINT_SPEED * GameConfig.OMNI_STRAFE_MULT, 0.3, "strafe-right tac sprint is 7.0 x 0.95")
 	assert_gt(m.velocity.x, 6.0, "…moving right (velocity.x %.2f)" % m.velocity.x)
 
 func test_sprint_works_strafing_and_backwards() -> void:
@@ -387,11 +387,11 @@ func test_sprint_works_strafing_and_backwards() -> void:
 	await get_tree().physics_frame
 	m.move_input = Vector2(-1.0, 0.0)
 	_step_movement(m, 60)
-	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "strafe-left sprint is 5.5 m/s")
+	assert_almost_eq(m.speed, GameConfig.RUN_SPEED * GameConfig.OMNI_STRAFE_MULT, 0.3, "strafe-left sprint is 5.5 x 0.95")
 	assert_lt(m.velocity.x, -4.5, "…moving left")
 	m.move_input = Vector2(0.0, -1.0)
 	_step_movement(m, 60)
-	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3, "backwards sprint is 5.5 m/s")
+	assert_almost_eq(m.speed, GameConfig.RUN_SPEED * GameConfig.OMNI_BACK_MULT, 0.3, "backwards sprint is 5.5 x 0.92")
 	assert_gt(m.velocity.z, 4.5, "…moving backwards")
 
 # --- (e) HUD: stamina bar + ADS feed ---

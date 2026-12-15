@@ -15,8 +15,12 @@
 ## directly) is deleted, per spec.
 ##
 ## Perception (§7): vision cone 110 deg / 120 m checked every
-## 0.1 s staggered per bot; a target is visible when the §6
-## three-point LOS (head/chest/feet) reaches it inside the cone;
+## 0.1 s, phase-staggered per bot (spawner assigns each slot a
+## distinct tick of the 6-tick cycle, so 4 bots never raycast on
+## the same physics tick); a target is visible when the §6
+## three-point LOS (head/chest/feet) reaches it inside the cone —
+## rayed chest-first with early-out (WorldModel.los_any_chest), so
+## an open-ground target costs 1 ray, not 3;
 ## recognition delay 0.3-0.8 s by difficulty, shrinking with
 ## closeness and target speed (BotDifficulty.recognition_delay).
 ## Hearing reacts to AudioManager.sound_emitted within the §6
@@ -120,6 +124,11 @@ var _rng := RandomNumberGenerator.new()
 var _frame_tick := 0
 var _prev_buttons := 0
 var _perception_timer := 0.0
+var _perception_phase_ticks := -1 # pinned tick phase (-1 = random)
+var _perception_ticks := 0 # perf probe: perception sweeps run
+## Perf probe counter: rays this class fires directly (fallback
+## LOS, cover search). WorldModel counts its own LOS rays.
+static var perf_ray_count := 0
 var _repath_timer := 0.0
 var _nav_agent: NavigationAgent3D = null
 var _using_nav := false
@@ -173,6 +182,7 @@ func init_bot(p_pattern: int, pos: Vector3, p_yaw_deg: float,
 		gun_kind = WeaponDefs.WeaponKind.MP5
 	_rng.seed = 12345 + int(pos.x * 131.0) + int(pos.z * 17.0) + pattern * 7919
 	_perception_timer = _rng.randf_range(0.0, PERCEPTION_INTERVAL)
+	_perception_phase_ticks = -1 # spawner may pin a tick phase
 	_repath_timer = _rng.randf_range(0.0, 0.4)
 	_strafe_dir = 1 if _rng.randf() < 0.5 else -1
 
@@ -180,6 +190,25 @@ func set_seed(seed_value: int) -> void:
 	_rng.seed = seed_value
 	if combat != null:
 		combat.shot_seed = seed_value
+
+## Pin this bot's perception sweep to a tick phase of the
+## PERCEPTION_INTERVAL cycle (0.1 s = 6 physics ticks at 60 Hz).
+## The spawner gives each slot a distinct phase, so the 4 bots'
+## LOS raycasts land on 4 different ticks instead of colliding
+## whenever their random phases drift together. The timer keeps
+## the phase forever (_perceive adds the interval, never resets).
+func set_perception_phase(tick_phase: int) -> void:
+	_perception_phase_ticks = tick_phase
+	var cycle_ticks := maxi(1, int(round(PERCEPTION_INTERVAL * 60.0)))
+	# +1 tick: _perceive fires when the timer reaches <= 0, so
+	# phase p must start at (p+1) ticks to fire on tick p+1.
+	_perception_timer = float(posmod(tick_phase, cycle_ticks) + 1) / 60.0
+
+func perception_phase_ticks() -> int:
+	return _perception_phase_ticks
+
+func perception_ticks() -> int:
+	return _perception_ticks
 
 func set_difficulty(p_tier: int, overrides: Dictionary = {}) -> void:
 	tier = p_tier
@@ -439,7 +468,12 @@ func _perceive(delta: float) -> void:
 	_perception_timer -= delta
 	if _perception_timer > 0.0:
 		return
-	_perception_timer = PERCEPTION_INTERVAL
+	# Add, never reset: the pinned phase survives float drift and
+	# a long frame cannot re-align two bots onto the same tick.
+	_perception_timer += PERCEPTION_INTERVAL
+	if _perception_timer <= 0.0:
+		_perception_timer = PERCEPTION_INTERVAL
+	_perception_ticks += 1
 	var eye := eye_position()
 	var fwd := -Basis(Vector3.UP, aim_yaw()).z
 	var space := get_world_3d().direct_space_state
@@ -511,14 +545,14 @@ func _perceive(delta: float) -> void:
 ## chest visibility is the fire gate — seeing feet around a
 ## corner does not make chest shots land.
 func _los_to(body: Node3D, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Dictionary:
-	# §6 three-point LOS when the target carries a WorldModel.
+	# §6 three-point LOS when the target carries a WorldModel,
+	# rayed chest-first with early-out (1 ray in the open).
 	var model := body.get_node_or_null("WorldModel") as WorldModel
 	if model != null:
 		var exclude: Array = [get_rid()]
 		if body is CollisionObject3D:
 			exclude.append((body as CollisionObject3D).get_rid())
-		var los := model.line_of_sight(space, eye, exclude)
-		return {"any": bool(los["any"]), "chest": bool(los["chest"])}
+		return model.los_any_chest(space, eye, exclude)
 	var aim := body.global_position + Vector3.UP * 1.2
 	var query := PhysicsRayQueryParameters3D.create(eye, aim)
 	query.collision_mask = 1 # world only; capsules don't block sight
@@ -526,10 +560,25 @@ func _los_to(body: Node3D, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Di
 	if body is CollisionObject3D:
 		exclude.append((body as CollisionObject3D).get_rid())
 	query.exclude = exclude
+	perf_ray_count += 1
 	var hit := space.intersect_ray(query)
 	var chest := hit.is_empty() \
 		or eye.distance_to(hit["position"]) >= eye.distance_to(aim) - 0.3
 	return {"any": chest, "chest": chest}
+
+## Fresh single chest ray for the fire gate (1 ray; the old code
+## re-ran the full three-point LOS every physics tick while
+## engaged — 3 rays x 60 Hz x every engaged bot).
+func _chest_now(body: Node3D) -> bool:
+	var space := get_world_3d().direct_space_state
+	var eye := eye_position()
+	var model := body.get_node_or_null("WorldModel") as WorldModel
+	if model != null:
+		var exclude: Array = [get_rid()]
+		if body is CollisionObject3D:
+			exclude.append((body as CollisionObject3D).get_rid())
+		return model.chest_visible(space, eye, exclude)
+	return bool(_los_to(body, eye, space)["chest"])
 
 ## Pure cone check (unit-testable without a scene).
 static func is_visible_from(cam_pos: Vector3, cam_fwd: Vector3,
@@ -627,6 +676,11 @@ func _think(delta: float) -> InputFrame:
 			_cover_timer = 0.0
 			_slide_to_cover_done = false
 			_burst_left = 0
+		else:
+			# No cover found: back off instead of re-running the
+			# ring search (up to 48 rays) every physics tick until
+			# the reload/low-health condition clears.
+			_cover_cooldown = 0.5
 
 	match brain_state:
 		BrainState.COVER:
@@ -728,11 +782,13 @@ func _think(delta: float) -> InputFrame:
 		var fire := 0
 		# Fresh chest-LOS ray before firing: the 0.1 s perception
 		# cache is stale by burst time and targets strafe behind
-		# cover — one ray per tick while engaged is cheap.
-		var chest_now := bool(_target.get("chest_visible", false)) and bool(
-			_los_to(target_body, eye_position(),
-				get_world_3d().direct_space_state)["chest"])
-		if (_engaged or target_dist <= 30.0) and chest_now:
+		# cover — ONE ray per tick while engaged (single chest ray,
+		# and only when in fire range at all: a far seeker paid the
+		# old three-point LOS every tick for a gate it never used).
+		var chest_now := (_engaged or target_dist <= 30.0) \
+			and bool(_target.get("chest_visible", false)) \
+			and _chest_now(target_body)
+		if chest_now:
 			fire = _fire_buttons(target_dist, desired_yaw, desired_pitch, delta)
 		buttons |= fire
 		# Plant to shoot: the shared spread model adds a 4.25 deg
@@ -945,9 +1001,18 @@ func _find_cover(threat_eye: Vector3) -> bool:
 	var space := get_world_3d().direct_space_state
 	var best := Vector3.ZERO
 	var best_score := INF
+	# Angles first (same RNG sequence as the old angle-outer loop),
+	# then rings inner-to-outer with early exit: score = r + dist*0.1
+	# with dist ~= r, so every r=4 candidate (score <= 4.4) beats
+	# every r=7 candidate (score >= 7) — once a ring yields cover,
+	# outer rings cannot win and their rays are never fired. Same
+	# candidates, same best point; 16 rays instead of 48 when near
+	# cover exists.
+	var angles: Array[float] = []
 	for i in range(16):
-		var a := TAU * float(i) / 16.0 + _rng.randf_range(-0.1, 0.1)
-		for r in [4.0, 7.0, 10.0]:
+		angles.append(TAU * float(i) / 16.0 + _rng.randf_range(-0.1, 0.1))
+	for r in [4.0, 7.0, 10.0]:
+		for a in angles:
 			var cand := global_position + Vector3(cos(a) * r, 0.0, sin(a) * r)
 			cand.x = clampf(cand.x, -GameConfig.ARENA_HALF + 1.0, GameConfig.ARENA_HALF - 1.0)
 			cand.z = clampf(cand.z, -GameConfig.ARENA_HALF + 1.0, GameConfig.ARENA_HALF - 1.0)
@@ -955,6 +1020,7 @@ func _find_cover(threat_eye: Vector3) -> bool:
 				threat_eye, cand + Vector3.UP * 0.7)
 			query.collision_mask = 1
 			query.exclude = [get_rid()]
+			perf_ray_count += 1
 			var hit := space.intersect_ray(query)
 			if hit.is_empty():
 				continue # threat sees this point: not cover
@@ -964,6 +1030,8 @@ func _find_cover(threat_eye: Vector3) -> bool:
 			if score < best_score:
 				best_score = score
 				best = cand
+		if best_score != INF:
+			break # inner ring won; outer rings cannot beat it
 	if best_score == INF:
 		return false
 	_cover_pos = best
