@@ -205,17 +205,61 @@ func _on_toggle_pressed(key: String) -> void:
 	_refresh_toggles()
 	_emit_changed()
 
+## HUD layout edit state to restore on DONE (fix-all 2026-12-15).
+var _hud_edit_touch: TouchUI = null
+var _hud_edit_touch_was_visible := false
+var _hud_edit_layers: Array = [] # [CanvasLayer, was_visible]
+
 ## HUD layout edit: the HUD lives in main's TouchUI (named
-## "TouchUI" there). Close the panel and hand the player to TouchUI's
-## edit mode (drag buttons to move, wheel to resize, DONE saves).
-## In the menu the HUD is hidden, so there is nothing to edit.
+## "TouchUI" there). Close the panel and hand the player to
+## TouchUI's edit mode (drag to move, SIZE-/+ to resize, DONE
+## saves). This must work from BOTH places settings opens:
+## - Menu: the HUD is hidden there. The old code returned silently
+##   (`not touch.visible`), so EDIT HUD LAYOUT was a dead button in
+##   the menu — the natural place to customise. Now the HUD is
+##   shown for editing and hidden again on DONE.
+## - Pause: the pause layer (25) sat above the HUD (10) with a
+##   full-screen dim that ate every tap, so DONE/SIZE were
+##   unreachable and the layout could never save. The menu/pause
+##   layers are hidden for the edit and restored on DONE (the tree
+##   stays paused throughout, so the match cannot run underneath).
 func _on_edit_hud_pressed() -> void:
 	var touch := get_tree().root.find_child("TouchUI", true, false) as TouchUI
-	if touch == null or not touch.visible:
+	if touch == null or touch.hud_edit_mode:
 		return
 	settings.save()
 	visible = false
+	_hud_edit_touch = touch
+	_hud_edit_touch_was_visible = touch.visible
+	_hud_edit_layers.clear()
+	for layer_name in ["MenuLayer", "PauseLayer"]:
+		var layer := get_tree().root.find_child(layer_name, true, false) as CanvasLayer
+		if layer != null:
+			_hud_edit_layers.append([layer, layer.visible])
+			layer.visible = false
+	# The editor saves through TouchUI.settings; make sure it is
+	# THIS panel's settings object (apply also rebuilds the HUD
+	# from the saved layout before editing starts).
+	if touch.settings != settings:
+		touch.apply_feel_settings(settings)
+	touch.visible = true
+	if not touch.hud_edit_finished.is_connected(_on_hud_edit_finished):
+		touch.hud_edit_finished.connect(_on_hud_edit_finished)
 	touch.set_hud_edit_mode(true)
+
+## DONE in the HUD editor: put the menu/pause overlays and the HUD
+## visibility back exactly as they were, and reopen settings where
+## the player left it.
+func _on_hud_edit_finished() -> void:
+	if _hud_edit_touch != null and is_instance_valid(_hud_edit_touch):
+		_hud_edit_touch.visible = _hud_edit_touch_was_visible
+	_hud_edit_touch = null
+	for entry in _hud_edit_layers:
+		var layer: CanvasLayer = entry[0]
+		if is_instance_valid(layer):
+			layer.visible = bool(entry[1])
+	_hud_edit_layers.clear()
+	visible = true
 
 func _refresh_toggles() -> void:
 	for key in _toggle_buttons:

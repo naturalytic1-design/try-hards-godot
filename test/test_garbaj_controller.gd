@@ -113,23 +113,23 @@ func test_measured_slide_and_mantle_timing() -> void:
 
 # --- Garbaj core properties ---
 
-func test_garbaj_accel_constants_and_lerp() -> void:
-	assert_eq(PlayerMovement.ACCEL_DEFAULT, 7.0, "Garbaj ground accel verbatim")
-	assert_eq(PlayerMovement.ACCEL_AIR, 1.0, "Garbaj air accel verbatim")
+func test_cod_movement_core_constants() -> void:
+	# TheHyper-Dev CoD movement core replaced Garbaj (Patrick 2026-12-15).
+	assert_eq(GameConfig.MOVE_ACCEL, 10.0, "CoD base accel")
+	assert_eq(GameConfig.MOVE_AIR_ACCEL_MULT, 0.3, "CoD air accel mult")
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_step_n(m, 40)
-	# One tick from rest at full stick: Garbaj lerp with the
-	# 7/target rate scaling gives accel*speed*dt = 7*7/60 = 0.817
-	# (verbatim Garbaj absolute acceleration).
+	# One tick from rest at full stick (sprint target 5.5):
+	# projected accel = MOVE_ACCEL*0.7*5.5*dt.
 	_step(m, _frame(Vector2(0.0, 1.0)))
 	print("[GARBAJ] first-tick speed=%.3f accel=%.1f direction=%s gravity_vec=%s"
 		% [m.speed, m.accel, str(m.direction), str(m.gravity_vec)])
-	assert_almost_eq(m.speed, 7.0 * 7.0 * DT, 0.05,
-		"first tick is the Garbaj lerp step, not a velocity set")
-	assert_eq(m.accel, PlayerMovement.ACCEL_DEFAULT, "ground accel selected")
+	assert_almost_eq(m.speed, 10.0 * 0.7 * 5.5 * DT, 0.05,
+		"first tick is the CoD projected-accel step, not a velocity set")
+	assert_eq(m.accel, GameConfig.MOVE_ACCEL * GameConfig.MOVE_SPRINT_ACCEL_MULT, "sprint accel selected")
 
-func test_garbaj_air_accel_and_momentum() -> void:
+func test_cod_air_accel_and_momentum() -> void:
 	var m := _make_movement()
 	await get_tree().physics_frame
 	_step_n(m, 40)
@@ -139,7 +139,7 @@ func test_garbaj_air_accel_and_momentum() -> void:
 	_step_n(m, 5, Vector2(0.0, 1.0))
 	print("[GARBAJ] air accel=%.1f air speed=%.3f gravity_vec.y=%.3f"
 		% [m.accel, m.speed, m.gravity_vec.y])
-	assert_eq(m.accel, PlayerMovement.ACCEL_AIR, "air accel selected airborne")
+	assert_eq(m.accel, GameConfig.MOVE_ACCEL * GameConfig.MOVE_AIR_ACCEL_MULT, "air accel selected airborne")
 	assert_gt(m.speed, 6.0, "tac momentum survives into the air")
 
 # --- render_tick seam ---

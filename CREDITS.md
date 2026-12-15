@@ -122,6 +122,19 @@
   InputFrame and driven by the 13-state movement state machine;
   adaptations documented inline in that file.
 
+## Call of Duty Movement in Godot 4 (movement core — Patrick's order 2026-12-15)
+- Author: **TheHyper-Dev** (https://github.com/TheHyper-Dev)
+- License: **MIT** (Copyright (c) 2024 TheHyper-Dev) — full notice
+  in the header of `scripts/player_movement.gd`.
+- Source: https://github.com/TheHyper-Dev/Call-of-Duty-Movement-in-Godot-4
+- Use: movement core mechanism of `scripts/player_movement.gd`
+  (`cod_core`: Quake-style ground friction + projected
+  acceleration, sprint/tac/air accel multipliers, tac-sprint
+  stamina duration), ported from their C# to GDScript and driven
+  by our InputFrame/state machine; adaptations documented inline.
+  Replaces the Garbaj velocity-lerp core (snap/look remnants of
+  that core remain, credited above).
+
 ## AK74U animated viewmodel (2026-12-12)
 - "AK74U | FREE ANIMATION" composite by BURNER (@Alexander_Ovelar), CC Attribution — https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569
 - Gun model "Krinkov - AKS-74u" by N-GONE (@fdfxd2), CC Attribution — https://sketchfab.com/3d-models/krinkov-aks-74u-9f88c016b5524e36850e1961a249dbf1

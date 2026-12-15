@@ -107,7 +107,7 @@ func test_hollow_point_scales_all_three_damage_bands() -> void:
 	assert_almost_eq(t.damage_mid, stock.damage_mid * 1.08, 0.001, "mid damage +8%")
 	assert_almost_eq(t.damage_far, stock.damage_far * 1.08, 0.001, "far damage +8%")
 	assert_almost_eq(t.range_close_m, 15.0 * 0.90, 0.001, "range -10%")
-	assert_almost_eq(t.damage_for(0.0, "head"), stock.damage_close * 1.08 * 4.0, 0.001, "headshot scales the boosted damage")
+	assert_almost_eq(t.damage_for(0.0, "head"), stock.damage_close * 1.08 * 1.6, 0.001, "headshot scales the boosted damage")
 
 func test_attachments_apply_per_weapon_not_globally() -> void:
 	var l := Loadout.new()

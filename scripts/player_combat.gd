@@ -543,6 +543,7 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 		"exclude": exclude,
 		"range_m": GameConfig.SHOT_RANGE,
 	})
+	result["origin"] = origin
 	shot_fired.emit(result)
 	_play_shot_effects(origin, result["direction"], result["position"], result)
 	_apply_shot_result(result)
@@ -572,6 +573,7 @@ func _resolve_projectile_hit(gun: GunData, origin: Vector3, hit: Dictionary) -> 
 		"hit": true, "position": hit["position"], "normal": hit["normal"],
 		"collider": hit["collider"], "distance_m": dist, "zone": zone,
 		"armored": armored, "damage": gun.damage_for(dist, zone, armored),
+		"origin": origin,
 	})
 
 func _play_shot_effects(origin: Vector3, dir: Vector3, end: Vector3, result: Dictionary) -> void:
@@ -599,7 +601,17 @@ func _apply_shot_result(result: Dictionary) -> void:
 		var zone: String = String(result["zone"])
 		var head: bool = zone == "head"
 		var victim_id: String = _victim_id_for(collider)
-		var killed: bool = collider.apply_damage(dmg, head, global_position)
+		# PvP victim: report a claim with geometry — the server
+		# validates/recomputes instead of trusting this damage.
+		# Bots/offline keep the direct apply_damage path.
+		var sync := _sync_for(collider)
+		var killed: bool
+		if sync != null:
+			var origin: Vector3 = result.get("origin", global_position)
+			killed = sync.report_gun_hit(dmg, head, origin,
+				result["position"], zone)
+		else:
+			killed = collider.apply_damage(dmg, head, global_position)
 		if killed:
 			_on_kill()
 			if victim_id != "":
@@ -608,6 +620,20 @@ func _apply_shot_result(result: Dictionary) -> void:
 		damage_dealt.emit(victim_id, dmg, zone, killed)
 	elif collider is Node and (collider as Node).is_in_group("dummy"):
 		_register_dummy_hit(collider as Node)
+
+## The PlayerSync a collider belongs to (directly or via its
+## Hitbox), or null for bots/dummies/offline bodies.
+func _sync_for(collider: Object) -> PlayerSync:
+	if collider is PlayerSync:
+		return collider as PlayerSync
+	if collider is Hitbox:
+		var owner: Node = (collider as Hitbox).owner_body
+		if owner is PlayerSync:
+			return owner as PlayerSync
+		var target: Node = (collider as Hitbox).damage_target
+		if target is PlayerSync:
+			return target as PlayerSync
+	return null
 
 func _victim_id_for(collider: Object) -> String:
 	# §6: shots land on Hitbox areas; identity is the owning body.
@@ -787,15 +813,15 @@ func knife_slash() -> void:
 		return
 	cancel_inspect()
 	_melee_timer = GameConfig.KNIFE_SLASH_SECS
-	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE)
+	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE, false)
 
 func knife_stab() -> void:
 	if is_dead or _melee_timer > 0.0 or _weapon_locked_by_movement():
 		return
 	_melee_timer = GameConfig.KNIFE_STAB_SECS
-	_melee_attack(GameConfig.KNIFE_STAB_DAMAGE)
+	_melee_attack(GameConfig.KNIFE_STAB_DAMAGE, true)
 
-func _melee_attack(damage: float) -> void:
+func _melee_attack(damage: float, stab: bool = false) -> void:
 	if fps_camera == null:
 		return
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
@@ -824,7 +850,12 @@ func _melee_attack(damage: float) -> void:
 			backstab = to_attacker.dot(body_node.global_transform.basis.z) > 0.3
 		var dmg: float = damage * 2.0 if backstab else damage
 		var victim_id: String = _victim_id_for(collider)
-		var killed: bool = collider.apply_damage(dmg, false, global_position)
+		var sync := _sync_for(collider)
+		var killed: bool
+		if sync != null:
+			killed = sync.report_melee_hit(dmg, hit["position"], stab)
+		else:
+			killed = collider.apply_damage(dmg, false, global_position)
 		if killed:
 			_on_kill()
 			if victim_id != "":

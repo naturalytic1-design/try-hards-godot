@@ -303,13 +303,14 @@ func _build_visual() -> void:
 
 ## Called by the owning peer every physics tick (throttled to 20 Hz by
 ## NetManager). Clients send to the server; the server relays to all.
-func broadcast_state(pos: Vector3, yaw: float, pitch: float) -> void:
+func broadcast_state(pos: Vector3, yaw: float, pitch: float,
+		weapon_kind: int = -1) -> void:
 	if net_manager == null or not net_manager.is_in_match():
 		return
 	if net_manager.is_server():
-		rpc("_rpc_state", peer_id, pos, yaw, pitch)
+		rpc("_rpc_state", peer_id, pos, yaw, pitch, weapon_kind)
 	else:
-		rpc_id(1, "_rpc_state_to_server", pos, yaw, pitch)
+		rpc_id(1, "_rpc_state_to_server", pos, yaw, pitch, weapon_kind)
 
 ## Broadcast a weapon swap (BUILD 13 Stream V): the draw is a
 ## transient event (~0.5 s), not continuous state, so it travels as a
@@ -317,13 +318,13 @@ func broadcast_state(pos: Vector3, yaw: float, pitch: float) -> void:
 ## state packets, where it could be dropped and the remote would show
 ## the gun appearing in the hands. The server relays it to all peers;
 ## each remote puppet applies it via apply_remote_swap().
-func broadcast_swap() -> void:
+func broadcast_swap(weapon_kind: int = -1) -> void:
 	if net_manager == null or not net_manager.is_in_match():
 		return
 	if net_manager.is_server():
-		rpc("_rpc_swap", peer_id)
+		rpc("_rpc_swap", peer_id, weapon_kind)
 	else:
-		rpc_id(1, "_rpc_swap_to_server")
+		rpc_id(1, "_rpc_swap_to_server", weapon_kind)
 
 
 ## Apply a swap that arrived over the network (or a direct test call):
@@ -353,13 +354,39 @@ func set_state_direct(pos: Vector3, yaw: float, pitch: float) -> void:
 	_last_pushed = snap.duplicate_snapshot()
 	_teleport_pending = false
 
+## Gun hit reported by the local player's combat with full claim
+## geometry (eye origin + hit point + zone). In a match this is a
+## CLAIM the server validates/recomputes; standalone it applies
+## locally like apply_damage. Returns killed (false in a match: the
+## kill is confirmed async via _rpc_health).
+func report_gun_hit(amount: float, headshot: bool, origin: Vector3,
+		hit_position: Vector3, zone: String) -> bool:
+	if net_manager != null and net_manager.is_in_match():
+		net_manager.report_hit(peer_id, amount, headshot, {
+			"kind": "gun", "origin": origin,
+			"hit_position": hit_position, "zone": zone})
+		return false
+	return apply_damage(amount, headshot, origin)
+
+## Melee hit reported by the local player's combat (claim geometry
+## is the hit point; the server checks reach/LOS/backstab itself).
+func report_melee_hit(amount: float, hit_position: Vector3, stab: bool) -> bool:
+	if net_manager != null and net_manager.is_in_match():
+		net_manager.report_hit(peer_id, amount, false, {
+			"kind": "melee", "hit_position": hit_position,
+			"melee_stab": stab})
+		return false
+	return apply_damage(amount, false, hit_position)
+
 ## The hitscan interface (player_combat.gd calls collider.apply_damage).
-## In a match the damage goes to the server; standalone it applies here.
+## Gun/melee hits arrive via report_gun_hit/report_melee_hit with
+## claim geometry; anything landing here in a match (grenade blast)
+## is an "other" claim bounded server-side by blast distance.
+## Standalone it applies here.
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
 	if net_manager != null and net_manager.is_in_match():
-		if net_manager.is_server():
-			return net_manager._apply_damage_authoritative(peer_id, amount, _headshot, net_manager.local_peer_id())
-		net_manager.report_hit(peer_id, amount, _headshot)
+		net_manager.report_hit(peer_id, amount, _headshot, {
+			"kind": "other", "blast_position": _from_pos})
 		return false # kill (if any) is confirmed async via _rpc_health
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health)
@@ -404,7 +431,8 @@ func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int)
 
 ## Client -> server: my new state. Server applies it locally and relays.
 @rpc("any_peer", "unreliable")
-func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float) -> void:
+func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float,
+		weapon_kind: int = -1) -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
@@ -414,12 +442,13 @@ func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float) -> void:
 	_target_yaw = yaw
 	_target_pitch = pitch
 	_has_target = true
-	net_manager._update_registry_state(sender, pos, yaw, pitch)
-	rpc("_rpc_state", sender, pos, yaw, pitch)
+	net_manager._update_registry_state(sender, pos, yaw, pitch, weapon_kind)
+	rpc("_rpc_state", sender, pos, yaw, pitch, weapon_kind)
 
 ## Server relay -> all: peer <peer_id> is at (pos, yaw, pitch).
 @rpc("any_peer", "unreliable")
-func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float) -> void:
+func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float,
+		weapon_kind: int = -1) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != 0 and sender != 1:
 		return # only the server relays state
@@ -429,30 +458,33 @@ func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float) ->
 	_target_yaw = yaw
 	_target_pitch = pitch
 	_has_target = true
-	net_manager._update_registry_state(relayed_peer_id, pos, yaw, pitch)
+	net_manager._update_registry_state(relayed_peer_id, pos, yaw, pitch, weapon_kind)
 
 ## Client -> server: I swapped weapons. Server applies it locally
 ## (its own puppet for this peer) and relays it to all.
 @rpc("any_peer", "reliable")
-func _rpc_swap_to_server() -> void:
+func _rpc_swap_to_server(weapon_kind: int = -1) -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0:
 		sender = peer_id
+	# The server tracks the sender's equipped gun for damage caps.
+	net_manager._update_registry_weapon(sender, weapon_kind)
 	apply_remote_swap()
-	rpc("_rpc_swap", sender)
+	rpc("_rpc_swap", sender, weapon_kind)
 
 ## Server relay -> all: peer <relayed_peer_id> swapped weapons — play
 ## the draw on this puppet so the other phone sees the gun come from
 ## the back instead of appearing in the hands.
 @rpc("any_peer", "reliable")
-func _rpc_swap(relayed_peer_id: int) -> void:
+func _rpc_swap(relayed_peer_id: int, weapon_kind: int = -1) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != 0 and sender != 1:
 		return # only the server relays swaps
 	if net_manager == null or relayed_peer_id == net_manager.local_peer_id():
 		return # our own echo; the local draw is driven by our own swap
+	net_manager._update_registry_weapon(relayed_peer_id, weapon_kind)
 	apply_remote_swap()
 
 ## Server -> all: peer <peer_id>'s health is now new_health.
@@ -474,14 +506,22 @@ func _rpc_score(scored_peer_id: int, new_kills: int) -> void:
 		net_manager._update_registry_kills(scored_peer_id, new_kills)
 		net_manager.score_updated.emit(scored_peer_id, new_kills)
 
-## Any peer -> server: shooter hit target for <damage>.
+## Any peer -> server: a damage CLAIM. The shooter is the RPC
+## sender, full stop — <shooter_peer_id> is a legacy argument the
+## server ignores (a client naming someone else changes nothing),
+## and a direct call with no sender (sender 0) is not trusted.
+## <damage>/<headshot> are advisory; the server validates <claim>
+## and recomputes both (see NetManager.validate_damage_request).
 @rpc("any_peer", "reliable")
-func _rpc_damage_request(target_peer_id: int, damage: float, headshot: bool, shooter_peer_id: int) -> void:
+func _rpc_damage_request(target_peer_id: int, damage: float, headshot: bool,
+		_shooter_peer_id: int, claim: Dictionary = {}) -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	var shooter := sender if sender > 0 else shooter_peer_id
-	net_manager._apply_damage_authoritative(target_peer_id, damage, headshot, shooter)
+	if sender <= 0:
+		return
+	net_manager._handle_damage_request(target_peer_id, damage, headshot,
+		sender, claim)
 
 ## Server -> shooter only: your shot landed (hitmarker + score feed).
 ## victim_peer_id names the player the shot killed (0 when it did not
@@ -493,21 +533,23 @@ func _rpc_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer
 	net_manager.remote_hit_confirmed.emit(damage, headshot, killed, victim_peer_id)
 
 ## Client -> server: my health changed locally (grenade self-damage).
+## Sender is the identity; the server bounds it (decrease-only).
 @rpc("any_peer", "reliable")
 func _rpc_report_health(new_health: float) -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0:
-		sender = peer_id
-	net_manager._server_set_health(sender, new_health)
+		return
+	net_manager._handle_report_health(sender, new_health)
 
-## Client -> server: I respawned, reset my health.
+## Client -> server: I respawned, reset my health. Server only
+## honours this for a player it believes is dead.
 @rpc("any_peer", "reliable")
 func _rpc_respawned() -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0:
-		sender = peer_id
-	net_manager._server_set_health(sender, GameConfig.MAX_HEALTH)
+		return
+	net_manager._handle_respawned(sender)

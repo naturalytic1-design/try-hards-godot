@@ -129,6 +129,13 @@ func _swap_offset() -> Array:
 	return [pos, SWAP_BACK_ROT * wr]
 
 var ads_weight := 0.0
+## Movement FOV kick (deg: sprint +5 / tac +8 / slide +10),
+## fed by the owner from PlayerMovement.fov_kick each frame.
+## Combined into the single final main-camera FOV write below;
+## scaled out by ADS weight so ADS zoom stays pure.
+var fov_kick := 0.0
+func set_fov_kick(deg: float) -> void:
+	fov_kick = deg
 var _pos_spring := Vector3.ZERO
 var _pos_vel := Vector3.ZERO
 var _rot_spring := Vector3.ZERO
@@ -180,7 +187,10 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	if _vm_camera:
 		_vm_camera.fov = lerpf(hip_viewmodel_fov, ads_viewmodel_fov, ads_w)
 	if main_camera:
-		main_camera.fov = lerpf(hip_world_fov, ads_world_fov, ads_w)
+		# Single final FOV write: hip/ADS lerp + movement kick
+		# (kick fades out as ADS zooms in).
+		main_camera.fov = lerpf(hip_world_fov, ads_world_fov, ads_w) \
+			+ fov_kick * (1.0 - ads_w)
 	var target_pos := Vector3(
 		-look_delta.x * sway_pos_amount,
 		look_delta.y * sway_pos_amount,

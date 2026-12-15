@@ -99,6 +99,153 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 	result["damage"] = gun.damage_for(result["distance_m"], result["zone"], result["armored"]) * pen_mult
 	return result
 
+## Server-side re-raycast of a client's claimed gun hit (anti-cheat).
+## The client claims it hit <target_body> at <hit_pos> from <origin>;
+## the server casts that exact segment again against ITS world +
+## hitboxes and decides what actually happened:
+##   - first thing struck is the target's hitbox/body -> ok, zone is
+##     the SERVER's zone (a claimed headshot that re-rays into the
+##     torso is downgraded by the caller, never upgraded by claim);
+##   - a wall/other body is struck first -> rejected, unless the
+##     cover is thinner than the gun's penetration_depth_m (measured
+##     by a backward ray from the claimed hit point, so a thick wall
+##     cannot be "penetrated" by starting the continuation ray
+##     inside it) and the continuation reaches the target;
+##   - nothing is struck (rig pose / interpolation drift between the
+##     client's puppet and the server's) -> geometric fallback: ok
+##     only if the segment passes within tolerance of the target's
+##     capsule axis AND a world-only ray to that axis point is
+##     unoccluded. Zone then comes from the claimed hit height, with
+##     head requiring the point inside the head sphere.
+## Returns {ok: bool, zone: String, penetrated: bool, reason: String}.
+const SERVER_RAY_AXIS_TOLERANCE_M := 0.55 # capsule r 0.4 + interp/lag slack
+const SERVER_HEAD_CENTER_Y := 1.62
+const SERVER_HEAD_RADIUS_M := 0.30 # head capsule r 0.135 + slack
+
+static func validate_server_ray(space: PhysicsDirectSpaceState3D,
+		origin: Vector3, hit_pos: Vector3, target_body: Node,
+		target_pos: Vector3, exclude: Array, gun: GunData) -> Dictionary:
+	var reject := {"ok": false, "zone": "torso", "penetrated": false, "reason": ""}
+	if space == null:
+		reject["reason"] = "no_space"
+		return reject
+	var seg: Vector3 = hit_pos - origin
+	var seg_len: float = seg.length()
+	if seg_len <= 0.001:
+		reject["reason"] = "degenerate_ray"
+		return reject
+	var dir: Vector3 = seg / seg_len
+	# Cast a little past the claimed point: the claimed point is on
+	# the client's hitbox surface, the server's may sit cm behind it.
+	var hit := _ray(space, origin, hit_pos + dir * 0.35, exclude)
+	if not hit.is_empty():
+		var collider: Object = hit["collider"]
+		if _is_target_collider(collider, target_body):
+			return {"ok": true, "zone": resolve_zone(collider, ""),
+				"penetrated": false, "reason": "server_ray_target"}
+		if _is_damageable(collider):
+			# Someone/something else's hitbox ate the shot first.
+			reject["reason"] = "blocked_by_other_body"
+			return reject
+		# World cover first: penetration only through genuinely thin
+		# cover. Backward ray from the claimed hit finds the cover's
+		# far face; thickness = segment - entry - exit gap.
+		if gun == null or gun.penetration_depth_m <= 0.0:
+			reject["reason"] = "occluded"
+			return reject
+		var entry_dist: float = origin.distance_to(hit["position"])
+		var back := _ray_world_only(space, hit_pos, origin, exclude)
+		if back.is_empty():
+			reject["reason"] = "occluded"
+			return reject
+		var exit_gap: float = hit_pos.distance_to(back["position"])
+		var thickness: float = seg_len - entry_dist - exit_gap
+		if thickness > gun.penetration_depth_m + 0.05:
+			reject["reason"] = "occluded_thick_cover"
+			return reject
+		var exit_origin: Vector3 = (back["position"] as Vector3) + dir * 0.02
+		var hit2 := _ray(space, exit_origin, hit_pos + dir * 0.35, exclude)
+		if hit2.is_empty() or not _is_target_collider(hit2["collider"], target_body):
+			# Thin cover, but the server's target is not behind the
+			# claimed point: fall through to the geometric check.
+			pass
+		else:
+			return {"ok": true, "zone": resolve_zone(hit2["collider"], ""),
+				"penetrated": true, "reason": "server_ray_penetrated"}
+	# Geometric fallback (pose/interp drift): segment must pass near
+	# the target capsule axis, with clear world LOS to that point.
+	var axis_a: Vector3 = target_pos + Vector3(0.0, 0.25, 0.0)
+	var axis_b: Vector3 = target_pos + Vector3(0.0, 1.65, 0.0)
+	var closest: Vector3 = _closest_point_on_segment_to_segment(
+		origin, hit_pos, axis_a, axis_b)
+	if closest.distance_to(_closest_point_on_segment(closest, axis_a, axis_b)) \
+			> SERVER_RAY_AXIS_TOLERANCE_M:
+		reject["reason"] = "ray_misses_target"
+		return reject
+	var axis_point: Vector3 = _closest_point_on_segment(closest, axis_a, axis_b)
+	var los := _ray_world_only(space, origin, axis_point, exclude)
+	if not los.is_empty() and origin.distance_to(los["position"]) \
+			< origin.distance_to(axis_point) - SERVER_RAY_AXIS_TOLERANCE_M:
+		reject["reason"] = "occluded"
+		return reject
+	var head_center: Vector3 = target_pos + Vector3(0.0, SERVER_HEAD_CENTER_Y, 0.0)
+	var zone := "head" if hit_pos.distance_to(head_center) <= SERVER_HEAD_RADIUS_M else "torso"
+	return {"ok": true, "zone": zone, "penetrated": false,
+		"reason": "geometric_fallback"}
+
+static func _is_target_collider(collider: Object, target_body: Node) -> bool:
+	if collider == null or target_body == null:
+		return false
+	if collider == target_body:
+		return true
+	if collider is Hitbox:
+		var box := collider as Hitbox
+		return box.owner_body == target_body or box.damage_target == target_body
+	return false
+
+static func _ray_world_only(space: PhysicsDirectSpaceState3D,
+		from: Vector3, to: Vector3, exclude: Array) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.collision_mask = WORLD_LAYER_BIT
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	var ex: Array[RID] = []
+	for rid in exclude:
+		ex.append(rid)
+	query.exclude = ex
+	return space.intersect_ray(query)
+
+static func _closest_point_on_segment(p: Vector3, a: Vector3, b: Vector3) -> Vector3:
+	var ab: Vector3 = b - a
+	var denom: float = ab.length_squared()
+	if denom <= 0.000001:
+		return a
+	return a + ab * clampf((p - a).dot(ab) / denom, 0.0, 1.0)
+
+## Closest point on segment a1-b1 to segment a2-b2 (sampled refine:
+## exact enough for a tolerance check, no matrix solve needed).
+static func _closest_point_on_segment_to_segment(
+		a1: Vector3, b1: Vector3, a2: Vector3, b2: Vector3) -> Vector3:
+	var best: Vector3 = a1
+	var best_d := INF
+	for i in range(17):
+		var p: Vector3 = a1.lerp(b1, float(i) / 16.0)
+		var d: float = p.distance_to(_closest_point_on_segment(p, a2, b2))
+		if d < best_d:
+			best_d = d
+			best = p
+	# Refine around the best sample.
+	var step: float = a1.distance_to(b1) / 16.0
+	for i in range(9):
+		var t: float = clampf((best - a1).length() / maxf(a1.distance_to(b1), 0.001)
+			+ (float(i) - 4.0) * step / maxf(a1.distance_to(b1), 0.001) * 0.25, 0.0, 1.0)
+		var p2: Vector3 = a1.lerp(b1, t)
+		var d2: float = p2.distance_to(_closest_point_on_segment(p2, a2, b2))
+		if d2 < best_d:
+			best_d = d2
+			best = p2
+	return best
+
 static func _ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, exclude: Array) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = SHOT_MASK
