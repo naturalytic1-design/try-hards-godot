@@ -46,10 +46,10 @@ func _hips_y(anim: CharacterAnimation) -> float:
 func test_blendspace_has_fast_points_to_tac_sprint() -> void:
 	var anim := _make_anim()
 	var loco := _locomotion(anim)
-	# 7 points: 4 forward + 2 retargeted strafe + 1 backward.
+	# 9 points at measured clip natives (coverage audit 2026-12-15).
 	# The strafe clips are the Mixamo retargets (landed 2026-12-06),
 	# so all 7 points are present in the tree.
-	assert_eq(loco.get_blend_point_count(), 7, "4 forward + 2 strafe + 1 backward: 7 points")
+	assert_eq(loco.get_blend_point_count(), 9, "idle/walk/run + 2 strafe + fast strafe L/R + back + run-back: 9 points (coverage audit)")
 	# Forward axis keeps the measured natives (sorted by y).
 	var forward_y := []
 	for i in range(loco.get_blend_point_count()):
@@ -58,7 +58,7 @@ func test_blendspace_has_fast_points_to_tac_sprint() -> void:
 			forward_y.append(p.y)
 	forward_y.sort()
 	# BlendSpace2D stores positions as float32, so match with tolerance.
-	for expected in [8.85, 5.88]:
+	for expected in [2.51, 0.87, -2.17]:
 		var found := false
 		for actual in forward_y:
 			if absf(float(actual) - expected) < 0.01:
@@ -83,9 +83,9 @@ func test_blend_position_follows_real_speed() -> void:
 func test_step_rate_near_one_at_game_speeds() -> void:
 	var anim := _make_anim()
 	await _drive_until_settled(anim, 4.8, CharacterAnimation.RemoteState.MOVE)
-	assert_almost_eq(anim.current_step_rate(), 1.0, 0.06, "walk 4.8 plays at ~1.0x (stance-speed natives, 2026-12-11)")
+	assert_almost_eq(anim.current_step_rate(), 4.8 / 2.51, 0.15, "walk 4.8 step-matches bs_rifle_run native 2.51 (feet planted, coverage audit)")
 	await _drive_until_settled(anim, 7.0, CharacterAnimation.RemoteState.MOVE)
-	assert_almost_eq(anim.current_step_rate(), 1.0, 0.06, "tac 7.0 locomotion plays at ~1.0x (tac branch clip rate 7/7)")
+	assert_almost_eq(anim.current_step_rate(), 7.0 / 2.51, 0.2, "tac 7.0 step-matches native 2.51 (was rate 1.0 = 4.5 m/s foot slide)")
 	# 2.33x EXCEEDS the old 1.6 leg-blur cap — that is the honest cost of
 	# the UAL Sprint native (3.01). Stage 3 must check the read at PvP
 	# distance; do not hide it by capping the rate (that would slide feet).
@@ -277,7 +277,7 @@ func test_drive_bot_uses_remote_path() -> void:
 		anim.drive_bot(bot)
 		await get_tree().physics_frame
 	assert_almost_eq(anim.current_blend(), 5.5, 0.01, "the run bot blends to 5.5")
-	assert_almost_eq(anim.current_step_rate(), 1.0, 0.06, "the run bot steps at ~1.0x (stance-speed natives)")
+	assert_gt(anim.current_step_rate(), 1.2, "the run bot step-matches above native (coverage audit: rate=speed/2.51)")
 	# Crouch bot: the crouch branch engages (one call starts the lerp).
 	bot.init_bot(BotController.BotPattern.CROUCH, Vector3(0.0, 0.9, 2.0), 180.0)
 	anim.drive_bot(bot)

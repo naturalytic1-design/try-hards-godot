@@ -56,15 +56,31 @@
 class_name BlendEngine
 extends RefCounted
 
+# Positions are the MEASURED natives of the clips actually substituted
+# in character_animation._build_tree (locomotion coverage audit
+# 2026-12-15, tools/locomotion_coverage_probe.gd, stance-foot contact
+# speed on the UAL rig): bs_walk 0.87, bs_rifle_run 2.51,
+# bs_strafe_left 1.25, bs_strafe_right 0.66, bs_walk_back 1.00.
+# The old positions (Jog 5.88 / Sprint 8.85) were UAL ball-bone
+# contact speeds that do not match step x cadence, and with the
+# Basic Shooter clips substituted the blend sat between walk/run at
+# rate ~1.0 while the body travelled 4.8-7.0 m/s — feet slid
+# 2.3-4.5 m/s. Points at true natives + step-match rate
+# (speed / native_at_blend) plants the stance foot.
 const LOCOMOTION_POINTS_2D := [
 	["extra/Idle", Vector2(0.0, 0.0)],
-	["extra/Walk", Vector2(0.0, 0.98)],
-	["extra/Jog_Fwd", Vector2(0.0, 5.88)],
-	["extra/Sprint", Vector2(0.0, 8.85)],
-	["extra/strafe_left", Vector2(-1.39, 0.0)],
-	["extra/strafe_right", Vector2(1.39, 0.0)],
-	["extra/Walk", Vector2(0.0, -0.98)], # backward: no backward clip exists, forward walk is the documented compromise
+	["extra/Walk", Vector2(0.0, 0.87)],
+	["extra/Jog_Fwd", Vector2(0.0, 2.51)],
+	["extra/strafe_left", Vector2(-1.25, 0.0)],
+	["extra/strafe_right", Vector2(0.66, 0.0)],
+	["extra/Walk", Vector2(0.0, -1.00)], # backward: bs_walk_back substituted (real backpedal)
 ]
+# Fast-direction points added in _build_tree when the banked Basic
+# Shooter clips exist (measured natives, same probe):
+const FAST_STRAFE_LEFT_NATIVE := 2.38 # bs_strafe_run_left
+const FAST_STRAFE_RIGHT_NATIVE := 2.75 # bs_strafe_run_right
+const RUN_BACK_NATIVE := 2.17 # bs_run_back (banked, now wired)
+const RUN_NATIVE := 2.51 # bs_rifle_run (also the tac gait clip)
 
 ## --- Transition table (seconds unless noted) ---
 ## Responsive band (Blood Strike reference): 0.1-0.2 s feels responsive;
@@ -137,6 +153,13 @@ const ADS_LERP_RATE := 8.0
 const TAC_BLEND_RATE := 6.0 # tac-sprint Blend2 ramp (Step 2; a BlendSpace
 	# point at 7.0 mixed gaits at sprint speed and slid feet 21 cm/step)
 const CROUCH_LERP_RATE := 10.0
+## Turn-in-place (coverage audit 2026-12-15): banked Basic Shooter
+## bs_turn_left / bs_turn_right45 stepping clips fire as full-body
+## OneShots when the body yaws fast while (nearly) stationary — the
+## idle-turn gap. Retarget stripped root yaw, so the clip steps in
+## place while the controller rotates the body: exactly the read.
+const TURN_IN_PLACE_MIN_RATE := 1.2 # rad/s yaw to trigger
+const TURN_IN_PLACE_MAX_SPEED := 0.6 # m/s; above this locomotion covers turning
 
 ## Damping rate for the locomotion blend vector (m/s per second).
 ## At 60 fps a frame moves the blend at most 12/60 = 0.2 m/s — a small
@@ -158,8 +181,8 @@ const LOCOMOTION_DAMP_RATE := 12.0
 ## decimals: Walk 0.98, Jog_Fwd 5.88, Sprint 8.85. At the old
 ## natives feet slid ~11.8 cm/step at walk/sprint; game speeds now
 ## play near rate 1.0. Crouch_Fwd 0.579 (foot-travel, kept).
-const FIRST_MOVING_NATIVE := 0.98
-const MAX_NATIVE := 8.85
+const FIRST_MOVING_NATIVE := 0.87
+const MAX_NATIVE := 2.75
 
 ## --- Additive layer (AdditiveDriver) ---
 const RECOIL_PITCH_MAX := 0.12 # rad (~7 deg) spine pitch-back at full kick
@@ -228,7 +251,15 @@ static func damp_vector(current: Vector2, target: Vector2, delta: float) -> Vect
 ## within [0.98, 8.85]); for strafe/diagonal it is the magnitude of the
 ## mixed clip, so step matching (rate = speed / native) stays ~1.0.
 static func blended_native_2d(v: Vector2) -> float:
-	return clampf(v.length(), FIRST_MOVING_NATIVE, MAX_NATIVE)
+	if v.length() < 0.01:
+		return FIRST_MOVING_NATIVE
+	# Top native in the blend direction: forward run 2.51, back
+	# run-back 2.17, strafe fast-run ~2.56 mean. Beyond the hull the
+	# nearest clip holds, so native caps at the direction's top and
+	# step-match rate (speed / native) rises instead of feet sliding.
+	var dir: Vector2 = v.normalized()
+	var top: float = absf(dir.x) * 2.56 + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE
+	return clampf(v.length(), FIRST_MOVING_NATIVE, maxf(top, FIRST_MOVING_NATIVE))
 
 ## The OneShot exit request the engine issues for every transient exit.
 ## ABORT is never used: it cuts in one frame (diag4). FADE_OUT blends
@@ -277,7 +308,7 @@ const MM_STRIDE_WARP_MAX := 1.18
 ## (accel estimated by caller from target change). Clamped to tac speed.
 static func predict_trajectory(current: Vector2, accel: Vector2) -> Vector2:
 	var future: Vector2 = current + accel * MM_HORIZON
-	return future.limit_length(8.85)
+	return future.limit_length(7.0)
 
 ## Score a candidate blend position: lower is better.
 static func pose_cost(candidate: Vector2, current: Vector2, predicted: Vector2) -> float:

@@ -44,6 +44,9 @@ const SEGS := [
 	["MM TURN 90", "orientation warp into strafe", 3.5, "mm_turn", 4.8, 2.6],
 	["MM STRAFE REVERSAL", "pose selection on direction flip", 3.5, "mm_reverse", 3.0, 3.14],
 	["BACKPEDAL", "Basic Shooter walk-back clip", 2.5, "back", 3.0, 1.57],
+	["BACKPEDAL FAST", "banked bs_run_back now wired", 2.5, "back", 4.8, 1.57],
+	["TURN IN PLACE", "banked bs_turn clips, idle yaw", 3.5, "turn", 0.0, 2.6],
+	["START STOP", "no start/stop clips exist: smooth-damp + MM", 4.0, "start_stop", 5.5, 1.57],
 	["GRENADE TOSS", "Basic Shooter toss clip", 3.0, "grenade", 0.0, 2.6],
 	["HIT REACTION", "Basic Shooter hit clip", 2.5, "hit", 0.0, 2.6],
 	["DEATH", "", 2.5, "dead", 0.0, 1.57],
@@ -256,6 +259,22 @@ func _run() -> void:
 				"back":
 					anim.drive_remote(speed, CharacterAnimation.RemoteState.MOVE, false, Vector2(0, -1))
 					vel = Vector3(0, 0, speed)
+				"turn":
+					var turn_rate := 1.8 if t < 1.75 else -1.8
+					body.rotation.y += turn_rate * STEP
+					anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE, false, Vector2(0, 1), 0.0, 0.0, 0, turn_rate)
+				"start_stop":
+					var sp3 := 0.0
+					if t < 0.7:
+						sp3 = 0.0
+					elif t < 2.0:
+						sp3 = speed
+					elif t < 2.7:
+						sp3 = 0.0
+					else:
+						sp3 = speed
+					anim.drive_remote(sp3, CharacterAnimation.RemoteState.MOVE if sp3 > 0.1 else CharacterAnimation.RemoteState.IDLE)
+					vel = Vector3(0, 0, -sp3)
 				"grenade":
 					anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
 					if not fired_reload and t > 0.3:
@@ -276,5 +295,7 @@ func _run() -> void:
 				still = label.to_lower().replace(" ", "-").replace("(", "").replace(")", "").replace("/", "-")
 				still_done = true
 			await _snap(still)
+		if mode == "turn":
+			body.rotation.y = 0.0
 	print("DONE frames=", frame)
 	get_tree().quit()

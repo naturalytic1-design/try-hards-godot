@@ -768,7 +768,7 @@ func test_blendspace2d_shape_and_points() -> void:
 	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
 	var loco: AnimationNodeBlendSpace2D = alive.get_node("Locomotion") as AnimationNodeBlendSpace2D
 	assert_not_null(loco, "locomotion is a BlendSpace2D (forward + strafe), not the old 1D space")
-	assert_eq(loco.get_blend_point_count(), 7, "7 points: 4 forward + 2 retargeted strafe + 1 backward")
+	assert_eq(loco.get_blend_point_count(), 9, "9 points at measured natives (coverage audit 2026-12-15)")
 	var forward_y := []
 	var strafe_x := []
 	for i in range(loco.get_blend_point_count()):
@@ -783,7 +783,7 @@ func test_blendspace2d_shape_and_points() -> void:
 	# BlendSpace2D stores positions as float32, so match with tolerance.
 	# UAL measured natives (foot-travel, 2026-12-06): Walk 0.92, Jog 2.49,
 	# Sprint 3.01; backward reuses Walk at -0.92.
-	var expected_forward := [0.0, 0.98, 5.88, 8.85, -0.98] # stance-speed natives, corrected 2026-12-11
+	var expected_forward := [0.0, 0.87, 2.51, -1.0, -2.17] # measured BS clip natives, coverage audit 2026-12-15
 	for expected in expected_forward:
 		var found := false
 		for actual in forward_y:
@@ -792,7 +792,7 @@ func test_blendspace2d_shape_and_points() -> void:
 		assert_true(found, "the forward axis has a point at %.2f (measured native)" % expected)
 	# The strafe-axis points are the retargeted Mixamo strafe clips
 	# (tools/retarget_strafe_ual.gd), measured natives ±1.39 m/s.
-	for expected in [-1.39, 1.39]:
+	for expected in [-1.25, 0.66, -2.38, 2.75]:
 		var found_x := false
 		for actual in strafe_x:
 			if absf(float(actual) - expected) < 0.01:

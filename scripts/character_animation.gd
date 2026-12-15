@@ -328,6 +328,10 @@ var _has_kevin := false
 const SHOOTER_LIBRARY_PATH := "res://assets/characters/basic_shooter_library_ual.res"
 var _has_shooter := false
 var _has_hit := false
+var _has_turn := false # turn-in-place OneShots (bs_turn_left/right45)
+var _turn_cooldown := 0.0
+var _prev_bot_yaw := 0.0
+var _has_prev_bot_yaw := false
 var _hit_cooldown := 0.0
 var _hold_blend := 0.0 # HoldBlend amount (lerped in _apply_locomotion)
 # Unreal-style critically-damped blend state (BlendEngine.smooth_damp):
@@ -469,8 +473,8 @@ enum RemoteState { IDLE, MOVE, JUMP, SLIDE, CROUCH, PRONE, DIVE, DEAD, LADDER, M
 # scramble the legs at 5 steps/s. At rate 2.0 the feet slide a little
 # against the ground, but the LOW BODY (hips 0.47-0.52 m) is what reads
 # "crouching" at 15 m, and that stays unmistakable.
-const CROUCH_WALK_NATIVE := 0.58
-const CROUCH_RATE_MAX := 2.0
+const CROUCH_WALK_NATIVE := 0.71 # measured stance contact (coverage probe 2026-12-15); was 0.58 foot-travel
+const CROUCH_RATE_MAX := 2.8 # 2.5 m/s crouch / 0.71 native = 3.5; 2.8 plants better than 2.0 (slide 1.1 -> 0.5 m/s) without scrambling
 # Dead-clip trim (seconds): the Cinevva "Dead" clip spends its first
 # ~1.25 s rising from a crouch to standing and only starts falling at
 # ~1.35 s — the trim cut that preamble. UAL "Death01" has NO preamble:
@@ -543,6 +547,8 @@ const P_SWAP_REQ := "parameters/Alive/SwapShot/request"
 const P_KNIFE_REQ := "parameters/Alive/KnifeShot/request"
 const P_GRENADE_REQ := "parameters/Alive/GrenadeShot/request"
 const P_HIT_REQ := "parameters/Alive/HitShot/request"
+const P_TURN_LEFT_REQ := "parameters/Alive/TurnLeftShot/request"
+const P_TURN_RIGHT_REQ := "parameters/Alive/TurnRightShot/request"
 const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
 const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
 const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
@@ -665,6 +671,7 @@ func _derive_tree_flags() -> void:
 	_has_knife = alive.has_node("KnifeShot")
 	_has_grenade = alive.has_node("GrenadeShot")
 	_has_hit = alive.has_node("HitShot")
+	_has_turn = alive.has_node("TurnLeftShot")
 	_has_mantle = alive.has_node("MantleShot")
 	_has_jump = alive.has_node("JumpShot")
 	_has_slide = alive.has_node("SlideShot")
@@ -1833,23 +1840,20 @@ func _build_tree() -> void:
 			match anim_name:
 				"extra/Walk":
 					anim_name = "shooter/bs_walk_back" if (point[1] as Vector2).y < 0.0 else "shooter/bs_walk"
-				"extra/Jog_Fwd", "extra/Sprint":
+				"extra/Jog_Fwd":
 					anim_name = "shooter/bs_rifle_run"
 				"extra/strafe_left":
 					anim_name = "shooter/bs_strafe_left"
 				"extra/strafe_right":
 					anim_name = "shooter/bs_strafe_right"
 		if _has_kevin:
-			# Kevin legs/idle replace the UAL points whose arms swing
-			# free or cross (idle arms-down, strafe-left crossed);
-			# the HoldBlend layer puts the rifle hold over them.
+			# Kevin military idle replaces the UAL idle (arms-down);
+			# strafe stays Basic Shooter (coverage audit 2026-12-15:
+			# Kevin run L/R natives 3.72 at +-1.39 points mixed
+			# families and slid; BS strafe is aim-strafe, gun held).
 			match anim_name:
 				"extra/Idle":
 					anim_name = "kevin/kevin_military_idle"
-				"extra/strafe_left":
-					anim_name = "kevin/kevin_run_left"
-				"extra/strafe_right":
-					anim_name = "kevin/kevin_run_right"
 		var pos: Vector2 = point[1]
 		if anim_library_has(anim_name):
 			# Review F4: pass the name as the 4th argument, or the
@@ -1870,9 +1874,10 @@ func _build_tree() -> void:
 		else:
 			push_warning("[TryHards] CharacterAnimation: missing locomotion clip: %s" % anim_name)
 	if _has_shooter:
-		# strafe.fbx / strafe (2).fbx: fast strafe-runs (3.3 / 2.8 m/s
-		# measured), previously unconverted — sprint-strafe points.
-		for fast in [["shooter/bs_strafe_run_left", Vector2(-2.8, 0.0)], ["shooter/bs_strafe_run_right", Vector2(3.3, 0.0)]]:
+		# Fast-direction points at measured natives (coverage probe):
+		# strafe-runs + banked bs_run_back (fast backpedal was missing;
+		# backpedal at game speed played walk_back at rate ~1, sliding).
+		for fast in [["shooter/bs_strafe_run_left", Vector2(-BlendEngine.FAST_STRAFE_LEFT_NATIVE, 0.0)], ["shooter/bs_strafe_run_right", Vector2(BlendEngine.FAST_STRAFE_RIGHT_NATIVE, 0.0)], ["shooter/bs_run_back", Vector2(0.0, -BlendEngine.RUN_BACK_NATIVE)]]:
 			if anim_library_has(fast[0]):
 				_loop_clip(fast[0])
 				locomotion.add_blend_point(_anim_node(fast[0]), fast[1], -1, fast[0])
@@ -2130,6 +2135,22 @@ func _build_tree() -> void:
 		alive.connect_node("HitShot", 1, "Hit")
 		last_layer = "HitShot"
 		_has_hit = true
+
+	# Turn-in-place OneShots (coverage audit 2026-12-15): banked
+	# bs_turn_left / bs_turn_right45 stepping clips, FULL body.
+	# Fired by _update_turn_in_place when yawing fast while still.
+	if anim_library_has("shooter/bs_turn_left") and anim_library_has("shooter/bs_turn_right45"):
+		for turn_spec in [["TurnLeft", "shooter/bs_turn_left"], ["TurnRight", "shooter/bs_turn_right45"]]:
+			alive.add_node(turn_spec[0], _anim_node(turn_spec[1]))
+			var turn_shot := AnimationNodeOneShot.new()
+			turn_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+			turn_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+			var turn_shot_name: String = str(turn_spec[0]) + "Shot"
+			alive.add_node(turn_shot_name, turn_shot)
+			alive.connect_node(turn_shot_name, 0, last_layer)
+			alive.connect_node(turn_shot_name, 1, turn_spec[0])
+			last_layer = turn_shot_name
+		_has_turn = true
 
 	# Mantle OneShot — FULL body (the whole body climbs), no filter.
 	# UAL (BUILD 11): the climb clip is UAL2 "ClimbUp_1m" in the merged
@@ -2536,14 +2557,14 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			# planted feet don't slide at ADS move speed.
 			var ads_pos := Vector2(clampf(_blend_vec.x, -1.26, 0.72), clampf(_blend_vec.y, -1.06, BS_ADS_WALK_NATIVE))
 			anim_tree.set(P_ADS_BLEND_POS, ads_pos)
-			_set_guarded(P_ADS_TIMESCALE, clampf(speed / BS_ADS_WALK_NATIVE, 0.5, 2.4))
+			_set_guarded(P_ADS_TIMESCALE, clampf(speed / BS_ADS_WALK_NATIVE, 0.5, 2.8)) # ADS walk 2.64 m/s needs rate 2.72
 		else:
 			_set_guarded(P_ADS_BLEND_POS, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE))
 			_set_guarded(P_ADS_TIMESCALE, 1.0)
 		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
 	# Phase-velocity smoothing: timescale springs to target (an instant
 	# rate step pops leg phase velocity — a glitch source).
-	var sr: Array = BlendEngine.smooth_damp(_step_rate, _step_rate_vel, clampf(step_rate, 0.5, 1.9), BlendEngine.RATE_SMOOTH_TIME, dt)
+	var sr: Array = BlendEngine.smooth_damp(_step_rate, _step_rate_vel, clampf(step_rate, 0.5, 2.9), BlendEngine.RATE_SMOOTH_TIME, dt)
 	_step_rate = sr[0]
 	_step_rate_vel = sr[1]
 	_set_guarded(P_TIMESCALE, _step_rate)
@@ -2555,7 +2576,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_tac_blend = tb[0]
 		_tac_vel = tb[1]
 		_set_guarded(P_TAC_BLEND, _tac_blend)
-		_set_guarded(P_TAC_TIMESCALE, clampf(speed / GameConfig.TAC_SPRINT_SPEED, 0.5, 1.5))
+		_set_guarded(P_TAC_TIMESCALE, clampf(speed / BlendEngine.RUN_NATIVE, 0.5, 2.9)) # step-match: tac clip native 2.51, was speed/7 capped 1.5 = 3.2 m/s foot slide
 
 	# HoldBlend amount by state (see tree build): strongest in strafe
 	# (crossed-arms fix) and idle (low-ready two hands), partial in
@@ -2627,6 +2648,8 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		additive_driver.tick(dt)
 	if _hit_cooldown > 0.0:
 		_hit_cooldown -= dt
+	if _turn_cooldown > 0.0:
+		_turn_cooldown -= dt
 	# Action hold timers: fade the OneShot out when the game action
 	# ends (the retargeted clips are 2.0 s, longer than swap/knife/
 	# grenade; reload duration comes from combat via play_reload).
@@ -2668,6 +2691,26 @@ func _tick_action_holds(dt: float) -> void:
 		_grenade_hold_t -= dt
 		if _grenade_hold_t <= 0.0 and _has_grenade:
 			anim_tree.set(P_GRENADE_REQ, BlendEngine.exit_request())
+
+## Turn-in-place: fire the banked stepping clip matching yaw
+## direction when turning fast while (nearly) stationary. Positive
+## turn_rate = yaw increasing = turning left (Godot +Y CCW).
+func _update_turn_in_place(speed: float, turn_rate: float) -> void:
+	if not _has_turn or anim_tree == null or _dead_latch or _prone:
+		return
+	if speed > BlendEngine.TURN_IN_PLACE_MAX_SPEED or absf(turn_rate) < BlendEngine.TURN_IN_PLACE_MIN_RATE:
+		return
+	if _turn_cooldown > 0.0:
+		return
+	if turn_rate > 0.0:
+		anim_tree.set(P_TURN_LEFT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_turn_cooldown = 0.93 # bs_turn_left length
+	else:
+		anim_tree.set(P_TURN_RIGHT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_turn_cooldown = 1.03 # bs_turn_right45 length
+
+func has_turn_clips() -> bool:
+	return _has_turn
 
 ## Hit-reaction flinch (§3 Layer C, 0.15 s additive). Combat/bot
 ## damage paths call this; strength scales with damage fraction.
@@ -2730,6 +2773,8 @@ func drive(movement: PlayerMovement) -> void:
 		aim_yaw = wrapf(movement.view_rig.global_rotation.y - movement.global_rotation.y, -PI, PI)
 	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone,
 		aim_pitch, movement.lean_target, movement.is_tac_sprinting, aim_yaw)
+	if pose == PlayerMovement.Pose.STAND:
+		_update_turn_in_place(speed, turn_rate)
 	# Ladder climb (Step 1 state, Step 2 clip): fire the looping
 	# climb OneShot once on entry, fade out on exit.
 	if movement.state == PlayerMovement.State.LADDER:
@@ -2817,7 +2862,7 @@ func drive(movement: PlayerMovement) -> void:
 ## The Net stream does not replicate direction yet (packets carry pos/yaw/
 ## pitch only) — until it does, remotes default to forward. Sway is 0.0
 ## for remotes for the same reason (no turn rate in the packet).
-func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0), aim_pitch: float = 0.0, lean: float = 0.0, ladder_dir: int = 0) -> void:
+func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0), aim_pitch: float = 0.0, lean: float = 0.0, ladder_dir: int = 0, turn_rate: float = 0.0) -> void:
 	if anim_tree == null:
 		return
 	if state == RemoteState.DEAD:
@@ -2845,6 +2890,8 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	# (Step 4 wires the snapshot fields; defaults keep old callers).
 	_apply_locomotion(speed, crouched, ads, move_dir, 0.0, prone, aim_pitch, lean,
 		state == RemoteState.MOVE and speed > 6.2)
+	if state == RemoteState.IDLE or state == RemoteState.MOVE:
+		_update_turn_in_place(speed, turn_rate)
 	if state == RemoteState.LADDER:
 		if not _ladder or (ladder_dir != 0 and ladder_dir != _ladder_dir):
 			play_ladder(ladder_dir if ladder_dir != 0 else 1)
@@ -2888,7 +2935,13 @@ func drive_bot(bot: BotController) -> void:
 		state = RemoteState.PRONE
 	var speed: float = bot.speed if bot.health > 0.0 else 0.0
 	var vel_local: Vector3 = bot.global_transform.basis.inverse() * Vector3(bot.velocity.x, 0.0, bot.velocity.z)
-	drive_remote(speed, state, false, Vector2(vel_local.x, -vel_local.z))
+	var bot_yaw: float = bot.global_rotation.y
+	var bot_turn_rate := 0.0
+	if _has_prev_bot_yaw:
+		bot_turn_rate = wrapf(bot_yaw - _prev_bot_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
+	_prev_bot_yaw = bot_yaw
+	_has_prev_bot_yaw = true
+	drive_remote(speed, state, false, Vector2(vel_local.x, -vel_local.z), 0.0, 0.0, 0, bot_turn_rate)
 
 func _set_guarded(param: String, value: float) -> void:
 	var current: Variant = anim_tree.get(param)
