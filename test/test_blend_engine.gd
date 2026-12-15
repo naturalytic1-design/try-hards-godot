@@ -4,7 +4,7 @@
 ## Drives the REAL rig (same setup as test_anim.gd) through every
 ## movement transition and samples bone transforms per frame.
 ## UAL RIG (BUILD 11, Stream B): the rig is the 65-joint UAL rig
-## (character-ual-standard.glb + ual_library.tres, no weapon library —
+## (character-ual-standard.glb + ual_library.res, no weapon library —
 ## rifle ADS/reload is a Stage 2 retarget). Bone names are UAL
 ## (pelvis/thigh_l/thigh_r/upperarm_l/upperarm_r/spine_02). The twist
 ## driver is a silent no-op on UAL (no twist bones); ADS is wired to
@@ -75,7 +75,7 @@ func after_each() -> void:
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.tres") as AnimationLibrary
+	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
 	assert_not_null(extra, "the extra library loads")
 	# No weapon library on UAL (Cinevva-skeleton clips cannot play on
 	# the UAL rig) — pass null; fire/reload/ADS are skipped gracefully.
