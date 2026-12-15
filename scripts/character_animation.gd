@@ -2662,7 +2662,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			anim_tree.set(P_ADS_BLEND_POS, ads_pos)
 			_set_guarded(P_ADS_TIMESCALE, clampf(speed / BS_ADS_WALK_NATIVE, 0.5, 2.8)) # ADS walk 2.64 m/s needs rate 2.72
 		else:
-			_set_guarded(P_ADS_BLEND_POS, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE))
+			_set_guarded(P_ADS_BLEND_POS, Vector2(0.0, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE)))
 			_set_guarded(P_ADS_TIMESCALE, 1.0)
 		step_rate = lerpf(hip_rate, 1.0, _ads_blend)
 	# Phase-velocity smoothing: timescale springs to target (an instant
@@ -3073,9 +3073,17 @@ func drive_bot(bot: BotController) -> void:
 	_has_prev_bot_yaw = true
 	drive_remote(speed, state, false, Vector2(vel_local.x, -vel_local.z), 0.0, 0.0, 0, bot_turn_rate)
 
-func _set_guarded(param: String, value: float) -> void:
+func _set_guarded(param: String, value: Variant) -> void:
 	var current: Variant = anim_tree.get(param)
-	if current == null or absf(float(current) - value) > 0.001:
+	if current == null:
+		anim_tree.set(param, value)
+	elif current is Vector2 and value is Vector2:
+		if (current as Vector2).distance_to(value) > 0.001:
+			anim_tree.set(param, value)
+	elif current is float or current is int:
+		if absf(float(current) - float(value)) > 0.001:
+			anim_tree.set(param, value)
+	else:
 		anim_tree.set(param, value)
 
 # --- One-shot triggers (OneShot request = FIRE; BoomerShooter pattern) ---
