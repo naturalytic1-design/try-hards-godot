@@ -1,0 +1,828 @@
+[
+  {
+    "name": "OMNI_Combat_Idle_Loop",
+    "duration": 2.4,
+    "loop": true,
+    "tags": [
+      "idle",
+      "combat"
+    ],
+    "note": "Fresh combat idle: quiet breathing, subtle weight drift, head/chest delay."
+  },
+  {
+    "name": "OMNI_Walk_Forward_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "forward"
+    ],
+    "note": "Original walk cycle authored for forward travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Walk_Forward_Left_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "forward_left"
+    ],
+    "note": "Original walk cycle authored for forward left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Walk_Forward_Right_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "forward_right"
+    ],
+    "note": "Original walk cycle authored for forward right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Walk_Left_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "left"
+    ],
+    "note": "Original walk cycle authored for left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Walk_Right_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "right"
+    ],
+    "note": "Original walk cycle authored for right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Walk_Backward_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "backward"
+    ],
+    "note": "Original walk cycle authored for backward travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Walk_Backward_Left_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "backward_left"
+    ],
+    "note": "Original walk cycle authored for backward left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Walk_Backward_Right_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "walk",
+      "backward_right"
+    ],
+    "note": "Original walk cycle authored for backward right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Forward_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "forward"
+    ],
+    "note": "Original run cycle authored for forward travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Forward_Left_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "forward_left"
+    ],
+    "note": "Original run cycle authored for forward left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Forward_Right_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "forward_right"
+    ],
+    "note": "Original run cycle authored for forward right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Left_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "left"
+    ],
+    "note": "Original run cycle authored for left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Right_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "right"
+    ],
+    "note": "Original run cycle authored for right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Backward_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "backward"
+    ],
+    "note": "Original run cycle authored for backward travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Backward_Left_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "backward_left"
+    ],
+    "note": "Original run cycle authored for backward left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Run_Backward_Right_Loop",
+    "duration": 0.76,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "run",
+      "backward_right"
+    ],
+    "note": "Original run cycle authored for backward right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Forward_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "forward"
+    ],
+    "note": "Original sprint cycle authored for forward travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Forward_Left_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "forward_left"
+    ],
+    "note": "Original sprint cycle authored for forward left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Forward_Right_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "forward_right"
+    ],
+    "note": "Original sprint cycle authored for forward right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Left_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "left"
+    ],
+    "note": "Original sprint cycle authored for left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Right_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "right"
+    ],
+    "note": "Original sprint cycle authored for right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Backward_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "backward"
+    ],
+    "note": "Original sprint cycle authored for backward travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Backward_Left_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "backward_left"
+    ],
+    "note": "Original sprint cycle authored for backward left travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_Sprint_Backward_Right_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "sprint",
+      "backward_right"
+    ],
+    "note": "Original sprint cycle authored for backward right travel; hips, knees, feet, pelvis, spine and weapon-safe arms are keyed independently."
+  },
+  {
+    "name": "OMNI_ADS_Walk_Forward_Loop",
+    "duration": 1.08,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "ads",
+      "weapon-ik"
+    ],
+    "note": "Fresh reduced-amplitude ADS locomotion. Weapon alignment remains owned by the existing TPS grip and hand IK."
+  },
+  {
+    "name": "OMNI_ADS_Walk_Left_Loop",
+    "duration": 1.08,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "ads",
+      "weapon-ik"
+    ],
+    "note": "Fresh reduced-amplitude ADS locomotion. Weapon alignment remains owned by the existing TPS grip and hand IK."
+  },
+  {
+    "name": "OMNI_ADS_Walk_Right_Loop",
+    "duration": 1.08,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "ads",
+      "weapon-ik"
+    ],
+    "note": "Fresh reduced-amplitude ADS locomotion. Weapon alignment remains owned by the existing TPS grip and hand IK."
+  },
+  {
+    "name": "OMNI_ADS_Walk_Backward_Loop",
+    "duration": 1.08,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "ads",
+      "weapon-ik"
+    ],
+    "note": "Fresh reduced-amplitude ADS locomotion. Weapon alignment remains owned by the existing TPS grip and hand IK."
+  },
+  {
+    "name": "OMNI_Tactical_Sprint_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "tactical-sprint",
+      "weapon-ik"
+    ],
+    "note": "Separate high-commitment tactical sprint posture; retains IK correction points and does not move the character root."
+  },
+  {
+    "name": "OMNI_Sprint_Start",
+    "duration": 0.68,
+    "loop": false,
+    "tags": [
+      "transition",
+      "sprint-start"
+    ],
+    "note": "Fresh acceleration: anticipatory compression, decisive first drive, controlled acquisition of sprint cadence."
+  },
+  {
+    "name": "OMNI_Sprint_Stop_Centre",
+    "duration": 0.56,
+    "loop": false,
+    "tags": [
+      "transition",
+      "sprint-stop"
+    ],
+    "note": "Fresh braking transition with centre lead-foot plant, upper-body counterbalance and a quiet final settle."
+  },
+  {
+    "name": "OMNI_Sprint_Stop_Left",
+    "duration": 0.56,
+    "loop": false,
+    "tags": [
+      "transition",
+      "sprint-stop"
+    ],
+    "note": "Fresh braking transition with left lead-foot plant, upper-body counterbalance and a quiet final settle."
+  },
+  {
+    "name": "OMNI_Sprint_Stop_Right",
+    "duration": 0.56,
+    "loop": false,
+    "tags": [
+      "transition",
+      "sprint-stop"
+    ],
+    "note": "Fresh braking transition with right lead-foot plant, upper-body counterbalance and a quiet final settle."
+  },
+  {
+    "name": "OMNI_Pivot_Left_90",
+    "duration": 0.42,
+    "loop": false,
+    "tags": [
+      "transition",
+      "pivot"
+    ],
+    "note": "Fresh 90-degree left pivot with staged hip/rib/head turn and planted-leg counterbalance. Root yaw is controller-owned."
+  },
+  {
+    "name": "OMNI_Pivot_Left_180",
+    "duration": 0.56,
+    "loop": false,
+    "tags": [
+      "transition",
+      "pivot"
+    ],
+    "note": "Fresh 180-degree left pivot with staged hip/rib/head turn and planted-leg counterbalance. Root yaw is controller-owned."
+  },
+  {
+    "name": "OMNI_Pivot_Right_90",
+    "duration": 0.42,
+    "loop": false,
+    "tags": [
+      "transition",
+      "pivot"
+    ],
+    "note": "Fresh 90-degree right pivot with staged hip/rib/head turn and planted-leg counterbalance. Root yaw is controller-owned."
+  },
+  {
+    "name": "OMNI_Pivot_Right_180",
+    "duration": 0.56,
+    "loop": false,
+    "tags": [
+      "transition",
+      "pivot"
+    ],
+    "note": "Fresh 180-degree right pivot with staged hip/rib/head turn and planted-leg counterbalance. Root yaw is controller-owned."
+  },
+  {
+    "name": "OMNI_Crouch_Enter",
+    "duration": 0.28,
+    "loop": false,
+    "tags": [
+      "transition",
+      "crouch"
+    ],
+    "note": "Controlled hip drop, knees tracking forward, torso counter-lean and stable feet."
+  },
+  {
+    "name": "OMNI_Crouch_Idle_Loop",
+    "duration": 1.8,
+    "loop": true,
+    "tags": [
+      "crouch",
+      "idle"
+    ],
+    "note": "Fresh low-ready crouch hold with subtle breathing and delayed head response."
+  },
+  {
+    "name": "OMNI_Crouch_Exit",
+    "duration": 0.3,
+    "loop": false,
+    "tags": [
+      "transition",
+      "crouch"
+    ],
+    "note": "Leg extension and pelvis recovery return to standing without a snap."
+  },
+  {
+    "name": "OMNI_Crouch_Move_Forward_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "crouch",
+      "forward"
+    ],
+    "note": "Low-profile forward crouch locomotion with reduced stride, lifted toe clearance and restrained weapon-safe shoulders."
+  },
+  {
+    "name": "OMNI_Crouch_Move_Backward_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "crouch",
+      "backward"
+    ],
+    "note": "Low-profile backward crouch locomotion with reduced stride, lifted toe clearance and restrained weapon-safe shoulders."
+  },
+  {
+    "name": "OMNI_Crouch_Move_Left_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "crouch",
+      "left"
+    ],
+    "note": "Low-profile left crouch locomotion with reduced stride, lifted toe clearance and restrained weapon-safe shoulders."
+  },
+  {
+    "name": "OMNI_Crouch_Move_Right_Loop",
+    "duration": 1.02,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "crouch",
+      "right"
+    ],
+    "note": "Low-profile right crouch locomotion with reduced stride, lifted toe clearance and restrained weapon-safe shoulders."
+  },
+  {
+    "name": "OMNI_Prone_Enter",
+    "duration": 0.48,
+    "loop": false,
+    "tags": [
+      "transition",
+      "prone"
+    ],
+    "note": "Fresh crouch-to-prone lowering with staged chest descent and controlled leg extension."
+  },
+  {
+    "name": "OMNI_Stand_To_Prone",
+    "duration": 0.76,
+    "loop": false,
+    "tags": [
+      "transition",
+      "prone"
+    ],
+    "note": "Direct standing-to-prone replacement transition for gameplay paths that do not pass through crouch."
+  },
+  {
+    "name": "OMNI_Prone_Idle_Loop",
+    "duration": 2.0,
+    "loop": true,
+    "tags": [
+      "prone",
+      "idle",
+      "weapon-ik"
+    ],
+    "note": "Prone hold with chest close to ground; head/weapon line retained for the existing aim rig."
+  },
+  {
+    "name": "OMNI_Prone_Exit",
+    "duration": 0.52,
+    "loop": false,
+    "tags": [
+      "transition",
+      "prone"
+    ],
+    "note": "Prone-to-crouch recovery through elbows and knees, not a single pelvis pop."
+  },
+  {
+    "name": "OMNI_Prone_To_Stand",
+    "duration": 0.74,
+    "loop": false,
+    "tags": [
+      "transition",
+      "prone"
+    ],
+    "note": "Direct prone-to-standing recovery with a staged rise; use the prone-to-crouch transition when a lower silhouette is required."
+  },
+  {
+    "name": "OMNI_Prone_Crawl_Forward_Loop",
+    "duration": 0.92,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "prone",
+      "forward"
+    ],
+    "note": "Fresh forward prone crawl with alternating elbow/leg drive and low torso profile."
+  },
+  {
+    "name": "OMNI_Prone_Crawl_Backward_Loop",
+    "duration": 0.92,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "prone",
+      "backward"
+    ],
+    "note": "Fresh backward prone crawl with alternating elbow/leg drive and low torso profile."
+  },
+  {
+    "name": "OMNI_Prone_Crawl_Left_Loop",
+    "duration": 0.92,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "prone",
+      "left"
+    ],
+    "note": "Fresh left prone crawl with alternating elbow/leg drive and low torso profile."
+  },
+  {
+    "name": "OMNI_Prone_Crawl_Right_Loop",
+    "duration": 0.92,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "prone",
+      "right"
+    ],
+    "note": "Fresh right prone crawl with alternating elbow/leg drive and low torso profile."
+  },
+  {
+    "name": "OMNI_Slide_Start_Forward",
+    "duration": 0.3,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "forward"
+    ],
+    "note": "Fresh forward slide entry: centre of mass drops, lead leg extends, trail knee folds, chest counterbalances."
+  },
+  {
+    "name": "OMNI_Slide_Forward_Loop",
+    "duration": 0.72,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "slide",
+      "forward"
+    ],
+    "note": "Fresh low slide contact loop for forward travel; subtle suspension and head stabilization, no fake root travel."
+  },
+  {
+    "name": "OMNI_Slide_Exit_Forward",
+    "duration": 0.34,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "forward"
+    ],
+    "note": "Fresh forward slide recovery into crouch, restoring the support foot before raising the torso."
+  },
+  {
+    "name": "OMNI_Slide_Start_Left",
+    "duration": 0.3,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "left"
+    ],
+    "note": "Fresh left slide entry: centre of mass drops, lead leg extends, trail knee folds, chest counterbalances."
+  },
+  {
+    "name": "OMNI_Slide_Left_Loop",
+    "duration": 0.72,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "slide",
+      "left"
+    ],
+    "note": "Fresh low slide contact loop for left travel; subtle suspension and head stabilization, no fake root travel."
+  },
+  {
+    "name": "OMNI_Slide_Exit_Left",
+    "duration": 0.34,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "left"
+    ],
+    "note": "Fresh left slide recovery into crouch, restoring the support foot before raising the torso."
+  },
+  {
+    "name": "OMNI_Slide_Start_Right",
+    "duration": 0.3,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "right"
+    ],
+    "note": "Fresh right slide entry: centre of mass drops, lead leg extends, trail knee folds, chest counterbalances."
+  },
+  {
+    "name": "OMNI_Slide_Right_Loop",
+    "duration": 0.72,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "slide",
+      "right"
+    ],
+    "note": "Fresh low slide contact loop for right travel; subtle suspension and head stabilization, no fake root travel."
+  },
+  {
+    "name": "OMNI_Slide_Exit_Right",
+    "duration": 0.34,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "right"
+    ],
+    "note": "Fresh right slide recovery into crouch, restoring the support foot before raising the torso."
+  },
+  {
+    "name": "OMNI_Slide_Start_Backward",
+    "duration": 0.3,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "backward"
+    ],
+    "note": "Fresh backward slide entry: centre of mass drops, lead leg extends, trail knee folds, chest counterbalances."
+  },
+  {
+    "name": "OMNI_Slide_Backward_Loop",
+    "duration": 0.72,
+    "loop": true,
+    "tags": [
+      "locomotion",
+      "slide",
+      "backward"
+    ],
+    "note": "Fresh low slide contact loop for backward travel; subtle suspension and head stabilization, no fake root travel."
+  },
+  {
+    "name": "OMNI_Slide_Exit_Backward",
+    "duration": 0.34,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide",
+      "backward"
+    ],
+    "note": "Fresh backward slide recovery into crouch, restoring the support foot before raising the torso."
+  },
+  {
+    "name": "OMNI_Slide_Cancel_To_Stand",
+    "duration": 0.42,
+    "loop": false,
+    "tags": [
+      "transition",
+      "slide-cancel"
+    ],
+    "note": "Slide cancel blends through a supported recovery rather than snapping from prone/low pose to idle."
+  },
+  {
+    "name": "OMNI_Dive_Forward",
+    "duration": 0.78,
+    "loop": false,
+    "tags": [
+      "transition",
+      "dive",
+      "forward"
+    ],
+    "note": "Fresh forward combat dive with launch, airborne extension, impact absorption and prone recovery phases."
+  },
+  {
+    "name": "OMNI_Dive_Left",
+    "duration": 0.78,
+    "loop": false,
+    "tags": [
+      "transition",
+      "dive",
+      "left"
+    ],
+    "note": "Fresh left combat dive with launch, airborne extension, impact absorption and prone recovery phases."
+  },
+  {
+    "name": "OMNI_Dive_Right",
+    "duration": 0.78,
+    "loop": false,
+    "tags": [
+      "transition",
+      "dive",
+      "right"
+    ],
+    "note": "Fresh right combat dive with launch, airborne extension, impact absorption and prone recovery phases."
+  },
+  {
+    "name": "OMNI_Dive_Backward",
+    "duration": 0.78,
+    "loop": false,
+    "tags": [
+      "transition",
+      "dive",
+      "backward"
+    ],
+    "note": "Fresh backward combat dive with launch, airborne extension, impact absorption and prone recovery phases."
+  },
+  {
+    "name": "OMNI_Jump_Start",
+    "duration": 0.28,
+    "loop": false,
+    "tags": [
+      "transition",
+      "jump"
+    ],
+    "note": "Fresh jump compression and bilateral take-off extension with a clean final airborne pose."
+  },
+  {
+    "name": "OMNI_Jump_Air_Loop",
+    "duration": 0.56,
+    "loop": true,
+    "tags": [
+      "jump",
+      "air"
+    ],
+    "note": "Fresh airborne loop with compact leg tuck, controlled spine pitch and small suspension."
+  },
+  {
+    "name": "OMNI_Jump_Land",
+    "duration": 0.34,
+    "loop": false,
+    "tags": [
+      "transition",
+      "jump",
+      "land"
+    ],
+    "note": "Fresh soft landing: knee/ankle load, spine damping, then measured recovery."
+  },
+  {
+    "name": "OMNI_Hard_Land",
+    "duration": 0.44,
+    "loop": false,
+    "tags": [
+      "transition",
+      "land",
+      "hard-land"
+    ],
+    "note": "Fresh heavy drop landing with deeper compression and longer shock absorption."
+  },
+  {
+    "name": "OMNI_Fall_Air_Loop",
+    "duration": 0.62,
+    "loop": true,
+    "tags": [
+      "air",
+      "fall"
+    ],
+    "note": "Fresh uncontrolled-fall silhouette with separated limbs and subtle air resistance."
+  },
+  {
+    "name": "OMNI_Mantle_Low",
+    "duration": 0.92,
+    "loop": false,
+    "tags": [
+      "traversal",
+      "mantle"
+    ],
+    "note": "Fresh low mantle with sequential reach, elbow pull, lead-knee plant and top-out."
+  }
+]

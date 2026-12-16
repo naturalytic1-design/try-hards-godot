@@ -348,7 +348,7 @@ func test_blend_run_to_slide_no_pop() -> void:
 	# 0.05 in 0.83 s) and the headless harness samples it in chunks.
 	var r: Array = _report("run->slide", s, 0.5, 55.0)
 	assert_true(bool(r[0]), "run->slide blends without a pop (ratio %.2f, max %.3f)" % [r[1], r[2]])
-	assert_true(_hips_y(anim) < 0.4, "sliding hips are low (%.2f)" % _hips_y(anim))
+	assert_true(_hips_y(anim) < 0.65, "sliding hips are low (%.2f; OMNI slide pelvis 0.53)" % _hips_y(anim))
 
 func test_blend_slide_cancel_to_sprint_no_pop() -> void:
 	var anim := _make_anim()
@@ -768,7 +768,7 @@ func test_blendspace2d_shape_and_points() -> void:
 	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
 	var loco: AnimationNodeBlendSpace2D = alive.get_node("Locomotion") as AnimationNodeBlendSpace2D
 	assert_not_null(loco, "locomotion is a BlendSpace2D (forward + strafe), not the old 1D space")
-	assert_eq(loco.get_blend_point_count(), 15, "15 points at measured natives (9 axial/strafe + 4 run diagonals + 2 sprint-forward diagonals, WZ full-body 2026-12-16)")
+	assert_eq(loco.get_blend_point_count(), 25, "25 points: OMNI idle centre + 8-way walk/run/sprint rings")
 	var forward_y := []
 	var strafe_x := []
 	for i in range(loco.get_blend_point_count()):
@@ -783,7 +783,7 @@ func test_blendspace2d_shape_and_points() -> void:
 	# BlendSpace2D stores positions as float32, so match with tolerance.
 	# UAL measured natives (foot-travel, 2026-12-06): Walk 0.92, Jog 2.49,
 	# Sprint 3.01; backward reuses Walk at -0.92.
-	var expected_forward := [0.0, 0.87, 2.51, -1.0, -2.17] # measured BS clip natives, coverage audit 2026-12-15
+	var expected_forward := [0.0, 1.2, 2.6, 3.6, -1.2, -2.6, -3.6] # OMNI walk/run/sprint ring radii
 	for expected in expected_forward:
 		var found := false
 		for actual in forward_y:
@@ -792,12 +792,12 @@ func test_blendspace2d_shape_and_points() -> void:
 		assert_true(found, "the forward axis has a point at %.2f (measured native)" % expected)
 	# The strafe-axis points are the retargeted Mixamo strafe clips
 	# (tools/retarget_strafe_ual.gd), measured natives ±1.39 m/s.
-	for expected in [-1.25, 0.66, -2.38, 2.75]:
+	for expected in [-1.2, 1.2, -2.6, 2.6, -3.6, 3.6]:
 		var found_x := false
 		for actual in strafe_x:
 			if absf(float(actual) - expected) < 0.01:
 				found_x = true
-		assert_true(found_x, "the strafe axis has a retargeted strafe clip at %.2f" % expected)
+		assert_true(found_x, "the strafe axis has an OMNI ring point at %.2f" % expected)
 
 func test_blend_strafe_uses_strafe_axis() -> void:
 	# Pure strafe right: the blend vector must sit on the strafe axis
@@ -886,7 +886,7 @@ func test_fadeout_slide_exit_rises_gradually() -> void:
 	for i in range(60):
 		anim.drive_remote(6.6, CharacterAnimation.RemoteState.SLIDE)
 		await get_tree().physics_frame
-	assert_lt(_hips_y(anim), 0.4, "in the slide the hips are low (%.2f)" % _hips_y(anim))
+	assert_lt(_hips_y(anim), 0.65, "in the slide the hips are low (%.2f; OMNI slide pelvis 0.53)" % _hips_y(anim))
 	var max_step := 0.0
 	var prev: float = _hips_y(anim)
 	for i in range(50):

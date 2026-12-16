@@ -310,6 +310,10 @@ static func blended_native_2d(v: Vector2) -> float:
 	# Weighted by component share (divide by |x|+|y|) so a diagonal
 	# ray caps near the diagonal clips' native (~2.51 run / ~2.17
 	# back-run) instead of the sum of both axes (~3.58, feet slide).
+	# OMNI clips are short-stride (sprint foot travel 0.57 m/0.62 s):
+	# capping native at the old measured top keeps step-match rate
+	# high enough to plant feet at game speeds (measured stance
+	# foot 3.35 m/s at walk 4.8 with a 3.6 cap vs 4.8 planted here).
 	var top: float = (absf(dir.x) * 2.56 + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE) \
 		/ maxf(absf(dir.x) + absf(dir.y), 0.001)
 	return clampf(v.length(), FIRST_MOVING_NATIVE, maxf(top, FIRST_MOVING_NATIVE))
