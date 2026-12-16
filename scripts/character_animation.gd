@@ -390,9 +390,30 @@ const AUTHORED_LIBRARY_PATH := "res://assets/characters/authored_library_ual.res
 # (tools/author_wz_clips.gd) loaded as "wz"; timings/fades/priority
 # from scripts/wz_animation_profile.gd via BlendEngine.
 const WZ_LIBRARY_PATH := "res://assets/characters/wz_library_ual.res"
+# WZ authored pack (Patrick 2026-12-16): six keyframed clips
+# (WZ_Sprint_Enter 0.60 s, WZ_Sprint_Stop[/Left/Right] 0.52 s,
+# WZ_Run_Pivot_Left/Right 0.44 s; 195 tracks = 65 bones x T/R/S)
+# built by tools/build_wz_animation_library.gd from
+# character-ual-wz-animations.glb. Merged INTO the "wz" library
+# alongside the gap clips above (never replacing them); the
+# sprint enter/stop OneShots prefer these at timescale 1.0 with
+# 0.60/0.52 s timers, falling back to cinevva/authored.
+const WZ_AUTHORED_LIBRARY_PATH := "res://assets/characters/wz_authored_library_ual.res"
+const WZ_AUTHORED_SPRINT_ENTER_SECS := 0.60
+const WZ_AUTHORED_SPRINT_STOP_SECS := 0.52
+const WZ_AUTHORED_RUN_PIVOT_SECS := 0.44
+# Run-pivot trigger: sharp travel-direction change (rad) or fast
+# controller yaw (rad/s) at run/sprint speed. The clip carries no
+# root rotation — controller yaw stays authoritative.
+const RUN_PIVOT_DIR_CHANGE_MIN := 1.15
+const RUN_PIVOT_YAW_RATE_MIN := 3.4 # above sustained-turn/banking rate (~2.6), flick only
+const RUN_PIVOT_SPEED_MIN := 4.8
+const RUN_PIVOT_COOLDOWN_PAD := 0.20
 var _has_cinevva := false
 var _has_authored := false
 var _has_wz := false
+var _has_wz_authored := false
+var _has_run_pivot := false
 var _has_pivot := false
 var _has_dive_recover := false
 var _has_jump_land_heavy := false
@@ -420,6 +441,9 @@ var _last_sprint_stop := "" # "", "sprint_stop", "_left", "_right", "_180" (test
 var _pivot_t := 0.0
 var _pivot_cooldown := 0.0
 var _last_pivot := "" # pivot clip semantic name (tests)
+var _run_pivot_t := 0.0
+var _run_pivot_cooldown := 0.0
+var _last_run_pivot := "" # "run_pivot_left"/"run_pivot_right" (tests)
 var _dive_recover_t := 0.0
 var _jump_land_heavy := false
 var _prev_speed := 0.0
@@ -693,6 +717,8 @@ const P_PIVOT_LEFT_180_REQ := "parameters/Alive/PivotLeft180Shot/request"
 const P_PIVOT_RIGHT_180_REQ := "parameters/Alive/PivotRight180Shot/request"
 const P_JUMP_LAND_HEAVY_REQ := "parameters/Alive/JumpLandHeavyShot/request"
 const P_DIVE_RECOVER_REQ := "parameters/Alive/DiveRecoverShot/request"
+const P_RUN_PIVOT_LEFT_REQ := "parameters/Alive/RunPivotLeftShot/request"
+const P_RUN_PIVOT_RIGHT_REQ := "parameters/Alive/RunPivotRightShot/request"
 # Crouch 8-way points at the measured Cinevva natives (docs/
 # clip-speeds.md; retarget tool header): fwd .50 back .57 left .27
 # right .21, diagonals .48/.49/.50/.54 split into components.
@@ -784,6 +810,7 @@ func _ready() -> void:
 			_attach_rifle_library()
 			_attach_overhaul_libs()
 			_attach_wz_library()
+			_build_wz_authored_fix_clips()
 			_build_slide_fix_clips()
 			_build_rigfix_clips()
 			if not _has_prone:
@@ -822,10 +849,10 @@ func _ready() -> void:
 	_derive_tree_flags()
 	if _pending_timescales.is_empty():
 		_pending_timescales = {
-			"SprintEnterTS": SPRINT_ENTER_SCALE,
-			"SprintStopTS": SPRINT_STOP_SCALE,
-			"SprintStopLeftTS": SPRINT_STOP_SCALE,
-			"SprintStopRightTS": SPRINT_STOP_SCALE,
+			"SprintEnterTS": _sprint_enter_scale(),
+			"SprintStopTS": _sprint_stop_scale(),
+			"SprintStopLeftTS": _sprint_stop_scale(),
+			"SprintStopRightTS": _sprint_stop_scale(),
 			"CrouchEnterTS": CROUCH_ENTER_SCALE,
 			"CrouchExitTS": CROUCH_EXIT_SCALE,
 			"JumpStartTS": JUMP_START_SCALE,
@@ -875,6 +902,7 @@ func _derive_tree_flags() -> void:
 	_has_jump_land = alive.has_node("JumpLandShot")
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
 	_has_pivot = alive.has_node("PivotLeft90Shot")
+	_has_run_pivot = alive.has_node("RunPivotLeftShot")
 	_has_dive_recover = alive.has_node("DiveRecoverShot")
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
 	_ads_2d = alive.get_node_or_null("AdsLocomotion") is AnimationNodeBlendSpace2D
@@ -942,13 +970,108 @@ func _attach_overhaul_libs() -> void:
 func _attach_wz_library() -> void:
 	if anim_player == null or _rig_profile != RigProfile.UAL:
 		return
+	var merged: AnimationLibrary = null
 	if ResourceLoader.exists(WZ_LIBRARY_PATH):
 		var lib: AnimationLibrary = ResourceLoader.load(WZ_LIBRARY_PATH) as AnimationLibrary
 		if lib != null:
-			if anim_player.has_animation_library("wz"):
-				anim_player.remove_animation_library("wz")
-			anim_player.add_animation_library("wz", lib)
+			# Duplicate before merging: the loaded library is a
+			# shared cached resource and must not accumulate the
+			# authored clips (or be mutated) across spawns.
+			merged = lib.duplicate() as AnimationLibrary
 			_has_wz = lib.has_animation("walk_to_sprint") and lib.has_animation("pivot_left_90")
+	if ResourceLoader.exists(WZ_AUTHORED_LIBRARY_PATH):
+		var authored: AnimationLibrary = ResourceLoader.load(WZ_AUTHORED_LIBRARY_PATH) as AnimationLibrary
+		if authored != null:
+			if merged == null:
+				merged = AnimationLibrary.new()
+			_has_wz_authored = true
+			for clip_name in ["WZ_Sprint_Enter", "WZ_Sprint_Stop",
+					"WZ_Sprint_Stop_Left", "WZ_Sprint_Stop_Right",
+					"WZ_Run_Pivot_Left", "WZ_Run_Pivot_Right"]:
+				if not authored.has_animation(clip_name):
+					_has_wz_authored = false
+					continue
+				if merged.has_animation(clip_name):
+					merged.remove_animation(clip_name)
+				merged.add_animation(clip_name, authored.get_animation(clip_name))
+	if merged != null:
+		if anim_player.has_animation_library("wz"):
+			anim_player.remove_animation_library("wz")
+		anim_player.add_animation_library("wz", merged)
+
+## Authored clips play at their authored durations (scale 1.0);
+## the cinevva/authored fallbacks keep the profile scales.
+func _sprint_enter_scale() -> float:
+	return 1.0 if _has_wz_authored else SPRINT_ENTER_SCALE
+
+func _sprint_stop_scale() -> float:
+	return 1.0 if _has_wz_authored else SPRINT_STOP_SCALE
+
+func _sprint_enter_secs() -> float:
+	return WZ_AUTHORED_SPRINT_ENTER_SECS if _has_wz_authored \
+		else float(BlendEngine.WZ_SPRINT_ENTER["duration"])
+
+func _sprint_stop_secs() -> float:
+	return WZ_AUTHORED_SPRINT_STOP_SECS if _has_wz_authored \
+		else float(BlendEngine.WZ_SPRINT_STOP["duration"])
+
+## Grip-fixed copies of the six authored clips ("wzfix" library,
+## slidefix/jumpfix pattern): the authored arm tracks swing free
+## (idle/sprint arm swing), which drops the rifle to the waist and
+## pops the upper arm ~72 deg in one frame at sprint-stop entry
+## (blend-engine test + showcase stills). Legs/pelvis/spine keep
+## the authored motion; both arm chains + fingers take the grip
+## pose + muzzle fix seat the gun (no per-key CCD: the authored
+## spine counterbalance flips the CCD elbow branch mid-clip,
+## measured 72-83 deg one-frame upperarm pops). The
+## source clips in "wz" are never modified; the tree prefers the
+## wzfix copies, then the raw wz clips, then cinevva/authored.
+## Preferred source for an authored clip: grip-fixed copy, then
+## the raw authored clip, then the pre-pack fallback.
+func _wz_authored_source(clip_name: String, fallback: String) -> String:
+	if anim_library_has("wzfix/" + clip_name):
+		return "wzfix/" + clip_name
+	if anim_library_has("wz/" + clip_name):
+		return "wz/" + clip_name
+	return fallback
+
+func _build_wz_authored_fix_clips() -> void:
+	if _rig_profile != RigProfile.UAL or not _has_wz_authored:
+		return
+	var cache_key := "wzfix|%d" % _rig_profile
+	var cached := _derived_lib(cache_key)
+	if cached != null:
+		_attach_derived_lib("wzfix", cached)
+		return
+	var grip_clip: Animation = _find_grip_clip()
+	if grip_clip == null:
+		push_warning("[TryHards] CharacterAnimation: no grip source — WZ authored clips keep their authored arms")
+		return
+	var arm_bones: Array = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
+		"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] \
+		+ UAL_JUMP_FINGER_BONES_L + UAL_SLIDE_FINGER_BONES
+	var grip_quats := {}
+	for bone in arm_bones:
+		var track := _rotation_track(grip_clip, String(bone))
+		if track >= 0 and grip_clip.track_get_key_count(track) > 0:
+			grip_quats[String(bone)] = grip_clip.track_get_key_value(track, 0)
+	if grip_quats.is_empty():
+		return
+	var lib := AnimationLibrary.new()
+	for clip_name in ["WZ_Sprint_Enter", "WZ_Sprint_Stop",
+			"WZ_Sprint_Stop_Left", "WZ_Sprint_Stop_Right",
+			"WZ_Run_Pivot_Left", "WZ_Run_Pivot_Right"]:
+		if not anim_library_has("wz/" + clip_name):
+			continue
+		var fixed: Animation = (anim_player.get_animation("wz/" + clip_name) as Animation).duplicate()
+		overwrite_arm_tracks(fixed, grip_quats)
+		apply_muzzle_fix(fixed, skeleton, true)
+		fixed.loop_mode = Animation.LOOP_NONE
+		lib.add_animation(clip_name, fixed)
+	if lib.get_animation_list().is_empty():
+		return
+	_store_derived_lib(cache_key, lib)
+	_attach_derived_lib("wzfix", lib)
 
 ## Grip/Foregrip markers on the rifle prop (§4 marker contract, body
 ## side). Created with the prop; re-ensured on the packed path.
@@ -1148,6 +1271,7 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	_attach_rifle_library()
 	_attach_overhaul_libs()
 	_attach_wz_library()
+	_build_wz_authored_fix_clips()
 	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
@@ -2645,16 +2769,22 @@ func _build_tree() -> void:
 	# from the WZ profile via BlendEngine (sprint enter 0.62 s,
 	# stop 0.78 s, walk_to_sprint 0.46 s, pivots 0.42/0.62 s,
 	# crouch enter/exit 0.38/0.34 s).
-	for spec in [["SprintEnter", "cinevva/sprint_enter", SPRINT_ENTER_SCALE, BlendEngine.WZ_SPRINT_ENTER],
+	var sprint_enter_source := _wz_authored_source("WZ_Sprint_Enter", "cinevva/sprint_enter")
+	var sprint_stop_source := _wz_authored_source("WZ_Sprint_Stop", "authored/sprint_stop")
+	var sprint_stop_left_source := _wz_authored_source("WZ_Sprint_Stop_Left", "authored/sprint_stop_left")
+	var sprint_stop_right_source := _wz_authored_source("WZ_Sprint_Stop_Right", "authored/sprint_stop_right")
+	for spec in [["SprintEnter", sprint_enter_source, _sprint_enter_scale(), BlendEngine.WZ_SPRINT_ENTER],
 			["WalkToSprint", "wz/walk_to_sprint", 1.0, BlendEngine.WZ_WALK_TO_SPRINT],
-			["SprintStop", "authored/sprint_stop", SPRINT_STOP_SCALE, BlendEngine.WZ_SPRINT_STOP],
-			["SprintStopLeft", "authored/sprint_stop_left", SPRINT_STOP_SCALE, BlendEngine.WZ_SPRINT_STOP],
-			["SprintStopRight", "authored/sprint_stop_right", SPRINT_STOP_SCALE, BlendEngine.WZ_SPRINT_STOP],
+			["SprintStop", sprint_stop_source, _sprint_stop_scale(), BlendEngine.WZ_SPRINT_STOP],
+			["SprintStopLeft", sprint_stop_left_source, _sprint_stop_scale(), BlendEngine.WZ_SPRINT_STOP],
+			["SprintStopRight", sprint_stop_right_source, _sprint_stop_scale(), BlendEngine.WZ_SPRINT_STOP],
 			["SprintStop180", "wz/sprint_stop_180", 1.0, BlendEngine.WZ_PIVOT_180],
 			["PivotLeft90", "wz/pivot_left_90", 1.0, BlendEngine.WZ_PIVOT_90],
 			["PivotRight90", "wz/pivot_right_90", 1.0, BlendEngine.WZ_PIVOT_90],
 			["PivotLeft180", "wz/pivot_left_180", 1.0, BlendEngine.WZ_PIVOT_180],
 			["PivotRight180", "wz/pivot_right_180", 1.0, BlendEngine.WZ_PIVOT_180],
+			["RunPivotLeft", _wz_authored_source("WZ_Run_Pivot_Left", ""), 1.0, {"fade_in": 0.08, "fade_out": 0.12}],
+			["RunPivotRight", _wz_authored_source("WZ_Run_Pivot_Right", ""), 1.0, {"fade_in": 0.08, "fade_out": 0.12}],
 			["CrouchEnter", "cinevva/crouch_enter", CROUCH_ENTER_SCALE, BlendEngine.WZ_CROUCH_ENTER],
 			["CrouchExit", "cinevva/crouch_exit", CROUCH_EXIT_SCALE, BlendEngine.WZ_CROUCH_EXIT]]:
 		if not anim_library_has(String(spec[1])):
@@ -2678,6 +2808,7 @@ func _build_tree() -> void:
 		push_warning("[TryHards] CharacterAnimation: no prone clips — PRONE falls back to the crouch branch")
 
 	_has_pivot = alive.has_node("PivotLeft90Shot")
+	_has_run_pivot = alive.has_node("RunPivotLeftShot")
 	# Fire OneShot — the rifle clip is "weapon/hipfire" (retargeted weapon
 	# library); "Pistol Fire" is in NO source GLB, kept only as a fallback.
 	# On UAL (no weapon library) the muzzle-fixed Pistol_Shoot copy is
@@ -3122,7 +3253,7 @@ func _build_tree() -> void:
 	# made it LOOP_LINEAR deliberately ("the hold loops, so a slide
 	# outlasting the clip never freezes") and test_slide asserts it;
 	# un-looping it here contradicted that and failed the test at HEAD.
-	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "rigfix/ProneEntry", "extra/LayToIdle", "jumpfix/JumpFixed", "cinevva/sprint_enter", "cinevva/crouch_enter", "cinevva/crouch_exit", "authored/sprint_stop", "authored/sprint_stop_left", "authored/sprint_stop_right", "rigfix/JumpStartFixed", "rigfix/JumpLandFixed", "rigfix/ProneExit", "wz/walk_to_sprint", "wz/sprint_stop_180", "wz/pivot_left_90", "wz/pivot_right_90", "wz/pivot_left_180", "wz/pivot_right_180", "wz/dive_recover", "wz/jump_land_light", "wz/jump_land_heavy"]:
+	for one_shot_clip in ["extra/Slide", "extra/Jump", "extra/ClimbUp_1m", "extra/Death01", _slide_start_clip, _slide_exit_clip, "pronefix/ProneEntry", "rigfix/ProneEntry", "extra/LayToIdle", "jumpfix/JumpFixed", "cinevva/sprint_enter", "cinevva/crouch_enter", "cinevva/crouch_exit", "authored/sprint_stop", "authored/sprint_stop_left", "authored/sprint_stop_right", "rigfix/JumpStartFixed", "rigfix/JumpLandFixed", "rigfix/ProneExit", "wz/walk_to_sprint", "wz/sprint_stop_180", "wz/pivot_left_90", "wz/pivot_right_90", "wz/pivot_left_180", "wz/pivot_right_180", "wz/dive_recover", "wz/jump_land_light", "wz/jump_land_heavy", "wz/WZ_Sprint_Enter", "wz/WZ_Sprint_Stop", "wz/WZ_Sprint_Stop_Left", "wz/WZ_Sprint_Stop_Right", "wz/WZ_Run_Pivot_Left", "wz/WZ_Run_Pivot_Right"]:
 		if one_shot_clip != "":
 			_unloop_clip(one_shot_clip)
 	# The trimmed death is a duplicate of Death01 — it inherits the
@@ -3215,7 +3346,7 @@ func anim_library_has(clip_name: String) -> bool:
 # reads its own PlayerMovement) and drive_remote() (Net, fed speed +
 # state + optional move direction) both call this, so local and remote
 # characters animate identically.
-func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false, aim_pitch: float = 0.0, lean: float = 0.0, tac: bool = false, aim_yaw: float = 0.0, sprinting: bool = false, grounded: bool = true) -> void:
+func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector2 = Vector2(0.0, 1.0), sway_target: float = 0.0, prone: bool = false, aim_pitch: float = 0.0, lean: float = 0.0, tac: bool = false, aim_yaw: float = 0.0, sprinting: bool = false, grounded: bool = true, turn_rate: float = 0.0) -> void:
 	if anim_tree == null:
 		return
 	var dt: float = _manual_step if _manual_step >= 0.0 else maxf(get_physics_process_delta_time(), 1.0 / 60.0)
@@ -3402,7 +3533,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		# distinct from sprint by posture/carry, not timescale alone.
 		additive_driver.set_posture_pitch(0.16 if tac else 0.0)
 		additive_driver.tick(dt)
-	_update_transients(speed, dir, crouched, prone, ads, sprinting, grounded, dt)
+	_update_transients(speed, dir, crouched, prone, ads, sprinting, grounded, dt, turn_rate)
 	if _hit_cooldown > 0.0:
 		_hit_cooldown -= dt
 	if _turn_cooldown > 0.0:
@@ -3440,7 +3571,8 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 ## inspecting, reloading (arms), sliding/diving/prone/mantling —
 ## those states own the body and their play_* paths cancel these.
 func _update_transients(speed: float, dir: Vector2, crouched: bool,
-		prone: bool, ads: bool, sprinting: bool, grounded: bool, dt: float) -> void:
+		prone: bool, ads: bool, sprinting: bool, grounded: bool, dt: float,
+		turn_rate: float = 0.0) -> void:
 	# Direction-change tracking (pivot read for the audit/tests).
 	# direction_change sign: negative = turning right (x=strafe
 	# right, y=forward), positive = turning left.
@@ -3454,6 +3586,12 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 			_fadeout_pivots()
 	if _pivot_cooldown > 0.0:
 		_pivot_cooldown -= dt
+	if _run_pivot_t > 0.0:
+		_run_pivot_t -= dt
+		if _run_pivot_t <= 0.0:
+			_fadeout_run_pivots()
+	if _run_pivot_cooldown > 0.0:
+		_run_pivot_cooldown -= dt
 	if _dive_recover_t > 0.0:
 		_dive_recover_t -= dt
 		if _dive_recover_t <= 0.0 and _has_dive_recover:
@@ -3530,7 +3668,7 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 					else:
 						anim_tree.set(P_SPRINT_ENTER_REQ,
 							AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-						_sprint_enter_t = float(BlendEngine.WZ_SPRINT_ENTER["duration"])
+						_sprint_enter_t = _sprint_enter_secs()
 					_sprint_transition = SprintTransition.ENTER
 				else:
 					_sprint_transition = SprintTransition.SPRINT
@@ -3561,7 +3699,7 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 					_last_sprint_stop = "sprint_stop"
 					anim_tree.set(P_SPRINT_STOP_REQ,
 						AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-				_sprint_stop_t = float(BlendEngine.WZ_PIVOT_180["duration"]) if _last_sprint_stop == "sprint_stop_180" else float(BlendEngine.WZ_SPRINT_STOP["duration"])
+				_sprint_stop_t = float(BlendEngine.WZ_PIVOT_180["duration"]) if _last_sprint_stop == "sprint_stop_180" else _sprint_stop_secs()
 				_sprint_transition = SprintTransition.STOP
 			else:
 				_sprint_transition = SprintTransition.NONE
@@ -3597,6 +3735,29 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 		anim_tree.set(req, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_pivot_t = float(BlendEngine.WZ_PIVOT_180["duration"]) if is_180 else float(BlendEngine.WZ_PIVOT_90["duration"])
 		_pivot_cooldown = _pivot_t + 0.15
+	# --- WZ authored run pivots (0.44 s) ---
+	# At run/sprint speed the 90/180 pivots above stay out (speed
+	# cap); a sharp travel-direction change OR a fast controller
+	# yaw flick plays the authored plant-and-turn instead. Purely
+	# visual: the clip has no root rotation and this never writes
+	# body yaw — the movement controller (local) / replicated yaw
+	# (remote/bot, same shared core) stays authoritative, so
+	# multiplayer peers see the same clip from the same inputs.
+	# Full-body states (busy), sprint-stop and landing outrank it;
+	# slide/dive/prone/mantle/death cancel it via _cancel_transients.
+	var yaw_flick := absf(turn_rate) > RUN_PIVOT_YAW_RATE_MIN
+	if grounded and not busy and not crouched and _has_run_pivot \
+			and _run_pivot_cooldown <= 0.0 and _pivot_t <= 0.0 \
+			and _sprint_stop_t <= 0.0 and _jump_land_t <= 0.0 \
+			and speed >= RUN_PIVOT_SPEED_MIN \
+			and prev_dir.length() > 0.5 \
+			and (absf(dir_change) > RUN_PIVOT_DIR_CHANGE_MIN or yaw_flick):
+		var turning_left := dir_change > 0.0 if absf(dir_change) > 0.2 else turn_rate > 0.0
+		_last_run_pivot = "run_pivot_left" if turning_left else "run_pivot_right"
+		anim_tree.set(P_RUN_PIVOT_LEFT_REQ if turning_left else P_RUN_PIVOT_RIGHT_REQ,
+			AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_run_pivot_t = WZ_AUTHORED_RUN_PIVOT_SECS
+		_run_pivot_cooldown = _run_pivot_t + RUN_PIVOT_COOLDOWN_PAD
 	_prev_speed = speed
 
 func _fadeout_sprint_stop() -> void:
@@ -3608,6 +3769,12 @@ func _fadeout_sprint_stop() -> void:
 		anim_tree.set(P_SPRINT_STOP_RIGHT_REQ, BlendEngine.exit_request())
 	if _has_wz:
 		anim_tree.set(P_SPRINT_STOP_180_REQ, BlendEngine.exit_request())
+
+func _fadeout_run_pivots() -> void:
+	if anim_tree == null or not _has_run_pivot:
+		return
+	anim_tree.set(P_RUN_PIVOT_LEFT_REQ, BlendEngine.exit_request())
+	anim_tree.set(P_RUN_PIVOT_RIGHT_REQ, BlendEngine.exit_request())
 
 func _fadeout_pivots() -> void:
 	if anim_tree == null or not _has_pivot:
@@ -3625,6 +3792,7 @@ func _cancel_transients() -> void:
 	_jump_start_t = 0.0
 	_jump_land_t = 0.0
 	_pivot_t = 0.0
+	_run_pivot_t = 0.0
 	_dive_recover_t = 0.0
 	_sprint_transition = SprintTransition.NONE
 	_was_sprinting = false
@@ -3645,6 +3813,7 @@ func _cancel_transients() -> void:
 	if _has_wz:
 		anim_tree.set(P_WALK_TO_SPRINT_REQ, BlendEngine.exit_request())
 	_fadeout_pivots()
+	_fadeout_run_pivots()
 	if _has_dive_recover:
 		anim_tree.set(P_DIVE_RECOVER_REQ, BlendEngine.exit_request())
 
@@ -3776,7 +3945,7 @@ func drive(movement: PlayerMovement) -> void:
 		aim_pitch, movement.lean_target, movement.is_tac_sprinting, aim_yaw,
 		movement.state == PlayerMovement.State.SPRINT \
 			or movement.state == PlayerMovement.State.TAC_SPRINT,
-		movement.is_on_floor())
+		movement.is_on_floor(), turn_rate)
 	if pose == PlayerMovement.Pose.STAND:
 		_update_turn_in_place(speed, turn_rate)
 	# Ladder climb (Step 1 state, Step 2 clip): fire the looping
@@ -3943,7 +4112,8 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	_apply_locomotion(speed, crouched, ads, move_dir, 0.0, prone, aim_pitch, lean,
 		state == RemoteState.MOVE and speed > 6.2, 0.0,
 		state == RemoteState.MOVE and speed > 5.2,
-		state not in [RemoteState.JUMP, RemoteState.DIVE, RemoteState.LADDER])
+		state not in [RemoteState.JUMP, RemoteState.DIVE, RemoteState.LADDER],
+		turn_rate)
 	if state == RemoteState.IDLE or state == RemoteState.MOVE:
 		_update_turn_in_place(speed, turn_rate)
 	if state == RemoteState.LADDER:
@@ -4808,6 +4978,15 @@ func last_pivot() -> String:
 
 func pivot_active() -> bool:
 	return _pivot_t > 0.0
+
+func has_wz_authored() -> bool:
+	return _has_wz_authored and _has_run_pivot
+
+func last_run_pivot() -> String:
+	return _last_run_pivot
+
+func run_pivot_active() -> bool:
+	return _run_pivot_t > 0.0
 
 func dive_recover_active() -> bool:
 	return _dive_recover_t > 0.0

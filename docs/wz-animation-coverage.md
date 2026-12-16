@@ -43,11 +43,11 @@ current sources.
 | run_forward_right | — | NEEDS AUTHORING |
 | run_back_left | — | NEEDS AUTHORING |
 | run_back_right | — | NEEDS AUTHORING |
-| sprint_enter | cinevva/sprint_enter | RETARGETED |
+| sprint_enter | wz/WZ_Sprint_Enter (fallback cinevva/sprint_enter) | AUTHORED |
 | sprint_loop | shooter/bs_rifle_run | RETARGETED |
-| sprint_stop | authored/sprint_stop | AUTHORED |
-| sprint_stop_left | authored/sprint_stop_left | AUTHORED |
-| sprint_stop_right | authored/sprint_stop_right | AUTHORED |
+| sprint_stop | wz/WZ_Sprint_Stop (fallback authored/sprint_stop) | AUTHORED |
+| sprint_stop_left | wz/WZ_Sprint_Stop_Left (fallback authored/sprint_stop_left) | AUTHORED |
+| sprint_stop_right | wz/WZ_Sprint_Stop_Right (fallback authored/sprint_stop_right) | AUTHORED |
 | sprint_stop_180 | wz/sprint_stop_180 | AUTHORED |
 | tactical_sprint_loop | wz/tactical_sprint_loop | AUTHORED |
 | walk_to_sprint | wz/walk_to_sprint | AUTHORED |
@@ -169,6 +169,44 @@ wired (beyond the manifest).
   dive-recover wiring, additive head/weapon counter, reload
   untouched.
 - Showcase: `tools/wz_showcase.tscn` → `out/wz-pack/`.
+
+## WZ authored pack (character-ual-wz-animations.glb)
+
+Six keyframed clips authored against the UAL 65-bone rig
+(195 tracks each = translation/rotation/scale for every bone),
+extracted by `tools/build_wz_animation_library.gd` into
+`assets/characters/wz_authored_library_ual.res` and merged into
+the loaded `wz` library alongside the gap clips above — the
+existing `cinevva`/`authored` clips remain as fallbacks. The
+authored arm tracks swing free, so grip-fixed derived copies
+(`wzfix` library, slidefix/jumpfix pattern: grip-pose arms +
+rifle-grip CCD + muzzle fix, legs/pelvis/spine authored) are what
+the OneShots play, with the raw `wz` clips as the next fallback.
+
+- `WZ_Sprint_Enter` 0.60 s — idle weight release into the first
+  sprint stride, settling onto the sprint-loop phase. Preferred
+  SprintEnter source at timescale 1.0, 0.60 s timer
+  (walk/run-speed sprint starts still play `walk_to_sprint`).
+- `WZ_Sprint_Stop` / `_Left` / `_Right` 0.52 s — braking arc:
+  centre-of-mass drop, lead-foot plant (side variants shift the
+  plant and pelvis weight transfer), chest/head recovery to a
+  grounded neutral. Preferred SprintStop sources at timescale
+  1.0, 0.52 s timer; reversal at sprint end still plays
+  `sprint_stop_180`.
+- `WZ_Run_Pivot_Left` / `_Right` 0.44 s — running plant-and-turn:
+  hips prepare, chest leads, head counter-scans, torso re-squares
+  on the new forward line. No root rotation in the clip; the
+  movement controller owns world yaw. Fire at run/sprint speed
+  (≥4.8 m/s) on a sharp travel-direction change (>1.15 rad) or a
+  fast controller yaw flick (>3.4 rad/s), 0.44 s + 0.20 s
+  cooldown, suppressed by ADS/crouch/prone/slide/dive/mantle/
+  sprint-stop/landing and cancelled by slide/dive/prone/mantle/
+  death. Driven from the shared local/remote/bot core, so peers
+  see the same clip from replicated speed/direction/yaw.
+- Verification: `test/test_wz_authored.gd` (clip inventory,
+  preference + scale/timers, stop variants, pivot threshold/
+  cooldown/yaw, interruption, remote parity, reload untouched);
+  showcase `tools/wz_authored_showcase.tscn` → `out/wz-authored/`.
 
 ## Loaded library inventory
 
