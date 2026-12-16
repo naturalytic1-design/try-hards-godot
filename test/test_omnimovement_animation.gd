@@ -48,17 +48,17 @@ func test_crouch_blendspace_8way_points() -> void:
 	var space: AnimationNodeBlendSpace2D = alive.get_node("CrouchLocomotion")
 	assert_not_null(space, "CrouchLocomotion is BlendSpace2D")
 	assert_true(space.sync, "crouch gaits phase-synced")
-	assert_eq(space.get_blend_point_count(), 9, "idle centre + 8 directions")
+	assert_eq(space.get_blend_point_count(), 5, "OMNI crouch idle centre + 4 directions (diagonals triangulate)")
 	var positions := {}
 	for i in range(space.get_blend_point_count()):
 		positions[space.get_blend_point_name(i)] = space.get_blend_point_position(i)
-	assert_eq(positions["extra/Crouch_Idle"], Vector2.ZERO, "idle at centre")
-	assert_almost_eq((positions["rigfix/crouch_fwd"] as Vector2).y, 0.50, 0.01, "fwd native")
-	assert_almost_eq((positions["rigfix/crouch_back"] as Vector2).y, -0.57, 0.01, "back native")
-	assert_almost_eq((positions["rigfix/crouch_left"] as Vector2).x, -0.27, 0.01, "left native (blend x- = left)")
-	assert_almost_eq((positions["rigfix/crouch_right"] as Vector2).x, 0.21, 0.01, "right native")
-	assert_lt((positions["rigfix/crouch_fwd_left"] as Vector2).x, 0.0, "fwd-left diagonal x-")
-	assert_gt((positions["rigfix/crouch_back_right"] as Vector2).x, 0.0, "back-right diagonal x+")
+	assert_eq(positions["omnifix/OMNI_Crouch_Idle"], Vector2.ZERO, "idle at centre")
+	assert_almost_eq((positions["omnifix/OMNI_Crouch_Move_Forward"] as Vector2).y, 0.50, 0.01, "fwd native")
+	assert_almost_eq((positions["omnifix/OMNI_Crouch_Move_Backward"] as Vector2).y, -0.57, 0.01, "back native")
+	assert_almost_eq((positions["omnifix/OMNI_Crouch_Move_Left"] as Vector2).x, -0.27, 0.01, "left native (blend x- = left)")
+	assert_almost_eq((positions["omnifix/OMNI_Crouch_Move_Right"] as Vector2).x, 0.21, 0.01, "right native")
+	# No diagonal points in the OMNI crouch set: BlendSpace2D
+	# triangulates fwd+left / back+right for diagonal input.
 
 func test_crouch_direction_helper_and_drive() -> void:
 	# Direction helper: native in direction + Vector2 blend position.
@@ -81,7 +81,7 @@ func test_crouch_direction_helper_and_drive() -> void:
 	await _drive(anim, 40, 2.5, CharacterAnimation.RemoteState.CROUCH, Vector2(-1, 0))
 	assert_lt(anim.current_crouch_pos().x, -0.15, "crouch-left blend pos x-")
 	assert_almost_eq(anim.current_crouch_pos().y, 0.0, 0.05, "pure strafe, no fwd bleed")
-	assert_lt(_bone(anim, "pelvis").y, 0.65, "crouched pelvis low while strafing")
+	assert_lt(_bone(anim, "pelvis").y, 0.80, "crouched pelvis low while strafing (OMNI crouch pelvis 0.75)")
 
 func test_crouch_diagonals_recentered() -> void:
 	var anim := _make_anim()
@@ -107,7 +107,7 @@ func test_prone_crawl_blendspace_and_facing() -> void:
 	await _drive(anim, 90, 0.0, CharacterAnimation.RemoteState.PRONE)
 	assert_gt(_bone(anim, "Head").z, _bone(anim, "pelvis").z + 0.3,
 		"prone hold head +Z of pelvis (belly-down, crawl facing)")
-	assert_lt(_bone(anim, "pelvis").y, 0.25, "prone pelvis flat")
+	assert_lt(_bone(anim, "pelvis").y, 0.32, "prone pelvis flat (OMNI prone pelvis 0.28)")
 	# Crawl forward / left / back drive the Vector2 blend pos.
 	await _drive(anim, 40, 2.0, CharacterAnimation.RemoteState.PRONE, Vector2(0, 1))
 	assert_gt(anim.current_prone_pos().y, 0.3, "crawl fwd blend y+")

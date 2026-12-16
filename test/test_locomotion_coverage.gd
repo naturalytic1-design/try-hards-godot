@@ -16,14 +16,14 @@ func _make_anim() -> CharacterAnimation:
 func test_native_caps_at_direction_top() -> void:
 	# Beyond the hull native caps at the clip's measured native, so
 	# rate = speed/native rises instead of feet sliding at rate 1.
-	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, 4.8)), 2.51, 0.01, "forward native caps at bs_rifle_run 2.51")
-	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, -4.8)), 2.17, 0.01, "back native caps at bs_run_back 2.17")
+	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, 4.8)), 2.51, 0.01, "forward native caps at measured top 2.51 (OMNI short stride)")
+	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, -4.8)), 2.17, 0.01, "back native caps at measured top 2.17")
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(3.0, 0)), 2.56, 0.01, "strafe native caps at fast-strafe mean")
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, 0.87)), 0.87, 0.01, "inside hull native = blend magnitude")
 
 func test_turn_clips_wired() -> void:
 	var anim := _make_anim()
-	assert_true(anim.has_turn_clips(), "bs_turn_left/right45 OneShots built")
+	assert_true(anim.has_turn_clips(), "turn OneShots built (OMNI pivots)")
 
 func test_turn_in_place_fires_only_when_still_and_yawing() -> void:
 	var anim := _make_anim()

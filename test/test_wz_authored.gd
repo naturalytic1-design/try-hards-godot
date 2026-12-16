@@ -44,25 +44,30 @@ func test_authored_clips_merged_into_wz() -> void:
 			"authored/sprint_stop_left", "authored/sprint_stop_right",
 			"wz/walk_to_sprint", "wz/pivot_left_90", "wz/sprint_stop_180"]:
 		assert_true(anim.anim_library_has(clip), "preserved: " + clip)
-	# Tree prefers the authored sources at timescale 1.0.
+	# OMNI rebuild superseded these nodes (WZ clips preserved as
+	# fallbacks above); tree prefers OMNI sources.
 	var alive: AnimationNodeBlendTree = (anim.anim_tree.tree_root
 		as AnimationNodeStateMachine).get_node("Alive")
 	assert_eq((alive.get_node("SprintEnter") as AnimationNodeAnimation).animation,
-		"wzfix/WZ_Sprint_Enter")
+		"omnifix/OMNI_Sprint_Start")
 	assert_eq((alive.get_node("SprintStop") as AnimationNodeAnimation).animation,
-		"wzfix/WZ_Sprint_Stop")
+		"omnifix/OMNI_Sprint_Stop_Centre")
 	assert_eq((alive.get_node("SprintStopLeft") as AnimationNodeAnimation).animation,
-		"wzfix/WZ_Sprint_Stop_Left")
+		"omnifix/OMNI_Sprint_Stop_Left")
 	assert_eq((alive.get_node("SprintStopRight") as AnimationNodeAnimation).animation,
-		"wzfix/WZ_Sprint_Stop_Right")
+		"omnifix/OMNI_Sprint_Stop_Right")
 	assert_eq((alive.get_node("RunPivotLeft") as AnimationNodeAnimation).animation,
-		"wzfix/WZ_Run_Pivot_Left")
+		"omnifix/OMNI_Pivot_Left_90")
 	assert_eq((alive.get_node("RunPivotRight") as AnimationNodeAnimation).animation,
-		"wzfix/WZ_Run_Pivot_Right")
+		"omnifix/OMNI_Pivot_Right_90")
 	for ts in ["SprintEnterTS", "SprintStopTS", "SprintStopLeftTS",
-			"SprintStopRightTS", "RunPivotLeftTS", "RunPivotRightTS"]:
+			"SprintStopRightTS"]:
 		assert_almost_eq(float(anim.anim_tree.get(
 			"parameters/Alive/%s/scale" % ts)), 1.0, 0.001, ts + " scale 1.0")
+	for ts in ["RunPivotLeftTS", "RunPivotRightTS"]:
+		assert_almost_eq(float(anim.anim_tree.get(
+			"parameters/Alive/%s/scale" % ts)), 0.42 / 0.44, 0.001,
+			ts + " OMNI pivot 0.42s in 0.44s slot")
 	# Reload untouched.
 	assert_eq((alive.get_node("ReloadRifle") as AnimationNodeAnimation).animation,
 		"kevin/kevin_rifle_reload")
