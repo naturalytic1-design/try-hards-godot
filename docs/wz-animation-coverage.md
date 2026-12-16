@@ -39,10 +39,10 @@ current sources.
 | run_backward | shooter/bs_run_back | RETARGETED |
 | run_left | shooter/bs_strafe_run_left | RETARGETED |
 | run_right | shooter/bs_strafe_run_right | RETARGETED |
-| run_forward_left | — | NEEDS AUTHORING |
-| run_forward_right | — | NEEDS AUTHORING |
-| run_back_left | — | NEEDS AUTHORING |
-| run_back_right | — | NEEDS AUTHORING |
+| run_forward_left | wzfullfix/WZ_Run_Diagonal_Fwd_Left | AUTHORED |
+| run_forward_right | wzfullfix/WZ_Run_Diagonal_Fwd_Right | AUTHORED |
+| run_back_left | wzfullfix/WZ_Run_Diagonal_Back_Left | AUTHORED |
+| run_back_right | wzfullfix/WZ_Run_Diagonal_Back_Right | AUTHORED |
 | sprint_enter | wz/WZ_Sprint_Enter (fallback cinevva/sprint_enter) | AUTHORED |
 | sprint_loop | shooter/bs_rifle_run | RETARGETED |
 | sprint_stop | wz/WZ_Sprint_Stop (fallback authored/sprint_stop) | AUTHORED |
@@ -207,6 +207,39 @@ the OneShots play, with the raw `wz` clips as the next fallback.
   preference + scale/timers, stop variants, pivot threshold/
   cooldown/yaw, interruption, remote parity, reload untouched);
   showcase `tools/wz_authored_showcase.tscn` → `out/wz-authored/`.
+
+## WZ full-body expansion (WZ_Fullbody_Movement_Expansion.glb)
+
+44 generated clips (195 tracks each) + 42 aliases of existing
+UAL-retargeted clips banked in `wz_fullbody_library_ual.res`
+(build report: `docs/wz-fullbody-library-build.md`, 0 missing
+aliases). Only the visual-QA-passing subset loads at runtime
+(`wz_fullbody_wired_ual.res` → `wzfull`, grip-fixed `wzfullfix`
+copies played):
+
+- Run diagonals (4) — Locomotion BlendSpace2D points at
+  (±1.77, ±1.77) (measured foot X range 0.28 m, Z 1.17 m,
+  0.933 s cycle). Fills the run-diagonal manifest gap.
+- Sprint-forward diagonals (2) — points at (±2.12, 2.12).
+  Omni-sprint only; tactical sprint stays forward-only on the
+  TacBlend branch, no backward/diagonal-back sprint points.
+- `WZ_Slide_Cancel` 0.36 s — slide ending at ≥4.8 m/s cancels
+  into sprint-ready; slower slide ends keep the push-up exit.
+
+Banked, not wired (existing systems already cover them or the
+adaptation did not beat the incumbent in QA): walk/run/sprint
+axial + strafe + walk diagonals (Basic Shooter rifle family),
+sprint left/right/backward/back-diagonals, jump start/air/land
+(rigfix/jumpfix), slide start/loop/exit + directional slides
+(slidefix; body already yaws to travel direction), run pivot
+180 L/R (existing wz pivot-180), and all 42 aliases (already
+wired under their original names). The pack's
+`retarget_required` GLBs (transitions/dive/mantle/mantle-med)
+were not retargeted; equivalent project assets already exist.
+Verification: `test/test_wz_fullbody.gd`; QA showcase
+`tools/wz_fullbody_showcase.tscn` → `out/wz-fullbody/` (all 38
+new generated clips grip-fixed in-game), wired segments in
+`out/wz-authored/` segments 10–12.
 
 ## Loaded library inventory
 

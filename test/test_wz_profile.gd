@@ -79,12 +79,10 @@ func test_manifest_resolves() -> void:
 		else:
 			assert_true(anim.anim_library_has(actual),
 				"%s -> %s resolves in loaded libraries" % [semantic, actual])
-	# Only the four standing run diagonals are unfilled (no verified
-	# directional source; never aliased to a forward clip).
+	# Run diagonals filled by the WZ full-body expansion
+	# (2026-12-16); every manifest clip now resolves.
 	missing.sort()
-	assert_eq(missing, ["run_back_left", "run_back_right",
-		"run_forward_left", "run_forward_right"],
-		"only run diagonals NEED AUTHORING")
+	assert_eq(missing, [], "manifest fully resolved")
 	for clip in ["wz/walk_to_sprint", "wz/sprint_stop_180",
 			"wz/pivot_left_90", "wz/pivot_right_90",
 			"wz/pivot_left_180", "wz/pivot_right_180",
