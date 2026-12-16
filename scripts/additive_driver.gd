@@ -52,6 +52,8 @@ var _flinch_t := -1.0 # seconds since trigger; <0 = inactive
 var _flinch_strength := 1.0
 var _posture_pitch := 0.0 # damped spine hunch (rad, + = forward); tac sprint
 var _posture_target := 0.0
+var _head := -1 # WZ head stabilization bone
+var _neck := -1
 
 func _ready() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
@@ -81,6 +83,12 @@ func _ready() -> void:
 			break
 	if _spines.is_empty() and _spine >= 0:
 		_spines = [_spine]
+	_head = skeleton.find_bone("Head")
+	if _head < 0:
+		_head = skeleton.find_bone("mixamorig_Head")
+	_neck = skeleton.find_bone("neck_01")
+	if _neck < 0:
+		_neck = skeleton.find_bone("mixamorig_Neck")
 
 ## Fire a recoil kick (called by CharacterAnimation.play_fire()).
 func kick(amount: float = 1.0) -> void:
@@ -127,6 +135,21 @@ func set_posture_pitch(value: float) -> void:
 
 func posture_pitch() -> float:
 	return _posture_pitch
+
+## WZ head stabilization: counter-roll/pitch the head against the
+## torso lean + posture so gaze stays level while sprinting/leaning
+## (profile HEAD_STABILIZATION 0.72 of the torso offset, split
+## neck/head). Returns [pitch, roll] applied, for tests.
+func head_stabilization() -> Vector2:
+	var torso_pitch := _posture_pitch - aim_bend() * 0.35
+	var torso_roll := _lean * BlendEngine.LEAN_MAX_RAD
+	return Vector2(-torso_pitch, -torso_roll) * WZAnimationProfile.HEAD_STABILIZATION * 0.5
+
+## WZ weapon counter-rotation: upper chest counter-yaws against
+## sway so the rifle lags the torso turn instead of whipping with
+## it (profile WEAPON_COUNTER_ROTATION). Hand IK keeps contact.
+func weapon_counter_yaw() -> float:
+	return -_sway * WZAnimationProfile.WEAPON_COUNTER_ROTATION
 
 ## Hit reaction: restart the 0.15 s flinch envelope.
 func trigger_flinch(strength: float = 1.0) -> void:
@@ -179,6 +202,15 @@ func _process_modification() -> void:
 			and is_zero_approx(_lean) and is_zero_approx(flinch) and is_zero_approx(_aim_yaw) \
 			and is_zero_approx(_posture_pitch):
 		return
+	# WZ head stabilization (neck + head share the counter-rotation).
+	var stab := head_stabilization()
+	if not stab.is_zero_approx():
+		var sq := Quaternion(Vector3(1.0, 0.0, 0.0), stab.x) \
+			* Quaternion(Vector3(0.0, 0.0, 1.0), stab.y)
+		for bone in [_neck, _head]:
+			if bone >= 0:
+				skeleton.set_bone_pose_rotation(bone,
+					skeleton.get_bone_pose_rotation(bone) * sq)
 	# Recoil + sway on spine_02 (the original additive layer, unchanged).
 	var q: Quaternion = skeleton.get_bone_pose_rotation(_spine)
 	var pitch := Quaternion(Vector3(1.0, 0.0, 0.0), _recoil * BlendEngine.RECOIL_PITCH_MAX)
@@ -191,7 +223,7 @@ func _process_modification() -> void:
 		return
 	var total_pitch: float = -bend - flinch * BlendEngine.FLINCH_PITCH_RAD + _posture_pitch
 	var total_roll: float = _lean * BlendEngine.LEAN_MAX_RAD + flinch * BlendEngine.FLINCH_ROLL_RAD
-	var total_yaw: float = clampf(_aim_yaw * 0.8, -0.96, 0.96)
+	var total_yaw: float = clampf(_aim_yaw * 0.8, -0.96, 0.96) + weapon_counter_yaw()
 	if is_zero_approx(total_pitch) and is_zero_approx(total_roll) and is_zero_approx(total_yaw):
 		return
 	# Layered blend per bone, spine-up graded (UE5 LayeredBlendPerBone)
