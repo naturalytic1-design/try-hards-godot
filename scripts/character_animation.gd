@@ -402,6 +402,25 @@ const WZ_AUTHORED_LIBRARY_PATH := "res://assets/characters/wz_authored_library_u
 const WZ_AUTHORED_SPRINT_ENTER_SECS := 0.60
 const WZ_AUTHORED_SPRINT_STOP_SECS := 0.52
 const WZ_AUTHORED_RUN_PIVOT_SECS := 0.44
+# WZ full-body expansion (Patrick 2026-12-16): 44 generated clips +
+# 42 aliases banked in wz_fullbody_library_ual.res; only the
+# visual-QA-passing wired subset loads at runtime
+# (wz_fullbody_wired_ual.res, built by
+# tools/build_wz_fullbody_library.gd): run diagonals (manifest
+# gap), sprint-forward diagonals (omni-sprint; tactical sprint
+# stays forward-only on its own branch), slide cancel.
+const WZ_FULLBODY_WIRED_PATH := "res://assets/characters/wz_fullbody_wired_ual.res"
+const WZ_FULLBODY_CLIPS := ["WZ_Run_Diagonal_Fwd_Left", "WZ_Run_Diagonal_Fwd_Right",
+	"WZ_Run_Diagonal_Back_Left", "WZ_Run_Diagonal_Back_Right",
+	"WZ_Sprint_Diagonal_Fwd_Left", "WZ_Sprint_Diagonal_Fwd_Right",
+	"WZ_Slide_Cancel"]
+# Diagonal blend points at measured natives (foot-travel probe:
+# run diagonal foot X range 0.28 m / Z 1.17 m over 0.933 s, same
+# cycle as run forward native 2.51 -> components 1.77; sprint
+# diagonal 0.667 s cycle, native ~3.0 -> components 2.12).
+const RUN_DIAG_COMPONENT := 1.77
+const SPRINT_DIAG_COMPONENT := 2.12
+const SLIDE_CANCEL_MIN_SPEED := 4.8 # slide exit at/above = cancel, below = push-up exit
 # Run-pivot trigger: sharp travel-direction change (rad) or fast
 # controller yaw (rad/s) at run/sprint speed. The clip carries no
 # root rotation — controller yaw stays authoritative.
@@ -414,6 +433,9 @@ var _has_authored := false
 var _has_wz := false
 var _has_wz_authored := false
 var _has_run_pivot := false
+var _has_wz_fullbody := false
+var _has_slide_cancel := false
+var _last_slide_exit := "" # "exit"/"cancel" (tests)
 var _has_pivot := false
 var _has_dive_recover := false
 var _has_jump_land_heavy := false
@@ -690,6 +712,7 @@ const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
 const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
 const P_SLIDE_START_REQ := "parameters/Alive/SlideStartShot/request"
 const P_SLIDE_EXIT_REQ := "parameters/Alive/SlideExitShot/request"
+const P_SLIDE_CANCEL_REQ := "parameters/Alive/SlideCancelShot/request"
 const P_DIVE_REQ := "parameters/Alive/DiveShot/request"
 const P_PRONE_BLEND := "parameters/Alive/ProneBlend/blend_amount"
 const P_PRONE_ENTRY_REQ := "parameters/Alive/ProneEntryShot/request"
@@ -811,6 +834,7 @@ func _ready() -> void:
 			_attach_overhaul_libs()
 			_attach_wz_library()
 			_build_wz_authored_fix_clips()
+			_attach_wz_fullbody()
 			_build_slide_fix_clips()
 			_build_rigfix_clips()
 			if not _has_prone:
@@ -890,6 +914,7 @@ func _derive_tree_flags() -> void:
 	_has_slide = alive.has_node("SlideShot")
 	_has_slide_start = alive.has_node("SlideStartShot")
 	_has_slide_exit = alive.has_node("SlideExitShot")
+	_has_slide_cancel = alive.has_node("SlideCancelShot")
 	_has_dive = alive.has_node("DiveShot")
 	_has_ladder = alive.has_node("LadderShot")
 	_has_ladder_down = alive.has_node("LadderDownShot")
@@ -1072,6 +1097,66 @@ func _build_wz_authored_fix_clips() -> void:
 		return
 	_store_derived_lib(cache_key, lib)
 	_attach_derived_lib("wzfix", lib)
+
+## Load the wired full-body subset as "wzfull" + grip-fixed
+## "wzfullfix" copies (same pattern as wzfix). Packed-bot path
+## re-attaches through here.
+func _attach_wz_fullbody() -> void:
+	if anim_player == null or _rig_profile != RigProfile.UAL:
+		return
+	if ResourceLoader.exists(WZ_FULLBODY_WIRED_PATH):
+		var lib: AnimationLibrary = ResourceLoader.load(WZ_FULLBODY_WIRED_PATH) as AnimationLibrary
+		if lib != null:
+			if anim_player.has_animation_library("wzfull"):
+				anim_player.remove_animation_library("wzfull")
+			anim_player.add_animation_library("wzfull", lib)
+			_has_wz_fullbody = true
+			for clip_name in WZ_FULLBODY_CLIPS:
+				if not lib.has_animation(clip_name):
+					_has_wz_fullbody = false
+	_build_wz_fullbody_fix_clips()
+
+func _build_wz_fullbody_fix_clips() -> void:
+	if _rig_profile != RigProfile.UAL or not _has_wz_fullbody:
+		return
+	var cache_key := "wzfullfix|%d" % _rig_profile
+	var cached := _derived_lib(cache_key)
+	if cached != null:
+		_attach_derived_lib("wzfullfix", cached)
+		return
+	var grip_clip: Animation = _find_grip_clip()
+	if grip_clip == null:
+		return
+	var arm_bones: Array = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
+		"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] \
+		+ UAL_JUMP_FINGER_BONES_L + UAL_SLIDE_FINGER_BONES
+	var grip_quats := {}
+	for bone in arm_bones:
+		var track := _rotation_track(grip_clip, String(bone))
+		if track >= 0 and grip_clip.track_get_key_count(track) > 0:
+			grip_quats[String(bone)] = grip_clip.track_get_key_value(track, 0)
+	if grip_quats.is_empty():
+		return
+	var lib := AnimationLibrary.new()
+	for clip_name in WZ_FULLBODY_CLIPS:
+		if not anim_library_has("wzfull/" + clip_name):
+			continue
+		var fixed: Animation = (anim_player.get_animation("wzfull/" + clip_name) as Animation).duplicate()
+		overwrite_arm_tracks(fixed, grip_quats)
+		apply_muzzle_fix(fixed, skeleton, true)
+		lib.add_animation(clip_name, fixed)
+	if lib.get_animation_list().is_empty():
+		return
+	_store_derived_lib(cache_key, lib)
+	_attach_derived_lib("wzfullfix", lib)
+
+## Preferred full-body source: grip-fixed copy, then raw clip.
+func _wz_fullbody_source(clip_name: String) -> String:
+	if anim_library_has("wzfullfix/" + clip_name):
+		return "wzfullfix/" + clip_name
+	if anim_library_has("wzfull/" + clip_name):
+		return "wzfull/" + clip_name
+	return ""
 
 ## Grip/Foregrip markers on the rifle prop (§4 marker contract, body
 ## side). Created with the prop; re-ensured on the packed path.
@@ -1272,6 +1357,7 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	_attach_overhaul_libs()
 	_attach_wz_library()
 	_build_wz_authored_fix_clips()
+	_attach_wz_fullbody()
 	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
@@ -2589,6 +2675,20 @@ func _build_tree() -> void:
 			if anim_library_has(fast[0]):
 				_loop_clip(fast[0])
 				locomotion.add_blend_point(_anim_node(fast[0]), fast[1], -1, fast[0])
+	if _has_wz_fullbody:
+		# WZ full-body diagonals: run 4-way (fills the manifest
+		# run-diagonal gap) + sprint-forward diagonals (omni-sprint;
+		# tactical sprint remains the forward-only TacBlend branch).
+		for diag in [["WZ_Run_Diagonal_Fwd_Left", Vector2(-RUN_DIAG_COMPONENT, RUN_DIAG_COMPONENT)],
+				["WZ_Run_Diagonal_Fwd_Right", Vector2(RUN_DIAG_COMPONENT, RUN_DIAG_COMPONENT)],
+				["WZ_Run_Diagonal_Back_Left", Vector2(-RUN_DIAG_COMPONENT, -RUN_DIAG_COMPONENT)],
+				["WZ_Run_Diagonal_Back_Right", Vector2(RUN_DIAG_COMPONENT, -RUN_DIAG_COMPONENT)],
+				["WZ_Sprint_Diagonal_Fwd_Left", Vector2(-SPRINT_DIAG_COMPONENT, SPRINT_DIAG_COMPONENT)],
+				["WZ_Sprint_Diagonal_Fwd_Right", Vector2(SPRINT_DIAG_COMPONENT, SPRINT_DIAG_COMPONENT)]]:
+			var diag_name := _wz_fullbody_source(String(diag[0]))
+			if diag_name != "":
+				_loop_clip(diag_name)
+				locomotion.add_blend_point(_anim_node(diag_name), diag[1], -1, diag_name)
 	alive.add_node("Locomotion", locomotion)
 
 	var time_scale := AnimationNodeTimeScale.new()
@@ -3066,6 +3166,19 @@ func _build_tree() -> void:
 		alive.connect_node("SlideExitShot", 0, last_layer)
 		alive.connect_node("SlideExitShot", 1, "SlideExit")
 		last_layer = "SlideExitShot"
+	if _has_wz_fullbody and _wz_fullbody_source("WZ_Slide_Cancel") != "":
+		# Slide cancel (0.36 s slide -> sprint-ready): outside the
+		# exit, inside dive; fired instead of the push-up exit when
+		# the slide ends at speed (see _begin_slide_exit).
+		alive.add_node("SlideCancel", _anim_node(_wz_fullbody_source("WZ_Slide_Cancel")))
+		var cancel_shot := AnimationNodeOneShot.new()
+		cancel_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		cancel_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("SlideCancelShot", cancel_shot)
+		alive.connect_node("SlideCancelShot", 0, last_layer)
+		alive.connect_node("SlideCancelShot", 1, "SlideCancel")
+		last_layer = "SlideCancelShot"
+		_has_slide_cancel = true
 	var dive_clip := ""
 	if anim_library_has("rifle/dive"):
 		dive_clip = "rifle/dive"
@@ -3977,7 +4090,7 @@ func drive(movement: PlayerMovement) -> void:
 	# The slide goes through the 3-phase machine (Start -> Hold ->
 	# Exit) instead of a bare fire/fadeout: the exit clip is the
 	# cancel read, and the drop-in is the entry read.
-	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE)
+	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE, speed)
 	# Prone fires its entry/exit OneShots once per transition (the
 	# hold itself is the ProneBlend, driven by _apply_locomotion).
 	if pose == PlayerMovement.Pose.PRONE:
@@ -4123,7 +4236,7 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	elif _ladder:
 		_fadeout_ladder()
 		_ladder = false
-	_update_slide_phases(state == RemoteState.SLIDE)
+	_update_slide_phases(state == RemoteState.SLIDE, speed)
 	# One-shot fires on state entry only.
 	if state == RemoteState.MANTLE and _remote_state != RemoteState.MANTLE:
 		play_mantle(false)
@@ -4804,7 +4917,7 @@ func _phase_dt() -> float:
 		return _manual_step
 	return maxf(get_physics_process_delta_time(), 1.0 / 60.0)
 
-func _update_slide_phases(sliding_now: bool) -> void:
+func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 	if anim_tree == null:
 		return
 	match _slide_phase:
@@ -4815,7 +4928,7 @@ func _update_slide_phases(sliding_now: bool) -> void:
 				_slide_phase_time = 0.0
 		SlidePhase.START:
 			if not sliding_now:
-				_begin_slide_exit()
+				_begin_slide_exit(speed)
 			else:
 				_slide_phase_time += _phase_dt()
 				if _slide_phase_time >= _slide_start_len:
@@ -4825,7 +4938,7 @@ func _update_slide_phases(sliding_now: bool) -> void:
 					_slide_phase_time = 0.0
 		SlidePhase.HOLD:
 			if not sliding_now:
-				_begin_slide_exit()
+				_begin_slide_exit(speed)
 		SlidePhase.EXIT:
 			_slide_phase_time += _phase_dt()
 			if sliding_now:
@@ -4837,16 +4950,25 @@ func _update_slide_phases(sliding_now: bool) -> void:
 				_slide_phase = SlidePhase.NONE
 				_slide_phase_time = 0.0
 
-func _begin_slide_exit() -> void:
+func _begin_slide_exit(speed: float = 0.0) -> void:
 	_fadeout_slide_start()
 	_fadeout_slide()
-	play_slide_exit()
+	# Ending a slide at speed cancels into sprint-ready; ending
+	# slow keeps the push-up exit.
+	if _has_slide_cancel and speed >= SLIDE_CANCEL_MIN_SPEED:
+		anim_tree.set(P_SLIDE_CANCEL_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_last_slide_exit = "cancel"
+	else:
+		play_slide_exit()
+		_last_slide_exit = "exit"
 	_slide_phase = SlidePhase.EXIT
 	_slide_phase_time = 0.0
 
 func _cancel_slide_exit() -> void:
 	if _has_slide_exit:
 		anim_tree.set(P_SLIDE_EXIT_REQ, BlendEngine.exit_request())
+	if _has_slide_cancel:
+		anim_tree.set(P_SLIDE_CANCEL_REQ, BlendEngine.exit_request())
 	_slide_phase = SlidePhase.NONE
 	_slide_phase_time = 0.0
 
@@ -4978,6 +5100,12 @@ func last_pivot() -> String:
 
 func pivot_active() -> bool:
 	return _pivot_t > 0.0
+
+func has_wz_fullbody() -> bool:
+	return _has_wz_fullbody and _has_slide_cancel
+
+func last_slide_exit() -> String:
+	return _last_slide_exit
 
 func has_wz_authored() -> bool:
 	return _has_wz_authored and _has_run_pivot

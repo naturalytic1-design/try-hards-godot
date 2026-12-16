@@ -307,7 +307,11 @@ static func blended_native_2d(v: Vector2) -> float:
 	# nearest clip holds, so native caps at the direction's top and
 	# step-match rate (speed / native) rises instead of feet sliding.
 	var dir: Vector2 = v.normalized()
-	var top: float = absf(dir.x) * 2.56 + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE
+	# Weighted by component share (divide by |x|+|y|) so a diagonal
+	# ray caps near the diagonal clips' native (~2.51 run / ~2.17
+	# back-run) instead of the sum of both axes (~3.58, feet slide).
+	var top: float = (absf(dir.x) * 2.56 + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE) \
+		/ maxf(absf(dir.x) + absf(dir.y), 0.001)
 	return clampf(v.length(), FIRST_MOVING_NATIVE, maxf(top, FIRST_MOVING_NATIVE))
 
 

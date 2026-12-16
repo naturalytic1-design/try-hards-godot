@@ -63,6 +63,13 @@ func _all_segs() -> Array:
 		["9 STOP THEN SPRINT AGAIN", TQ, 3.4, 1.4, 0.9,
 			[[1.2, "MOVE", 5.5, Vector2(0, 1), ""], [0.8, "IDLE", 0.0, Vector2(0, 1), ""],
 			 [1.6, "MOVE", 5.5, Vector2(0, 1), ""]]],
+		["10 DIAGONAL SPRINT RIGHT", TQ, 3.4, 1.4, 0.9,
+			[[2.2, "MOVE", 5.5, Vector2(0.7, 0.7), ""]]],
+		["11 DIAGONAL RUN BACK LEFT", TQ, 3.4, 1.4, 0.9,
+			[[2.2, "MOVE", 4.8, Vector2(-0.7, -0.7), ""]]],
+		["12 SLIDE CANCEL AT SPEED", SIDE, 3.4, 1.3, 0.8,
+			[[1.0, "MOVE", 5.5, Vector2(0, 1), ""], [0.9, "SLIDE", 6.6, Vector2(0, 1), ""],
+			 [1.6, "MOVE", 5.5, Vector2(0, 1), ""]]],
 	]
 
 func _ready() -> void:
