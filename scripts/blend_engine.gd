@@ -228,6 +228,28 @@ const GRENADE_HOLD_SECS := 0.9
 ## in the built tree carries one of these values (and > 0, except the
 ## documented Start zero). Blend2 branches (ADS/crouch/prone) are
 ## rate-driven: ADS_LERP_RATE / CROUCH_LERP_RATE / PRONE_BLEND_RATE.
+## --- WZ pack (Patrick 2026-12-16): profile-driven timings ---
+## scripts/wz_animation_profile.gd owns the target durations/fades;
+## BlendEngine exposes them in the transition table so the driver
+## keeps one source of truth. Slide/prone-entry fades keep their
+## measured values above (diag4 / Stream J evidence); every other
+## transient fade below is the profile value.
+# (Literal copies of the profile values — GDScript consts cannot
+# index another class's const dictionary; test_wz_profile asserts
+# these stay equal to WZAnimationProfile.TRANSITIONS.)
+const WZ_SPRINT_ENTER := {"duration": 0.62, "fade_in": 0.10, "fade_out": 0.14}
+const WZ_SPRINT_STOP := {"duration": 0.78, "fade_in": 0.08, "fade_out": 0.18}
+const WZ_WALK_TO_SPRINT := {"duration": 0.46, "fade_in": 0.09, "fade_out": 0.12}
+const WZ_PIVOT_90 := {"duration": 0.42, "fade_in": 0.08, "fade_out": 0.12}
+const WZ_PIVOT_180 := {"duration": 0.62, "fade_in": 0.10, "fade_out": 0.16}
+const WZ_CROUCH_ENTER := {"duration": 0.38, "fade_in": 0.10, "fade_out": 0.12}
+const WZ_CROUCH_EXIT := {"duration": 0.34, "fade_in": 0.10, "fade_out": 0.12}
+const WZ_JUMP_START := {"duration": 0.22, "fade_in": 0.08, "fade_out": 0.10}
+const WZ_JUMP_LAND_LIGHT := {"duration": 0.34, "fade_in": 0.08, "fade_out": 0.12}
+const WZ_JUMP_LAND_HEAVY := {"duration": 0.58, "fade_in": 0.10, "fade_out": 0.18}
+const WZ_DIVE := {"duration": 0.92, "fade_in": 0.14, "fade_out": 0.20}
+const ADS_SMOOTH_TIME := 0.10 # smooth_damp time reaching ~full ADS inside the profile ads_enter duration (0.18 s)
+
 const TRANSITION_TIMES := {
 	"fire_in": FADE_IN_FIRE,
 	"action_in": FADE_IN_ACTION,
@@ -243,6 +265,28 @@ const TRANSITION_TIMES := {
 	"xfade_lying": XFADE_LYING,
 	"xfade_getup": XFADE_GETUP,
 	"xfade_start": XFADE_START,
+	"wz_sprint_enter_in": WZ_SPRINT_ENTER["fade_in"],
+	"wz_sprint_enter_out": WZ_SPRINT_ENTER["fade_out"],
+	"wz_sprint_stop_in": WZ_SPRINT_STOP["fade_in"],
+	"wz_sprint_stop_out": WZ_SPRINT_STOP["fade_out"],
+	"wz_walk_to_sprint_in": WZ_WALK_TO_SPRINT["fade_in"],
+	"wz_walk_to_sprint_out": WZ_WALK_TO_SPRINT["fade_out"],
+	"wz_pivot_90_in": WZ_PIVOT_90["fade_in"],
+	"wz_pivot_90_out": WZ_PIVOT_90["fade_out"],
+	"wz_pivot_180_in": WZ_PIVOT_180["fade_in"],
+	"wz_pivot_180_out": WZ_PIVOT_180["fade_out"],
+	"wz_crouch_enter_in": WZ_CROUCH_ENTER["fade_in"],
+	"wz_crouch_enter_out": WZ_CROUCH_ENTER["fade_out"],
+	"wz_crouch_exit_in": WZ_CROUCH_EXIT["fade_in"],
+	"wz_crouch_exit_out": WZ_CROUCH_EXIT["fade_out"],
+	"wz_jump_start_in": WZ_JUMP_START["fade_in"],
+	"wz_jump_start_out": WZ_JUMP_START["fade_out"],
+	"wz_jump_land_light_in": WZ_JUMP_LAND_LIGHT["fade_in"],
+	"wz_jump_land_light_out": WZ_JUMP_LAND_LIGHT["fade_out"],
+	"wz_jump_land_heavy_in": WZ_JUMP_LAND_HEAVY["fade_in"],
+	"wz_jump_land_heavy_out": WZ_JUMP_LAND_HEAVY["fade_out"],
+	"wz_dive_in": WZ_DIVE["fade_in"],
+	"wz_dive_out": WZ_DIVE["fade_out"],
 }
 
 ## Ease a blend vector toward its target at the damping rate.
@@ -502,3 +546,33 @@ static func motion_match_step_smooth(current: Vector2, velocity: Vector2, target
 		else:
 			smooth_time /= 1.0 + MM_TURN_WARP_GAIN * clampf(turn / (PI * 0.5), 0.0, 1.0)
 	return smooth_damp_vec(current, velocity, goal, smooth_time, delta)
+
+## --- WZ pack helpers (profile delegation, no competing system) ---
+
+## Profile stride-rate clamp (0.72-1.65). Applied where the clip
+## native is near game speed; the standing locomotion step-match
+## keeps GameConfig.STEP_RATE_MAX because measured natives
+## (run 2.51 m/s vs sprint 5.5 / tac 7.0) need rate ~2.2-2.8 to
+## plant the stance foot — capping at 1.65 would trade cadence
+## for 1.4 m/s foot skating, the worse acceptance failure.
+## See docs/wz-animation-coverage.md.
+static func wz_stride_rate(world_speed: float, native_speed: float) -> float:
+	return WZAnimationProfile.stride_rate(world_speed, native_speed)
+
+## Profile direction damping (exponential, response 10/s) for
+## blend-position vectors that are not already spring-damped.
+static func wz_damp_direction(current: Vector2, target: Vector2, delta: float) -> Vector2:
+	return WZAnimationProfile.damp_vector(current, target, WZAnimationProfile.DIRECTION_BLEND_RESPONSE, delta)
+
+## Full-body ownership priority (WZ doc section 5).
+static func wz_priority(state: String) -> int:
+	return WZAnimationProfile.priority_of(state)
+
+static func wz_can_interrupt(active_state: String, new_state: String) -> bool:
+	return WZAnimationProfile.can_interrupt(active_state, new_state)
+
+## Torso bank target from yaw rate + speed, capped at the profile
+## MAX_BANK_RADIANS (~11.5 deg). Caller adds the strafe term and
+## damps at BANK_RESPONSE.
+static func wz_bank_target(yaw_rate: float, speed: float) -> float:
+	return WZAnimationProfile.bank_target(yaw_rate, speed)
