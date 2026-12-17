@@ -19,8 +19,8 @@ extends Control
 const COL_BODY := Color(1, 1, 1, 0.95)
 const COL_HEADSHOT := Color(1.0, 0.42, 0.16, 0.98) # orange-red, not gold
 const COL_KILL := Color(1.0, 0.16, 0.16, 0.98)
-const MORPH_SECS := 0.07 # + -> X snap
-const PULSE_SECS := 0.30 # expanding pulse decay
+const MORPH_SECS := 0.025 # + -> X snap (~2 frames at 60 fps)
+const PULSE_SECS := 0.18 # sharp pulse: instant kick, fast decay
 
 var color: Color = COL_BODY
 var tick_len := 7.0 # X tick length at morph 1 (variant-sized, very small)
@@ -83,8 +83,8 @@ func star_arm_bob(arm: int) -> float:
 	if _pulse_t < 0.0 or morph <= 0.05:
 		return 0.0
 	var p := clampf(_pulse_t / PULSE_SECS, 0.0, 1.0)
-	var phase := p * TAU + float(arm) * PI / 2.0
-	return sin(phase) * 1.25 * morph * (1.0 - p * 0.35)
+	var phase := p * TAU * 2.0 + float(arm) * PI / 2.0
+	return sin(phase) * 1.5 * morph * (1.0 - p * 0.5)
 
 func _process(delta: float) -> void:
 	var step := delta / MORPH_SECS
@@ -99,11 +99,13 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var c := size / 2.0
-	# Pulse: gap breathes out-in twice while decaying.
+	# Pulse: instant outward kick on the hit frame, then a fast
+	# decaying oscillation (out-in-out) — reads as a snap, not a
+	# slow breath. Patrick 2026-12-17: previous pulse too slow.
 	var pulse := 0.0
 	if _pulse_t >= 0.0:
-		var p := _pulse_t / PULSE_SECS
-		pulse = sin(p * PI * 2.0) * (1.0 - p) * 1.6
+		var p := clampf(_pulse_t / PULSE_SECS, 0.0, 1.0)
+		pulse = cos(p * TAU * 1.5) * pow(1.0 - p, 1.5) * 2.4
 	# Morph interpolates angle (+ cardinal -> X diagonal), gap and
 	# length; colour blends white -> variant as it morphs.
 	var ang := lerpf(0.0, PI / 4.0, morph)

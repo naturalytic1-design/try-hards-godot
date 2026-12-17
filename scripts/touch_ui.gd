@@ -299,7 +299,7 @@ func _process(delta: float) -> void:
 		_hitmarker_timer -= delta
 		if _hitmarker != null:
 			# Pop decays back to 1.0 instead of snapping off at full size.
-			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 3.5)
+			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 7.0)
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
 			# Settle back to the "+" crosshair (never hides: it IS
 			# the crosshair; ADS hides it via cod_vm_variant).
@@ -1074,7 +1074,7 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 	_hitmarker.pivot_offset = _hitmarker.size / 2.0
 	var pop := 1.15 if killed else (1.08 if headshot else 1.0)
 	_hitmarker.scale = Vector2(pop, pop)
-	_hitmarker_timer = 0.30 # pulse life; sustained hits restart it
+	_hitmarker_timer = Hitmarker.PULSE_SECS # pulse life; sustained hits restart it
 
 ## Screen angle to an attacker: 0 = ahead (marker above crosshair),
 ## +PI/2 = attacker on the right, PI = behind. Pure + testable.
