@@ -192,9 +192,27 @@ const MAX_NATIVE := 2.75
 ## --- Additive layer (AdditiveDriver) ---
 const RECOIL_PITCH_MAX := 0.12 # rad (~7 deg) spine pitch-back at full kick
 const RECOIL_DECAY_SECS := 0.15 # kick decays to zero in ~0.15 s
+# Recoil recovery is a damped spring, not a linear ramp (anim-stack
+# tune 2026-12-17): linear decay stopped dead at zero, so torso pitch
+# velocity popped every shot; the spring carries velocity through
+# zero into a small recovery dip, the CODM/Blood Strike read.
+const RECOIL_SPRING_K := 420.0
+const RECOIL_SPRING_C := 32.0 # zeta ~0.78: one small undershoot
 const SWAY_MAX := 0.10 # rad max spine yaw from sway
 const SWAY_DAMP_RATE := 8.0 # per second, sway eases toward its target
 const SWAY_TURN_GAIN := 0.05 # spine yaw per rad/s of turn rate (camera-driven sway)
+# Additive springs (smooth_damp times): sway/lean/posture carry
+# velocity instead of move_toward's instant start/stop.
+const SWAY_SMOOTH_TIME := 0.12
+const LEAN_SMOOTH_TIME := 0.14
+const POSTURE_SMOOTH_TIME := 0.18
+# Breathing layer: idle torso never sits frozen. ~13 breaths/min
+# idle, slower + shallower in ADS (held-breath read), suppressed by
+# locomotion speed in AdditiveDriver.set_breathing_context().
+const BREATH_HZ_IDLE := 0.22
+const BREATH_HZ_ADS := 0.16
+const BREATH_PITCH_RAD := 0.014 # total spine pitch over 3 bones
+const BREATH_ROLL_RAD := 0.005
 
 ## --- Layer C procedural (ENGINE-SPEC §3, Step 2) ---
 ## Pitch aim-offset: look pitch bends the spine over 3 bones

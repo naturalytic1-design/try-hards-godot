@@ -41,16 +41,24 @@ extends SkeletonModifier3D
 
 var _spine := -1
 var _spines: Array[int] = [] # the 3 spine bones, bottom to top
-var _recoil := 0.0 # 0..1, spikes on kick(), decays in tick()
-var _sway := 0.0 # current spine yaw (rad), damped toward _sway_target
+var _recoil := 0.0 # 0..1, spikes on kick(), spring-recovers in tick()
+var _recoil_vel := 0.0
+var _sway := 0.0 # current spine yaw (rad), spring-damped toward _sway_target
+var _sway_vel := 0.0
 var _sway_target := 0.0
+var _breath_phase := 0.0 # radians, advances in tick()
+var _breath_weight := 0.0 # 0..1, context-driven (idle full, sprint ~0)
+var _breath_weight_target := 1.0
+var _breath_hz := BlendEngine.BREATH_HZ_IDLE
 var _aim_pitch := 0.0 # look pitch (rad, + = looking up), set per frame
 var _aim_yaw := 0.0 # look yaw rel. body (rad), 2D aim-offset X axis
-var _lean := 0.0 # current lean -1..1, damped toward _lean_target
+var _lean := 0.0 # current lean -1..1, spring-damped toward _lean_target
+var _lean_vel := 0.0
 var _lean_target := 0.0
 var _flinch_t := -1.0 # seconds since trigger; <0 = inactive
 var _flinch_strength := 1.0
-var _posture_pitch := 0.0 # damped spine hunch (rad, + = forward); tac sprint
+var _posture_pitch := 0.0 # spring-damped spine hunch (rad, + = forward); tac sprint
+var _posture_vel := 0.0
 var _posture_target := 0.0
 var _head := -1 # WZ head stabilization bone
 var _neck := -1
@@ -93,6 +101,34 @@ func _ready() -> void:
 ## Fire a recoil kick (called by CharacterAnimation.play_fire()).
 func kick(amount: float = 1.0) -> void:
 	_recoil = minf(_recoil + amount, 1.0)
+	# Recovery spring starts from rest at the spike; sustained fire
+	# re-spikes before the undershoot, so bursts stack like a held
+	# muzzle climb instead of resetting the torso each shot.
+	_recoil_vel = maxf(_recoil_vel, 0.0)
+
+## Breathing context from the drive core: idle breathes, ADS slows
+## and shallows it, locomotion suppresses it (gait owns the torso),
+## airborne/slide/prone kill it. Weight itself eases in tick().
+func set_breathing_context(speed: float, ads: bool, grounded: bool,
+		suppressed: bool) -> void:
+	if suppressed or not grounded:
+		_breath_weight_target = 0.0
+	elif ads:
+		_breath_weight_target = 0.55 if speed < 0.6 else 0.25
+	elif speed < 0.6:
+		_breath_weight_target = 1.0
+	elif speed < 5.0:
+		_breath_weight_target = 0.35
+	else:
+		_breath_weight_target = 0.1
+	_breath_hz = BlendEngine.BREATH_HZ_ADS if ads else BlendEngine.BREATH_HZ_IDLE
+
+func breathing_weight() -> float:
+	return _breath_weight
+
+## Current breathing envelope -1..1 (tests / viewmodel sync reads).
+func breathing_envelope() -> float:
+	return sin(_breath_phase) * _breath_weight
 
 ## Set the sway target (spine yaw in radians, clamped to SWAY_MAX).
 ## drive() passes a turn-rate-derived value each frame.
@@ -159,10 +195,31 @@ func trigger_flinch(strength: float = 1.0) -> void:
 ## Advance recoil decay + sway/lean damping + flinch clock. Called
 ## every frame by the driver.
 func tick(delta: float) -> void:
-	_recoil = move_toward(_recoil, 0.0, delta / BlendEngine.RECOIL_DECAY_SECS)
-	_sway = move_toward(_sway, _sway_target, BlendEngine.SWAY_DAMP_RATE * delta)
-	_lean = move_toward(_lean, _lean_target, BlendEngine.LEAN_RATE * delta)
-	_posture_pitch = move_toward(_posture_pitch, _posture_target, 6.0 * delta)
+	# Recoil spring, substepped so a large test/manual dt stays
+	# stable and lands at ~zero inside the old 0.2 s contract.
+	if _recoil != 0.0 or _recoil_vel != 0.0:
+		var steps := maxi(1, int(ceil(delta / (1.0 / 240.0))))
+		var h := delta / float(steps)
+		for i in steps:
+			var accel := -BlendEngine.RECOIL_SPRING_K * _recoil \
+				- BlendEngine.RECOIL_SPRING_C * _recoil_vel
+			_recoil_vel += accel * h
+			_recoil += _recoil_vel * h
+		if absf(_recoil) < 0.001 and absf(_recoil_vel) < 0.01:
+			_recoil = 0.0
+			_recoil_vel = 0.0
+	var sw: Array = BlendEngine.smooth_damp(_sway, _sway_vel, _sway_target,
+		BlendEngine.SWAY_SMOOTH_TIME, delta)
+	_sway = sw[0]; _sway_vel = sw[1]
+	var ln: Array = BlendEngine.smooth_damp(_lean, _lean_vel, _lean_target,
+		BlendEngine.LEAN_SMOOTH_TIME, delta)
+	_lean = ln[0]; _lean_vel = ln[1]
+	var po: Array = BlendEngine.smooth_damp(_posture_pitch, _posture_vel,
+		_posture_target, BlendEngine.POSTURE_SMOOTH_TIME, delta)
+	_posture_pitch = po[0]; _posture_vel = po[1]
+	_breath_phase = wrapf(_breath_phase + TAU * _breath_hz * delta, 0.0, TAU)
+	_breath_weight = lerpf(_breath_weight, _breath_weight_target,
+		1.0 - exp(-3.0 * delta))
 	if _flinch_t >= 0.0:
 		_flinch_t += delta
 		if _flinch_t >= BlendEngine.FLINCH_SECS:
@@ -198,9 +255,10 @@ func _process_modification() -> void:
 		return
 	var bend: float = aim_bend()
 	var flinch: float = flinch_amount()
+	var breath := breathing_envelope()
 	if is_zero_approx(_recoil) and is_zero_approx(_sway) and is_zero_approx(bend) \
 			and is_zero_approx(_lean) and is_zero_approx(flinch) and is_zero_approx(_aim_yaw) \
-			and is_zero_approx(_posture_pitch):
+			and is_zero_approx(_posture_pitch) and absf(breath) < 0.01:
 		return
 	# WZ head stabilization (neck + head share the counter-rotation).
 	var stab := head_stabilization()
@@ -221,8 +279,10 @@ func _process_modification() -> void:
 	# flinch jerk (back = negative X, plus roll).
 	if _spines.is_empty():
 		return
-	var total_pitch: float = -bend - flinch * BlendEngine.FLINCH_PITCH_RAD + _posture_pitch
-	var total_roll: float = _lean * BlendEngine.LEAN_MAX_RAD + flinch * BlendEngine.FLINCH_ROLL_RAD
+	var total_pitch: float = -bend - flinch * BlendEngine.FLINCH_PITCH_RAD + _posture_pitch \
+		+ breath * BlendEngine.BREATH_PITCH_RAD
+	var total_roll: float = _lean * BlendEngine.LEAN_MAX_RAD + flinch * BlendEngine.FLINCH_ROLL_RAD \
+		+ breath * BlendEngine.BREATH_ROLL_RAD
 	var total_yaw: float = clampf(_aim_yaw * 0.8, -0.96, 0.96) + weapon_counter_yaw()
 	if is_zero_approx(total_pitch) and is_zero_approx(total_roll) and is_zero_approx(total_yaw):
 		return

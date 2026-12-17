@@ -179,9 +179,11 @@ var anim_tree: AnimationTree
 var twist_driver: TwistDriver
 var additive_driver: AdditiveDriver # BlendEngine additive layer (recoil + sway + Layer C pitch/lean/flinch)
 var hand_ik_driver: HandIKDriver # §3 Layer C hands IK (Grip/Foregrip markers)
+var foot_ik_driver: FootIKDriver # ground-plant layer (anim-stack tune 2026-12-17)
 var _rig: Node # the instantiated rig scene root (its AnimationPlayer is a direct child)
 
 var _bank := 0.0
+var _bank_vel := 0.0 # bank spring velocity (anim-stack tune)
 var _mesh_yaw := 0.0 # smoothed body facing (pivot/slide/dive)
 var _mesh_yaw_init := false
 var _remote_yaw_offset := 0.0 # smoothed slide/dive facing offset (remote/bot)
@@ -866,6 +868,7 @@ func _ready() -> void:
 			draw_driver = DrawDriver.new()
 			draw_driver.name = "DrawDriver"
 			skeleton.add_child(draw_driver)
+		_create_foot_ik()
 		_create_hand_ik()
 		_ensure_gun_markers()
 		# Late _process drives the DrawDriver by hand (see setup()).
@@ -1310,6 +1313,15 @@ func _create_hand_ik() -> void:
 	skeleton.add_child(hand_ik_driver)
 	_ensure_gun_markers()
 
+func _create_foot_ik() -> void:
+	if skeleton == null or skeleton.get_node_or_null("FootIKDriver") != null:
+		if skeleton != null:
+			foot_ik_driver = skeleton.get_node_or_null("FootIKDriver") as FootIKDriver
+		return
+	foot_ik_driver = FootIKDriver.new()
+	foot_ik_driver.name = "FootIKDriver"
+	skeleton.add_child(foot_ik_driver)
+
 func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapon_library: AnimationLibrary = null) -> void:
 	# Instantiate the rig (Skeleton3D + meshes + its own AnimationPlayer
 	# holding the GLB's clips) under this node.
@@ -1392,6 +1404,9 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	draw_driver = DrawDriver.new()
 	draw_driver.name = "DrawDriver"
 	skeleton.add_child(draw_driver)
+	# Foot IK before hand IK: plants feet on slopes/steps after the
+	# additive layer; pelvis untouched so grips never move.
+	_create_foot_ik()
 	# Hand IK (Step 2 Layer C) last, so it closes the hand-to-marker
 	# gap after additive/draw have moved the arms.
 	_create_hand_ik()
@@ -3645,6 +3660,9 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		# Tac posture: spine hunch forward over the lowered carry —
 		# distinct from sprint by posture/carry, not timescale alone.
 		additive_driver.set_posture_pitch(0.16 if tac else 0.0)
+		additive_driver.set_breathing_context(speed, ads, grounded,
+			_dead_latch or prone or _slide_phase != SlidePhase.NONE
+			or _diving or _mantling or _ladder)
 		additive_driver.tick(dt)
 	_update_transients(speed, dir, crouched, prone, ads, sprinting, grounded, dt, turn_rate)
 	if _hit_cooldown > 0.0:
@@ -3669,6 +3687,26 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 				and _sprint_enter_t <= 0.0 and _crouch_trans_t <= 0.0,
 			carry and _dive_recover_t <= 0.0)
 		hand_ik_driver.tick(dt)
+	# Foot IK policy: plant at idle/crouch/walk, partial at sprint
+	# (flight phase), off whenever a full-body transient owns the
+	# legs (slide/prone/dive/mantle/ladder/death/air). Reload keeps
+	# feet planted — upper body only, reload clip untouched.
+	if foot_ik_driver != null:
+		var legs_owned: bool = _dead_latch or prone \
+			or _slide_phase != SlidePhase.NONE or _diving or _mantling \
+			or _ladder or not grounded
+		var foot_w := 0.0
+		if not legs_owned:
+			if crouched or speed < 3.0:
+				foot_w = 1.0
+			elif speed < 5.2:
+				foot_w = 0.8
+			elif tac:
+				foot_w = 0.35
+			else:
+				foot_w = 0.45
+		foot_ik_driver.set_weight_target(foot_w, speed)
+		foot_ik_driver.tick(dt)
 	_update_grip_carry_target(speed, crouched, ads, move_dir, prone, aim_pitch, tac)
 	# Weapon draw (BUILD 13 Stream V): advanced here, in the shared
 	# drive core, so the local drive() and the remote drive_remote()
@@ -4134,8 +4172,11 @@ func drive(movement: PlayerMovement) -> void:
 	# 0.067 rad at a 2.6 rad/s turn, under the design roll);
 	# profile cap + response apply.
 	var target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN + lateral * GameConfig.BANK_STRAFE_GAIN, -WZAnimationProfile.MAX_BANK_RADIANS, WZAnimationProfile.MAX_BANK_RADIANS)
-	var bank_alpha := 1.0 - exp(-WZAnimationProfile.BANK_RESPONSE * get_physics_process_delta_time())
-	_bank = lerpf(_bank, target, bank_alpha)
+	# Bank spring (anim-stack tune): velocity-carrying damp so turn
+	# entry/exit roll eases instead of stepping roll velocity.
+	var bk: Array = BlendEngine.smooth_damp(_bank, _bank_vel, target,
+		2.0 / WZAnimationProfile.BANK_RESPONSE, get_physics_process_delta_time())
+	_bank = bk[0]; _bank_vel = bk[1]
 	# Body facing (feel pass): normally the camera heading, but an
 	# omni slide/dive faces its TRAVEL direction (sideways/backward
 	# slide reads as a slide, not a forward clip gliding sideways),
@@ -4265,7 +4306,9 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	var bank_target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN \
 		+ move_dir.x * speed * GameConfig.BANK_STRAFE_GAIN,
 		-WZAnimationProfile.MAX_BANK_RADIANS, WZAnimationProfile.MAX_BANK_RADIANS)
-	_bank = lerpf(_bank, bank_target, 1.0 - exp(-WZAnimationProfile.BANK_RESPONSE * dt_r))
+	var bkr: Array = BlendEngine.smooth_damp(_bank, _bank_vel, bank_target,
+		2.0 / WZAnimationProfile.BANK_RESPONSE, dt_r)
+	_bank = bkr[0]; _bank_vel = bkr[1]
 	rotation = Vector3(0.0, _remote_yaw_offset, _bank)
 	_remote_state = state
 
@@ -4616,6 +4659,8 @@ func _apply_finger_curl() -> void:
 func pump_modifiers() -> void:
 	if additive_driver != null:
 		additive_driver._process_modification()
+	if foot_ik_driver != null:
+		foot_ik_driver._process_modification()
 	_update_weapon_grip_offset()
 	_apply_finger_curl()
 	if hand_ik_driver != null:
