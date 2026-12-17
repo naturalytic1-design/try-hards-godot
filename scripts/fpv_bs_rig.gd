@@ -18,8 +18,12 @@
 ##   data. Runtime code NEVER writes a bone pose: the old custom
 ##   solver rotated arm/wrist/finger bones and dislocated the
 ##   shoulders to reach -- the candy-wrapper twist.
-## - WEAPON hangs off the right hand bone: Skeleton3D >
-##   RightHandWeaponAttachment (BoneAttachment3D, R_wrist_027) >
+## - WEAPON hangs off the dedicated weapon bone: Skeleton3D >
+##   RightHandWeaponAttachment (BoneAttachment3D, hand_r_wep —
+##   identity-rest child of R_wrist_027; hand_l_wep mirrors it on
+##   L_wrist_04 as the support socket. MoCap Online weapon-bone
+##   idea, Patrick 2026-12-17. IK tips/fingers stay on the wrist
+##   chain, grips unchanged) >
 ##   WeaponGripOffset > GunParts (part kit: receiver/barrel/stock/
 ##   sights/mag/charge + attachment slots optic/muzzle/foregrip/
 ##   laser at measured hardpoints). Code transforms only
@@ -422,7 +426,10 @@ var player: AnimationPlayer
 ## solved by SkeletonIK3D, finger bones by AnimationPlayer tracks.
 ## No set_bone_pose_* anywhere in this rig.
 var weapon_attachment: BoneAttachment3D
+var left_weapon_socket: BoneAttachment3D
 var weapon_grip_offset: Node3D
+const WEAPON_BONE_L := "hand_l_wep"
+const WEAPON_BONE_R := "hand_r_wep"
 var left_hand_grip_marker: Marker3D # on the handguard, left IK target
 var right_hand_grip_marker: Marker3D # right IK target (grip/charge)
 var left_arm_ik: SkeletonIK3D
@@ -565,6 +572,7 @@ func _build() -> void:
 	for bn in ["chest_01", "L_arm_02", "L_elbow_03", "L_wrist_04", "L_palm_016",
 			"R_arm_025", "R_elbow_026", "R_wrist_027", "R_palm_040"]:
 		_bones[bn] = skeleton.find_bone(bn)
+	_ensure_weapon_bones()
 	# Palm offset in wrist-local axes, measured from the rest pose:
 	# palm bone origin relative to wrist, expressed in the wrist's
 	# own frame so any authored wrist basis can place the palm.
@@ -620,11 +628,36 @@ func _build() -> void:
 ## R_palm_040. There are no upperarm_l/hand_l bones in this rig
 ## and the GLB carries no idle/hold animation, so IK + authored
 ## finger tracks are the hold.
+## Dedicated weapon bones on the FPV arms (same names as TPS UAL):
+## identity-rest children of the wrists, appended indices, no skin
+## weights. The gun sockets to hand_r_wep; SkeletonIK3D tips and
+## finger tracks keep solving the original wrist/finger chain, so
+## authored per-weapon grips are unchanged in the SubViewport.
+func _ensure_weapon_bones() -> void:
+	for pair in [["L_wrist_04", WEAPON_BONE_L], ["R_wrist_027", WEAPON_BONE_R]]:
+		if skeleton.find_bone(pair[1]) < 0:
+			var parent: int = _bones[pair[0]]
+			if parent < 0:
+				continue
+			var idx := skeleton.get_bone_count()
+			skeleton.add_bone(pair[1])
+			skeleton.set_bone_parent(idx, parent)
+			skeleton.set_bone_rest(idx, Transform3D.IDENTITY)
+			skeleton.set_bone_pose_position(idx, Vector3.ZERO)
+			skeleton.set_bone_pose_rotation(idx, Quaternion.IDENTITY)
+			skeleton.set_bone_pose_scale(idx, Vector3.ONE)
+			skeleton.set_bone_enabled(idx, true)
+		_bones[pair[1]] = skeleton.find_bone(pair[1])
+
 func _build_grip_attachment() -> void:
 	weapon_attachment = BoneAttachment3D.new()
 	weapon_attachment.name = "RightHandWeaponAttachment"
-	weapon_attachment.bone_name = "R_wrist_027"
+	weapon_attachment.bone_name = WEAPON_BONE_R
 	skeleton.add_child(weapon_attachment)
+	left_weapon_socket = BoneAttachment3D.new()
+	left_weapon_socket.name = "LeftWeaponSocket"
+	left_weapon_socket.bone_name = WEAPON_BONE_L
+	skeleton.add_child(left_weapon_socket)
 	weapon_grip_offset = Node3D.new()
 	weapon_grip_offset.name = "WeaponGripOffset"
 	weapon_attachment.add_child(weapon_grip_offset)
@@ -1331,6 +1364,8 @@ func _force_attachment_update() -> void:
 		skeleton.force_update_all_bone_transforms()
 	if weapon_attachment != null:
 		weapon_attachment.force_update_transform()
+	if left_weapon_socket != null:
+		left_weapon_socket.force_update_transform()
 	if gun_parts != null:
 		gun_parts.force_update_transform()
 

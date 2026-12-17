@@ -40,3 +40,36 @@ func test_hitmarker_variants_no_yellow() -> void:
 			FeelDamageNumbers.COL_HEADSHOT, FeelDamageNumbers.COL_KILL]:
 		assert_false(col.r > 0.9 and col.g > 0.7 and col.b < 0.4,
 			"no yellow/gold in hit feedback palette")
+
+
+func test_hitmarker_is_very_small_and_star_arms_bob() -> void:
+	var hm := Hitmarker.new()
+	add_child_autofree(hm)
+	hm.set_variant(false, false)
+	assert_true(hm.gap + hm.tick_len <= 11.0, "body hitmarker radius stays tiny")
+	hm.set_variant(false, true)
+	assert_true(hm.gap + hm.tick_len <= 12.5, "kill hitmarker radius stays tiny")
+	hm.set_variant(false, false)
+	hm.hit_pulse(true)
+	hm._pulse_t = Hitmarker.PULSE_SECS * 0.0625
+	var first: Array[float] = []
+	for arm in 4:
+		first.append(hm.star_arm_bob(arm))
+	assert_true(first.max() - first.min() > 1.5,
+		"star arms are phase-offset up/down, not one static block")
+	hm._pulse_t = Hitmarker.PULSE_SECS * 0.1875
+	assert_true(absf(hm.star_arm_bob(1) - first[1]) > 0.5,
+		"star arm motion changes through the pulse")
+	hm.clear_hit()
+	assert_eq(hm.star_arm_bob(0), 0.0, "bob stops when feedback clears")
+
+func test_hitmarker_pulse_is_fast_snap() -> void:
+	# Patrick 2026-12-17: previous 70ms morph / 300ms pulse read slow.
+	assert_true(Hitmarker.MORPH_SECS <= 0.03, "morph snaps in ~2 frames")
+	assert_true(Hitmarker.PULSE_SECS <= 0.20, "pulse life is a snap, not a breath")
+	var hm := Hitmarker.new()
+	add_child_autofree(hm)
+	hm.hit_pulse()
+	hm._process(1.0 / 60.0)
+	hm._process(1.0 / 60.0)
+	assert_true(hm.morph >= 0.99, "X reached within 2 frames at 60 fps")

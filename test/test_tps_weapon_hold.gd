@@ -145,3 +145,32 @@ func test_fpv_tps_action_contract() -> void:
 		assert_true(anim.has_method(method), "TPS action " + method)
 	for gun in GUNS:
 		assert_true(anim.set_tps_weapon(gun), "TPS model for " + gun)
+
+func test_dedicated_weapon_bones_keep_ual65_and_grips() -> void:
+	var anim := _make_anim()
+	var sk := anim.skeleton
+	# UAL65 originals all still present, fingers included; the two
+	# weapon bones are appended children of the hands.
+	assert_eq(sk.get_bone_count(), 67, "UAL65 + hand_l_wep + hand_r_wep")
+	for pair in [["hand_l_wep", "hand_l"], ["hand_r_wep", "hand_r"]]:
+		var wi := sk.find_bone(pair[0])
+		assert_gte(wi, 0, pair[0] + " exists")
+		assert_eq(sk.get_bone_parent(wi), sk.find_bone(pair[1]),
+			pair[0] + " child of " + pair[1])
+		assert_eq(sk.get_bone_rest(wi), Transform3D.IDENTITY,
+			pair[0] + " identity rest (placement unchanged)")
+	for finger in ["index_01_r", "thumb_01_r", "index_01_l", "thumb_01_l"]:
+		assert_gte(sk.find_bone(finger), 0, "finger bone kept: " + finger)
+	assert_eq(anim.weapon_socket("r").bone_idx, sk.find_bone("hand_r_wep"),
+		"TPS gun sockets to hand_r_wep")
+	assert_eq(anim.weapon_socket("l").bone_idx, sk.find_bone("hand_l_wep"),
+		"support socket on hand_l_wep")
+	# Placement stability: palm contact stays in the pre-change band
+	# through walk/jog/ADS (before/after reel measures the same).
+	var M := CharacterAnimation.RemoteState.MOVE
+	anim.set_tps_weapon("ak47")
+	for state_data in [[2.2, false], [4.8, false], [2.0, true]]:
+		_drive(anim, 60, state_data[0], M, state_data[1])
+		var palm := anim.palm_contact_distances()
+		assert_lt(palm.x, 0.09, "right palm on grip after weapon bones")
+		assert_lt(palm.y, 0.11, "left palm on foregrip after weapon bones")
