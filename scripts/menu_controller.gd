@@ -86,11 +86,14 @@ var _last_hitch_log := -100.0 # Review F4: the HITCH warning is rate-limited to 
 var _last_frame_ms := 0.0
 var _join_search_token := 0
 ## Lobby (Patrick 2026-12-17): selected play mode, BloodStrike/CODM
-## mechanism — mode cards left, big DEPLOY bottom-right, loadout card
-## bottom-left, settings top-right, real game BG art behind.
+## mechanism — character centre stage (real 3D, no map), name card
+## top-left, mode cards left, big DEPLOY bottom-right, loadout card
+## bottom-left, settings gear top-right.
 enum LobbyMode { TRAINING, LAN }
 var selected_mode: int = LobbyMode.TRAINING
 var _mode_cards: Dictionary = {}
+var _lobby_stage: SubViewportContainer # real 3D character centre stage, built once, reparented across rebuilds
+var _lobby_bg_tex: Texture2D
 var _deploy_btn: Button
 var _lan_row: Array[Button] = [] # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
 
@@ -160,6 +163,10 @@ func _build_menu() -> void:
 	_rebuild_menu()
 
 func _rebuild_menu() -> void:
+	# Detach the character stage before freeing the old root, or the
+	# rig would be freed with it (rebuilding it costs seconds).
+	if _lobby_stage != null and _lobby_stage.get_parent() != null:
+		_lobby_stage.get_parent().remove_child(_lobby_stage)
 	if _menu_root != null:
 		_menu_root.queue_free()
 		_menu_root = null
@@ -171,36 +178,69 @@ func _rebuild_menu() -> void:
 	_menu_root.name = "MenuRoot"
 	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_layer.add_child(_menu_root)
-	# Real game BG art (rendered neon arena + AK) — gun showcase.
-	if ResourceLoader.exists("res://assets/ui/loading_bg.jpg"):
-		var pic := TextureRect.new()
-		pic.name = "LobbyBg"
-		pic.texture = load("res://assets/ui/loading_bg.jpg")
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_menu_root.add_child(pic)
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.05, 0.10, 0.45)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_root.add_child(dim)
+	# Studio backdrop (Patrick: a lobby doesn't have a map) — dark
+	# gradient + warm glow behind the character, no map picture.
+	var bg := TextureRect.new()
+	bg.name = "LobbyBackdrop"
+	bg.texture = _lobby_backdrop()
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_root.add_child(bg)
 
-	# Top-left: title + player card.
-	var title := TryHardsUiKit.centred_label(_menu_root, vp, scale, "TRY HARDS", Vector2(-640, -470), Vector2(620, 100), 84)
-	title.name = "LobbyTitle"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var player := TryHardsUiKit.centred_label(_menu_root, vp, scale, _player_card_text(), Vector2(-640, -395), Vector2(620, 44), 30, Color(1.0, 0.85, 0.4))
+	# Character centre stage (real 3D, drag to rotate).
+	if _lobby_stage == null:
+		_lobby_stage = preload("res://scripts/lobby_stage.gd").new()
+		_lobby_stage.name = "LobbyStage"
+	_menu_root.add_child(_lobby_stage)
+	# Anchors set once only: re-setting the preset on a reparented
+	# stage recomputes offsets from its detached rect and throws it
+	# to the top-left corner (seen in capture).
+	_lobby_stage.anchor_left = 0.5
+	_lobby_stage.anchor_top = 0.5
+	_lobby_stage.anchor_right = 0.5
+	_lobby_stage.anchor_bottom = 0.5
+	_lobby_stage.offset_left = -350.0 * scale
+	_lobby_stage.offset_top = -500.0 * scale
+	_lobby_stage.offset_right = 350.0 * scale
+	_lobby_stage.offset_bottom = 480.0 * scale
+	if loadout != null:
+		var gun := GunData.load_for_kind(loadout.primary_kind)
+		if gun != null:
+			_lobby_stage.set_weapon(gun.gun_id)
+
+	# Top-left: player name card (avatar icon + name + stats).
+	var card := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(-680, -452), Vector2(540, 116))
+	card.name = "PlayerCardPanel"
+	var avatar := TextureRect.new()
+	avatar.name = "PlayerAvatar"
+	avatar.texture = load("res://assets/ui/icons/avatar.svg")
+	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	avatar.set_anchors_preset(Control.PRESET_CENTER)
+	avatar.position = Vector2(-920, -492) * scale
+	avatar.size = Vector2(80, 80) * scale
+	_menu_root.add_child(avatar)
+	var player := TryHardsUiKit.centred_label(_menu_root, vp, scale, local_player_name, Vector2(-620, -472), Vector2(400, 52), 44)
 	player.name = "PlayerCard"
 	player.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var stats := TryHardsUiKit.centred_label(_menu_root, vp, scale, _player_stats_text(), Vector2(-620, -428), Vector2(400, 36), 26, Color(1.0, 0.85, 0.4))
+	stats.name = "PlayerStats"
+	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	# Top-right: settings.
-	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "SETTINGS", Vector2(760, -465), Vector2(300, 84), 34, false)
+	# Top-centre wordmark.
+	var title := TryHardsUiKit.centred_label(_menu_root, vp, scale, "TRY HARDS", Vector2(0, -492), Vector2(620, 64), 52)
+	title.name = "LobbyTitle"
+
+	# Top-right: settings gear icon (icon, not writing).
+	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "", Vector2(862, -452), Vector2(116, 116), 34, false)
 	settings_btn.name = "SettingsButton"
+	_set_button_icon(settings_btn, "res://assets/ui/icons/gear.svg", int(72 * scale))
 	settings_btn.pressed.connect(_on_settings_pressed)
 
-	# Left: selectable mode cards.
-	_mode_card(vp, scale, LobbyMode.TRAINING, "TRAINING GROUND\nBots · FFA · first to 10", Vector2(-640, -230))
-	_mode_card(vp, scale, LobbyMode.LAN, "LAN WIFI\nSame WiFi · host or join", Vector2(-640, -60))
+	# Left: selectable mode cards with icons.
+	_mode_card(vp, scale, LobbyMode.TRAINING, "TRAINING GROUND\nBots · FFA", Vector2(-640, -230), "res://assets/ui/icons/target.svg")
+	_mode_card(vp, scale, LobbyMode.LAN, "LAN WIFI\nSame WiFi · host/join", Vector2(-640, -60), "res://assets/ui/icons/wifi.svg")
 	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST", Vector2(-790, 70), Vector2(290, 84), 36, false)
 	host_btn.name = "HostButton"
 	host_btn.pressed.connect(_on_host_pressed)
@@ -212,16 +252,50 @@ func _rebuild_menu() -> void:
 	# Bottom-left: loadout card (real selected guns), tap = gunsmith.
 	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(-640, 400), Vector2(600, 130), 34, false)
 	loadout_btn.name = "LoadoutButton"
+	_set_button_icon(loadout_btn, "res://assets/ui/icons/loadout.svg", int(84 * scale))
 	loadout_btn.pressed.connect(_on_loadout_pressed)
 
 	# Bottom-right: big deploy, label follows selected mode.
 	_deploy_btn = TryHardsUiKit.centred_button(_menu_root, vp, scale, "DEPLOY", Vector2(650, 400), Vector2(560, 150), 64)
 	_deploy_btn.name = "PlayButton"
+	_set_button_icon(_deploy_btn, "res://assets/ui/icons/play.svg", int(64 * scale))
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
 
 	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, "v0.1.6", Vector2(830, 510), Vector2(220, 36), 24, COL_MUTE)
 	version.name = "VersionLabel"
 	_refresh_lobby_mode()
+
+func _set_button_icon(btn: Button, path: String, px: int) -> void:
+	if ResourceLoader.exists(path):
+		btn.icon = load(path)
+		btn.expand_icon = true
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if btn.text != "" else HORIZONTAL_ALIGNMENT_CENTER
+		btn.add_theme_constant_override("icon_max_width", px)
+
+## Studio backdrop texture, generated once: navy gradient, warm
+## radial glow centre-stage, vignette. No map, no picture asset.
+func _lobby_backdrop() -> Texture2D:
+	if _lobby_bg_tex != null:
+		return _lobby_bg_tex
+	var w := 512
+	var h := 288
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	for y in h:
+		var t := float(y) / float(h)
+		for x in w:
+			var c := Color(0.05, 0.08, 0.14).lerp(Color(0.01, 0.01, 0.02), t)
+			var dx := (float(x) / w - 0.5) * 1.78
+			var dy := float(y) / h - 0.46
+			var glow := clampf(1.0 - sqrt(dx * dx + dy * dy) * 1.9, 0.0, 1.0)
+			c += Color(0.55, 0.20, 0.04) * glow * glow * 0.55
+			img.set_pixel(x, y, c)
+	_lobby_bg_tex = ImageTexture.create_from_image(img)
+	return _lobby_bg_tex
+
+func _player_stats_text() -> String:
+	if progress != null and progress.matches_played > 0:
+		return "BEST KILLS %d  ·  %d MATCHES" % [progress.best_kills, progress.matches_played]
+	return "LEVEL 1"
 
 func _player_card_text() -> String:
 	if progress != null and progress.matches_played > 0:
@@ -235,10 +309,12 @@ func _loadout_card_text() -> String:
 	var secondary := String(WeaponDefs.for_kind(loadout.secondary_kind).get("name", ""))
 	return "LOADOUT\n%s  +  %s" % [primary, secondary]
 
-func _mode_card(vp: Viewport, scale: float, mode: int, text: String, pos: Vector2) -> void:
+func _mode_card(vp: Viewport, scale: float, mode: int, text: String, pos: Vector2, icon_path: String = "") -> void:
 	var card := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(600, 150), 38, false)
 	card.name = "ModeCardTraining" if mode == LobbyMode.TRAINING else "ModeCardLan"
 	card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if icon_path != "":
+		_set_button_icon(card, icon_path, int(76 * scale))
 	card.pressed.connect(func() -> void: select_mode(mode))
 	_mode_cards[mode] = card
 
