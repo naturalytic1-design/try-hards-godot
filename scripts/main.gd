@@ -315,17 +315,15 @@ func _live_enemy_positions() -> Array[Vector3]:
 ## Audio wiring (Sound stream): hit sound on every confirmed hit,
 ## footsteps (local 2D, bots 3D positional), ambience under the game.
 func _wire_audio() -> void:
-	_combat.hit_confirmed.connect(func(_dmg: float, _head: bool, killed: bool) -> void:
-		AudioManager.play_hit(killed))
+	_combat.hit_confirmed.connect(func(_dmg: float, head: bool, killed: bool) -> void:
+		AudioManager.play_hit_variant(head, killed))
 	_movement.stepped_detail.connect(func(kind: String, surface: String, left_foot: bool) -> void:
 		AudioManager.play_footstep_local(kind, surface, left_foot)
 		# Enemies hear the gait radius (§6); local step stays 2D.
 		AudioManager.emit_sound_event(kind, _movement.global_position))
-	_movement.state_changed.connect(func(_from: int, to: int) -> void:
-		if to == PlayerMovement.State.MANTLE:
-			AudioManager.emit_sound_event("mantle", _movement.global_position)
-		elif to == PlayerMovement.State.SLIDE:
-			AudioManager.emit_sound_event("footstep_slide", _movement.global_position))
+	_movement.action_sound.connect(func(kind: String) -> void:
+		AudioManager.play_action(kind, -8.0)
+		AudioManager.emit_sound_event(kind, _movement.global_position))
 	AudioManager.start_ambient()
 
 ## Net wiring (Slice 2): the NetManager owns the ENet connection, the
@@ -534,6 +532,8 @@ func _connect_bot_footsteps() -> void:
 		_bot_footsteps_connected[id] = true
 		b.bot_stepped.connect(func(pos: Vector3, kind: String) -> void:
 			AudioManager.play_footstep_kind(pos, kind))
+		b.action_sound.connect(func(kind: String) -> void:
+			AudioManager.play_world_event(kind, b.global_position))
 
 ## Settings apply (Depth 2): graphics level + frame cap + the touch
 ## sensitivity + the viewmodel hip FOV. The level's full rendering

@@ -297,11 +297,18 @@ func _on_viewport_size_changed() -> void:
 func _process(delta: float) -> void:
 	if _hitmarker_timer > 0.0:
 		_hitmarker_timer -= delta
+		if _hitmarker != null:
+			# Pop decays back to 1.0 instead of snapping off at full size.
+			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 3.5)
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
 			_hitmarker.visible = false
 			_hitmarker.scale = Vector2.ONE
 	if _damage_dir_timer > 0.0:
 		_damage_dir_timer -= delta
+		if _damage_dir != null:
+			var dc := _damage_dir.modulate
+			dc.a = clampf(_damage_dir_timer / 0.8, 0.0, 1.0)
+			_damage_dir.modulate = dc
 		if _damage_dir_timer <= 0.0 and _damage_dir != null:
 			_damage_dir.visible = false
 	if _match_hint_timer > 0.0:
@@ -1081,7 +1088,7 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 	var pop := 1.5 if killed else (1.25 if headshot else 1.0)
 	_hitmarker.scale = Vector2(pop, pop)
 	_hitmarker.visible = true
-	_hitmarker_timer = 0.12
+	_hitmarker_timer = 0.16
 
 ## Screen angle to an attacker: 0 = ahead (marker above crosshair),
 ## +PI/2 = attacker on the right, PI = behind. Pure + testable.
@@ -1114,6 +1121,7 @@ func show_damage_direction(from_pos: Vector3) -> void:
 	_damage_dir.rotation = _damage_dir_angle
 	_damage_dir.pivot_offset = Vector2(12.0, 24.0) * _scale
 	_damage_dir.visible = true
+	_damage_dir.modulate = Color(1, 1, 1, 1)
 	_damage_dir_timer = 0.8
 
 func damage_direction_visible() -> bool:

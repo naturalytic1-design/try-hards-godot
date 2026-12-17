@@ -61,6 +61,27 @@ const UI_CLICK_PATH := "res://audio/ui_click.ogg"
 const MATCH_START_PATH := "res://audio/match_start.ogg"
 const MATCH_END_PATH := "res://audio/match_end.ogg"
 const AMBIENT_PATH := "res://audio/ambient.ogg"
+## Patrick 2026-12-17: specific sound per gun/action. Real CC0 firearm
+## recordings (Free Firearm Sound Library) + Kenney CC0 foley/interface.
+## Sources/credits: audio/README.md + SOURCES.md.
+const GUN_IDS: Array[String] = ["ak47", "mp5", "glock", "colt1911"]
+const ACTION_PATHS := {
+	"slide": "res://audio/slide.ogg",
+	"land_soft": "res://audio/land_soft.ogg",
+	"land_hard": "res://audio/land_hard.ogg",
+	"dive_land": "res://audio/dive_land.ogg",
+	"mantle": "res://audio/mantle.ogg",
+	"hit_body": "res://audio/hit_body.ogg",
+	"hit_head": "res://audio/hit_head.ogg",
+	"kill_confirm": "res://audio/kill_confirm.ogg",
+	"damage_taken": "res://audio/damage_taken.ogg",
+	"casing": "res://audio/casing.ogg",
+	"dry_fire": "res://audio/dry_fire.ogg",
+	"ui_select": "res://audio/ui_select.ogg",
+	"ui_back": "res://audio/ui_back.ogg",
+	"ui_confirm": "res://audio/ui_confirm.ogg",
+}
+const SURFACES: Array[String] = ["concrete", "grass", "wood", "carpet"]
 
 ## Every sound the manager expects to exist. Tests iterate this list.
 const ALL_PATHS: Array[String] = [
@@ -87,6 +108,10 @@ const SOUND_RADII := {
 	"gunshot_suppressed": 40.0,
 	"reload": 15.0,
 	"mantle": 12.0,
+	"slide": 25.0,
+	"land_soft": 10.0,
+	"land_hard": 18.0,
+	"dive_land": 18.0,
 }
 ## Low-pass behind walls (§6): occluded sources play through this
 ## cutoff instead of full bandwidth.
@@ -131,6 +156,14 @@ var _match_start_player: AudioStreamPlayer
 var _match_end_player: AudioStreamPlayer
 var _ambient_player: AudioStreamPlayer
 var _local_step_player: AudioStreamPlayer
+var _action_streams: Dictionary = {} # kind -> AudioStream
+var _gun_streams: Dictionary = {} # "fire_ak47"/"fire_ak47_far"/"reload_ak47"
+var _surface_streams: Dictionary = {} # surface -> [a, b]
+var _action_players: Array[AudioStreamPlayer] = []
+var _action_next := 0
+var _damage_player3d: AudioStreamPlayer3D
+var last_action: String = "" # tests/diagnostics
+var last_hit_variant: String = ""
 
 
 func _ready() -> void:
@@ -159,6 +192,16 @@ func streams_loaded() -> bool:
 	for s in _footstep_streams:
 		if s == null:
 			return false
+	for k in _action_streams:
+		if _action_streams[k] == null:
+			return false
+	for k in _gun_streams:
+		if _gun_streams[k] == null:
+			return false
+	for surf in _surface_streams:
+		for s in _surface_streams[surf]:
+			if s == null:
+				return false
 	return true
 
 
@@ -195,13 +238,14 @@ var _dry_fire_stream: AudioStreamWAV = null
 ## Dry-fire click on an empty trigger pull (§4). Synthesised in code
 ## (original, no asset): a 40 ms decaying noise/tone click.
 func play_dry_fire() -> void:
+	last_action = "dry_fire"
 	if _audio_disabled:
 		return
 	if _dry_fire_stream == null:
 		_dry_fire_stream = _make_dry_fire_stream()
 	var p := _shot_players[_shot_next]
 	_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
-	p.stream = _dry_fire_stream
+	p.stream = _action_streams.get("dry_fire", _dry_fire_stream)
 	p.pitch_scale = randf_range(0.97, 1.03)
 	p.play()
 
@@ -278,7 +322,12 @@ func play_footstep_local(kind: String = "footstep_walk",
 		surface: String = "concrete", left_foot: bool = true) -> void:
 	if _audio_disabled or _footstep_streams.is_empty():
 		return
-	_local_step_player.stream = _footstep_streams[0 if left_foot else _footstep_streams.size() - 1]
+	# Real per-surface sample (Kenney CC0); unknown surface (metal/
+	# dirt/sand) falls back to concrete with the pitch shaping below.
+	var surf_key := surface if _surface_streams.has(surface) else "concrete"
+	var pair: Array = _surface_streams.get(surf_key, [])
+	_local_step_player.stream = pair[0 if left_foot else 1] if pair.size() == 2 \
+		else _footstep_streams[0 if left_foot else _footstep_streams.size() - 1]
 	_local_step_player.pitch_scale = footstep_pitch(kind, surface, left_foot) * randf_range(0.98, 1.02)
 	_local_step_player.volume_db = footstep_volume_db(kind)
 	_local_step_player.play()
@@ -286,10 +335,67 @@ func play_footstep_local(kind: String = "footstep_walk",
 
 ## Reload clatter (mag out / mag in / rack in one 0.29 s clip).
 func play_reload() -> void:
-	if _audio_disabled or _reload_stream == null:
+	play_reload_gun("")
+
+## Per-gun reload sequence (AK/MP5/Glock/1911 timings differ).
+func play_reload_gun(gun_id: String) -> void:
+	last_action = "reload_" + gun_id if gun_id != "" else "reload"
+	if _audio_disabled:
 		return
-	_reload_player.stream = _reload_stream
+	var stream: AudioStream = _gun_streams.get("reload_" + gun_id, _reload_stream)
+	if stream == null:
+		return
+	_reload_player.stream = stream
+	_reload_player.pitch_scale = randf_range(0.98, 1.02)
 	_reload_player.play()
+
+## Local action sound: slide/land_soft/land_hard/dive_land/mantle/
+## casing/ui_select/ui_back/ui_confirm.
+func play_action(kind: String, volume_db: float = -6.0, pitch: float = 1.0) -> void:
+	last_action = kind
+	if _audio_disabled or not _action_streams.has(kind):
+		return
+	var p := _action_players[_action_next]
+	_action_next = (_action_next + 1) % _action_players.size()
+	p.stream = _action_streams[kind]
+	p.volume_db = volume_db
+	p.pitch_scale = pitch * randf_range(0.97, 1.03)
+	p.play()
+
+## Brass casing tink shortly after a shot (delayed, quiet).
+func play_casing_delayed() -> void:
+	if _audio_disabled:
+		return
+	get_tree().create_timer(randf_range(0.18, 0.32)).timeout.connect(
+		func() -> void: play_action("casing", -22.0))
+
+## Hit feedback variants: body thock / headshot crack / kill confirm.
+func play_hit_variant(headshot: bool, killed: bool) -> void:
+	last_hit_variant = "kill" if killed else ("head" if headshot else "body")
+	if killed:
+		play_action("kill_confirm", -8.0)
+		play_action("hit_head" if headshot else "hit_body", -10.0)
+	else:
+		play_action("hit_head" if headshot else "hit_body", -7.0)
+
+## Damage taken, panned toward the attacker: 3D player placed on the
+## attacker side of the listener so left/right/behind reads by ear.
+func play_damage_taken(from_pos: Vector3, amount: float) -> void:
+	last_action = "damage_taken"
+	if _audio_disabled or _damage_player3d == null:
+		return
+	var stream: AudioStream = _action_streams.get("damage_taken")
+	if stream == null:
+		return
+	if listener_node != null and from_pos != Vector3.ZERO:
+		var dir := from_pos - listener_node.global_position
+		dir.y = 0.0
+		if dir.length() > 0.01:
+			_damage_player3d.global_position = listener_node.global_position + dir.normalized() * 2.5
+	_damage_player3d.stream = stream
+	_damage_player3d.volume_db = clampf(-10.0 + amount * 0.25, -10.0, -2.0)
+	_damage_player3d.pitch_scale = randf_range(0.95, 1.05)
+	_damage_player3d.play()
 
 
 ## Hitmarker tick. `killed` plays it a touch higher — the kill confirm
@@ -304,10 +410,11 @@ func play_hit(killed: bool = false) -> void:
 
 ## Menu / HUD button click.
 func play_ui_click() -> void:
-	if _audio_disabled or _ui_click_stream == null:
+	if _audio_disabled:
 		return
-	_ui_click_player.stream = _ui_click_stream
-	_ui_click_player.play()
+	_ui_click_player.stream = _action_streams.get("ui_select", _ui_click_stream)
+	if _ui_click_player.stream != null:
+		_ui_click_player.play()
 
 
 ## Match-start stinger (war horn). Plays once.
@@ -377,6 +484,16 @@ func _load_streams() -> void:
 	if _ambient_stream is AudioStreamOggVorbis:
 		(_ambient_stream as AudioStreamOggVorbis).loop = true
 		(_ambient_stream as AudioStreamOggVorbis).loop_offset = 0.0
+	for kind in ACTION_PATHS:
+		_action_streams[kind] = _load_one(ACTION_PATHS[kind])
+	for gun_id in GUN_IDS:
+		_gun_streams["fire_" + gun_id] = _load_one("res://audio/fire_%s.ogg" % gun_id)
+		_gun_streams["fire_" + gun_id + "_far"] = _load_one("res://audio/fire_%s_far.ogg" % gun_id)
+		_gun_streams["reload_" + gun_id] = _load_one("res://audio/reload_%s.ogg" % gun_id)
+	for surf in SURFACES:
+		_surface_streams[surf] = [
+			_load_one("res://audio/step_%s_a.ogg" % surf),
+			_load_one("res://audio/step_%s_b.ogg" % surf)]
 
 
 func _load_one(path: String) -> AudioStream:
@@ -421,10 +538,22 @@ func _build_players() -> void:
 	_match_end_player = _make_2d_player(-2.0)
 	_ambient_player = _make_2d_player(-18.0)
 	_local_step_player = _make_2d_player(-12.0)
+	for i in 6:
+		_action_players.append(_make_2d_player(-6.0))
+	_damage_player3d = AudioStreamPlayer3D.new()
+	_damage_player3d.bus = "Master"
+	_damage_player3d.volume_db = -4.0
+	_damage_player3d.unit_size = 2.0
+	_damage_player3d.max_distance = 25.0
+	add_child(_damage_player3d)
 
 
 ## §6 radius for a sound kind. Unknown kinds carry 0 (silent).
 static func radius_for(kind: String) -> float:
+	if kind.begins_with("gunshot_"):
+		return float(SOUND_RADII["gunshot"])
+	if kind.begins_with("reload_"):
+		return float(SOUND_RADII["reload"])
 	return float(SOUND_RADII.get(kind, 0.0))
 
 ## Footstep kind from movement state/speed (§6 radii by gait).
@@ -504,10 +633,17 @@ func _stream_for_kind(kind: String) -> AudioStream:
 	if kind.begins_with("footstep"):
 		return _footstep_streams[randi() % _footstep_streams.size()] \
 			if not _footstep_streams.is_empty() else null
+	if kind.begins_with("gunshot_"):
+		# Per-gun far layer (low-passed real recording).
+		return _gun_streams.get("fire_" + kind.trim_prefix("gunshot_") + "_far", _shot_stream)
+	if kind.begins_with("reload_"):
+		return _gun_streams.get(kind, _reload_stream)
+	if _action_streams.has(kind):
+		return _action_streams[kind]
 	match kind:
 		"gunshot", "gunshot_suppressed":
 			return _shot_stream
-		"reload", "mantle":
+		"reload":
 			return _reload_stream
 	return null
 

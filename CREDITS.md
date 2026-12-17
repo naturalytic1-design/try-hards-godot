@@ -153,3 +153,6 @@
   banked in the library, unused. Source FBXs/GLB stay local in
   `assets/characters/basic-shooter/` (.gdignore + gitignored, never
   committed or shipped raw).
+
+- Gunshot recordings: The Free Firearm Sound Library (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney), CC0 1.0 — https://opengameart.org/content/the-free-firearm-sound-library
+- Foley/UI sounds: Kenney Impact Sounds + Interface Sounds (kenney.nl), CC0 1.0.

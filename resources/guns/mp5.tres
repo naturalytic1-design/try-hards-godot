@@ -1,7 +1,9 @@
 [gd_resource type="Resource" script_class="GunData" format=3]
 
-[ext_resource type="AudioStream" path="res://audio/shot.ogg" id="1_wpskn"]
-[ext_resource type="AudioStream" path="res://audio/reload.ogg" id="2_guojc"]
+[ext_resource type="AudioStream" path="res://audio/fire_mp5.ogg" id="1_wpskn"]
+[ext_resource type="AudioStream" path="res://audio/fire_mp5_far.ogg" id="4_mp5far"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_mp5dry"]
+[ext_resource type="AudioStream" path="res://audio/reload_mp5.ogg" id="2_guojc"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_j16ar"]
 
 [resource]
@@ -35,6 +37,7 @@ bloom_recovery_deg_per_sec = 3.5
 sway_amount = 0.85
 projectile_speed_mps = 420.0
 fire_near = ExtResource("1_wpskn")
-fire_far = ExtResource("1_wpskn")
-fire_pitch = 1.05
+fire_far = ExtResource("4_mp5far")
+fire_pitch = 1.0
+dry_fire = ExtResource("5_mp5dry")
 reload_steps = Array[AudioStream]([ExtResource("2_guojc")])

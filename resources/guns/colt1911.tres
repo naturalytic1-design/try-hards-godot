@@ -1,7 +1,9 @@
 [gd_resource type="Resource" script_class="GunData" format=3]
 
-[ext_resource type="AudioStream" path="res://audio/shot.ogg" id="1_1911a"]
-[ext_resource type="AudioStream" path="res://audio/reload.ogg" id="2_1911b"]
+[ext_resource type="AudioStream" path="res://audio/fire_colt1911.ogg" id="1_1911a"]
+[ext_resource type="AudioStream" path="res://audio/fire_colt1911_far.ogg" id="4_colt1911far"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_colt1911dry"]
+[ext_resource type="AudioStream" path="res://audio/reload_colt1911.ogg" id="2_1911b"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_1911c"]
 
 [resource]
@@ -36,6 +38,7 @@ bloom_recovery_deg_per_sec = 3.5
 sway_amount = 0.75
 projectile_speed_mps = 320.0
 fire_near = ExtResource("1_1911a")
-fire_far = ExtResource("1_1911a")
-fire_pitch = 0.9
+fire_far = ExtResource("4_colt1911far")
+fire_pitch = 1.0
+dry_fire = ExtResource("5_colt1911dry")
 reload_steps = Array[AudioStream]([ExtResource("2_1911b")])
