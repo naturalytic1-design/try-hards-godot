@@ -1,3 +1,4 @@
+## NOTE: banked chars/vm/props are .gdignore (export-excluded); remove .gdignore locally to rerun this capture.
 extends Node3D
 ## Iron Rift asset proof: characters (native walk/idle/run), viewmodels,
 ## cranes, props. Dressing/candidate only; core Try Hards untouched.
