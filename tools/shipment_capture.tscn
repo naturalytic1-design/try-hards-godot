@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://shipmentcapture1"]
+
+[ext_resource type="Script" path="res://tools/shipment_capture.gd" id="1"]
+
+[node name="ShipmentCapture" type="Node3D"]
+script = ExtResource("1")
