@@ -84,7 +84,15 @@ var _best_label: Label # Rebuild 3: no longer built (one-button home screen) —
 var _status_label: Label # Rebuild 3: no longer built (no loading status to show) — kept so _set_status stays a safe no-op.
 var _last_hitch_log := -100.0 # Review F4: the HITCH warning is rate-limited to 1/s (it fired on every llvmpipe frame and buried real warnings).
 var _last_frame_ms := 0.0
-var _join_search_token := 0 # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
+var _join_search_token := 0
+## Lobby (Patrick 2026-12-17): selected play mode, BloodStrike/CODM
+## mechanism — mode cards left, big DEPLOY bottom-right, loadout card
+## bottom-left, settings top-right, real game BG art behind.
+enum LobbyMode { TRAINING, LAN }
+var selected_mode: int = LobbyMode.TRAINING
+var _mode_cards: Dictionary = {}
+var _deploy_btn: Button
+var _lan_row: Array[Button] = [] # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
 
 func setup(spawner: BotSpawner, touch_ui: TouchUI) -> void:
 	_spawner = spawner
@@ -155,75 +163,109 @@ func _rebuild_menu() -> void:
 	if _menu_root != null:
 		_menu_root.queue_free()
 		_menu_root = null
+	_mode_cards.clear()
+	_lan_row.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_menu_root = Control.new()
 	_menu_root.name = "MenuRoot"
 	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_layer.add_child(_menu_root)
-	var bg := ColorRect.new()
-	bg.color = COL_BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_root.add_child(bg)
+	# Real game BG art (rendered neon arena + AK) — gun showcase.
+	if ResourceLoader.exists("res://assets/ui/loading_bg.jpg"):
+		var pic := TextureRect.new()
+		pic.name = "LobbyBg"
+		pic.texture = load("res://assets/ui/loading_bg.jpg")
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_menu_root.add_child(pic)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.05, 0.10, 0.45)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_root.add_child(dim)
 
-	var title := Label.new()
-	title.text = "TRY HARDS"
-	title.add_theme_font_size_override("font_size", int(110 * scale))
-	# Round-3 F8: the title is the Display role — JetBrains Mono Bold,
-	# tracked (FontVariation spacing_glyph) for the terminal look.
-	var title_font := FontVariation.new()
-	title_font.base_font = DISPLAY_FONT
-	title_font.spacing_glyph = 10
-	title.add_theme_font_override("font", title_font)
-	title.add_theme_color_override("font_color", COL_INK)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.set_anchors_preset(Control.PRESET_CENTER)
-	title.position = Vector2(-500, -380) * scale
-	title.size = Vector2(1000, 170) * scale
-	_menu_root.add_child(title)
+	# Top-left: title + player card.
+	var title := TryHardsUiKit.centred_label(_menu_root, vp, scale, "TRY HARDS", Vector2(-640, -470), Vector2(620, 100), 84)
+	title.name = "LobbyTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var player := TryHardsUiKit.centred_label(_menu_root, vp, scale, _player_card_text(), Vector2(-640, -395), Vector2(620, 44), 30, Color(1.0, 0.85, 0.4))
+	player.name = "PlayerCard"
+	player.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	var rule := ColorRect.new()
-	rule.color = COL_ACCENT
-	rule.set_anchors_preset(Control.PRESET_CENTER)
-	rule.position = Vector2(-295, -200) * scale
-	rule.size = Vector2(590, 8) * scale
-	_menu_root.add_child(rule)
-
-	# Home buttons (UI stream): PLAY is the primary — solo with bots.
-	# LOADOUT opens the gunsmith (Gunsmith stream); HOST MATCH /
-	# JOIN MATCH are the LAN flow (Net stream); SETTINGS opens the
-	# settings panel. All five are thumb-sized (>= 90 ref px tall)
-	# and stacked with a 20 px gap.
-	var play := TryHardsUiKit.centred_button(_menu_root, vp, scale, "PLAY", Vector2(0, -120), Vector2(560, 110), 56)
-	play.name = "PlayButton"
-	play.pressed.connect(on_play_pressed)
-	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "LOADOUT", Vector2(0, 10), Vector2(560, 100), 40, false)
-	loadout_btn.name = "LoadoutButton"
-	loadout_btn.pressed.connect(_on_loadout_pressed)
-	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST MATCH", Vector2(0, 130), Vector2(560, 100), 40, false)
-	host_btn.name = "HostButton"
-	host_btn.pressed.connect(_on_host_pressed)
-	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN MATCH", Vector2(0, 250), Vector2(560, 100), 40, false)
-	join_btn.name = "JoinButton"
-	join_btn.pressed.connect(_on_join_pressed)
-	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "SETTINGS", Vector2(0, 370), Vector2(560, 90), 40, false)
+	# Top-right: settings.
+	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "SETTINGS", Vector2(760, -465), Vector2(300, 84), 34, false)
 	settings_btn.name = "SettingsButton"
 	settings_btn.pressed.connect(_on_settings_pressed)
 
-	# Build label: the player can see which build is installed, so a
-	# "still the same" report can be checked against the build number
-	# instead of guessed.
-	var version := Label.new()
-	version.text = "BUILD 13"
-	version.add_theme_font_size_override("font_size", int(24 * scale))
-	version.add_theme_font_override("font", DISPLAY_FONT)
-	version.add_theme_color_override("font_color", COL_MUTE)
-	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	version.set_anchors_preset(Control.PRESET_CENTER)
-	version.position = Vector2(-550, 480) * scale
-	version.size = Vector2(1100, 40) * scale
-	_menu_root.add_child(version)
+	# Left: selectable mode cards.
+	_mode_card(vp, scale, LobbyMode.TRAINING, "TRAINING GROUND\nBots · FFA · first to 10", Vector2(-640, -230))
+	_mode_card(vp, scale, LobbyMode.LAN, "LAN WIFI\nSame WiFi · host or join", Vector2(-640, -60))
+	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST", Vector2(-790, 70), Vector2(290, 84), 36, false)
+	host_btn.name = "HostButton"
+	host_btn.pressed.connect(_on_host_pressed)
+	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN", Vector2(-490, 70), Vector2(290, 84), 36, false)
+	join_btn.name = "JoinButton"
+	join_btn.pressed.connect(_on_join_pressed)
+	_lan_row = [host_btn, join_btn]
+
+	# Bottom-left: loadout card (real selected guns), tap = gunsmith.
+	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(-640, 400), Vector2(600, 130), 34, false)
+	loadout_btn.name = "LoadoutButton"
+	loadout_btn.pressed.connect(_on_loadout_pressed)
+
+	# Bottom-right: big deploy, label follows selected mode.
+	_deploy_btn = TryHardsUiKit.centred_button(_menu_root, vp, scale, "DEPLOY", Vector2(650, 400), Vector2(560, 150), 64)
+	_deploy_btn.name = "PlayButton"
+	_deploy_btn.pressed.connect(_on_deploy_pressed)
+
+	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, "v0.1.6", Vector2(830, 510), Vector2(220, 36), 24, COL_MUTE)
+	version.name = "VersionLabel"
+	_refresh_lobby_mode()
+
+func _player_card_text() -> String:
+	if progress != null and progress.matches_played > 0:
+		return "%s  ·  BEST KILLS %d  ·  %d MATCHES" % [local_player_name, progress.best_kills, progress.matches_played]
+	return local_player_name
+
+func _loadout_card_text() -> String:
+	if loadout == null:
+		return "LOADOUT"
+	var primary := String(WeaponDefs.for_kind(loadout.primary_kind).get("name", ""))
+	var secondary := String(WeaponDefs.for_kind(loadout.secondary_kind).get("name", ""))
+	return "LOADOUT\n%s  +  %s" % [primary, secondary]
+
+func _mode_card(vp: Viewport, scale: float, mode: int, text: String, pos: Vector2) -> void:
+	var card := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(600, 150), 38, false)
+	card.name = "ModeCardTraining" if mode == LobbyMode.TRAINING else "ModeCardLan"
+	card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	card.pressed.connect(func() -> void: select_mode(mode))
+	_mode_cards[mode] = card
+
+## Select a lobby mode card: highlight it, show LAN host/join only in
+## LAN, retitle DEPLOY. Public so tests + future mode cards reuse it.
+func select_mode(mode: int) -> void:
+	AudioManager.play_ui_click()
+	selected_mode = mode
+	_refresh_lobby_mode()
+
+func _refresh_lobby_mode() -> void:
+	for mode in _mode_cards:
+		var card: Button = _mode_cards[mode]
+		var selected: bool = int(mode) == selected_mode
+		card.add_theme_stylebox_override("normal", TryHardsUiKit.button_style(
+			Color(1.0, 0.30, 0.0, 0.88) if selected else Color(0.08, 0.12, 0.18, 0.88),
+			Color(1.0, 0.75, 0.3) if selected else Color(0.45, 0.48, 0.52)))
+	for b in _lan_row:
+		b.visible = selected_mode == LobbyMode.LAN
+	if _deploy_btn != null:
+		_deploy_btn.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST MATCH"
+
+func _on_deploy_pressed() -> void:
+	if selected_mode == LobbyMode.LAN:
+		_on_host_pressed()
+	else:
+		on_play_pressed()
 
 func _build_lobby() -> void:
 	_lobby_ui = LobbyUI.new()
@@ -279,6 +321,7 @@ func _on_loadout_closed() -> void:
 	LoadoutStore.save(loadout)
 	if _menu_layer != null:
 		_menu_layer.visible = true
+		_rebuild_menu() # loadout card shows the new guns
 
 ## DEPLOY from the loadout screen (Patrick bug 2026-12-13): save the
 ## selection and go straight into training with the bots. This is
@@ -442,6 +485,9 @@ func _on_results_menu_pressed() -> void:
 	match_abandoned.emit()
 
 func _refresh_best_label() -> void:
+	# Lobby player card carries best/matches now.
+	if state == GameState.MENU and _menu_layer != null and _menu_layer.visible and _menu_root != null:
+		_rebuild_menu()
 	if _best_label == null:
 		return
 	if progress != null and progress.matches_played > 0:

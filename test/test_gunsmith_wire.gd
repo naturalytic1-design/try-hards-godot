@@ -259,7 +259,7 @@ func test_menu_loadout_button_opens_the_screen() -> void:
 	var menu := _make_menu()
 	var btn: Button = menu.find_child("LoadoutButton", true, false) as Button
 	assert_not_null(btn, "home screen has a LOADOUT button")
-	assert_eq(btn.text, "LOADOUT", "the button is labelled LOADOUT")
+	assert_true(btn.text.begins_with("LOADOUT"), "lobby loadout card is labelled LOADOUT + guns")
 	btn.pressed.emit()
 	assert_not_null(menu.get_node_or_null("LoadoutUI"), "pressing LOADOUT builds the screen")
 	var ui := menu.get_node("LoadoutUI") as LoadoutUI
