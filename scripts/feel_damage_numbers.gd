@@ -23,11 +23,14 @@ const POOL_SIZE := 8 # max live numbers; oldest is reused, never more
 const LIFETIME_SECS := 0.9 # a number lives under a second
 const RISE_PX_PER_SEC := 60.0 # floats upward while fading
 const FADE_START := 0.5 # full alpha until here, then fades out
-const NORMAL_SIZE := 32
-const KILL_SIZE := 44
+const NORMAL_SIZE := 26
+const HEADSHOT_SIZE := 30
+const KILL_SIZE := 36
 const COL_NORMAL := Color(1, 1, 1, 0.95)
-const COL_HEADSHOT := Color(1.0, 0.85, 0.2, 0.95) # gold, like the kill banner
-const COL_KILL := Color(1.0, 0.2, 0.2, 0.95) # red, matches the hitmarker
+# Patrick 2026-12-17: no yellow/gold hit feedback. Headshot reads
+# orange-red (matches the hitmarker ticks), kill red.
+const COL_HEADSHOT := Color(1.0, 0.42, 0.16, 0.98)
+const COL_KILL := Color(1.0, 0.16, 0.16, 0.98)
 
 var _pool: Array[Label] = []
 var _pool_age: Array[float] = [] # -1 = free, else seconds alive
@@ -77,10 +80,13 @@ func show_damage_number(screen_pos: Vector2, amount: float, killed: bool = false
 	var slot := _next
 	_next = (_next + 1) % POOL_SIZE
 	l.text = "%d" % int(round(amount))
-	l.add_theme_font_size_override("font_size", KILL_SIZE if killed else NORMAL_SIZE)
+	l.add_theme_font_size_override("font_size",
+		KILL_SIZE if killed else (HEADSHOT_SIZE if headshot else NORMAL_SIZE))
 	l.add_theme_color_override("font_color", COL_KILL if killed else (COL_HEADSHOT if headshot else COL_NORMAL))
 	# Centre the label on the hit point (its size is set before positioning).
 	l.size = Vector2(120, 50)
+	l.pivot_offset = l.size / 2.0
+	l.scale = Vector2.ONE * 1.25 # pop-in, decays in _process
 	l.position = screen_pos - l.size / 2.0
 	_activate(l)
 	set_process(true)
@@ -123,6 +129,7 @@ func _process(delta: float) -> void:
 			_pool_age[i] = -1.0
 			continue
 		_pool[i].position = _pool_start[i] + Vector2(0, -RISE_PX_PER_SEC * age)
+		_pool[i].scale = _pool[i].scale.move_toward(Vector2.ONE, delta * 2.5)
 		if age > FADE_START:
 			var a := 1.0 - (age - FADE_START) / (LIFETIME_SECS - FADE_START)
 			_pool[i].modulate = Color(1, 1, 1, clampf(a, 0.0, 1.0))

@@ -1,0 +1,119 @@
+## Hitmarker / crosshair — AAA hit confirmation (Patrick 2026-12-17).
+##
+## Clean-room mechanism (Warzone-style feedback, our own drawing):
+## idle the crosshair is a "+" (4 cardinal ticks + centre dot); the
+## frame a bullet hits, the SAME ticks rotate 45 degrees into an
+## "X", four shorter star ticks fade in between them (the "*"),
+## the whole mark expands and pulses (gap oscillates with decay),
+## coloured by variant — body white, headshot orange-red, kill red
+## + centre dot — then it settles back to "+". No yellow/gold, no
+## font glyph, no separate box. Dark shadow pass under every tick
+## so it reads on bright sky and dark ground alike.
+## TouchUI owns variant timing/pop scale; this node owns the morph.
+class_name Hitmarker
+extends Control
+
+const COL_BODY := Color(1, 1, 1, 0.95)
+const COL_HEADSHOT := Color(1.0, 0.42, 0.16, 0.98) # orange-red, not gold
+const COL_KILL := Color(1.0, 0.16, 0.16, 0.98)
+const MORPH_SECS := 0.07 # + -> X snap
+const PULSE_SECS := 0.30 # expanding pulse decay
+
+var color: Color = COL_BODY
+var tick_len := 13.0 # X tick length at morph 1 (variant-sized)
+var gap := 7.0 # X centre gap half-extent at morph 1
+var width := 3.5
+var show_dot := false # kill variant centre dot
+var morph := 0.0 # 0 = "+" crosshair, 1 = X/star hitmarker
+var _morph_target := 0.0
+var _pulse_t := -1.0 # -1 idle, else seconds into the pulse
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	custom_minimum_size = Vector2(64, 64)
+	size = Vector2(64, 64)
+	pivot_offset = size / 2.0
+	set_process(false)
+
+## Variant colours/sizes. Called on the hit frame only.
+func set_variant(headshot: bool, killed: bool) -> void:
+	if killed:
+		color = COL_KILL
+		tick_len = 16.0
+		show_dot = true
+	elif headshot:
+		color = COL_HEADSHOT
+		tick_len = 15.0
+		show_dot = false
+	else:
+		color = COL_BODY
+		tick_len = 13.0
+		show_dot = false
+	queue_redraw()
+
+## Bullet hit: morph + -> X/star and start the pulse. Repeated
+## hits restart the pulse (sustained fire keeps it alive, like
+## Warzone). `snap` jumps straight to X (captures/tests).
+func hit_pulse(snap := false) -> void:
+	_morph_target = 1.0
+	_pulse_t = 0.0
+	if snap:
+		morph = 1.0
+	set_process(true)
+	queue_redraw()
+
+## Feedback over: settle back to the "+" crosshair, white.
+func clear_hit() -> void:
+	_morph_target = 0.0
+	_pulse_t = -1.0
+	set_variant(false, false)
+	set_process(true)
+	queue_redraw()
+
+func is_morphed() -> bool:
+	return morph > 0.5
+
+func _process(delta: float) -> void:
+	var step := delta / MORPH_SECS
+	morph = move_toward(morph, _morph_target, step)
+	if _pulse_t >= 0.0:
+		_pulse_t += delta
+		if _pulse_t >= PULSE_SECS:
+			_pulse_t = -1.0
+	queue_redraw()
+	if morph == _morph_target and _pulse_t < 0.0:
+		set_process(false) # idle "+": zero callbacks
+
+func _draw() -> void:
+	var c := size / 2.0
+	# Pulse: gap breathes out-in twice while decaying.
+	var pulse := 0.0
+	if _pulse_t >= 0.0:
+		var p := _pulse_t / PULSE_SECS
+		pulse = sin(p * PI * 2.0) * (1.0 - p) * 4.0
+	# Morph interpolates angle (+ cardinal -> X diagonal), gap and
+	# length; colour blends white -> variant as it morphs.
+	var ang := lerpf(0.0, PI / 4.0, morph)
+	var g := lerpf(5.0, gap, morph) + pulse
+	var len := lerpf(9.0, tick_len, morph) + pulse * 0.6
+	var col := COL_BODY.lerp(color, morph)
+	_draw_ticks(c + Vector2(1, 1), Color(0, 0, 0, 0.75), width + 1.5, ang, g, len, 1.0)
+	_draw_ticks(c, col, width, ang, g, len, 1.0)
+	# Star ticks: shorter, between the X arms, fade in with morph —
+	# the "*" read at the pulse peak.
+	if morph > 0.05:
+		var star_col := col
+		star_col.a *= morph * 0.55
+		var shadow := Color(0, 0, 0, 0.4 * morph)
+		_draw_ticks(c + Vector2(1, 1), shadow, width - 1.2, ang + PI / 4.0, g + 4.0, len * 0.38, 1.0)
+		_draw_ticks(c, star_col, width - 1.6, ang + PI / 4.0, g + 4.0, len * 0.38, 1.0)
+	# Centre dot: idle crosshair dot; kill variant dot in variant red.
+	var dot_col := COL_BODY.lerp(color, morph) if show_dot else COL_BODY
+	draw_circle(c + Vector2(1, 1), 2.4, Color(0, 0, 0, 0.75))
+	draw_circle(c, 1.8 if not show_dot else 2.6, dot_col)
+
+func _draw_ticks(c: Vector2, col: Color, w: float, base_ang: float,
+		g: float, len: float, _a: float) -> void:
+	for i in 4:
+		var dir := Vector2.from_angle(base_ang + float(i) * PI / 2.0)
+		draw_line(c + dir * g, c + dir * (g + len), col, w, true)

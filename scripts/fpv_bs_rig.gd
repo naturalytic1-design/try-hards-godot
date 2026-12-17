@@ -207,6 +207,14 @@ const RIGHT_TRANSIT_POINT := Vector3(0.18, -0.18, 0.10)
 ## only apply to that profile.
 var weapon_viewmodel_id := "car15"
 var _weapon_roots: Dictionary = {} # id -> {root, mag, charge, mag_base, charge_base}
+# Swap-stutter caches (Patrick 2026-12-17): pose JSON parse +
+# clip/finger library bake used to run on EVERY swap, mid-frame.
+# Both are per-gun constants, so bake once at build (loading) and
+# a swap becomes visibility toggles + a cached library hand-off.
+var _pose_cache: Dictionary = {} # vid -> {data, bases}
+var _library_cache: Dictionary = {} # vid -> AnimationLibrary
+var perf_pose_loads := 0 # real JSON file reads (tests/perf probe)
+var perf_library_bakes := 0 # real _build_library() runs
 var _use_pose_contacts := true
 var hp_gun := HP_GUN
 var hp_foregrip := HP_FOREGRIP
@@ -588,8 +596,11 @@ func _build() -> void:
 	player.name = "ClipPlayer"
 	add_child(player)
 	player.root_node = player.get_path_to(self)
-	player.add_animation_library("", _build_library())
+	var car_lib := _build_library()
+	_library_cache["car15"] = car_lib
+	player.add_animation_library("", car_lib)
 	player.animation_finished.connect(_on_clip_finished)
+	_prewarm_swap_caches()
 	_apply_viewmodel_layers(self)
 	_collect_optic_meshes()
 	active = true
@@ -734,7 +745,31 @@ func _reparent_part(scene: Node3D, node_name: String, part: Node3D) -> void:
 ## Clips + finger tracks baked from the ACTIVE weapon's authored
 ## pose data. Rebuilt on every weapon switch so finger curl,
 ## wrist bases and reload timelines are that gun's own.
+## Bake every gun's pose data + clip library NOW (build/loading),
+## so the first in-match swap never pays JSON parse + finger-track
+## bake mid-frame. Restores the CAR-15 pose/scale afterwards; the
+## visible gun never changes (roots stay hidden as built).
+func _prewarm_swap_caches() -> void:
+	for vid in POSE_DATA_PATHS.keys():
+		if _library_cache.has(vid):
+			continue
+		_apply_hand_scale(hand_scale_for(vid))
+		_load_pose_data(vid)
+		_library_cache[vid] = _build_library()
+	_apply_hand_scale(hand_scale_for("car15"))
+	_load_pose_data("car15")
+
+
+## Cached per-gun library; bakes only on a cache miss (a gun added
+## after build), never on a repeat swap.
+func _library_for(viewmodel_id: String) -> AnimationLibrary:
+	if not _library_cache.has(viewmodel_id):
+		_library_cache[viewmodel_id] = _build_library()
+	return _library_cache[viewmodel_id]
+
+
 func _build_library() -> AnimationLibrary:
+	perf_library_bakes += 1
 	var lib := AnimationLibrary.new()
 	lib.add_animation(CLIP_IDLE, _clip_idle())
 	lib.add_animation(CLIP_WALK, _clip_loco(0.55, 0.02, 0.035))
@@ -777,7 +812,7 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 		if player != null and player.has_animation_library(""):
 			var keep := current_clip()
 			player.remove_animation_library("")
-			player.add_animation_library("", _build_library())
+			player.add_animation_library("", _library_for(viewmodel_id))
 			if keep != "":
 				play_clip(keep)
 	if viewmodel_id == "car15":
@@ -832,12 +867,22 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 ## Missing/invalid data is a loud error, never a silent placeholder:
 ## the fallback profiles keep the game running, the validator FAILs.
 func _load_pose_data(viewmodel_id: String = "car15") -> void:
+	# Cache hit: re-apply parsed data + wrist bases, no file IO /
+	# JSON parse on the swap frame.
+	if _pose_cache.has(viewmodel_id):
+		var hit: Dictionary = _pose_cache[viewmodel_id]
+		pose_data = hit["data"]
+		pose_data_loaded = true
+		for prop in hit["bases"]:
+			set(prop, hit["bases"][prop])
+		return
 	pose_data = {}
 	pose_data_loaded = false
 	var path: String = POSE_DATA_PATHS.get(viewmodel_id, POSE_DATA_PATH)
 	if not FileAccess.file_exists(path):
 		push_error("[FpvBsRig] Blender pose data missing: " + path)
 		return
+	perf_pose_loads += 1
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (parsed is Dictionary) or not (parsed as Dictionary).has("interactions"):
 		push_error("[FpvBsRig] Blender pose data invalid: " + path)
@@ -852,11 +897,15 @@ func _load_pose_data(viewmodel_id: String = "car15") -> void:
 		"right_transit": ["R", "right_transit_wrist_basis"],
 		"right_charge": ["R", "right_charge_wrist_basis"],
 	}
+	var solved_bases := {}
 	for name in bases.keys():
 		var inter := _pose_interaction(name)
 		if inter.has("wrist_finger_dir") and inter.has("wrist_palm_normal"):
-			set(bases[name][1], _hand_basis(bases[name][0],
-				_arr3(inter["wrist_finger_dir"]), _arr3(inter["wrist_palm_normal"])))
+			var basis := _hand_basis(bases[name][0],
+				_arr3(inter["wrist_finger_dir"]), _arr3(inter["wrist_palm_normal"]))
+			set(bases[name][1], basis)
+			solved_bases[bases[name][1]] = basis
+	_pose_cache[viewmodel_id] = {"data": pose_data, "bases": solved_bases}
 
 
 func _pose_interaction(name: String) -> Dictionary:

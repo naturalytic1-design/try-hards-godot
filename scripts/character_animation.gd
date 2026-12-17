@@ -341,6 +341,10 @@ var _grip_strength := 0.9
 const TPS_HOLD := preload("res://scripts/tps_weapon_hold.gd")
 var _tps_weapon_id := ""
 var _tps_models := {} # profile_id -> Node3D under WeaponGripOffset
+# Shared TPS gun PackedScenes (Patrick 2026-12-17 swap stutter):
+# every body used to ResourceLoader.load the GLB on first swap to
+# that gun; the scene resource is immutable, cache it once.
+static var _tps_scene_cache: Dictionary = {} # path -> PackedScene
 var _fore_marker_pos := FOREGRIP_MARKER_POS
 var _fore_contact_pos := FOREGRIP_MARKER_POS # measured palm contact (hand space)
 var _muzzle_marker_pos := MUZZLE_MARKER_POS
@@ -1294,7 +1298,11 @@ func _build_tps_model(prof: Dictionary) -> Node3D:
 	if not ResourceLoader.exists(path):
 		push_warning("[TryHards] CharacterAnimation: TPS gun GLB missing: " + path)
 		return null
-	var scene := ResourceLoader.load(path) as PackedScene
+	var scene: PackedScene = _tps_scene_cache.get(path, null)
+	if scene == null:
+		scene = ResourceLoader.load(path) as PackedScene
+		if scene != null:
+			_tps_scene_cache[path] = scene
 	if scene == null:
 		push_warning("[TryHards] CharacterAnimation: TPS gun GLB failed: " + path)
 		return null

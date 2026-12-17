@@ -89,15 +89,15 @@ func test_damage_number_kill_and_headshot_styling() -> void:
 		if (l as Label).visible:
 			kill_label = l as Label
 	assert_not_null(kill_label, "kill number is visible")
-	assert_eq(kill_label.get_theme_color("font_color"), Color(1.0, 0.2, 0.2, 0.95), "kill number is red")
-	assert_eq(kill_label.get_theme_font_size("font_size"), 44, "kill number is bigger")
+	assert_eq(kill_label.get_theme_color("font_color"), FeelDamageNumbers.COL_KILL, "kill number is red")
+	assert_eq(kill_label.get_theme_font_size("font_size"), FeelDamageNumbers.KILL_SIZE, "kill number is bigger")
 	_touch._on_hit_confirmed(22.0, true, false)
 	var head_label: Label = null
 	for l in labels:
 		if (l as Label).visible and (l as Label).text == "22":
 			head_label = l as Label
 	assert_not_null(head_label, "headshot number is visible")
-	assert_eq(head_label.get_theme_color("font_color"), Color(1.0, 0.85, 0.2, 0.95), "headshot number is gold")
+	assert_eq(head_label.get_theme_color("font_color"), FeelDamageNumbers.COL_HEADSHOT, "headshot number is orange-red, not gold")
 
 
 func test_damage_number_hidden_when_toggle_off() -> void:
@@ -125,11 +125,16 @@ func test_remote_hit_shows_damage_number() -> void:
 	assert_true(_touch._hitmarker.visible, "remote hit shows the hitmarker")
 
 
-func test_crosshair_pulses_on_hit() -> void:
+func test_crosshair_morphs_to_x_and_pulses_on_hit() -> void:
+	# Patrick 2026-12-17: "+" becomes X/star on hit, pulses, settles back.
+	assert_eq(_touch._crosshair.morph, 0.0, "idle crosshair is +")
 	_touch._on_hit_confirmed(34.0, false, false)
-	assert_almost_eq(_touch._crosshair.scale.x, 1.35, 0.01, "crosshair pops on the hit frame")
-	_touch.damage_numbers._process(0.2)
-	assert_eq(_touch._crosshair.scale, Vector2.ONE, "crosshair settles back after the pulse")
+	_touch._crosshair._process(0.08) # past the 0.07 morph snap
+	assert_true(_touch._crosshair.is_morphed(), "crosshair morphed to X/star on hit")
+	_touch._process(0.35) # pulse life over -> clear_hit
+	_touch._crosshair._process(0.08)
+	assert_eq(_touch._crosshair.morph, 0.0, "crosshair settles back to +")
+	assert_eq(_touch._crosshair.scale, Vector2.ONE, "scale settles back")
 
 
 # --- 2. Per-scope sensitivity ---

@@ -62,7 +62,7 @@
 ##      `if killed:` (next to kill_feed_add):
 ##        if effects != null: effects.kill_confirm()
 ##      Distinct from the hitmarker by design: the hitmarker is a white
-##      "X" for 0.12 s; this is a gold "ELIMINATED" banner for 1.0 s.
+##      "X" for 0.12 s; this is a white/red "ELIMINATED" banner for 1.0 s.
 ##   6. smoke_puff — scripts/grenade.gd _explode(), first line:
 ##        var fx = get_tree().get_first_node_in_group("effects")
 ##        if fx != null: fx.smoke_puff(global_position)
@@ -385,7 +385,7 @@ func death_burst(at: Vector3) -> void:
 	smoke_puff(at + Vector3.UP * 0.4)
 
 
-## --- 5. Kill confirm: gold ELIMINATED banner, distinct from hitmarker ---
+## --- 5. Kill confirm: white/red ELIMINATED banner, distinct from hitmarker ---
 func kill_confirm() -> void:
 	if _kill_label == null:
 		return
@@ -621,9 +621,11 @@ func _build_flash_pool() -> void:
 
 
 func _build_spark_pool() -> void:
-	var mat := _unshaded(Color(1.0, 0.75, 0.25), Color(1.0, 0.55, 0.1), 2.5)
+	# Patrick 2026-12-17: the yellow hit box is gone — small
+	# white-hot sparks with an orange tail, never a yellow quad.
+	var mat := _unshaded(Color(1.0, 0.92, 0.85), Color(1.0, 0.45, 0.12), 2.0)
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.05, 0.05)
+	quad.size = Vector2(0.028, 0.028)
 	for i in SPARK_POOL_SIZE:
 		var p := CPUParticles3D.new()
 		p.name = "HitSpark%d" % i
@@ -768,9 +770,10 @@ func _build_kill_confirm() -> void:
 	_kill_label = Label.new()
 	_kill_label.name = "KillConfirm"
 	_kill_label.text = "ELIMINATED"
-	_kill_label.add_theme_font_size_override("font_size", 40)
-	_kill_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2, 1.0))
-	_kill_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_kill_label.add_theme_font_size_override("font_size", 36)
+	# White ELIMINATED, red outline — no gold (Patrick 2026-12-17).
+	_kill_label.add_theme_color_override("font_color", Color(1, 1, 1, 1.0))
+	_kill_label.add_theme_color_override("font_outline_color", Color(0.65, 0.05, 0.05, 0.95))
 	_kill_label.add_theme_constant_override("outline_size", 8)
 	_kill_label.set_anchors_preset(Control.PRESET_CENTER)
 	_kill_label.position = Vector2(-110, 70)

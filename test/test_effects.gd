@@ -150,13 +150,13 @@ func test_death_burst_shows_burst_ring_and_smoke() -> void:
 
 # --- Kill confirm: distinct from the hitmarker, self-hiding ---
 
-func test_kill_confirm_shows_gold_banner_and_hides() -> void:
+func test_kill_confirm_shows_banner_and_hides() -> void:
 	_fx.kill_confirm()
 	assert_true(_fx.is_kill_confirm_visible(), "kill confirm shows")
 	var label: Label = _fx.get_node("KillConfirmLayer/KillConfirm") as Label
 	assert_eq(label.text, "ELIMINATED", "kill confirm text is ELIMINATED, not the hitmarker X")
 	assert_true(label.get_theme_color("font_color").g > 0.5 and label.get_theme_color("font_color").r > 0.9,
-		"kill confirm is gold, not the hitmarker's white/red")
+		"kill confirm is white, no gold/yellow")
 	_step(70) # 1.16 s > 1.0 s confirm life
 	assert_false(_fx.is_kill_confirm_visible(), "kill confirm hides itself")
 
