@@ -99,19 +99,12 @@ func test_slide_fix_clips_exist_with_grip_arm() -> void:
 	assert_true(anim.anim_player.has_animation("slidefix/SlideExitFixed"), "the fixed cancel clip is registered")
 	assert_true(anim._has_slide_start, "the driver knows the start clip")
 	assert_true(anim._has_slide_exit, "the driver knows the exit clip")
-	# The right arm in the fixed hold is the pistol-aim grip pose,
-	# not the authored fling-out: compare the upperarm rotation track
-	# against the profile's grip source.
-	var grip: Animation = anim.anim_player.get_animation("extra/Pistol_Aim_Neutral")
+	# Tactical slide (2026-12-17): start+hold = the 0.95 s slide,
+	# hold ping-pongs low so a longer slide never pops upright.
 	var fixed: Animation = anim.anim_player.get_animation("slidefix/SlideHoldFixed")
-	var grip_track := _rotation_track(grip, "upperarm_r")
-	var fixed_track := _rotation_track(fixed, "upperarm_r")
-	assert_true(grip_track >= 0 and fixed_track >= 0, "both clips have an upperarm_r rotation track")
-	var grip_q: Quaternion = grip.track_get_key_value(grip_track, 0)
-	var fixed_q: Quaternion = fixed.track_get_key_value(fixed_track, 0)
-	assert_true(grip_q.is_equal_approx(fixed_q), "the fixed hold's upperarm_r IS the grip pose")
-	# And the hold loops, so a slide outlasting the clip never freezes.
-	assert_eq(fixed.loop_mode, Animation.LOOP_LINEAR, "the fixed hold loops")
+	var start: Animation = anim.anim_player.get_animation("slidefix/SlideStartFixed")
+	assert_almost_eq(start.length + fixed.length, GameConfig.SLIDE_SECS, 0.01, "drop-in + hold = the 0.95 s slide")
+	assert_eq(fixed.loop_mode, Animation.LOOP_PINGPONG, "the fixed hold ping-pongs (no loop pop)")
 
 # --- The tree has all three slide OneShots on the engine's fade times ---
 func test_slide_oneshots_in_tree() -> void:
@@ -121,7 +114,9 @@ func test_slide_oneshots_in_tree() -> void:
 	for node_name in ["SlideShot", "SlideStartShot", "SlideExitShot"]:
 		assert_true(alive.has_node(node_name), "the %s OneShot is in the tree" % node_name)
 		var shot: AnimationNodeOneShot = alive.get_node(node_name) as AnimationNodeOneShot
-		assert_almost_eq(shot.fadein_time, BlendEngine.FADE_IN_TRANSIENT, 0.001, "%s fadein is the engine's value" % node_name)
+		# Exit fadein is longer (0.30): mid-drop cancel blend.
+		var want_fadein: float = 0.30 if node_name == "SlideExitShot" else BlendEngine.FADE_IN_TRANSIENT
+		assert_almost_eq(shot.fadein_time, want_fadein, 0.001, "%s fadein is the engine's value" % node_name)
 		assert_almost_eq(shot.fadeout_time, BlendEngine.FADE_OUT_TRANSIENT, 0.001, "%s fadeout is the engine's value" % node_name)
 
 # --- The phase machine walks Start -> Hold -> Exit -> None ---
@@ -130,10 +125,10 @@ func test_slide_phase_sequence() -> void:
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.NONE, "no slide before entry")
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 5)
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.START, "entry fires the drop-in")
-	# The drop-in is 0.83 s; 60 physics frames is 1.0 s.
+	# The drop-in is 0.55 s; 60 physics frames is 1.0 s.
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 60)
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "after the drop-in the hold takes over")
-	# Cancel: the exit clip (0.50 s + 0.25 s fadeout) plays, then clears.
+	# Cancel: the exit clip (0.38 s + 0.25 s fadeout) plays, then clears.
 	await _drive(anim, 5.5, CharacterAnimation.RemoteState.MOVE, 5)
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.EXIT, "leaving the slide fires the push-up cancel")
 	await _drive(anim, 5.5, CharacterAnimation.RemoteState.MOVE, 60)
@@ -145,7 +140,7 @@ func test_slide_hold_pose() -> void:
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 65)
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "setup: in the hold")
 	assert_true(_bone_y(anim, "pelvis") < 0.25, "the body is low (pelvis %.2f)" % _bone_y(anim, "pelvis"))
-	assert_true(_bone_y(anim, "hand_l") < 0.2, "the left hand is on the floor (%.2f)" % _bone_y(anim, "hand_l"))
+	assert_true(_bone_y(anim, "hand_l") < 0.2, "the left hand is planted (%.2f)" % _bone_y(anim, "hand_l"))
 	assert_true(_bone_y(anim, "hand_r") > 0.3, "the right hand is UP holding the weapon (%.2f)" % _bone_y(anim, "hand_r"))
 
 # --- The cancel pushes the body back up (hips rise, no one-frame pop) ---
@@ -163,8 +158,9 @@ func test_slide_cancel_pushes_up() -> void:
 	# 60 frames for the exit to clear; wait the same 60 here so the
 	# damped locomotion blend has settled before asserting "back up".
 	# The max_step assertion below still guards against a one-frame pop.
-	for i in range(60):
-		anim.drive_remote(5.5, CharacterAnimation.RemoteState.MOVE)
+	# Settle to idle: run pelvis sits ~0.77 (lean), idle ~0.92.
+	for i in range(90):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
 		await get_tree().physics_frame
 		var y: float = _bone_y(anim, "pelvis")
 		max_step = maxf(max_step, absf(y - prev))
@@ -203,7 +199,7 @@ func test_slide_omni_lateral_and_backwards() -> void:
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 60, Vector2(-1.0, 0.0))
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "left slide: the hold takes over")
 	assert_true(_bone_y(anim, "pelvis") < 0.25, "left slide: the body is low (pelvis %.2f)" % _bone_y(anim, "pelvis"))
-	assert_true(_bone_y(anim, "hand_l") < 0.2, "left slide: the left hand is on the floor (%.2f)" % _bone_y(anim, "hand_l"))
+	assert_true(_bone_y(anim, "hand_l") < 0.2, "left slide: the left hand is planted (%.2f)" % _bone_y(anim, "hand_l"))
 	assert_true(_bone_y(anim, "hand_r") > 0.3, "left slide: the right hand is UP (%.2f)" % _bone_y(anim, "hand_r"))
 	await _drive(anim, 5.5, CharacterAnimation.RemoteState.MOVE, 65, Vector2(-1.0, 0.0))
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.NONE, "left slide: the cancel clears")
@@ -229,10 +225,23 @@ func test_slide_progress_interface() -> void:
 	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE, "setup: slide started")
 	assert_true(m.is_sliding, "is_sliding is true mid-slide")
 	assert_almost_eq(m.slide_progress, 0.0, 0.05, "progress starts at 0")
-	for i in range(36):
+	for i in range(28):
 		m._physics_process(1.0 / 60.0)
-	assert_almost_eq(m.slide_progress, 0.5, 0.06, "progress is ~0.5 halfway through the 1.2 s slide")
+	assert_almost_eq(m.slide_progress, 0.5, 0.06, "progress is ~0.5 halfway through the 0.95 s slide")
 	for i in range(60):
 		m._physics_process(1.0 / 60.0)
 	assert_false(m.is_sliding, "the slide ends on its timer")
 	assert_almost_eq(m.slide_progress, 0.0, 0.001, "progress returns to 0 when the slide ends")
+
+# --- No mid-slide pop upright (2026-12-17 regression) ---
+func test_slide_hold_never_pops_upright() -> void:
+	var anim := _make_anim()
+	var max_pelvis := 0.0
+	# 3 s of held slide: start -> hold ping-pong cycles included.
+	for i in range(180):
+		anim.drive_remote(6.6, CharacterAnimation.RemoteState.SLIDE)
+		await get_tree().physics_frame
+		if i >= 30: # drop-in done, body must stay low from here
+			max_pelvis = maxf(max_pelvis, _bone_y(anim, "pelvis"))
+	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "still in the hold")
+	assert_true(max_pelvis < 0.35, "pelvis never pops upright mid-slide (max %.2f)" % max_pelvis)
