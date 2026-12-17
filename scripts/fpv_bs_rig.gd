@@ -241,6 +241,38 @@ var charge_offset_scale := Vector3.ONE
 
 static func weapon_profile(viewmodel_id: String) -> Dictionary:
 	match viewmodel_id:
+		"mp5a5":
+			# Real MP5A5 (Rotuma CC BY, Patrick 2026-12-17 —
+			# MP5 slot was a CAR-15 rifle, his catch). Model
+			# sockets measured: GripR (0,.02,.11), GripL
+			# (-.017,.068,-.43), Muzzle (0,.099,-.68), body
+			# z -.68..+.68 (1.36 m = 2x), top y .27. Scale
+			# 0.62 -> 0.84 m gun, sight line rig y .175,
+			# grip at (0,.02,.02), muzzle (0,.069,-.47).
+			return {
+				"path": "res://assets/weapons/mp5a5.glb",
+				"xf": Transform3D(
+					Basis.IDENTITY.scaled(Vector3.ONE * 0.56),
+					Vector3(0.0, 0.024, -0.048)),
+				"mag_node": "Magazine", "charge_node": "ChargingHandle",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"hp_gun": Vector3(0.0, 0.036, 0.014),
+				"hp_foregrip": Vector3(0.0, 0.046, -0.240),
+				"hp_tip": Vector3(0.0, 0.079, -0.429),
+				"hp_mag": Vector3(0.0, -0.013, -0.171),
+				"hp_sight": Vector3(0.0, 0.175, -0.100),
+				"hp_sight_front": Vector3(0.0, 0.172, -0.384),
+				"hp_eject": Vector3(0.034, 0.091, -0.087),
+				"hp_trigger": Vector3(0.0, 0.013, -0.059),
+				"hp_charge": Vector3(-0.018, 0.130, -0.284),
+				"contact_right_grip": Vector3(0.027, 0.029, 0.007),
+				"contact_left_support": Vector3(-0.042, 0.054, -0.231),
+				"contact_left_mag": Vector3(-0.032, -0.025, -0.162),
+				"contact_right_charge": Vector3(-0.006, 0.144, -0.274),
+				"mag_offset_scale": Vector3(1.0, 0.9, 0.8),
+				"charge_offset_scale": Vector3.ONE,
+				"hand_scale": 0.95, # slim SMG grip/handguard
+			}
 		"mega_ak":
 			# Local: muzzle z+0.385/y0.164, grip z-0.10/y0.06,
 			# mag centre z0.0/y0.064, handguard underside
@@ -381,6 +413,7 @@ const POSE_DATA_PATH := "res://resources/fpv_hand_poses.json"
 ## wrist bases, contacts and reload timelines. No shared JSON.
 const POSE_DATA_PATHS := {
 	"car15": "res://resources/fpv_hand_poses_car15.json",
+	"mp5a5": "res://resources/fpv_hand_poses_mp5a5.json",
 	"madson_d9": "res://resources/fpv_hand_poses_madson_d9.json",
 	"colt_1911": "res://resources/fpv_hand_poses_colt_1911.json",
 }
@@ -552,7 +585,7 @@ func _build() -> void:
 		"root": _gun_root, "mag": part_mag, "charge": part_charge,
 		"mag_base": _mag_base, "charge_base": _charge_base,
 	}
-	for alt_id in ["mega_ak", "madson_d9", "colt_1911"]:
+	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911"]:
 		_build_alt_gun(alt_id)
 
 	# --- Hands rig ---

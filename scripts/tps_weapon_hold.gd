@@ -1,7 +1,7 @@
 ## TpsWeaponHold — per-weapon third-person gun models + hold data.
 ##
 ## Every GunData gun shows ITS OWN model on the TPS body (bots,
-## remotes, own shadow/legs body): CAR-15 (mp5 slot), Mega AK
+## remotes, own shadow/legs body): MP5A5 (mp5 slot), Mega AK
 ## (ak47), Madson D9 (glock), Colt 1911 (colt1911) — the owned
 ## assets the FPV rig already measured (fpv_bs_rig.gd profiles:
 ## grip-at-origin rig space, muzzle -Z, +Y up, hardpoints measured
@@ -23,7 +23,8 @@ const MAP_BASIS := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
 ## GunData gun_id -> FPV viewmodel profile id (resources/guns/*.tres).
 const GUN_TO_PROFILE := {
 	"ak47": "mega_ak",
-	"mp5": "car15",
+	"mp5": "mp5a5",
+	"mp5a5": "mp5a5",
 	"glock": "madson_d9",
 	"colt1911": "colt_1911",
 	"mega_ak": "mega_ak",
@@ -42,6 +43,7 @@ const GUN_TO_PROFILE := {
 ## wrist left/below the grip panel, fingers wrap the front strap.
 const FORE_WRIST_OFFSET := {
 	"car15": Vector3(0.0, 0.015, -0.01),
+	"mp5a5": Vector3(0.0, 0.015, -0.01),
 	"mega_ak": Vector3(0.0, 0.015, -0.01),
 	"madson_d9": Vector3(-0.02, 0.012, -0.01),
 	"colt_1911": Vector3(-0.02, 0.012, -0.01),

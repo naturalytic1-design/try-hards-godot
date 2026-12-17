@@ -3,7 +3,7 @@
 ## weapons loads that gun's curl/contacts/timelines.
 extends GutTest
 
-const IDS := ["car15", "madson_d9", "colt_1911"]
+const IDS := ["car15", "mp5a5", "madson_d9", "colt_1911"]
 
 func _pose(id: String) -> Dictionary:
 	var path: String = TryHardsFpvBsRig.POSE_DATA_PATHS[id]
