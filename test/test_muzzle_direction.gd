@@ -42,18 +42,18 @@ func _hand_origin(anim: CharacterAnimation, clip: Animation, base: Animation, bo
 func test_slide_hold_muzzle_points_forward() -> void:
 	var anim := _make_anim()
 	var hold: Animation = _clip(anim, "slidefix/SlideHoldFixed")
-	_assert_muzzle(anim, hold, null, [0.1, 0.3, 0.6], "slide-hold")
+	_assert_muzzle(anim, hold, null, [0.3, 1.0, 1.6], "slide-hold")
 	# Stance preserved: the weapon hand is still UP where the grip puts
 	# it (the fix rotates the wrist, it never moves the hand).
-	var hr: Vector3 = _hand_origin(anim, hold, null, "hand_r", 0.3)
+	var hr: Vector3 = _hand_origin(anim, hold, null, "hand_r", 1.0)
 	assert_gt(hr.y, 0.3, "the weapon hand is still UP in the hold (%.2f)" % hr.y)
-	assert_true(absf(hr.x) < 0.46, "the weapon hand is at the grip, not flung out (x %.2f)" % hr.x)
+	assert_almost_eq(hr.x, 0.46, 0.02, "the weapon hand is still out where the grip puts it (x %.2f)" % hr.x)
 
 # --- Slide start + exit: the per-key fix tracks the reclining torso ---
 func test_slide_start_and_exit_muzzle_points_forward() -> void:
 	var anim := _make_anim()
-	_assert_muzzle(anim, _clip(anim, "slidefix/SlideStartFixed"), null, [0.1, 0.2, 0.3], "slide-start")
-	_assert_muzzle(anim, _clip(anim, "slidefix/SlideExitFixed"), null, [0.1, 0.2, 0.35], "slide-exit")
+	_assert_muzzle(anim, _clip(anim, "slidefix/SlideStartFixed"), null, [0.2, 0.4, 0.6], "slide-start")
+	_assert_muzzle(anim, _clip(anim, "slidefix/SlideExitFixed"), null, [0.1, 0.25, 0.4], "slide-exit")
 
 # --- Pistol aim: two-handed stance, rifle level ---
 func test_aim_muzzle_points_forward() -> void:

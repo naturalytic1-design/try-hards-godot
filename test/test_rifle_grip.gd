@@ -120,11 +120,11 @@ func test_jump_hold_grip() -> void:
 	print("[GRIP] jump-hold left elbow=%.0f" % el_l)
 	assert_true(el_l > 60.0 and el_l < 175.0, "left elbow sane in the jump hold (%.0f)" % el_l)
 
-# --- Slide hold: left hand planted, right hand on the grip ---
+# --- Slide hold: left hand planted by design, right hand on the grip ---
 func test_slide_hold_grip() -> void:
 	var anim := _make_anim()
 	var hold: Animation = _clip(anim, "slidefix/SlideHoldFixed")
-	for t in [0.1, 0.3, 0.6]:
+	for t in [0.3, 1.0, 1.6]:
 		var ft: float = float(t)
 		var hr := _hand(anim, hold, null, "hand_r", ft)
 		var hl := _hand(anim, hold, null, "hand_l", ft)
@@ -132,5 +132,5 @@ func test_slide_hold_grip() -> void:
 		var muzz: float = CharacterAnimation.muzzle_angle_deg(hold, null, anim.skeleton, ft)
 		print("[GRIP] slide-hold t=%.2f R->grip=%.3f handL_y=%.2f muzz=%.1f" % [ft, d_r, hl.origin.y, muzz])
 		assert_lt(d_r, MAX_R_TO_GRIP, "slide hold right hand on the pistol grip at t=%.2f (got %.3f)" % [ft, d_r])
-		assert_lt(hl.origin.y, 0.1, "slide hold left hand planted at t=%.2f (y %.2f)" % [ft, hl.origin.y])
+		assert_lt(hl.origin.y, 0.1, "slide hold left hand stays planted on the floor at t=%.2f (y %.2f)" % [ft, hl.origin.y])
 		assert_lt(muzz, MAX_MUZZLE_DEG, "slide hold muzzle within %.0f deg at t=%.2f (got %.1f)" % [MAX_MUZZLE_DEG, ft, muzz])
