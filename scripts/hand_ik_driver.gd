@@ -130,9 +130,16 @@ func set_allowed(left: bool, right: bool) -> void:
 ## CharacterAnimation's drive core (deterministic, testable — the
 ## AdditiveDriver.tick pattern).
 func tick(delta: float) -> void:
-	var step: float = delta / BlendEngine.IK_BLEND_SECS
-	_weight_l = move_toward(_weight_l, 1.0 if _allowed_l else 0.0, step)
-	_weight_r = move_toward(_weight_r, 1.0 if _allowed_r else 0.0, step)
+	# Exponential ease (anim-stack tune): same ~0.1 s arrival as the
+	# old linear ramp, but hand-plant velocity ramps in/out instead
+	# of stepping on reload/swap re-enable.
+	var alpha := 1.0 - exp(-delta / (BlendEngine.IK_BLEND_SECS * 0.32))
+	_weight_l = lerpf(_weight_l, 1.0 if _allowed_l else 0.0, alpha)
+	_weight_r = lerpf(_weight_r, 1.0 if _allowed_r else 0.0, alpha)
+	if absf(_weight_l - (1.0 if _allowed_l else 0.0)) < 0.02:
+		_weight_l = 1.0 if _allowed_l else 0.0
+	if absf(_weight_r - (1.0 if _allowed_r else 0.0)) < 0.02:
+		_weight_r = 1.0 if _allowed_r else 0.0
 
 func weight_left() -> float:
 	return _weight_l

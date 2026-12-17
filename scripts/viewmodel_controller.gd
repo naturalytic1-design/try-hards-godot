@@ -261,6 +261,8 @@ var _rot_vel := Vector3.ZERO
 var _look_delta := Vector2.ZERO
 var _bob_timer := 0.0
 var _bob_weight := 0.0 # fades in/out, never phase-resets (no pop)
+var _ads_vel := 0.0 # ADS spring velocity (anim-stack tune)
+var _breath_phase := 0.0
 var _prev_body_vel := Vector3.ZERO
 var _inertia := Vector3.ZERO # accel-lag offset (weapon mass)
 
@@ -318,7 +320,11 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		if _guard_t >= 1.0:
 			cancel_centre_guard()
 	var target_ads := 1.0 if is_aiming else 0.0
-	ads_weight = lerpf(ads_weight, target_ads, clampf(delta * ads_speed, 0.0, 1.0))
+	# ADS spring: raise velocity ramps in and settles, never steps
+	# (linear lerp popped gun velocity at raise start/end).
+	var ads_step: Array = BlendEngine.smooth_damp(ads_weight, _ads_vel,
+		target_ads, 2.0 / maxf(ads_speed, 0.1), delta)
+	ads_weight = clampf(ads_step[0], 0.0, 1.0); _ads_vel = ads_step[1]
 	# Smoothstep ADS curve: gentle raise, settle into centre (no snap).
 	var ads_w := ads_weight * ads_weight * (3.0 - 2.0 * ads_weight)
 	var hip_factor := lerpf(1.0, 0.15, ads_w)
@@ -342,12 +348,17 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		-look_delta.y * sway_rot_amount,
 		-look_delta.x * sway_rot_amount,
 		(-move_input.x * strafe_roll_deg) + (-look_delta.x * sway_rot_amount * 0.8)) * hip_factor
-	var pos_force := (target_pos - _pos_spring) * spring_stiffness
-	_pos_vel = (_pos_vel + pos_force * delta) * clampf(1.0 - spring_damping * delta, 0.0, 1.0)
-	_pos_spring += _pos_vel * delta
-	var rot_force := (target_rot - _rot_spring) * spring_stiffness
-	_rot_vel = (_rot_vel + rot_force * delta) * clampf(1.0 - spring_damping * delta, 0.0, 1.0)
-	_rot_spring += _rot_vel * delta
+	# Gun spring substepped at 240 Hz: identical sway feel at 30/60/
+	# 120 fps (single-step Hooke integration stiffened as fps fell).
+	var sub := maxi(1, int(ceil(delta / (1.0 / 240.0))))
+	var h := delta / float(sub)
+	for i in sub:
+		var pos_force := (target_pos - _pos_spring) * spring_stiffness
+		_pos_vel = (_pos_vel + pos_force * h) * clampf(1.0 - spring_damping * h, 0.0, 1.0)
+		_pos_spring += _pos_vel * h
+		var rot_force := (target_rot - _rot_spring) * spring_stiffness
+		_rot_vel = (_rot_vel + rot_force * h) * clampf(1.0 - spring_damping * h, 0.0, 1.0)
+		_rot_spring += _rot_vel * h
 	# Speed bob (feel pass): phase advances by DISTANCE travelled
 	# (footfall-locked, same stride family as footsteps), amplitude
 	# grows with gait (walk < sprint < tac), weight fades instead
@@ -367,7 +378,7 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 			clampf(-local_accel.x * 0.0016, -0.02, 0.02),
 			clampf(-absf(local_accel.length()) * 0.0004, -0.012, 0.0),
 			clampf(local_accel.z * 0.0016, -0.02, 0.025)) * hip_factor
-		_inertia = _inertia.lerp(inertia_target, clampf(8.0 * delta, 0.0, 1.0))
+		_inertia = _inertia.lerp(inertia_target, 1.0 - exp(-8.0 * delta))
 		var dip_v: Variant = player_body.get("landing_dip")
 		if dip_v != null:
 			landing_dip = float(dip_v)
@@ -383,7 +394,7 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		StanceState.CROUCH, StanceState.PRONE:
 			stance_bob = 0.6
 	var bob_target := stance_bob if (is_grounded and body_speed > 0.6) else 0.0
-	_bob_weight = move_toward(_bob_weight, bob_target, delta * 5.0)
+	_bob_weight = lerpf(_bob_weight, bob_target, 1.0 - exp(-5.0 * delta))
 	if _bob_weight > 0.001 and body_speed > 0.1:
 		var stride: float = clampf(0.75 + 0.26 * body_speed, 1.1, 2.7)
 		_bob_timer += body_speed * delta / stride * PI
@@ -392,8 +403,20 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		bob_offset.y = -absf(sin(_bob_timer)) * bob_amplitude.y * gait_amp * hip_factor * _bob_weight
 	bob_offset += _inertia
 	bob_offset.y -= landing_dip * 0.35 * hip_factor # gun dips with the landing, same timing as camera
+	# Breathing: gun never sits frozen at idle; ADS breath is slower
+	# and shallower, locomotion bob suppresses it. Tiny by design —
+	# protected centre / bore line are measured with it running.
+	_breath_phase = wrapf(_breath_phase + TAU * lerpf(BlendEngine.BREATH_HZ_IDLE,
+		BlendEngine.BREATH_HZ_ADS, ads_w) * delta, 0.0, TAU)
+	var breath_w := (1.0 - _bob_weight) * lerpf(1.0, 0.55, ads_w)
+	if stance == StanceState.SLIDE or stance == StanceState.DIVE \
+			or stance == StanceState.MANTLE or stance == StanceState.TAC_SPRINT:
+		breath_w = 0.0
+	var breath := sin(_breath_phase) * breath_w
+	var breath_pos := Vector3(breath * 0.0007, breath * 0.0012, 0.0)
+	var breath_rot := Vector3(breath * 0.05, breath * 0.03, 0.0)
 	var st := _stance_target()
-	var k := clampf(delta * STANCE_BLEND, 0.0, 1.0)
+	var k := 1.0 - exp(-STANCE_BLEND * delta)
 	if _stance_pos == Vector3.ZERO and _stance_rot == Vector3.ZERO:
 		_stance_pos = hip_position; _stance_rot = hip_rotation_deg
 	_stance_pos = _stance_pos.lerp(st[0], k)
@@ -405,9 +428,9 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	var melee := _melee_offset()
 	var guard := _guard_offset()
 	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset \
-		+ swap[0] + melee[0] + guard[0]
+		+ breath_pos + swap[0] + melee[0] + guard[0]
 	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring \
-		+ swap[1] + melee[1] + guard[1]
+		+ breath_rot + swap[1] + melee[1] + guard[1]
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick
