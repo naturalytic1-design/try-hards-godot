@@ -21,7 +21,7 @@ func _init() -> void:
 	G.apply_level(2)
 	check(e.ssao_enabled and e.glow_enabled, "High: SSAO/glow on")
 	var cover := G.cover_material()
-	check(cover.uv1_triplanar and cover.normal_enabled and cover.ao_enabled, "cover PBR triplanar+normal+AO")
+	check(cover.uv1_triplanar and cover.normal_enabled and cover.roughness_texture != null, "cover PBR triplanar+normal+roughness")
 	check(cover.roughness > 0.5 and cover.metallic < 0.3, "cover not glossy neon")
 	check(G.strip_material().emission_energy_multiplier < 1.0, "emissive tamed")
 	var sun := DirectionalLight3D.new()

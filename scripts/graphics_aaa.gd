@@ -24,11 +24,10 @@ extends RefCounted
 ##   lesson, Godot #126228 on Mali).
 static var _env: Environment
 
-const CONCRETE := "res://assets/textures/aaa/concrete_albedo.jpg"
-const STEEL := "res://assets/textures/aaa/painted_steel_albedo.jpg"
-const NORMAL := "res://assets/textures/aaa/surface_normal.jpg"
-const ORM := "res://assets/textures/aaa/surface_orm.jpg"
-const ASPHALT := "res://assets/textures/polyhaven/clean_asphalt_diff_1k.jpg"
+# Real CC0 PBR sets (Poly Haven 512 px derivatives): photographic
+# albedo/normal/roughness per surface — the generated flat maps
+# read cartoonish (Patrick 2026-12-17).
+const TEX_DIR := "res://assets/textures/polyhaven/"
 ## Real photographed sky (Patrick 2026-12-17: procedural sky was
 ## "trash" — flat pale gradient, no clouds/sun). Poly Haven
 ## "Kloofendal 48d Partly Cloudy (Pure Sky)", CC0, 1K (smallest
@@ -135,22 +134,22 @@ static func _tex(path: String) -> Texture2D:
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
-static func _pbr(albedo: String, tint: Color, roughness: float,
+static func _pbr(set_name: String, tint: Color, roughness: float,
 		metallic: float, uv_scale: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
-	if ResourceLoader.exists(albedo):
-		mat.albedo_texture = _tex(albedo)
-	if ResourceLoader.exists(NORMAL):
+	var alb := TEX_DIR + set_name + "_diff_512.jpg"
+	if ResourceLoader.exists(alb):
+		mat.albedo_texture = _tex(alb)
+	var nor := TEX_DIR + set_name + "_nor_gl_512.jpg"
+	if ResourceLoader.exists(nor):
 		mat.normal_enabled = true
-		mat.normal_texture = _tex(NORMAL)
+		mat.normal_texture = _tex(nor)
 		mat.normal_scale = 0.65
-	if ResourceLoader.exists(ORM):
-		mat.ao_enabled = true
-		mat.ao_texture = _tex(ORM)
-		mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-		mat.roughness_texture = _tex(ORM)
-		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	var rgh := TEX_DIR + set_name + "_rough_512.jpg"
+	if ResourceLoader.exists(rgh):
+		mat.roughness_texture = _tex(rgh)
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	mat.roughness = roughness
 	mat.metallic = metallic
 	mat.metallic_specular = 0.42
@@ -168,14 +167,14 @@ static var _strip_mat: StandardMaterial3D
 
 static func ground_material() -> StandardMaterial3D:
 	if _ground_mat == null:
-		_ground_mat = _pbr(ASPHALT, Color(0.58, 0.56, 0.52), 0.94, 0.0, 0.22)
+		_ground_mat = _pbr("asphalt", Color(0.62, 0.60, 0.58), 0.94, 0.0, 0.16)
 	return _ground_mat
 
 static func cover_material() -> StandardMaterial3D:
 	if _cover_mat == null:
 		# Weathered painted steel/concrete, desaturated blue-grey —
 		# replaces glossy neon blue (metallic .367/rough .057).
-		_cover_mat = _pbr(STEEL, Color(0.66, 0.70, 0.74), 0.52, 0.28, 0.30)
+		_cover_mat = _pbr("container", Color(0.85, 0.90, 0.95), 0.68, 0.08, 0.22)
 	return _cover_mat
 
 static func strip_material() -> StandardMaterial3D:
