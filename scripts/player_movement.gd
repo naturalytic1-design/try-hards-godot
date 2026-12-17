@@ -504,6 +504,7 @@ var _prone_hold_exit := false
 var _mantle_timer := 0.0
 var _mantle_cooldown := 0.0 # no instant re-mantle on the landing edge
 var _mantle_duration := GameConfig.MANTLE_CLIMB_SECS
+var _mantle_high := false # ledge > MANTLE_MED_HEIGHT: high climb, else low vault (FPV anim split)
 var _mantle_from := Vector3.ZERO
 var _mantle_to := Vector3.ZERO
 var _ladder: LadderVolume = null
@@ -1420,6 +1421,7 @@ func _try_mantle(dir: Vector3 = Vector3.ZERO) -> bool:
 			_mantle_to = landing
 			_mantle_timer = 0.0
 			var tall: bool = ledge_height > GameConfig.MANTLE_MED_HEIGHT
+			_mantle_high = tall
 			_mantle_duration = GameConfig.MANTLE_CLIMB_SECS_CONTAINER if ledge_height > 1.8 \
 				else (GameConfig.MANTLE_CLIMB_SECS_TALL if tall else GameConfig.MANTLE_CLIMB_SECS)
 			if not request_state(State.MANTLE):
@@ -1468,6 +1470,17 @@ func _mantle_path_clear(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vec
 		if not space.intersect_shape(query, 1).is_empty():
 			return false
 	return true
+
+## FPV mantle animation feed (CodVmVariant -> ViewmodelController):
+## low vault (<= MANTLE_MED_HEIGHT) vs high climb, and climb
+## progress 0..1 so the viewmodel curves stay locked to the body.
+func mantle_high() -> bool:
+	return _mantle_high
+
+func mantle_progress() -> float:
+	if state != State.MANTLE:
+		return 0.0
+	return clampf(_mantle_timer / maxf(_mantle_duration, 0.01), 0.0, 1.0)
 
 func _update_mantle(delta: float) -> void:
 	_mantle_timer += delta
@@ -1765,7 +1778,10 @@ func _update_fov_and_roll(delta: float) -> void:
 		# just goes up"): camera dips and rolls through the
 		# pull-up so the climb reads in FPV, not just TPS.
 		var mp: float = clampf(_mantle_timer / maxf(_mantle_duration, 0.01), 0.0, 1.0)
-		target_roll += sin(mp * PI) * 4.0
+		# Low vault: body rolls over the planted left hand as the
+		# legs swing across. High climb: smaller alternating roll
+		# through the two-hand pull-up.
+		target_roll += sin(mp * PI) * 6.0 if not _mantle_high else sin(mp * TAU) * 2.5
 	elif state == State.SLIDE:
 		var slide_side := signf(_slide_dir.dot(camera_right()))
 		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG * (slide_side if slide_side != 0.0 else 1.0)
@@ -1784,8 +1800,8 @@ func _update_fov_and_roll(delta: float) -> void:
 	var target_pitch := 0.0
 	if state == State.MANTLE:
 		var mp2: float = clampf(_mantle_timer / maxf(_mantle_duration, 0.01), 0.0, 1.0)
-		target_offset = Vector3(0.0, -0.09 * sin(mp2 * PI), 0.0)
-		target_pitch = 6.0 * sin(mp2 * PI)
+		target_offset = Vector3(0.0, -(0.13 if _mantle_high else 0.06) * sin(mp2 * PI), 0.0)
+		target_pitch = (9.0 if _mantle_high else 4.0) * sin(mp2 * PI)
 	elif state == State.SLIDE:
 		target_offset = GameConfig.CAM_OFFSET_SLIDE
 		target_pitch = GameConfig.CAM_PITCH_SLIDE_DEG
