@@ -1,0 +1,152 @@
+## LobbyStage — the lobby character stage (Patrick 2026-12-17 redo:
+## "a lobby doesn't have a map"). Real 3D character centre stage in
+## its own SubViewport world: studio backdrop, podium, rim light,
+## idle animation, holding the loadout primary. Drag to rotate.
+## No map, no BG picture. MSAA/scaling stay OFF (black-screen lesson).
+class_name LobbyStage
+extends SubViewportContainer
+
+const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
+const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
+
+var _viewport: SubViewport
+var _body: Node3D
+var _anim: CharacterAnimation
+var _world_model: WorldModel
+var _weapon_id := ""
+var _yaw := 0.35
+var _dragging := false
+var _built := false
+
+func _ready() -> void:
+	stretch = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_build()
+
+func _build() -> void:
+	if _built:
+		return
+	_built = true
+	_viewport = SubViewport.new()
+	_viewport.name = "LobbyViewport"
+	_viewport.own_world_3d = true
+	_viewport.transparent_bg = true
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	_viewport.scaling_3d_scale = 1.0
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_viewport)
+
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0, 0, 0, 0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.65, 0.72, 0.85)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	we.environment = env
+	_viewport.add_child(we)
+
+	# Key light front-left, orange rim from behind-right, cool fill.
+	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.98, 0.95), 1.1, true)
+	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.9, false)
+	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.45, false)
+
+	# Podium: dark disc + emissive orange ring (studio, not a map).
+	var podium := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.62
+	cyl.bottom_radius = 0.70
+	cyl.height = 0.09
+	var pm := StandardMaterial3D.new()
+	pm.albedo_color = Color(0.10, 0.11, 0.14)
+	pm.metallic = 0.55
+	pm.roughness = 0.35
+	cyl.material = pm
+	podium.mesh = cyl
+	podium.position.y = -0.045
+	_viewport.add_child(podium)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.59
+	torus.outer_radius = 0.64
+	var rm := StandardMaterial3D.new()
+	rm.albedo_color = Color(1.0, 0.30, 0.0)
+	rm.emission_enabled = true
+	rm.emission = Color(1.0, 0.30, 0.0)
+	rm.emission_energy_multiplier = 1.0
+	torus.material = rm
+	ring.mesh = torus
+	ring.position.y = 0.005
+	_viewport.add_child(ring)
+
+	# Character: real rig + idle + outfit + loadout gun in hands.
+	_body = Node3D.new()
+	_body.name = "LobbyCharacter"
+	_body.rotation.y = _yaw
+	_viewport.add_child(_body)
+	_anim = CharacterAnimation.new()
+	_anim.name = "CharacterAnimation"
+	_body.add_child(_anim)
+	var rig_scene: PackedScene = load(RIG_PATH)
+	var extra: AnimationLibrary = null
+	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
+		extra = load(EXTRA_LIBRARY_PATH)
+	_anim.setup(rig_scene, extra, null)
+	var rig: Node = _anim.get_child(0)
+	if rig is Node3D:
+		(rig as Node3D).rotation.y = PI # UAL faces +Z, body faces -Z
+	_world_model = WorldModel.new()
+	_world_model.name = "WorldModel"
+	_body.add_child(_world_model)
+	_world_model.setup(_anim, _body, null, false)
+	if _weapon_id != "":
+		_world_model.set_weapon_id(_weapon_id)
+
+	var cam := Camera3D.new()
+	cam.name = "LobbyCamera"
+	cam.fov = 34.0
+	cam.position = Vector3(0, 1.38, -3.85) # character faces -Z
+	cam.current = true
+	_viewport.add_child(cam)
+	cam.look_at(Vector3(0, 0.92, 0), Vector3.UP)
+
+func _add_light(rot_deg: Vector3, color: Color, energy: float, shadow: bool) -> void:
+	var l := DirectionalLight3D.new()
+	l.rotation_degrees = rot_deg
+	l.light_color = color
+	l.light_energy = energy
+	l.shadow_enabled = shadow
+	_viewport.add_child(l)
+
+## Loadout primary in the character's hands; call on lobby rebuild.
+func set_weapon(gun_id: String) -> void:
+	_weapon_id = gun_id
+	if _world_model != null and gun_id != "":
+		_world_model.set_weapon_id(gun_id)
+
+func character_visible() -> bool:
+	return _body != null and _body.visible
+
+func _process(_delta: float) -> void:
+	if _anim != null and visible:
+		_anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+	if _body != null and not _dragging:
+		# Slow turntable sway, settles back toward the hero angle.
+		_yaw = lerpf(_yaw, 0.35 + sin(Time.get_ticks_msec() / 2400.0) * 0.10, 0.02)
+		_body.rotation.y = _yaw
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		_dragging = (event as InputEventScreenTouch).pressed
+	elif event is InputEventScreenDrag and _dragging:
+		_yaw += (event as InputEventScreenDrag).relative.x * 0.012
+		if _body != null:
+			_body.rotation.y = _yaw
+	elif event is InputEventMouseButton:
+		_dragging = (event as InputEventMouseButton).pressed
+	elif event is InputEventMouseMotion and _dragging:
+		_yaw += (event as InputEventMouseMotion).relative.x * 0.012
+		if _body != null:
+			_body.rotation.y = _yaw

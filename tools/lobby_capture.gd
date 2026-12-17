@@ -7,7 +7,7 @@ func _ready() -> void:
 		ProjectSettings.globalize_path("res://out/lobby"))
 	var m := MenuController.new()
 	add_child(m)
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(3.5).timeout
 	await RenderingServer.frame_post_draw
 	_save("res://out/lobby/lobby-training.png")
 	m.select_mode(MenuController.LobbyMode.LAN)
