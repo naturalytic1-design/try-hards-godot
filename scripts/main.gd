@@ -31,7 +31,7 @@ const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 const WEAPON_LIBRARY_PATH := ""
 const FEEL_PATH := "res://resources/feel_arcade.tres"
 const VIEWMODEL_SCRIPT_PATH := "res://scripts/cod_vm_variant.gd" # CoD VM variant
-## Player start spawn: ArenaNeon south-mid-east spawn (SPAWNS[6]),
+## Player start spawn: ArenaNeon east-base centre spawn (SPAWNS[6]),
 ## lifted 1.2 m to drop in like the old spawn did, facing the arena
 ## centre. The previous start (0, 1.2, 27) was the OLD ArenaPvP south
 ## spawn — 16 m outside the neon slab (z half-extent 11) with no floor
@@ -39,8 +39,8 @@ const VIEWMODEL_SCRIPT_PATH := "res://scripts/cod_vm_variant.gd" # CoD VM varian
 ## into the void looking at the slab edge as a blue band over the sky
 ## ground colour. Every start placement (menu backdrop, demo, PLAY /
 ## PLAY AGAIN) goes through _place_player_at_spawn().
-const PLAYER_SPAWN := Vector3(7.0, 1.2, 16.0)
-const PLAYER_SPAWN_YAW := 0.412 # atan2(7, 16): face arena centre
+const PLAYER_SPAWN := Vector3(25.5, 1.2, 0.0)
+const PLAYER_SPAWN_YAW := 1.571 # face west, down the centre lane
 
 var _movement: PlayerMovement
 var _combat: PlayerCombat
@@ -901,7 +901,7 @@ func _build_player() -> PlayerMovement:
 		combat.muzzle = muzzle
 
 	# Fixed start spawn for menu backdrop, demo and PLAY alike:
-	# ArenaNeon south-mid-east, facing the arena centre (see
+	# ArenaNeon east-base centre, facing west down the centre lane (see
 	# PLAYER_SPAWN). Fixed, not random, so the menu backdrop and the
 	# demo screenshot are deterministic. (The old fixed spawn
 	# (0,1.2,27) belonged to the retired ArenaPvP map and sat outside

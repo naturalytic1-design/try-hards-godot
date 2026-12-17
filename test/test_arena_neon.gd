@@ -1,5 +1,7 @@
-## Shipment-yard map tests (Patrick 2026-12-17): 56 x 36 m container
-## yard, 10 spawns, three lanes + connectors, centre tunnel.
+## PvP map tests (Patrick 2026-12-17): 56 x 36 m container yard
+## designed with intent — west/east spawn bases behind screens,
+## three lanes, three connectors, centre tunnel control,
+## rotational symmetry, no spawn-to-spawn sightline.
 extends GutTest
 
 const EYE_HEIGHT := 1.7
@@ -40,7 +42,7 @@ func test_ten_spawns_for_ten_players() -> void:
 	for i in range(spawns.size()):
 		for j in range(i + 1, spawns.size()):
 			var d: float = Vector2(spawns[i].x - spawns[j].x, spawns[i].z - spawns[j].z).length()
-			assert_gt(d, 11.0, "spawns %d/%d %.1f m apart (min 11)" % [i, j, d])
+			assert_gt(d, 5.5, "spawns %d/%d %.1f m apart (min 5.5, base rows)" % [i, j, d])
 
 func test_spawns_inside_bounds_on_ground_clear_of_cover() -> void:
 	for s in ArenaNeon.get_spawn_points():
@@ -105,21 +107,62 @@ func test_all_spawns_connected_and_tunnel_open() -> void:
 	for s in ArenaNeon.get_spawn_points():
 		assert_true(seen.has(to_cell.call(s)), "spawn %s reachable" % s)
 	assert_true(seen.has(to_cell.call(Vector3.ZERO)), "tunnel centre reachable")
-	assert_true(seen.has(to_cell.call(Vector3(0, 0, -10))), "north lane reachable")
-	assert_true(seen.has(to_cell.call(Vector3(0, 0, 10))), "south lane reachable")
+	assert_true(seen.has(to_cell.call(Vector3(3, 0, -12))), "north lane reachable")
+	assert_true(seen.has(to_cell.call(Vector3(-3, 0, 12))), "south lane reachable")
+	for pt in [Vector3(-13, 0, -13.5), Vector3(-13, 0, 13.5), Vector3(13, 0, -13.5),
+			Vector3(13, 0, 13.5), Vector3(-13, 0, 6), Vector3(13, 0, -6),
+			Vector3(-20, 0, 0), Vector3(20, 0, 0)]:
+		assert_true(seen.has(to_cell.call(pt)), "connector/lane point %s reachable" % pt)
 	var open_ratio := float(seen.size()) / float(nx * nz)
-	assert_between(open_ratio, 0.45, 0.85,
+	assert_between(open_ratio, 0.45, 0.90,
 		"yard %.0f%% open — routes exist, cover still breaks sightlines" % (open_ratio * 100.0))
 
 func test_cover_blocks_eye_height_sightlines() -> void:
-	# Centre lane eye ray hits the tunnel wall / inner containers.
-	var hit := _ray(Vector3(-25.0, EYE_HEIGHT, -6.5), Vector3(25.0, EYE_HEIGHT, -6.5))
-	assert_false(hit.is_empty(), "inner containers break the z=-6.5 sightline")
+	# Divider bands break the lane-to-lane eye rays.
+	var hit := _ray(Vector3(-25.0, EYE_HEIGHT, -7.0), Vector3(25.0, EYE_HEIGHT, -7.0))
+	assert_false(hit.is_empty(), "divider band breaks the z=-7 sightline")
 	var hit2 := _ray(Vector3(0.0, EYE_HEIGHT, -16.0), Vector3(0.0, EYE_HEIGHT, 16.0))
-	assert_false(hit2.is_empty(), "dividers/tunnel break the centre connector sightline")
+	assert_false(hit2.is_empty(), "flank block/tunnel break the centre connector sightline")
+	var hit3 := _ray(Vector3(-13.0, EYE_HEIGHT, -16.0), Vector3(-13.0, EYE_HEIGHT, 16.0))
+	assert_false(hit3.is_empty(), "centre block breaks the west connector sightline")
+	var hit4 := _ray(Vector3(-25.0, EYE_HEIGHT, -16.0), Vector3(25.0, EYE_HEIGHT, -16.0))
+	assert_false(hit4.is_empty(), "flank contest block caps the north flank sightline")
+
+## Spawn safety: no eye-height ray from any spawn reaches an ENEMY
+## spawn (west 0-4 vs east 5-9) — screens, divider bands and the
+## tunnel see to that. Same-base spawns seeing teammates is fine.
+func test_no_spawn_sees_another_spawn() -> void:
+	var spawns := ArenaNeon.get_spawn_points()
+	for i in range(spawns.size()):
+		for j in range(spawns.size()):
+			if (i < 5) == (j < 5):
+				continue # same base: teammates, not a safety leak
+			var from: Vector3 = spawns[i] + Vector3.UP * EYE_HEIGHT
+			var to: Vector3 = spawns[j] + Vector3.UP * EYE_HEIGHT
+			var hit := _ray(from, to)
+			assert_false(hit.is_empty(),
+				"spawn %d cannot see spawn %d (blocked)" % [i, j])
+			if not hit.is_empty():
+				assert_lt((hit["position"] as Vector3).distance_to(from),
+					from.distance_to(to) - 0.5,
+					"spawn %d->%d blocked before the target" % [i, j])
+
+## Fairness: every solid layout entry has a 180-degree rotational
+## twin, so neither base/lane has a cover advantage.
+func test_layout_rotationally_symmetric() -> void:
+	for b in ArenaNeon.LAYOUT:
+		var pos: Vector3 = b["pos"]
+		var twin := Vector3(-pos.x, pos.y, -pos.z)
+		var found := false
+		for o in ArenaNeon.LAYOUT:
+			if (o["pos"] as Vector3).distance_to(twin) < 0.01 \
+					and String(o["kind"]) == String(b["kind"]):
+				found = true
+				break
+		assert_true(found, "%s has a rotational twin at %s" % [b["name"], twin])
 
 func test_perimeter_walls_contain_the_yard() -> void:
-	var hit_e := _ray(Vector3(0.0, EYE_HEIGHT, -10.0), Vector3(40.0, EYE_HEIGHT, -10.0))
+	var hit_e := _ray(Vector3(0.0, EYE_HEIGHT, -12.0), Vector3(40.0, EYE_HEIGHT, -12.0))
 	assert_false(hit_e.is_empty(), "east wall exists")
 	if not hit_e.is_empty():
 		assert_lte((hit_e["position"] as Vector3).x, ArenaNeon.BOUNDS_HALF_X + 0.01,

@@ -12,11 +12,11 @@ func _node(pos: Vector3) -> Node3D:
 func test_world_to_map_corners_and_centre() -> void:
 	var mm := Minimap.new()
 	add_child_autofree(mm)
-	mm.size = Vector2(460, 220)
-	assert_eq(mm.world_to_map(Vector3(0, 0, 0)), Vector2(230, 110), "centre")
-	assert_eq(mm.world_to_map(Vector3(-23, 0, -11)), Vector2(0, 0), "NW corner")
-	assert_eq(mm.world_to_map(Vector3(23, 0, 11)), Vector2(460, 220), "SE corner")
-	assert_eq(mm.world_to_map(Vector3(999, 0, -999)), Vector2(460, 0), "clamped")
+	mm.size = Vector2(560, 360)
+	assert_eq(mm.world_to_map(Vector3(0, 0, 0)), Vector2(280, 180), "centre")
+	assert_eq(mm.world_to_map(Vector3(-28, 0, -18)), Vector2(0, 0), "NW corner")
+	assert_eq(mm.world_to_map(Vector3(28, 0, 18)), Vector2(560, 360), "SE corner")
+	assert_eq(mm.world_to_map(Vector3(999, 0, -999)), Vector2(560, 0), "clamped")
 
 func test_enemy_hidden_until_firing_reveals() -> void:
 	var mm := Minimap.new()

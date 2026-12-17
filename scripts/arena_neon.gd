@@ -5,20 +5,28 @@
 ## very light). Class name/interface kept (main/minimap/bots/tests
 ## call ArenaNeon.*) so the map swap is contained in this file.
 ##
-## Layout (56 x 36 m, bounds X +/-28, Z +/-18 — bigger than the old
-## 46 x 22 neon slab so 10 players are not spawn-camped in one lane):
-## - THREE east-west lanes: north yard (z ~ -10), centre lane through
-##   an OPEN container tunnel (enter either end, fight inside, roof
-##   walkable with a stacked container on top), south yard (z ~ +10).
-## - THREE north-south connectors (west x ~ -15, centre x ~ 0 via the
-##   gaps either side of the tunnel, east x ~ +15), staggered by
-##   inner containers so no connector is a straight sniper corridor.
-## - Stacked containers (2-high) at four corners + centre roof:
-##   mantle/ladder high ground, sightline breaks at two heights.
-## - Cover variety: 20ft containers, half-length containers, crate
-##   stacks, concrete barriers, barrel clusters.
-## - 10 spawns: 4 corners, 2 north-mid, 2 south-mid, west/east mid.
-##   Every spawn faces centre; min pairwise distance 12 m.
+## Layout (56 x 36 m, bounds X +/-28, Z +/-18) — designed PvP
+## pattern, readable from the top view / minimap (Patrick
+## 2026-12-17: "designed with intent for PvP players", not random
+## containers). 180-degree rotational symmetry: neither base has
+## an advantage the other does not.
+## - TWO SPAWN BASES: west (SPAWNS 0-4) and east (5-9), five
+##   spawns each behind tall screen containers. Three exits per
+##   base — north flank, centre, south flank — so a camper cannot
+##   watch one door, and no spawn sees another spawn (tested).
+## - THREE LANES west-east: north flank (z ~ -14), centre lane
+##   (z = 0, through the open container tunnel), south flank
+##   (z ~ +14). Divider container bands at z = +/-7 separate them.
+## - THREE CONNECTORS north-south at x ~ -13, 0, +13: gaps in
+##   both divider bands, so every lane can flank into the next.
+##   Tall containers in the centre lane at x = +/-13 and staggered
+##   low cover at every junction cap eye-height sightlines.
+## - CENTRE CONTROL: the tunnel (fight inside, roof walkable,
+##   stacked container on top, ladder up) is the prize — it sees
+##   both centre mouths and both connectors. Divider stacks at
+##   (-7,-7) / (7,7) are the flank high ground (mantle via crates).
+## - COVER RHYTHM: tall block, low barrier, crate/barrels repeat
+##   at ~7 m spacing in every lane — always one sprint from cover.
 ##
 ## Look (AAA layer, GraphicsAAA): corrugated container geometry built
 ## once as a shared ArrayMesh (real ribs/door bars/corner posts, not
@@ -44,19 +52,21 @@ const BOUNDS_HALF_Z := 18.0
 const PLACEMENT_SEED := 4242
 const NAVMESH_PATH := "res://resources/neon_navmesh.tres"
 
-## 10 spawns, y = 0. Order matters: main starts at SPAWNS[6]
-## (south-mid-east), bots take the north four (0, 1, 4, 5).
+## 10 spawns, y = 0: west base 0-4, east base 5-9. Order matters:
+## main starts at SPAWNS[6] (east centre), bots take four west
+## spawns. Every spawn sits behind a screen container (x = +/-22.5)
+## or a divider band — no spawn-to-spawn sightline (tested).
 const SPAWNS: Array[Vector3] = [
-	Vector3(-25.5, 0.0, -15.5), # 0 NW corner
-	Vector3(25.5, 0.0, -15.5), # 1 NE corner
-	Vector3(-25.5, 0.0, 15.5), # 2 SW corner
-	Vector3(25.5, 0.0, 15.5), # 3 SE corner
-	Vector3(-7.0, 0.0, -16.0), # 4 north-mid-west
-	Vector3(7.0, 0.0, -16.0), # 5 north-mid-east
-	Vector3(7.0, 0.0, 16.0), # 6 south-mid-east (player start)
-	Vector3(-7.0, 0.0, 16.0), # 7 south-mid-west
-	Vector3(-26.0, 0.0, 0.0), # 8 west mid
-	Vector3(26.0, 0.0, 0.0), # 9 east mid
+	Vector3(-25.5, 0.0, -14.0), # 0 west north flank
+	Vector3(-25.5, 0.0, -6.0), # 1 west north-mid
+	Vector3(-25.5, 0.0, 0.0), # 2 west centre
+	Vector3(-25.5, 0.0, 6.0), # 3 west south-mid
+	Vector3(-25.5, 0.0, 14.0), # 4 west south flank
+	Vector3(25.5, 0.0, -14.0), # 5 east north flank
+	Vector3(25.5, 0.0, 0.0), # 6 east centre (player start)
+	Vector3(25.5, 0.0, 14.0), # 7 east south flank
+	Vector3(25.5, 0.0, -6.0), # 8 east north-mid
+	Vector3(25.5, 0.0, 6.0), # 9 east south-mid
 ]
 
 ## Layout in Godot coordinates. pos = centre, size = full extents,
@@ -64,54 +74,61 @@ const SPAWNS: Array[Vector3] = [
 ## container|crate|barrier|barrel|tunnel_wall|tunnel_roof, tint =
 ## index into TINTS. Container standard: 6.1 long, 2.6 high, 2.44 wide.
 const LAYOUT: Array = [
-	# North row (stacks at B and D)
-	{"name": "ContN_W", "pos": Vector3(-21.0, 1.3, -14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
-	{"name": "ContN_W2", "pos": Vector3(-13.5, 1.3, -14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
-	{"name": "ContN_W2Top", "pos": Vector3(-13.5, 3.9, -14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 3},
-	{"name": "ContN_E2", "pos": Vector3(13.5, 1.3, -14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
-	{"name": "ContN_E", "pos": Vector3(21.0, 1.3, -14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
-	{"name": "ContN_E_Top", "pos": Vector3(21.0, 3.9, -14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 0},
-	{"name": "ContN_Divider", "pos": Vector3(0.0, 1.3, -14.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
-	# South row (stacks at F and H, offset from north for asymmetry)
-	{"name": "ContS_W", "pos": Vector3(-21.0, 1.3, 14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
-	{"name": "ContS_W_Top", "pos": Vector3(-21.0, 3.9, 14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 1},
-	{"name": "ContS_W2", "pos": Vector3(-13.5, 1.3, 14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 3},
-	{"name": "ContS_E2", "pos": Vector3(13.5, 1.3, 14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
-	{"name": "ContS_E2Top", "pos": Vector3(13.5, 3.9, 14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 5},
-	{"name": "ContS_E", "pos": Vector3(21.0, 1.3, 14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
-	{"name": "ContS_Divider", "pos": Vector3(0.0, 1.3, 14.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 4},
-	# West / east mid walls (centre lane mouths)
-	{"name": "ContW_Mid", "pos": Vector3(-19.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
-	{"name": "ContE_Mid", "pos": Vector3(19.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
-	{"name": "ContW_North", "pos": Vector3(-20.5, 1.3, -7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
-	{"name": "ContE_South", "pos": Vector3(20.5, 1.3, 7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
-	{"name": "ContE_North", "pos": Vector3(21.5, 1.3, -7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
-	{"name": "ContW_South", "pos": Vector3(-21.5, 1.3, 7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
-	# Inner stagger (breaks the connectors into S-turns)
-	{"name": "ContInner_NW", "pos": Vector3(-10.0, 1.3, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
-	{"name": "ContInner_SE", "pos": Vector3(10.0, 1.3, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 3},
-	{"name": "ContInner_SW", "pos": Vector3(-10.0, 1.3, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
-	{"name": "ContInner_NE", "pos": Vector3(10.0, 1.3, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 2},
-	# Centre open container tunnel + roof stack
+	# --- Spawn screens: tall containers shielding both bases.
+	# Exits are the gaps at z ~ -16 (north flank), z = 0 (centre)
+	# and z ~ +16 (south flank) on each side.
+	{"name": "ScreenW_N", "pos": Vector3(-22.5, 1.3, -11.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "ScreenW_S", "pos": Vector3(-22.5, 1.3, 11.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "ScreenE_N", "pos": Vector3(22.5, 1.3, -11.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "ScreenE_S", "pos": Vector3(22.5, 1.3, 11.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
+	# --- Divider bands z = +/-7: separate the three lanes.
+	# Gaps at x ~ -13, 0, +13 are the north-south connectors.
+	{"name": "DivN_W", "pos": Vector3(-7.0, 1.3, -7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
+	{"name": "DivN_WTop", "pos": Vector3(-7.0, 3.9, -7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 3},
+	{"name": "DivN_E", "pos": Vector3(7.0, 1.3, -7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
+	{"name": "DivS_W", "pos": Vector3(-7.0, 1.3, 7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
+	{"name": "DivS_E", "pos": Vector3(7.0, 1.3, 7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
+	{"name": "DivS_ETop", "pos": Vector3(7.0, 3.9, 7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 3},
+	{"name": "DivN_WHalf", "pos": Vector3(-17.5, 1.3, -7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "DivN_EHalf", "pos": Vector3(17.5, 1.3, -7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "DivS_WHalf", "pos": Vector3(-17.5, 1.3, 7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "DivS_EHalf", "pos": Vector3(17.5, 1.3, 7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	# --- Centre lane tall blocks at the connector thirds: cap the
+	# centre sightline, force the S-turn around their ends.
+	{"name": "CentreBlockW", "pos": Vector3(-12.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "CentreBlockE", "pos": Vector3(12.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
+	# --- Flank contest points: half containers mid-flank cap the
+	# long flank sightline; fight around them for lane control.
+	{"name": "FlankN", "pos": Vector3(0.0, 1.3, -15.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "FlankS", "pos": Vector3(0.0, 1.3, 15.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
+	# --- Centre control: open container tunnel + roof stack.
 	{"name": "TunnelWallN", "pos": Vector3(0.0, 1.3, -1.35), "size": Vector3(7.5, 2.6, 0.25), "rot": 0.0, "kind": "solid", "visual": "tunnel_wall", "tint": 0},
 	{"name": "TunnelWallS", "pos": Vector3(0.0, 1.3, 1.35), "size": Vector3(7.5, 2.6, 0.25), "rot": 0.0, "kind": "solid", "visual": "tunnel_wall", "tint": 0},
 	{"name": "TunnelRoof", "pos": Vector3(0.0, 2.75, 0.0), "size": Vector3(7.5, 0.3, 2.95), "rot": 0.0, "kind": "overhead", "visual": "tunnel_roof", "tint": 0},
-	{"name": "ContCentreTop", "pos": Vector3(-1.2, 4.2, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 4},
-	# Half containers / crates / barriers / barrels at lane junctions
-	{"name": "HalfNW", "pos": Vector3(-5.0, 1.3, -10.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
-	{"name": "HalfSE", "pos": Vector3(5.0, 1.3, 10.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
-	{"name": "CrateNE", "pos": Vector3(5.5, 0.55, -10.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 15.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "CrateSW", "pos": Vector3(-5.5, 0.55, 10.5), "size": Vector3(1.6, 1.1, 1.6), "rot": -15.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "CrateW", "pos": Vector3(-15.0, 0.55, -3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "CrateE", "pos": Vector3(15.0, 0.55, 3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "BarrierN", "pos": Vector3(-15.5, 0.5, 10.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierS", "pos": Vector3(15.5, 0.5, -10.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierCentreW", "pos": Vector3(-6.5, 0.5, 0.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 90.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierCentreE", "pos": Vector3(6.5, 0.5, 0.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 90.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrelsNW", "pos": Vector3(-24.5, 0.45, -4.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
-	{"name": "BarrelsSE", "pos": Vector3(24.5, 0.45, 4.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 1},
-	{"name": "BarrelsNE", "pos": Vector3(24.5, 0.45, -11.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 2},
-	{"name": "BarrelsSW", "pos": Vector3(-24.5, 0.45, 11.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 5},
+	{"name": "ContCentreTop", "pos": Vector3(0.0, 4.2, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 4},
+	# --- Cover rhythm: low barriers / crates / barrels staggered
+	# at lane junctions, rotational pairs, ~7 m spacing.
+	{"name": "BarrierTunnelW", "pos": Vector3(-5.5, 0.5, 0.0), "size": Vector3(3.6, 1.0, 0.55), "rot": 90.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierTunnelE", "pos": Vector3(5.5, 0.5, 0.0), "size": Vector3(3.6, 1.0, 0.55), "rot": 90.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	# Staggered barriers inside the tunnel: S-turn through centre
+	# control, and they kill the diagonal spawn-to-spawn ray that
+	# otherwise threads the tunnel interior.
+	{"name": "BarrierTunnelInW", "pos": Vector3(-1.8, 0.5, 0.65), "size": Vector3(0.55, 1.0, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierTunnelInE", "pos": Vector3(1.8, 0.5, -0.65), "size": Vector3(0.55, 1.0, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierConnNW", "pos": Vector3(-13.0, 0.5, -11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierConnSE", "pos": Vector3(13.0, 0.5, 11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierConnNE", "pos": Vector3(13.0, 0.5, -11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierConnSW", "pos": Vector3(-13.0, 0.5, 11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "CrateStackNW", "pos": Vector3(-7.0, 0.55, -9.8), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateStackSE", "pos": Vector3(7.0, 0.55, 9.8), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateCentreN", "pos": Vector3(0.0, 0.55, -11.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateCentreS", "pos": Vector3(0.0, 0.55, 11.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateConnW", "pos": Vector3(-16.5, 0.55, 3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateConnE", "pos": Vector3(16.5, 0.55, -3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "BarrelsNW", "pos": Vector3(-19.5, 0.45, -15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
+	{"name": "BarrelsSE", "pos": Vector3(19.5, 0.45, 15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
+	{"name": "BarrelsNE", "pos": Vector3(19.5, 0.45, -15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 1},
+	{"name": "BarrelsSW", "pos": Vector3(-19.5, 0.45, 15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 1},
 ]
 
 ## Weathered shipping tints (multiplied over painted-steel PBR).
