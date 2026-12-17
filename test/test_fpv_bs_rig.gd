@@ -61,8 +61,17 @@ func test_rig_builds_with_part_rigs_and_hardpoints() -> void:
 	# Grip diagnostic hierarchy: weapon on right hand bone via
 	# BoneAttachment3D + WeaponGripOffset; SkeletonIK3D both arms
 	# with exact DJMaesen bone names.
-	assert_eq(rig.weapon_attachment.bone_name, "R_wrist_027",
-		"weapon attached to right wrist bone")
+	assert_eq(rig.weapon_attachment.bone_name, "hand_r_wep",
+		"weapon attached to dedicated right weapon bone")
+	assert_eq(rig.left_weapon_socket.bone_name, "hand_l_wep",
+		"support socket on dedicated left weapon bone")
+	for pair in [["hand_l_wep", "L_wrist_04"], ["hand_r_wep", "R_wrist_027"]]:
+		var wi := rig.skeleton.find_bone(pair[0])
+		assert_gte(wi, 0, pair[0] + " exists")
+		assert_eq(rig.skeleton.get_bone_parent(wi),
+			rig.skeleton.find_bone(pair[1]), pair[0] + " child of wrist")
+		assert_eq(rig.skeleton.get_bone_rest(wi), Transform3D.IDENTITY,
+			pair[0] + " identity rest (grip unchanged)")
 	assert_eq(rig.weapon_grip_offset.get_parent(), rig.weapon_attachment,
 		"WeaponGripOffset under BoneAttachment3D")
 	assert_eq(rig.gun_parts.get_parent(), rig.weapon_grip_offset,

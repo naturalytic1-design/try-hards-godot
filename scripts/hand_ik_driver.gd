@@ -66,7 +66,12 @@ func _ready() -> void:
 		["mixamorig_LeftArm", "mixamorig_LeftForeArm", "mixamorig_LeftHand"])
 	_chain_r = _find_chain(skeleton, ["upperarm_r", "lowerarm_r", "hand_r"],
 		["mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"])
-	_hand_r_idx = skeleton.find_bone("hand_r")
+	# Marker origin is the dedicated weapon bone when present
+	# (hand_r_wep, identity child of hand_r); IK chains still solve
+	# to the wrist/hand bones, fingers untouched.
+	_hand_r_idx = skeleton.find_bone("hand_r_wep")
+	if _hand_r_idx < 0:
+		_hand_r_idx = skeleton.find_bone("hand_r")
 	if _hand_r_idx < 0:
 		_hand_r_idx = skeleton.find_bone("mixamorig_RightHand")
 	# CCD chains include the clavicle for reach (shoulder shrug closes

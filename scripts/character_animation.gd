@@ -319,8 +319,19 @@ var _prof_prop_rotation := Vector3.ZERO
 # rifle on the profile's prop bone, so the slide reads with a weapon
 # in hand at PvP distance. Persistent on the rig — operators always
 # hold their rifle; the slide fix makes the right hand grip it while
-# sliding. UAL has no weapon bone, so the prop rides hand_r there.
+# sliding. UAL gets dedicated hand_l_wep/hand_r_wep bones (below),
+# so the prop rides hand_r_wep, never the finger/wrist chain itself.
 var _rifle_prop: BoneAttachment3D = null
+var _left_weapon_socket: BoneAttachment3D = null
+## Dedicated weapon-attach bones (MoCap Online guide idea, Patrick
+## 2026-12-17): hand_l_wep/hand_r_wep are identity-rest children of
+## hand_l/hand_r added at runtime to the UAL skeleton. UAL65 bones,
+## fingers, grips and HandIK chains are untouched (appended indices,
+## no skin weights); the gun sockets to hand_r_wep so future clips
+## can key weapon placement without fighting wrist/finger tracks,
+## and hand_l_wep is the support-hand socket (mag/left props).
+const WEAPON_BONE_L := "hand_l_wep"
+const WEAPON_BONE_R := "hand_r_wep"
 # TPS weapon placement fix (Patrick 2026-12-13): WeaponGripOffset
 # Node3D between the hand BoneAttachment3D and the rifle mesh.
 # Locomotion clips swing the right hand (idle low one-hand, strafe
@@ -881,6 +892,7 @@ func _ready() -> void:
 			_build_rifle_prop()
 		else:
 			_rifle_prop = skeleton.get_node_or_null("RifleProp") as BoneAttachment3D
+			_ensure_weapon_sockets()
 		# DrawDriver (BUILD 13 Stream V): same re-create as the other
 		# drivers above — the judge noted _ready() rebuilt TwistDriver
 		# / AdditiveDriver / RifleProp but not DrawDriver, so a
@@ -1494,7 +1506,7 @@ func _detect_rig_profile() -> void:
 		# UAL1+UAL2 layout decides where it lands).
 		_prof_grip_sources = ["Pistol_Aim_Neutral", "extra/Pistol_Aim_Neutral"]
 		_prof_arm_bones = ["clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] + UAL_SLIDE_FINGER_BONES
-		_prof_prop_bone = "hand_r"
+		_prof_prop_bone = WEAPON_BONE_R
 		_prof_spine_bone = "spine_01"
 		# Prop roll (Stream H): 180 deg about the barrel axis — the
 		# rifle's barrel/sights sit above the hand, magazine below
@@ -1512,6 +1524,7 @@ func _detect_rig_profile() -> void:
 	else:
 		push_warning("[TryHards] CharacterAnimation: unknown skeleton (no pelvis / mixamorig_Hips) — keeping Cinevva slide profile")
 		return
+	_ensure_weapon_bones()
 	# Authored clip defaults for the phase machine (the slidefix copies
 	# replace these when the arm fix builds).
 	_slide_start_clip = _prof_slide_start
@@ -1521,6 +1534,54 @@ func _detect_rig_profile() -> void:
 ## Public rig-profile read for tests and the reel (Stream F): 0 = Cinevva, 1 = UAL.
 func rig_profile() -> int:
 	return _rig_profile
+
+## Add hand_l_wep/hand_r_wep to the UAL skeleton (idempotent).
+## Identity rest/pose relative to the hand bone: placement, grips,
+## palm contact and HandIK targets are bit-identical to riding
+## hand_r, which the before/after reel verifies. Appended at the
+## end of the bone list so every existing bone index (skin binds,
+## animation tracks, finger curl) keeps its meaning.
+func _ensure_weapon_bones() -> void:
+	if skeleton == null or _rig_profile != RigProfile.UAL:
+		return
+	for pair in [["hand_l", WEAPON_BONE_L], ["hand_r", WEAPON_BONE_R]]:
+		if skeleton.find_bone(pair[1]) >= 0:
+			continue
+		var parent := skeleton.find_bone(pair[0])
+		if parent < 0:
+			continue
+		var idx := skeleton.get_bone_count()
+		skeleton.add_bone(pair[1])
+		skeleton.set_bone_parent(idx, parent)
+		skeleton.set_bone_rest(idx, Transform3D.IDENTITY)
+		skeleton.set_bone_pose_position(idx, Vector3.ZERO)
+		skeleton.set_bone_pose_rotation(idx, Quaternion.IDENTITY)
+		skeleton.set_bone_pose_scale(idx, Vector3.ONE)
+		skeleton.set_bone_enabled(idx, true)
+
+## Weapon socket BoneAttachment3D for a side ("l"/"r"), or null.
+func weapon_socket(side: String) -> BoneAttachment3D:
+	return _left_weapon_socket if side == "l" else _rifle_prop
+
+## (Re)bind the right socket to hand_r_wep and ensure the left
+## support socket exists. Packed bots may carry a RifleProp bound
+## to the old hand_r index; rebind, never rebuild the gun.
+func _ensure_weapon_sockets() -> void:
+	if skeleton == null or _rig_profile != RigProfile.UAL:
+		return
+	_ensure_weapon_bones()
+	var right := skeleton.find_bone(WEAPON_BONE_R)
+	if _rifle_prop != null and right >= 0:
+		_rifle_prop.bone_idx = right
+	var left := skeleton.find_bone(WEAPON_BONE_L)
+	if left < 0:
+		return
+	_left_weapon_socket = skeleton.get_node_or_null("LeftWeaponSocket") as BoneAttachment3D
+	if _left_weapon_socket == null:
+		_left_weapon_socket = BoneAttachment3D.new()
+		_left_weapon_socket.name = "LeftWeaponSocket"
+		skeleton.add_child(_left_weapon_socket)
+	_left_weapon_socket.bone_idx = left
 
 ## Upper-body filter: every bone at-or-below the profile spine bone's
 ## subtree (spine, neck, head, shoulders, arms, hands, fingers, weapon
@@ -2596,6 +2657,7 @@ func _build_rifle_prop() -> void:
 	# Tuned against the side-view slide probe (out/slide_probe_frames_ual/).
 	rifle.rotation = _prof_prop_rotation
 	_rifle_prop = attach
+	_ensure_weapon_sockets()
 	_ensure_gun_markers()
 
 ## ADS blend points for this rig's profile (BUILD 11, Stream K).
