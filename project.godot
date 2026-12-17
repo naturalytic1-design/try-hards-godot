@@ -12,11 +12,11 @@ config_version=5
 
 config/name="Try Hards"
 config/description="Warzone-style mobile FPS. Menu, 36m courtyard arena, 4 practice bots."
-run/main_scene="res://main.tscn"
+run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
-boot_splash/bg_color=Color(0.04, 0.04, 0.04, 1)
-boot_splash/image="res://icon.svg"
+boot_splash/bg_color=Color(0.05, 0.09, 0.19, 1)
+boot_splash/image="res://splash.png"
 boot_splash/fullsize=false
 run/low_processor_usage_mode=false
 

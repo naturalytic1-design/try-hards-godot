@@ -158,11 +158,29 @@ static var _derived_lib_cache: Dictionary = {}
 static var perf_derived_lib_builds := 0
 static var perf_derived_lib_hits := 0
 
+## Baked derived libraries (Patrick 2026-12-17 loading screen):
+## tools/bake_derived_libs.gd saves each grip-pose CCD result to
+## assets/characters/derived/<key>.res at build time, so startup
+## loads them instead of solving per-key CCD on the phone. Runtime
+## solve stays as fallback if a baked file is missing/stale-named.
+const DERIVED_LIB_DIR := "res://assets/characters/derived/"
+
+static func derived_lib_path(key: String) -> String:
+	return DERIVED_LIB_DIR + key.replace("|", "_").replace("/", "_") + ".res"
+
 func _derived_lib(key: String) -> AnimationLibrary:
 	var lib: AnimationLibrary = _derived_lib_cache.get(key, null)
 	if lib != null:
 		perf_derived_lib_hits += 1
-	return lib
+		return lib
+	var path := derived_lib_path(key)
+	if ResourceLoader.exists(path):
+		lib = ResourceLoader.load(path) as AnimationLibrary
+		if lib != null and not lib.get_animation_list().is_empty():
+			_derived_lib_cache[key] = lib
+			perf_derived_lib_hits += 1
+			return lib
+	return null
 
 func _store_derived_lib(key: String, lib: AnimationLibrary) -> void:
 	_derived_lib_cache[key] = lib

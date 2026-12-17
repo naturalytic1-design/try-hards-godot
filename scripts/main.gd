@@ -13,6 +13,9 @@
 ## No sound is ever played while testing.
 extends Node3D
 
+signal boot_progress(frac: float, label: String)
+signal boot_complete
+
 ## UAL rig (BUILD 11): single-skeleton switch to the 65-joint UAL rig.
 ## The rig is UAL1 (locomotion base); the merged UAL1+UAL2 library
 ## (87 clips) is the "extra" library. weapon_library.tres is
@@ -66,6 +69,8 @@ var _demo_played := false # Auto-PLAY once only: without this the demo
 # the results screen over the game.
 var _tick_t := 0.0
 var _elapsed := 0.0
+var _tracer_pool: TracerPool
+var _boot_args: PackedStringArray = []
 
 func _ready() -> void:
 	# low_processor_usage_mode REJECTED for gameplay (perf pass):
@@ -77,8 +82,37 @@ func _ready() -> void:
 	# OS reported false on desktop), so nothing measurable is lost.
 	# project.godot now says false; this pins it at runtime too.
 	OS.low_processor_usage_mode = false
-	var args := OS.get_cmdline_user_args()
-	_demo = "--demo" in args
+	_boot_args = OS.get_cmdline_user_args()
+	_demo = "--demo" in _boot_args
+	# BootLoader sets staged_boot: build across frames behind the
+	# loading screen (Patrick 2026-12-17). Direct instantiation
+	# (tests/tools) stays synchronous, exactly as before.
+	if get_meta("staged_boot", false):
+		_build_staged()
+	else:
+		for stage in _boot_stages():
+			stage.call()
+		boot_complete.emit()
+
+func _boot_stages() -> Array:
+	return [
+		[0.05, "Building arena…", _stage_arena],
+		[0.35, "Loading player…", _stage_player],
+		[0.55, "Loading match…", _stage_match],
+		[0.75, "Loading bots…", _stage_bots],
+		[0.9, "Loading menu…", _stage_menu],
+		[1.0, "Ready", _stage_finish],
+	]
+
+func _build_staged() -> void:
+	for entry in _boot_stages():
+		boot_progress.emit(entry[0], entry[1])
+		await get_tree().process_frame
+		await get_tree().process_frame
+		entry[2].call()
+	boot_complete.emit()
+
+func _stage_arena() -> void:
 	_build_environment()
 
 	# Arena first: built behind the menu so PLAY has nothing to load.
@@ -87,12 +121,14 @@ func _ready() -> void:
 	# as fallback/reference only — it is no longer loaded.
 	ArenaNeon.build_arena(self)
 
+func _stage_player() -> void:
 	# Player.
 	_movement = _build_player()
 	_combat = _movement.get_node("PlayerCombat") as PlayerCombat
 
+func _stage_match() -> void:
 	# One shared tracer pool (player + all bots draw fake tracers from it).
-	var _tracer_pool := TracerPool.new()
+	_tracer_pool = TracerPool.new()
 	_tracer_pool.name = "TracerPool"
 	add_child(_tracer_pool)
 	_combat.tracer_pool = _tracer_pool
@@ -115,6 +151,7 @@ func _ready() -> void:
 	_combat.match_controller = _match_controller
 	_combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
 
+func _stage_bots() -> void:
 	# Bots: one template PackedScene, spawned one per frame after PLAY.
 	_spawner = BotSpawner.new()
 	_spawner.name = "BotSpawner"
@@ -126,6 +163,7 @@ func _ready() -> void:
 	_spawner.match_controller = _match_controller
 	_spawner.effects = _effects
 
+func _stage_menu() -> void:
 	# Touch HUD (hidden until PLAY) + menu (built in code, overlays all).
 	_touch_ui = TouchUI.new()
 	_touch_ui.name = "TouchUI"
@@ -158,6 +196,8 @@ func _ready() -> void:
 	# and the match-end screen.
 	_menu.progress = TryHardsProgress.load_progress()
 
+func _stage_finish() -> void:
+	var args := _boot_args
 	# Integration wiring (after everything exists): the menu owns the
 	# match flow (PLAY / PLAY AGAIN / HOME / pause); the MatchController
 	# owns the rules; the combat reports kills/deaths into it.
