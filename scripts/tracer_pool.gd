@@ -11,8 +11,10 @@ class_name TracerPool
 extends Node3D
 
 const POOL_SIZE := 6
-const TRACER_LIFETIME := 0.1
-const TRACER_THICKNESS := 0.02
+const TRACER_LIFETIME := 0.08
+## Patrick 2026-12-17: tracer as thin as possible — 4 mm, bright
+## unshaded so it still reads, never blocks the view.
+const TRACER_THICKNESS := 0.004
 
 var _tracers: Array[MeshInstance3D] = []
 var _timers: Array[float] = []
@@ -21,7 +23,8 @@ var _next := 0
 func _ready() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.95, 0.6) # pale yellow-white, reads in daylight
+	mat.albedo_color = Color(1.0, 0.95, 0.6, 0.85) # pale yellow-white, reads in daylight
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(TRACER_THICKNESS, TRACER_THICKNESS, 1.0) # 1 m long, scaled to the shot
 	for i in POOL_SIZE:

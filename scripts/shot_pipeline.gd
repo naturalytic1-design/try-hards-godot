@@ -77,6 +77,7 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 	var hit := _ray(space, origin, origin + dir * range_m, exclude)
 	if hit.is_empty():
 		return result
+	hit = _prioritize_zone(space, origin, dir, range_m, exclude, hit)
 	# Penetration: a non-damageable surface thinner than the gun's
 	# penetration depth lets the shot continue at reduced damage.
 	var pen_mult := 1.0
@@ -86,7 +87,7 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 		if remaining > 0.0:
 			var hit2 := _ray(space, exit_origin, exit_origin + dir * remaining, exclude)
 			if not hit2.is_empty() and _is_damageable(hit2["collider"]):
-				hit = hit2
+				hit = _prioritize_zone(space, origin, dir, range_m, exclude, hit2)
 				pen_mult = gun.penetration_damage_mult
 				result["penetrated"] = true
 	result["hit"] = true
@@ -139,6 +140,8 @@ static func validate_server_ray(space: PhysicsDirectSpaceState3D,
 	# the client's hitbox surface, the server's may sit cm behind it.
 	var hit := _ray(space, origin, hit_pos + dir * 0.35, exclude)
 	if not hit.is_empty():
+		hit = _prioritize_zone(space, origin, dir,
+			seg_len + 0.35, exclude, hit)
 		var collider: Object = hit["collider"]
 		if _is_target_collider(collider, target_body):
 			return {"ok": true, "zone": resolve_zone(collider, ""),
@@ -192,6 +195,52 @@ static func validate_server_ray(space: PhysicsDirectSpaceState3D,
 	var zone := "head" if hit_pos.distance_to(head_center) <= SERVER_HEAD_RADIUS_M else "torso"
 	return {"ok": true, "zone": zone, "penetrated": false,
 		"reason": "geometric_fallback"}
+
+
+## Zone priority (Patrick 2026-12-17, Blood Strike-style mechanism,
+## clean-room): arms holding a rifle sit in front of the chest, so
+## a centre-mass ray used to resolve "limb". If the first hit is a
+## low-priority zone, look a short way further along the SAME ray:
+## a higher-priority zone of the SAME character (head > chest >
+## abdomen > limb) wins. A limb with nothing vital behind it, a
+## wall, or another character still resolves exactly as before.
+const ZONE_RANK := {"head": 3, "chest": 2, "abdomen": 1, "limb": 0}
+const ZONE_PRIORITY_LOOKAHEAD_M := 0.45
+
+static func _prioritize_zone(space: PhysicsDirectSpaceState3D,
+		origin: Vector3, dir: Vector3, range_m: float,
+		exclude: Array, hit: Dictionary) -> Dictionary:
+	var first: Object = hit["collider"]
+	if not (first is Hitbox):
+		return hit
+	var first_box := first as Hitbox
+	var best := hit
+	var best_rank: int = ZONE_RANK.get(first_box.zone, 0)
+	if best_rank >= 3:
+		return hit
+	var first_dist: float = origin.distance_to(hit["position"])
+	var ex: Array = exclude.duplicate()
+	ex.append(first_box.get_rid())
+	for i in range(4):
+		var next := _ray(space, origin,
+			origin + dir * minf(range_m, first_dist + ZONE_PRIORITY_LOOKAHEAD_M), ex)
+		if next.is_empty():
+			break
+		var collider: Object = next["collider"]
+		if not (collider is Hitbox):
+			break # cover / another body behind the limb: limb stands
+		var box := collider as Hitbox
+		if box.owner_body != first_box.owner_body \
+				and box.damage_target != first_box.damage_target:
+			break # a different character behind: first hit stands
+		var rank: int = ZONE_RANK.get(box.zone, 0)
+		if rank > best_rank:
+			best = next
+			best_rank = rank
+			if best_rank >= 3:
+				break
+		ex.append(box.get_rid())
+	return best
 
 static func _is_target_collider(collider: Object, target_body: Node) -> bool:
 	if collider == null or target_body == null:

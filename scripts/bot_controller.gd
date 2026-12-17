@@ -784,10 +784,10 @@ func _think(delta: float) -> InputFrame:
 			# a chest angle instead of strafing and wasting bursts.
 			_seeking = true
 			move_world = _steer_to(target_body.global_position, delta)
-			move_mag = 1.0
+			move_mag = float(difficulty.get("seek_mag", 1.0))
 		elif _engaged:
 			move_world = side
-			move_mag = 0.65
+			move_mag = float(difficulty.get("strafe_mag", 0.65))
 			if target_dist < ENGAGE_RANGE_MIN:
 				move_world = (side - dir).normalized()
 			elif target_dist > ENGAGE_RANGE_MAX - 2.0:
@@ -796,13 +796,13 @@ func _think(delta: float) -> InputFrame:
 			# tighter spread) — held crouch, never a tap.
 			if target_dist > 20.0 and int(difficulty["cover_use"]) > 0:
 				buttons |= InputFrame.Btn.CROUCH
-				move_mag = 0.6
+				move_mag = minf(move_mag, 0.6)
 		else:
 			_seeking = true
 			move_world = _steer_to(target_body.global_position, delta)
-			move_mag = 1.0
-			if target_dist > 30.0:
-				buttons |= InputFrame.Btn.SPRINT # tac sprint to close
+			move_mag = float(difficulty.get("seek_mag", 1.0))
+			if target_dist > 30.0 and move_mag >= 0.85:
+				buttons |= InputFrame.Btn.SPRINT # tac sprint to close (HARD only)
 		# Burst discipline through the FIRE button.
 		# No firing while sprint-seeking from far: movement spread
 		# makes it noise and the gun is lowered anyway.
@@ -852,8 +852,8 @@ func _think(delta: float) -> InputFrame:
 		if flat.length() > 1.5:
 			_seeking = true
 			move_world = _steer_to(dest, delta)
-			move_mag = 1.0
-			if flat.length() > 25.0:
+			move_mag = float(difficulty.get("seek_mag", 1.0))
+			if flat.length() > 25.0 and move_mag >= 0.85:
 				buttons |= InputFrame.Btn.SPRINT
 		else:
 			# Arrived: search — look around the last-known spot.
@@ -879,7 +879,7 @@ func _think(delta: float) -> InputFrame:
 					_idle_yaw = aim_yaw()
 			if _has_destination and _flat_dist(_destination) >= 1.5:
 				move_world = _steer_to(_destination, delta)
-				move_mag = 0.75 # walk
+				move_mag = float(difficulty.get("patrol_mag", 0.75)) # walk
 				desired_yaw = _yaw_to(_destination)
 
 	# Suspicious: a visible but not-yet-recognised opponent stops

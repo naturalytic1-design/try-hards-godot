@@ -236,11 +236,13 @@ const ADS_POS := Vector3(0.0, -0.175, -0.40) # optic axis (rig 0,0.175,-0.076, m
 ## so the hip pose is untouched.
 const ADS_ROT_EULER := Vector3.ZERO # BS rig gun already points -Z; ADS is translation only
 const FLASH_POOL_SIZE := 4
-const FLASH_VISIBLE_SECS := 0.05
+const FLASH_VISIBLE_SECS := 0.03 # Patrick 2026-12-17: flash drastically reduced, was blocking screen
+const FLASH_QUAD_SIZE := 0.07 # was 0.22
+const FLASH_CORE_SIZE := 0.03 # was 0.09
 ## Muzzle-flash LIGHT blink (audit #5): the fill OmniLight3D flares
 ## to this energy + warm orange-yellow for FLASH_VISIBLE_SECS on each
 ## shot, matching the flash quad timing.
-const FLASH_LIGHT_ENERGY := 3.0
+const FLASH_LIGHT_ENERGY := 1.2
 const FLASH_LIGHT_COLOR := Color(1.0, 0.6, 0.25)
 const RECOIL_BASE_SPEED := 7.0
 const RECOIL_TARGET_SPEED := 8.0
@@ -1646,9 +1648,9 @@ func flash() -> void:
 	quad.visible = true
 	core.visible = true
 	quad.rotation.z = randf() * TAU
-	var s: float = randf_range(0.8, 1.3)
+	var s: float = randf_range(0.7, 1.0)
 	quad.scale = Vector3(s, s, 1.0)
-	core.scale = Vector3(randf_range(0.8, 1.2), randf_range(0.8, 1.2), 1.0)
+	core.scale = Vector3(randf_range(0.7, 1.0), randf_range(0.7, 1.0), 1.0)
 	_flash_timers[idx] = FLASH_VISIBLE_SECS
 	# Muzzle-flash LIGHT blink (audit #5): the fill OmniLight3D
 	# flares warm orange-yellow for the same 0.05 s the quad shows,
@@ -2830,18 +2832,18 @@ func _build_flash_pool() -> void:
 	mat.albedo_color = Color(1.0, 0.8, 0.3)
 	mat.emission_enabled = true
 	mat.emission = Color(1.0, 0.6, 0.15)
-	mat.emission_energy_multiplier = 3.0
+	mat.emission_energy_multiplier = 1.6
 	var core_mat := StandardMaterial3D.new()
 	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	core_mat.albedo_color = Color(1.0, 0.95, 0.7)
 	core_mat.emission_enabled = true
 	core_mat.emission = Color(1.0, 0.9, 0.5)
-	core_mat.emission_energy_multiplier = 4.0
+	core_mat.emission_energy_multiplier = 2.0
 	for i in FLASH_POOL_SIZE:
 		var quad := MeshInstance3D.new()
 		quad.name = "Flash%d" % i
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.22, 0.22)
+		qm.size = Vector2(FLASH_QUAD_SIZE, FLASH_QUAD_SIZE)
 		quad.mesh = qm
 		quad.material_override = mat
 		quad.position = Vector3(0.0, 0.0, -0.02)
@@ -2853,7 +2855,7 @@ func _build_flash_pool() -> void:
 		var core := MeshInstance3D.new()
 		core.name = "FlashCore%d" % i
 		var cm := QuadMesh.new()
-		cm.size = Vector2(0.09, 0.09)
+		cm.size = Vector2(FLASH_CORE_SIZE, FLASH_CORE_SIZE)
 		core.mesh = cm
 		core.material_override = core_mat
 		core.position = Vector3(0.0, 0.0, -0.03)

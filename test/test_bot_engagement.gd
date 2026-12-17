@@ -162,7 +162,7 @@ func test_bot_shoots_recognised_player_facing_away() -> void:
 	# Player faces SOUTH (yaw 180), bot 10 m north in clear view of
 	# the BOT. Spec §7 has no mutual-visibility gate: once the bot
 	# recognises the player it fires through the shared pipeline,
-	# for GunData damage (AK ~33 at 10 m), not the old fixed 5.
+	# for GunData damage (AK ~10 at 10 m), not the old fixed 5.
 	_give_camera(m, 180.0)
 	var bot := _make_bot(Vector3(0.0, 0.9, -10.0))
 	bot.set_seed(42)
@@ -220,7 +220,7 @@ func test_bot_seeks_player_from_beyond_engage_range() -> void:
 	# Player dead ahead in the cone: recognised after the delay,
 	# then the bot closes to the engage band.
 	var start_dist: float = bot.global_position.distance_to(m.global_position)
-	_step_bot(bot, 120) # 2 s at walk 4.8 m/s.
+	_step_bot(bot, 180) # 3 s: de-tox recognition + slower seek.
 	var end_dist: float = bot.global_position.distance_to(m.global_position)
 	assert_lt(end_dist, start_dist - 5.0,
 		"a bot 35 m out closes the distance instead of walking its old fixed line")
@@ -257,7 +257,7 @@ func test_bot_too_close_backs_off() -> void:
 	bot.target_player = m
 	await get_tree().physics_frame
 	var start_dist: float = bot.global_position.distance_to(m.global_position)
-	_step_bot(bot, 60) # 1 s.
+	_step_bot(bot, 150) # 2.5 s: de-tox recognition, then backs off.
 	var end_dist: float = bot.global_position.distance_to(m.global_position)
 	assert_gt(end_dist, start_dist + 0.5,
 		"a bot 3 m out backs off toward the 6 m band instead of hugging the player")
@@ -310,7 +310,7 @@ func test_engage_hysteresis_exit() -> void:
 	bot2.target_player = m
 	bot2._engaged = true
 	await get_tree().physics_frame
-	_step_bot(bot2, 45) # recognition, then past 28 m drops to SEEK.
+	_step_bot(bot2, 90) # de-tox recognition, then past 28 m drops to SEEK.
 	assert_false(bot2._engaged, "an engaged bot past 28 m drops back to SEEK")
 
 # --- game-ai omniscience gotcha: hunt the LAST-SEEN spot, not the live player ---
@@ -327,7 +327,7 @@ func test_bot_seeks_last_seen_position_after_losing_sight() -> void:
 	var bot := _make_bot(Vector3(0.0, 0.9, -15.0))
 	bot.target_player = m
 	await get_tree().physics_frame
-	_step_bot(bot, 40) # recognition delay at 15 m, then sighted.
+	_step_bot(bot, 90) # de-tox recognition delay at 15 m, then sighted.
 	assert_true(bot._has_last_seen, "the bot records the last-seen spot while sighted")
 	# The player slips behind the wall to (10, 0, 0) — out of sight.
 	m.global_position = Vector3(10.0, 0.0, 0.0)
@@ -349,7 +349,7 @@ func test_memory_expires_then_patrols_not_omniscient() -> void:
 	var bot := _make_bot(Vector3(0.0, 0.9, -15.0))
 	bot.target_player = m
 	await get_tree().physics_frame
-	_step_bot(bot, 40) # recognised at the origin
+	_step_bot(bot, 90) # recognised at the origin (de-tox delay)
 	assert_true(bot._has_last_seen, "last-known recorded while sighted")
 	# Player vanishes 45 m south. The bot must search the origin,
 	# let the 8 s memory expire, and patrol — NOT hunt the live

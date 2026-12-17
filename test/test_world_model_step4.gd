@@ -201,20 +201,20 @@ func test_hitbox_zones_through_pipeline() -> void:
 		assert_eq(String(box.get_meta("hit_zone")), box.zone, "hit_zone meta set for pipeline")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	# Head: x1.6 damage through the pipeline (AK 34 base).
+	# Head: x2.0 damage through the pipeline (AK 10 base).
 	var head := _shoot_at(wm.hitboxes.box_for_bone("Head"), Vector3(0, 0, -5))
 	print("[STEP4] head shot zone=%s dmg=%.1f dist=%.2f" % [head["zone"], head["damage"], head["distance_m"]])
 	assert_true(head["hit"], "head ray hits")
 	assert_eq(head["zone"], "head", "head zone resolved from hitbox")
-	assert_almost_eq(float(head["damage"]), 54.4, 2.0, "headshot damage is x1.6 (34*1.6=54.4 at point blank)")
+	assert_almost_eq(float(head["damage"]), 20.0, 2.0, "headshot damage is x2.0 (10*2=20 at point blank)")
 	# Chest / abdomen: torso multiplier.
 	var chest := _shoot_at(wm.hitboxes.box_for_bone("spine_03"), Vector3(0, 0, -5))
 	print("[STEP4] chest shot zone=%s dmg=%.1f" % [chest["zone"], chest["damage"]])
 	assert_eq(chest["zone"], "chest")
-	assert_almost_eq(float(chest["damage"]), 34.0, 2.0, "chest takes base damage")
+	assert_almost_eq(float(chest["damage"]), 10.0, 2.0, "chest takes base damage")
 	var abdomen := _shoot_at(wm.hitboxes.box_for_bone("spine_01"), Vector3(0, 0, -5))
 	assert_eq(abdomen["zone"], "abdomen")
-	assert_almost_eq(float(abdomen["damage"]), 34.0, 2.0, "abdomen takes torso damage")
+	assert_almost_eq(float(abdomen["damage"]), 10.0, 2.0, "abdomen takes torso damage")
 	# Limb: thigh from the front.
 	var thigh := _shoot_at(wm.hitboxes.box_for_bone("thigh_l"), Vector3(0, 0, -5))
 	print("[STEP4] thigh shot zone=%s dmg=%.1f" % [thigh["zone"], thigh["damage"]])
