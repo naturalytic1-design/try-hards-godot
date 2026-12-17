@@ -469,6 +469,12 @@ var finger_open := 0.0 # 0 curled on grip, 1 open (inspect)
 ## ViewmodelController.swap_left_release() via CodVmVariant;
 ## re-grips as the gun settles (weight ramps back to 0).
 var swap_left_release := 0.0
+## FPV mantle (Patrick 2026-12-17): left hand plants on the
+## ledge (low vault one-hand / high climb two-hand pull-up)
+## while the right hand keeps the weapon. Weight + camera-space
+## plant point driven by ViewmodelController via CodVmVariant.
+var mantle_left_plant := 0.0
+var mantle_plant_point := Vector3(-0.20, -0.24, -0.58) # camera space
 
 var _arms_root: Node3D
 var _gun_root: Node3D
@@ -1454,6 +1460,20 @@ func _solve(delta: float) -> void:
 			release)
 		left_basis = _blend_basis(
 			[[left_basis, 1.0 - release], [released_basis, release]])
+	# Mantle plant: left palm flat on the ledge top ahead-left
+	# (camera space, so the pivot swing does not drag the planted
+	# hand with the gun). Palm-down basis, fingers forward.
+	var plant := clampf(mantle_left_plant, 0.0, 1.0)
+	if plant > 0.001:
+		var plant_basis := _hand_basis("L",
+			Vector3(0.0, -1.0, -0.25), Vector3(0.0, 0.25, -1.0))
+		var plant_palm := _mantle_plant_palm_rig()
+		_interaction_targets["left_mantle_plant"] = plant_palm
+		left_target = left_target.lerp(
+			_wrist_target_for_contact("L", plant_palm, plant_basis),
+			plant)
+		left_basis = _blend_basis(
+			[[left_basis, 1.0 - plant], [plant_basis, plant]])
 	# IK targets are marker nodes, never bone writes: right marker in
 	# rig space, left marker on the gun (handguard at support, then
 	# magazine/transit through the reload) so the left hand is glued
@@ -1470,7 +1490,7 @@ func _solve(delta: float) -> void:
 		# Released: elbow pole swings forward/down so the dropped
 		# forearm points away from camera (cuff not a blob in frame).
 		var pole_l := pole_anchor_l.lerp(
-			Vector3(-0.50, -0.60, -0.35), release)
+			Vector3(-0.50, -0.60, -0.35), maxf(release, clampf(mantle_left_plant, 0.0, 1.0)))
 		left_arm_ik.magnet = skeleton.global_transform.affine_inverse() * (global_transform * pole_l)
 	if right_arm_ik != null:
 		right_arm_ik.target = global_transform \
@@ -1595,6 +1615,19 @@ func _released_left_palm_rig() -> Vector3:
 			return global_transform.affine_inverse() * \
 				(cam.global_transform * Vector3(-0.32, -0.46, -0.38))
 	return Vector3(-0.30, -0.48, 0.02)
+
+
+## Mantle plant palm in rig space: camera-space plant point
+## converted through the rig global transform (same trick as
+## the released palm — planted hand stays on the ledge while
+## the gun/pivot moves).
+func _mantle_plant_palm_rig() -> Vector3:
+	if is_inside_tree():
+		var cam := get_viewport().get_camera_3d()
+		if cam != null:
+			return global_transform.affine_inverse() * \
+				(cam.global_transform * mantle_plant_point)
+	return mantle_plant_point
 
 
 ## Wrist position that puts the palm bone on `contact` (rig space)

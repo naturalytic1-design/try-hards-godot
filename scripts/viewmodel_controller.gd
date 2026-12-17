@@ -62,10 +62,11 @@ func _stance_target() -> Array:
 			return [hip_position + Vector3(-0.03, -0.07, -0.05),
 				hip_rotation_deg + Vector3(16, -4, 14)]
 		StanceState.MANTLE:
-			# Weapon lowers out of the way while climbing, recovers
-			# via the stance blend when the climb ends.
-			return [hip_position + Vector3(0.06, -0.22, 0.04),
-				hip_rotation_deg + Vector3(38, -20, -26)]
+			# Mild base only — the authored low-vault / high-climb
+			# curves in _mantle_offset() own the animation (fed
+			# progress from PlayerMovement, locked to the body).
+			return [hip_position + Vector3(0.03, -0.05, 0.02),
+				hip_rotation_deg + Vector3(8, -6, -8)]
 		StanceState.CROUCH, StanceState.PRONE:
 			return [hip_position + Vector3(0.0, -0.005, 0.0),
 				hip_rotation_deg + Vector3(0, 0, -2)]
@@ -156,6 +157,82 @@ func swap_left_release() -> float:
 		var u := (_swap_t - 0.82) / 0.18
 		return 1.0 - u * u * (3.0 - 2.0 * u)
 	return 1.0
+
+## FPV MANTLE ANIMATIONS (Patrick 2026-12-17): two authored
+## procedural curves on the CoD pivot, progress fed from
+## PlayerMovement.mantle_progress() so gun/hands stay locked to
+## the body climb. Grips untouched: right hand never leaves the
+## weapon; the LEFT hand plants via the same IK release path as
+## the one-hand draw (mantle_left_plant weight + camera-space
+## plant point, applied by CodVmVariant / fpv_bs_rig).
+##  LOW VAULT (ledge <= 1.1 m, ~0.5 s): left hand plants on the
+##  ledge top, weapon stays ready in the right hand swung out
+##  to the right and canted, body rolls over the plant as the
+##  legs swing across (camera roll in PlayerMovement; the FPV
+##  rig is arms-only, no leg geometry to show), left hand
+##  re-grips as the gun settles.
+##  HIGH CLIMB (ledge > 1.1 m, 0.65-0.9 s): both hands pull up
+##  (reference: mantle-trim.mp4, hands on the top beam, body
+##  over) — left hand plants high on the ledge, weapon lowered
+##  hard down-right in the right hand, pull pulse as the body
+##  rises, weapon recovers last.
+var _mantle_active := false
+var _mantle_high := false
+var _mantle_s := 0.0
+
+func set_mantle(active: bool, high: bool, progress: float) -> void:
+	_mantle_active = active
+	_mantle_high = high
+	_mantle_s = clampf(progress, 0.0, 1.0)
+
+func is_mantling() -> bool:
+	return _mantle_active
+
+func mantle_is_high() -> bool:
+	return _mantle_high
+
+static func _smooth(a: float, b: float, x: float) -> float:
+	var u := clampf((x - a) / maxf(b - a, 0.0001), 0.0, 1.0)
+	return u * u * (3.0 - 2.0 * u)
+
+## Left-hand plant weight 0..1 (0 = on gun grip, authored).
+func mantle_left_plant() -> float:
+	if not _mantle_active:
+		return 0.0
+	if _mantle_high:
+		return _smooth(0.0, 0.16, _mantle_s) * (1.0 - _smooth(0.78, 0.98, _mantle_s))
+	return _smooth(0.0, 0.20, _mantle_s) * (1.0 - _smooth(0.68, 0.95, _mantle_s))
+
+## Plant point in CAMERA space (x right, y up, -z forward):
+## on the ledge top ahead-left; as the body passes over it the
+## hand travels down/back relative to the camera, then releases.
+func mantle_left_plant_point() -> Vector3:
+	var s := _mantle_s
+	if _mantle_high:
+		var over := _smooth(0.35, 1.0, s)
+		return Vector3(-0.17, lerpf(-0.02, -0.48, over), lerpf(-0.62, -0.34, over))
+	var over2 := _smooth(0.30, 1.0, s)
+	return Vector3(-0.20, lerpf(-0.24, -0.52, over2), lerpf(-0.58, -0.30, over2))
+
+func _mantle_offset() -> Array:
+	if not _mantle_active:
+		return [Vector3.ZERO, Vector3.ZERO]
+	var s := _mantle_s
+	if _mantle_high:
+		# Envelope: weapon drops fast, holds lowered through the
+		# pull, recovers in the last quarter.
+		var w := _smooth(0.0, 0.18, s) * (1.0 - _smooth(0.74, 1.0, s))
+		var pos := Vector3(0.08, -0.17, 0.07) * w
+		# Pull pulse: gun rises/falls with the two-hand pull-up.
+		pos.y += sin(s * TAU) * 0.035 * w
+		pos.x += sin(s * PI) * 0.02
+		return [pos, Vector3(36.0, -16.0, -26.0) * w]
+	# Low vault: gun swung right + canted, still ready; swing
+	# envelope peaks mid-vault as the legs come across.
+	var w2 := sin(PI * clampf(s, 0.0, 1.0))
+	var pos2 := Vector3(0.06, -0.035, 0.015) * w2
+	pos2.y += sin(s * TAU) * 0.012 * w2 # leg-swing bounce
+	return [pos2, Vector3(11.0, -9.0, -19.0) * w2]
 
 func _swap_offset() -> Array:
 	if _swap_t < 0.0:
@@ -427,10 +504,11 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	var swap := _swap_offset()
 	var melee := _melee_offset()
 	var guard := _guard_offset()
+	var mantle := _mantle_offset()
 	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset \
-		+ breath_pos + swap[0] + melee[0] + guard[0]
+		+ breath_pos + swap[0] + melee[0] + guard[0] + mantle[0]
 	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring \
-		+ breath_rot + swap[1] + melee[1] + guard[1]
+		+ breath_rot + swap[1] + melee[1] + guard[1] + mantle[1]
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick
