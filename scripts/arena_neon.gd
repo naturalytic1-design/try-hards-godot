@@ -560,21 +560,10 @@ func _add_skyline(root: Node3D) -> void:
 				_tint_mat(rng.randi_range(0, 5)),
 				pos + Vector3(0, float(s) * 2.6, 0), rot)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Gantry crane, north-west skyline.
+	# Iron Rift cranes/props skyline dressing (outside walls, no
+	# collision). No procedural fallback if a GLB fails to load.
+	IronRiftDressing.add_skyline(root)
 	var crane_mat := _steel_mat(Color(0.70, 0.78, 0.88))
-	for leg_x in [-52.0, -34.0]:
-		var leg := BoxMesh.new()
-		leg.size = Vector3(1.2, 26.0, 1.2)
-		var mi := _mesh_instance(root, "CraneLeg", leg, crane_mat, Vector3(leg_x, 13.0, -44.0), 0.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var beam := BoxMesh.new()
-	beam.size = Vector3(34.0, 2.0, 1.6)
-	var beam_mi := _mesh_instance(root, "CraneBeam", beam, crane_mat, Vector3(-43.0, 26.5, -44.0), 0.0)
-	beam_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var cab := BoxMesh.new()
-	cab.size = Vector3(3.0, 3.0, 3.0)
-	var cab_mi := _mesh_instance(root, "CraneCab", cab, crane_mat, Vector3(-40.0, 23.5, -44.0), 0.0)
-	cab_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Yard light poles inside the walls (visual only).
 	for p in [Vector3(-24, 0, -16), Vector3(24, 0, -16), Vector3(-24, 0, 16), Vector3(24, 0, 16)]:
 		var pole := CylinderMesh.new()
