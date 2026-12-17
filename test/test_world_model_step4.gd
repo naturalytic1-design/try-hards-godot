@@ -409,8 +409,7 @@ func test_hit_feedback_variants_and_direction() -> void:
 	assert_eq(ui._hitmarker.scale, Vector2.ONE, "plain hitmarker 1.0x")
 	ui.show_hitmarker(136.0, true, false)
 	assert_almost_eq(ui._hitmarker.scale.x, 1.25, 0.001, "headshot hitmarker pops 1.25x")
-	var gold: Color = ui._hitmarker.get_theme_color("font_color")
-	assert_almost_eq(gold.g, 0.85, 0.01, "headshot hitmarker is gold")
+	assert_eq(ui._hitmarker.color, Hitmarker.COL_HEADSHOT, "headshot hitmarker is orange-red, not gold")
 	ui.show_hitmarker(34.0, false, true)
 	assert_almost_eq(ui._hitmarker.scale.x, 1.5, 0.001, "kill hitmarker pops 1.5x")
 	# Direction: ahead 0, right +90 deg, behind 180 deg (yaw 0 = -Z).

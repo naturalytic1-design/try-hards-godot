@@ -43,9 +43,9 @@ func test_kill_is_red_and_bigger() -> void:
 	assert_eq(l.get_theme_font_size("font_size"), FeelDamageNumbers.KILL_SIZE, "kill number is bigger")
 
 
-func test_headshot_is_gold() -> void:
+func test_headshot_is_orange_red() -> void:
 	var l: Label = _dn.show_damage_number(Vector2(960, 540), 68.0, false, true)
-	assert_eq(l.get_theme_color("font_color"), FeelDamageNumbers.COL_HEADSHOT, "headshot number is gold")
+	assert_eq(l.get_theme_color("font_color"), FeelDamageNumbers.COL_HEADSHOT, "headshot number is orange-red, not gold")
 
 
 func test_numbers_fade_and_free_after_lifetime() -> void:

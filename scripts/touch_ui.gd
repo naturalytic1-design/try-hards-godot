@@ -177,8 +177,8 @@ var _health_bar: ColorRect
 var _stamina_bar: ColorRect # BUILD 11 (Stream A): tac-sprint stamina fill, resized in _process from movement.stamina
 var _score_label: Label
 var _timer_label: Label
-var _crosshair: Label
-var _hitmarker: Label
+var _crosshair: Hitmarker # same node as _hitmarker: "+" morphs to X/star on hit
+var _hitmarker: Hitmarker
 var _hitmarker_timer := 0.0
 var _damage_dir: Label # §6 damage direction indicator (arc marker)
 var _damage_dir_timer := 0.0
@@ -301,7 +301,9 @@ func _process(delta: float) -> void:
 			# Pop decays back to 1.0 instead of snapping off at full size.
 			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 3.5)
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
-			_hitmarker.visible = false
+			# Settle back to the "+" crosshair (never hides: it IS
+			# the crosshair; ADS hides it via cod_vm_variant).
+			_hitmarker.clear_hit()
 			_hitmarker.scale = Vector2.ONE
 	if _damage_dir_timer > 0.0:
 		_damage_dir_timer -= delta
@@ -523,32 +525,17 @@ func _build_hud() -> void:
 	_aim_area.gui_input.connect(_on_aim_gui_input)
 	_hud_root.add_child(_aim_area)
 
-	# Crosshair (centre dot). Round-3 F7: a dark outline (size 4) so the
-	# "+" reads on bright sky as well as on dark ground — a bare white
-	# glyph vanished against the pale horizon band.
-	_crosshair = Label.new()
+	# Crosshair + hitmarker are ONE drawn control (Patrick
+	# 2026-12-17, Warzone-style mechanism, clean-room): idle "+",
+	# on a bullet hit it morphs to an X/star and pulses, coloured
+	# by variant, then settles back to "+". No yellow/gold glyph.
+	# Named "Crosshair" so the ADS hide (cod_vm_variant) still works.
+	_crosshair = Hitmarker.new()
 	_crosshair.name = "Crosshair"
-	_crosshair.text = "+"
-	_crosshair.add_theme_font_size_override("font_size", 36)
-	_crosshair.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
-	_crosshair.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	_crosshair.add_theme_constant_override("outline_size", 4)
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
-	_crosshair.position = Vector2(-12, -24) * _scale
-	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crosshair.position = -_crosshair.size / 2.0
 	_hud_root.add_child(_crosshair)
-
-	# Hitmarker (centre X, hidden until a hit confirms it).
-	_hitmarker = Label.new()
-	_hitmarker.name = "Hitmarker"
-	_hitmarker.text = "X"
-	_hitmarker.add_theme_font_size_override("font_size", 44)
-	_hitmarker.add_theme_color_override("font_color", Color(1, 1, 1, 0.95))
-	_hitmarker.set_anchors_preset(Control.PRESET_CENTER)
-	_hitmarker.position = Vector2(-14, -28) * _scale
-	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hitmarker.visible = false
-	_hud_root.add_child(_hitmarker)
+	_hitmarker = _crosshair
 
 	# Damage direction indicator (§6): a red arc marker around the
 	# crosshair pointing toward the attacker, 0.8 s per hit.
@@ -969,7 +956,8 @@ func show_hit_feedback(damage: float, headshot: bool, killed: bool) -> void:
 	var centre := vp / 2.0
 	var pos := centre + Vector2(randf_range(-48.0, 48.0), randf_range(-36.0, 12.0))
 	damage_numbers.show_damage_number(pos, damage, killed, headshot)
-	damage_numbers.pulse_crosshair(_crosshair)
+	# No separate crosshair scale-pulse: the crosshair itself
+	# morphs + -> X/star and pulses (show_hitmarker -> hit_pulse).
 
 ## Remote hit feedback: the server confirmation for a shot at a
 ## remote player comes back async, so main.gd calls this from the Net
@@ -1079,16 +1067,14 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 		return
 	if killed and effects != null:
 		effects.kill_confirm()
-	# §6 variants: kill red 1.5x, headshot gold 1.25x (matches the
-	# gold headshot damage number), plain hit white 1.0x.
-	_hitmarker.add_theme_color_override("font_color",
-		Color(1.0, 0.2, 0.2, 0.95) if killed
-		else (Color(1.0, 0.85, 0.2, 0.95) if headshot else Color(1, 1, 1, 0.95)))
+	# Variants: kill red 1.5x + dot, headshot orange-red 1.25x,
+	# plain hit white 1.0x. No yellow/gold (Patrick 2026-12-17).
+	_hitmarker.set_variant(headshot, killed)
+	_hitmarker.hit_pulse() # "+" morphs to X/star, pulses, settles back
 	_hitmarker.pivot_offset = _hitmarker.size / 2.0
 	var pop := 1.5 if killed else (1.25 if headshot else 1.0)
 	_hitmarker.scale = Vector2(pop, pop)
-	_hitmarker.visible = true
-	_hitmarker_timer = 0.16
+	_hitmarker_timer = 0.30 # pulse life; sustained hits restart it
 
 ## Screen angle to an attacker: 0 = ahead (marker above crosshair),
 ## +PI/2 = attacker on the right, PI = behind. Pure + testable.

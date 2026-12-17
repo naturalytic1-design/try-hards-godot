@@ -341,6 +341,10 @@ var _grip_strength := 0.9
 const TPS_HOLD := preload("res://scripts/tps_weapon_hold.gd")
 var _tps_weapon_id := ""
 var _tps_models := {} # profile_id -> Node3D under WeaponGripOffset
+# Shared TPS gun PackedScenes (Patrick 2026-12-17 swap stutter):
+# every body used to ResourceLoader.load the GLB on first swap to
+# that gun; the scene resource is immutable, cache it once.
+static var _tps_scene_cache: Dictionary = {} # path -> PackedScene
 var _fore_marker_pos := FOREGRIP_MARKER_POS
 var _fore_contact_pos := FOREGRIP_MARKER_POS # measured palm contact (hand space)
 var _muzzle_marker_pos := MUZZLE_MARKER_POS
@@ -1294,7 +1298,11 @@ func _build_tps_model(prof: Dictionary) -> Node3D:
 	if not ResourceLoader.exists(path):
 		push_warning("[TryHards] CharacterAnimation: TPS gun GLB missing: " + path)
 		return null
-	var scene := ResourceLoader.load(path) as PackedScene
+	var scene: PackedScene = _tps_scene_cache.get(path, null)
+	if scene == null:
+		scene = ResourceLoader.load(path) as PackedScene
+		if scene != null:
+			_tps_scene_cache[path] = scene
 	if scene == null:
 		push_warning("[TryHards] CharacterAnimation: TPS gun GLB failed: " + path)
 		return null
@@ -4069,7 +4077,7 @@ func has_ladder_clip() -> bool:
 func drive(movement: PlayerMovement) -> void:
 	if anim_tree == null:
 		return
-	var speed: float = movement.speed
+	var speed: float = movement.anim_speed # blocked-push gait (Patrick 2026-12-17)
 	var pose: int = movement.current_pose
 	# CROUCH uses the crouch branch; PRONE uses the prone branch
 	# (reversed LayToIdle entry + held lying pose, Stage 3) — the two
@@ -4087,7 +4095,7 @@ func drive(movement: PlayerMovement) -> void:
 	# rig yaw folds into body yaw, so camera yaw == aim yaw.
 	var cam_basis: Basis = movement.camera_yaw_basis()
 	var vel_local: Vector3 = cam_basis.inverse() * Vector3(movement.velocity.x, 0.0, movement.velocity.z)
-	var move_dir := Vector2(vel_local.x, -vel_local.z)
+	var move_dir: Vector2 = movement.anim_move_dir
 	# Turn rate + lateral velocity (banking lean + additive sway share
 	# these inputs; computed once, before the locomotion core).
 	# Camera yaw, not body yaw: body yaw is 0 forever for the player,

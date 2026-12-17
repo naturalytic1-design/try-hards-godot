@@ -1,0 +1,42 @@
+## Swap stutter + AAA hit confirmation (Patrick 2026-12-17).
+## Swap: pose JSON + clip library bake once at build (prewarm),
+## repeat swaps do zero file IO / zero library bakes.
+## Hitmarker: drawn ticks, white/orange-red/red, never yellow/gold.
+extends GutTest
+
+func test_swap_caches_prewarm_and_repeat_swaps_are_free() -> void:
+	var rig := TryHardsFpvBsRig.new()
+	add_child_autofree(rig)
+	await wait_frames(2)
+	# Prewarm baked every pose gun at build.
+	for vid in TryHardsFpvBsRig.POSE_DATA_PATHS.keys():
+		assert_true(rig._library_cache.has(vid), "library prewarmed: " + vid)
+		assert_true(rig._pose_cache.has(vid), "pose prewarmed: " + vid)
+	var loads: int = rig.perf_pose_loads
+	var bakes: int = rig.perf_library_bakes
+	assert_true(loads <= 3, "pose files read once each at build")
+	# Hammer swaps like a player YY-ing: no new IO, no new bakes.
+	for i in 6:
+		assert_true(rig.set_weapon_viewmodel("madson_d9"))
+		assert_true(rig.set_weapon_viewmodel("colt_1911"))
+		assert_true(rig.set_weapon_viewmodel("car15"))
+	assert_eq(rig.perf_pose_loads, loads, "repeat swaps read no pose files")
+	assert_eq(rig.perf_library_bakes, bakes, "repeat swaps bake no libraries")
+	assert_eq(rig.weapon_viewmodel_id, "car15")
+
+func test_hitmarker_variants_no_yellow() -> void:
+	var hm := Hitmarker.new()
+	add_child_autofree(hm)
+	hm.set_variant(false, false)
+	assert_eq(hm.color, Hitmarker.COL_BODY, "body hit white")
+	assert_false(hm.show_dot)
+	hm.set_variant(true, false)
+	assert_eq(hm.color, Hitmarker.COL_HEADSHOT, "headshot orange-red")
+	assert_true(hm.color.g < 0.6, "headshot is not yellow/gold")
+	hm.set_variant(false, true)
+	assert_eq(hm.color, Hitmarker.COL_KILL, "kill red")
+	assert_true(hm.show_dot, "kill shows centre dot")
+	for col in [Hitmarker.COL_BODY, Hitmarker.COL_HEADSHOT, Hitmarker.COL_KILL,
+			FeelDamageNumbers.COL_HEADSHOT, FeelDamageNumbers.COL_KILL]:
+		assert_false(col.r > 0.9 and col.g > 0.7 and col.b < 0.4,
+			"no yellow/gold in hit feedback palette")

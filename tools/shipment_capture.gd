@@ -14,9 +14,11 @@ func _ready() -> void:
 	cam.current = true
 	var shots := [
 		["overview", Vector3(-38, 30, 34), Vector3(2, 0, -2)],
-		["lane", Vector3(-24, 1.7, -10), Vector3(10, 1.2, -9)],
-		["centre", Vector3(-14.5, 2.6, 2.5), Vector3(4, 1.4, -0.5)],
-		["spawn", Vector3(7, 1.7, 16), Vector3(0, 1.2, 0)],
+		["top", Vector3(0, 48, 0.01), Vector3(0, 0, 0)],
+		["lane", Vector3(-24, 1.7, -14), Vector3(10, 1.2, -13)],
+		["centre", Vector3(-16.5, 2.6, 2.5), Vector3(4, 1.4, -0.5)],
+		["spawn", Vector3(25.5, 1.7, 0), Vector3(0, 1.2, 0)],
+		["sky", Vector3(20, 1.7, 12), Vector3(-6, 14, -10)],
 	]
 	for shot in shots:
 		cam.position = shot[1]
@@ -34,12 +36,12 @@ func _ready() -> void:
 	mm.size = Vector2(720, 462)
 	layer.add_child(mm)
 	var dummy := Node3D.new()
-	dummy.position = Vector3(7, 0, 16)
+	dummy.position = Vector3(25.5, 0, 0)
 	add_child(dummy)
 	mm.set_actor("self", dummy, Minimap.Kind.SELF)
 	mm.set_self_yaw(0.412)
 	var enemy := Node3D.new()
-	enemy.position = Vector3(-7, 0, -16)
+	enemy.position = Vector3(-25.5, 0, -14)
 	add_child(enemy)
 	mm.set_actor("e1", enemy, Minimap.Kind.ENEMY)
 	mm.reveal("e1", 30.0)

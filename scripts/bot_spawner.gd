@@ -2,29 +2,22 @@
 class_name BotSpawner
 extends Node3D
 
-## PvP spawns on the ArenaNeon map (position, yaw, pattern): the four
-## north-side ArenaNeon spawns, opposite the player's south start
-## spawn, facing the arena centre. (The previous coordinates were
-## ArenaPvP corners at (±27, ±27) — outside the neon slab
-## x ±23 / z ±11, so bots fell into the void at match start, same
-## stale-spawn bug as the player's start; 2026-12-12 playtest fix.)
-##   NW corner (-21, -9.5) yaw -114.3 deg -> WALK
-##   NE corner (21, -9.5) yaw +114.3 deg -> STRAFE
-##   north-mid-west (-9, -10) yaw -138.0 deg -> RUN
-##   north-mid-east (4.5, -10) yaw +155.8 deg -> CROUCH
+## PvP spawns on the ArenaNeon map (position, yaw, pattern): four
+## west-base ArenaNeon spawns, opposite the player's east-base
+## centre start, facing the arena centre.
 ## Yaws are rotation.y in degrees (Godot forward is -Z: yaw =
 ## atan2(-dir.x, -dir.z), the same convention as
 ## ArenaNeon.get_spawn_yaws()).
 # §7: pattern is flavour; tier + gun are the real assignment
 # (difficulty and weapon are data — BotDifficulty / GunData).
 const BOTS := [
-	[Vector3(-25.5, 0.9, -15.5), -121.3, BotController.BotPattern.WALK,
+	[Vector3(-25.5, 0.9, -14.0), -118.7, BotController.BotPattern.WALK,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK],
-	[Vector3(25.5, 0.9, -15.5), 121.3, BotController.BotPattern.STRAFE,
+	[Vector3(-25.5, 0.9, 14.0), -61.3, BotController.BotPattern.STRAFE,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
-	[Vector3(-7.0, 0.9, -16.0), -156.4, BotController.BotPattern.RUN,
+	[Vector3(-25.5, 0.9, -6.0), -103.2, BotController.BotPattern.RUN,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK], # Patrick 2026-12-17: all bots EASY, drastically less toxic
-	[Vector3(7.0, 0.9, -16.0), 156.4, BotController.BotPattern.CROUCH,
+	[Vector3(-25.5, 0.9, 6.0), -76.8, BotController.BotPattern.CROUCH,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 ]
 # Round-4 judge (minor): WALK was at (0, 0.9, 2.0) and CROUCH at
