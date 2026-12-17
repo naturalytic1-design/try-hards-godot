@@ -32,6 +32,7 @@ class_name PlayerSync
 extends CharacterBody3D
 
 signal health_changed(health: float)
+signal fired # remote started firing: minimap reveal (firing reveals you)
 signal died
 ## The server says WE were killed by <shooter_peer_id>. Fires BEFORE the
 ## local death flow (combat.apply_damage(0.0) -> died), so the lead can
@@ -223,6 +224,7 @@ func apply_snapshot(snap: PlayerSnapshot) -> void:
 		if effects != null and world_model != null:
 			var muzzle_pos := world_model.muzzle_global_position()
 			effects.muzzle_flash(muzzle_pos, -global_transform.basis.z)
+		fired.emit()
 		AudioManager.play_world_event("gunshot",
 			world_model.muzzle_global_position() if world_model != null else snap.position)
 	if snap.movement_state == CharacterAnimation.RemoteState.MANTLE \

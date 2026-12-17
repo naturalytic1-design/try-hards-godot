@@ -49,7 +49,8 @@ var _effects: EffectsManager # Effects stream: world-space muzzle flash, hit spa
 var _net_manager: TryHardsNetManager # Net stream: ENet host/join, player sync, server-authoritative damage.
 var _net_adapter: TryHardsNetAdapter # NetUI stream: translates the NetManager API into the menu's contract.
 var _killed_by_sync: PlayerSync = null # the local sync whose killed_by is connected (re-created on every host/join, so track the instance, not a bool).
-var _bot_footsteps_connected: Dictionary = {} # instance id -> true; bots spawn dynamically, each connects once.
+var _bot_footsteps_connected: Dictionary = {}
+var _minimap_fired_connected: Dictionary = {} # instance id -> true; bot/remote fired -> minimap reveal, connect once # instance id -> true; bots spawn dynamically, each connects once.
 var _settings: TryHardsSettings
 var _settings_panel: SettingsPanel
 var _adaptive := FeelAdaptiveQuality.new() # frame-time p95/p99 scaler
@@ -139,6 +140,7 @@ func _ready() -> void:
 	add_child(_menu)
 	# Round-3 F2: the HUD pause button ("II") asks the menu to pause.
 	_touch_ui.pause_pressed.connect(_menu.pause_game)
+	_touch_ui.ping_pressed.connect(_on_ping_pressed)
 
 	# Settings (Depth 2): loaded from user://settings.cfg, applied now,
 	# edited from the menu's SETTINGS button.
@@ -455,6 +457,70 @@ func _connect_local_sync() -> void:
 	_killed_by_sync = sync
 	sync.killed_by.connect(_on_local_killed_by)
 
+
+## Minimap/radar (Patrick 2026-12-17 #2): self arrow + teammates
+## always, enemies only while revealed by firing (2.5 s). Bots and
+## remote players are enemies (FFA; teammate kind ready for TDM).
+func _sync_minimap() -> void:
+	if _touch_ui == null or _touch_ui.minimap == null or _movement == null:
+		return
+	var mm := _touch_ui.minimap
+	mm.set_actor("local", _movement, Minimap.Kind.SELF)
+	if _movement.view_rig != null:
+		mm.set_self_yaw(_movement.view_rig.rotation.y)
+	if _spawner != null:
+		for b in _spawner.spawned_bots:
+			if b == null:
+				continue
+			var id := "bot_%d" % b.get_instance_id()
+			mm.set_actor(id, b, Minimap.Kind.ENEMY)
+			if b.combat != null and not _minimap_fired_connected.has(id):
+				_minimap_fired_connected[id] = true
+				b.combat.fired.connect(func() -> void:
+					if _touch_ui != null and _touch_ui.minimap != null:
+						_touch_ui.minimap.reveal(id))
+	if _net_manager != null and _net_manager._players_root != null:
+		for child in _net_manager._players_root.get_children():
+			var sync := child as PlayerSync
+			if sync == null or sync.is_local:
+				continue
+			var id := "peer_%d" % sync.peer_id
+			mm.set_actor(id, sync, Minimap.Kind.ENEMY)
+			if not _minimap_fired_connected.has(id):
+				_minimap_fired_connected[id] = true
+				sync.fired.connect(func() -> void:
+					if _touch_ui != null and _touch_ui.minimap != null:
+						_touch_ui.minimap.reveal(id))
+
+## Ping: marker where the crosshair points (raycast 60 m), else
+## 15 m ahead. Shows on minimap + a world diamond label, 5 s.
+func _on_ping_pressed() -> void:
+	if _movement == null or _touch_ui == null or _touch_ui.minimap == null:
+		return
+	var cam := get_viewport().get_camera_3d()
+	var target := _movement.global_position + Vector3(0, 1, 0)
+	if cam != null:
+		var from := cam.global_position
+		var dir := -cam.global_transform.basis.z
+		target = from + dir * 15.0
+		var space := get_world_3d().direct_space_state
+		var query := PhysicsRayQueryParameters3D.create(from, from + dir * 60.0)
+		query.exclude = [_movement.get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			target = hit["position"]
+	_touch_ui.minimap.add_ping(target)
+	var marker := Label3D.new()
+	marker.text = "◆ PING"
+	marker.font_size = 64
+	marker.modulate = Color(1.0, 0.85, 0.1)
+	marker.outline_size = 12
+	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.no_depth_test = true
+	marker.global_position = target + Vector3(0, 1.2, 0)
+	add_child(marker)
+	get_tree().create_timer(Minimap.PING_SECS).timeout.connect(marker.queue_free)
+
 func _connect_bot_footsteps() -> void:
 	# Bots spawn dynamically; connect each one's stepped signal once.
 	if _spawner == null:
@@ -517,6 +583,7 @@ func _apply_settings() -> void:
 func _process(delta: float) -> void:
 	_elapsed += delta
 	_connect_bot_footsteps()
+	_sync_minimap()
 	# §5/§6 own body: legs visible only slide/mantle/prone; hitbox
 	# stance follows the movement state.
 	if _movement != null and _movement.world_model != null:
