@@ -36,3 +36,4 @@ android/build/src/
 # Mixamo raw assets: no redistribution (licence) — retargeted .res only
 assets/characters/basic-shooter/*.fbx
 assets/characters/basic-shooter/*.glb
+assets/characters/tactical-slide/*.glb

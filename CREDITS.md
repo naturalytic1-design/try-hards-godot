@@ -153,3 +153,13 @@
   banked in the library, unused. Source FBXs/GLB stay local in
   `assets/characters/basic-shooter/` (.gdignore + gitignored, never
   committed or shipped raw).
+
+## Tactical Slide — Mixamo (2026-12-17)
+- Source: Patrick-supplied Mixamo "Tactical Slide (4)" GLB.
+  Mixamo licence: royalty-free commercial use in finished games;
+  raw assets must NOT be redistributed.
+- Use: third-person slide drop-in/hold/exit, retargeted onto the
+  UAL rig (`assets/characters/slide_library_ual.res`,
+  `tools/retarget_tactical_slide_ual.gd`). Source GLB stays local
+  in `assets/characters/tactical-slide/` (.gdignore + gitignored,
+  never committed or shipped raw).

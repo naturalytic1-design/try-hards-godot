@@ -354,6 +354,13 @@ var _rifle_prop_offset := Vector3(0.0, 0.11, 0.125)
 # Slide_Exit); the merged library keeps the raw GLTF names
 # (Slide_Loop), so the slide fix reads the plain names, not extra/.
 const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.res"
+# Tactical slide (Patrick 2026-12-17): Mixamo "Tactical Slide (4)"
+# retargeted to UAL65 by tools/retarget_tactical_slide_ual.gd --
+# drop-in 0.55 s + ping-pong low hold 0.40 s (= 0.95 s slide) +
+# exit 0.50 s. Loaded as "slide"; the slidefix builder grip-fixes
+# right hand onto the rifle (left plants). Falls back to the UAL2 slide chain
+# (extra/Slide_*) when the library is missing.
+const SLIDE_LIBRARY_PATH := "res://assets/characters/slide_library_ual.res"
 # Retargeted rifle/climb/dive clips on the UAL skeleton (Step 2,
 # tools/retarget_weapon_ual.gd from weapon_library + extra_library).
 # Loaded as the "rifle" library on the UAL rig; Layer B OneShots and
@@ -835,6 +842,7 @@ func _ready() -> void:
 			_attach_wz_library()
 			_build_wz_authored_fix_clips()
 			_attach_wz_fullbody()
+			_attach_slide_library()
 			_build_slide_fix_clips()
 			_build_rigfix_clips()
 			if not _has_prone:
@@ -967,6 +975,28 @@ func _attach_rifle_library() -> void:
 			anim_player.add_animation_library("shooter", shooter_lib)
 			_has_shooter = shooter_lib.has_animation("bs_rifle_run")
 			_has_tac = _has_tac or _has_shooter
+
+## Load the tactical-slide library as "slide" and point the slide
+## profile at it (UAL only). Called after _detect_rig_profile and
+## before _build_slide_fix_clips in both setup() and the packed-bot
+## _ready() re-bind.
+func _attach_slide_library() -> void:
+	if anim_player == null or _rig_profile != RigProfile.UAL:
+		return
+	if not ResourceLoader.exists(SLIDE_LIBRARY_PATH):
+		return
+	var lib: AnimationLibrary = ResourceLoader.load(SLIDE_LIBRARY_PATH) as AnimationLibrary
+	if lib == null or not lib.has_animation("tactical_slide_hold"):
+		return
+	if anim_player.has_animation_library("slide"):
+		anim_player.remove_animation_library("slide")
+	anim_player.add_animation_library("slide", lib)
+	_prof_slide_start = "slide/tactical_slide_start"
+	_prof_slide_hold = "slide/tactical_slide_hold"
+	_prof_slide_exit = "slide/tactical_slide_exit"
+	_slide_start_clip = _prof_slide_start
+	_slide_clip = _prof_slide_hold
+	_slide_exit_clip = _prof_slide_exit
 
 ## Load the rig-overhaul libraries as "cinevva" / "authored" (UAL
 ## rig only; both are UAL-skeleton tracks). ResourceLoader caches
@@ -1358,6 +1388,7 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	_attach_wz_library()
 	_build_wz_authored_fix_clips()
 	_attach_wz_fullbody()
+	_attach_slide_library()
 	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
@@ -2091,7 +2122,7 @@ func _build_slide_fix_clips() -> void:
 		# the reclined torso — wrist-only per-key deltas level it to
 		# forward, right hand only (the left arm plants on the floor).
 		apply_muzzle_fix(fixed, skeleton, false)
-		if src_name == _prof_slide_hold:
+		if src_name == _prof_slide_hold and fixed.loop_mode == Animation.LOOP_NONE:
 			BlendEngine.make_looping(fixed)
 		lib.add_animation(String(spec[1]), fixed)
 		built[src_name] = String(spec[1])
@@ -3160,7 +3191,11 @@ func _build_tree() -> void:
 	if _has_slide_exit:
 		alive.add_node("SlideExit", _anim_node(_slide_exit_clip))
 		var exit_shot := AnimationNodeOneShot.new()
-		exit_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		# Longer fade-in than other transients: a slide cancelled
+		# mid-drop exits from a pose far from the exit clip's low
+		# start; 0.08 s snapped spine_02 0.19 m in one frame
+		# (blend-engine slide->crouch pop, 2026-12-17).
+		exit_shot.fadein_time = 0.30
 		exit_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
 		alive.add_node("SlideExitShot", exit_shot)
 		alive.connect_node("SlideExitShot", 0, last_layer)
@@ -4931,8 +4966,14 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 				_begin_slide_exit(speed)
 			else:
 				_slide_phase_time += _phase_dt()
-				if _slide_phase_time >= _slide_start_len:
-					_fadeout_slide_start()
+				# Fire the hold BEFORE the start clip ends (overlap
+				# by the OneShot fadeout): firing at start_len let
+				# the start's auto-fadeout reveal upright locomotion
+				# underneath while the hold faded in -- the
+				# mid-slide pop upright caught 2026-12-17. The
+				# start (outer layer) fades out over a
+				# full-strength hold (inner); no manual fadeout.
+				if _slide_phase_time >= maxf(_slide_start_len - BlendEngine.FADE_OUT_TRANSIENT, _slide_start_len * 0.5):
 					play_slide()
 					_slide_phase = SlidePhase.HOLD
 					_slide_phase_time = 0.0
@@ -4951,8 +4992,19 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 				_slide_phase_time = 0.0
 
 func _begin_slide_exit(speed: float = 0.0) -> void:
+	var was_start: bool = _slide_phase == SlidePhase.START
 	_fadeout_slide_start()
 	_fadeout_slide()
+	if was_start:
+		# Cancelled mid-drop: the exit clip starts from the low
+		# hold pose, far from the mid-drop pose -- firing it
+		# snapped thigh/spine ~0.16-0.19 m in one frame
+		# (blend-engine slide->crouch pop, 2026-12-17). Fade
+		# straight back to locomotion instead.
+		_last_slide_exit = "exit"
+		_slide_phase = SlidePhase.EXIT
+		_slide_phase_time = 0.0
+		return
 	# Ending a slide at speed cancels into sprint-ready; ending
 	# slow keeps the push-up exit.
 	if _has_slide_cancel and speed >= SLIDE_CANCEL_MIN_SPEED:
