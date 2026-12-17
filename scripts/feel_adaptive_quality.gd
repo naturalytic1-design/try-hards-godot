@@ -27,6 +27,7 @@
 ## evaluate() (average-FPS) is kept for its existing tests/callers.
 class_name FeelAdaptiveQuality
 extends RefCounted
+const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 
 const STEP_DOWN_FPS := 45.0 # legacy evaluate() rule
 const STEP_UP_WINDOWS := 3 # legacy evaluate() rule
@@ -242,6 +243,7 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		vm_viewport: Viewport = null, effects: Node = null) -> int:
 	var l := clampi(level, 0, 2)
 	current_level = l
+	GraphicsAAA.apply_level(l) # post stack tiers with the profile
 	var profile := profile_for(l)
 	if viewport != null:
 		viewport.msaa_3d = profile["msaa"]

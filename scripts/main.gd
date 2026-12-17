@@ -12,6 +12,7 @@
 ## after N seconds), --tick (print a status line every 2 s).
 ## No sound is ever played while testing.
 extends Node3D
+const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 
 signal boot_progress(frac: float, label: String)
 signal boot_complete
@@ -794,22 +795,7 @@ func _save_screenshot() -> void:
 		push_error("[TryHards] Screenshot failed: %s" % err)
 
 func _build_environment() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.35, 0.55, 0.75)
-	sky_mat.sky_horizon_color = Color(0.85, 0.75, 0.6)
-	sky_mat.ground_bottom_color = Color(0.2, 0.18, 0.15)
-	sky_mat.ground_horizon_color = Color(0.7, 0.65, 0.55)
-	sky_mat.sun_angle_max = 30.0
-	sky.sky_material = sky_mat
-	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.7
-	env.environment = e
-	add_child(env)
+	add_child(GraphicsAAA.make_world_environment())
 
 func _extra_library() -> AnimationLibrary:
 	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
