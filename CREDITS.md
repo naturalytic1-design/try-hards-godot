@@ -162,4 +162,13 @@
 
 - Gunshot recordings: The Free Firearm Sound Library (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney), CC0 1.0 — https://opengameart.org/content/the-free-firearm-sound-library
 - Foley/UI sounds: Kenney Impact Sounds + Interface Sounds (kenney.nl), CC0 1.0.
+- Map PBR textures (Poly Haven, CC0 1.0, 1K sources downscaled to
+  512 px derivatives in `assets/textures/polyhaven/`): Rusty
+  Painted Metal (Amal Kumar) https://polyhaven.com/a/rusty_painted_metal
+  — containers/barrels (desaturated derivative, tinted per container);
+  Weathered Planks https://polyhaven.com/a/weathered_planks — crates;
+  Asphalt 03 https://polyhaven.com/a/asphalt_03 — ground;
+  Concrete Wall 008 https://polyhaven.com/a/concrete_wall_008 —
+  barriers/perimeter; Metal Plate https://polyhaven.com/a/metal_plate
+  — diamond plate set.
 - Sky HDRI: "Kloofendal 48d Partly Cloudy (Pure Sky)" (Poly Haven, Greg Zaal), CC0 1.0 — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky (1K, converted HDR->EXR, `assets/sky/kloofendal_puresky_1k.exr`).

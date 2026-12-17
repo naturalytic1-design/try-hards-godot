@@ -133,12 +133,12 @@ const LAYOUT: Array = [
 
 ## Weathered shipping tints (multiplied over painted-steel PBR).
 const TINTS: Array[Color] = [
-	Color(1.45, 0.72, 0.55), # rust red
-	Color(0.62, 0.88, 1.30), # shipping blue
-	Color(0.70, 1.10, 0.78), # green
-	Color(1.55, 1.02, 0.55), # orange
-	Color(1.25, 1.28, 1.32), # grey
-	Color(0.55, 1.15, 1.15), # teal
+	Color(1.05, 0.58, 0.46), # rust red, sun-faded
+	Color(0.48, 0.64, 0.88), # shipping blue
+	Color(0.54, 0.76, 0.58), # faded green
+	Color(1.08, 0.76, 0.50), # weathered orange
+	Color(1.02, 1.04, 1.06), # grey
+	Color(0.46, 0.78, 0.78), # teal
 ]
 
 var _built := false
@@ -251,31 +251,38 @@ static func _tex(path: String) -> Texture2D:
 			return ImageTexture.create_from_image(img)
 	return load(path) as Texture2D
 
-static func _steel_mat(tint: Color) -> StandardMaterial3D:
+## Real CC0 PBR set (Poly Haven, 512 px derivatives in
+## assets/textures/polyhaven/): photographic albedo + normal +
+## roughness, tinted per use. Replaces the flat painted-steel /
+## generated surface maps that read cartoonish (Patrick 2026-12-17).
+static func _pbr_mat(set_name: String, tint: Color, uv_scale: float, rough: float, metallic: float, normal_scale: float = 0.7) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
-	var alb := _tex("res://assets/textures/aaa/painted_steel_albedo.jpg")
+	var base := "res://assets/textures/polyhaven/" + set_name
+	var alb := _tex(base + "_diff_512.jpg")
 	if alb != null:
 		mat.albedo_texture = alb
-	var nor := _tex("res://assets/textures/aaa/surface_normal.jpg")
+	var nor := _tex(base + "_nor_gl_512.jpg")
 	if nor != null:
 		mat.normal_enabled = true
 		mat.normal_texture = nor
-		mat.normal_scale = 0.15
-	var orm_tex := _tex("res://assets/textures/aaa/surface_orm.jpg")
-	if orm_tex != null:
-		mat.ao_enabled = true
-		mat.ao_texture = orm_tex
-		mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-		mat.roughness_texture = orm_tex
-		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-	mat.roughness = 0.38
-	mat.metallic = 0.30
-	mat.metallic_specular = 0.72 # sun glint + sky reflection on paint
+		mat.normal_scale = normal_scale
+	var rgh := _tex(base + "_rough_512.jpg")
+	if rgh != null:
+		mat.roughness_texture = rgh
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	mat.roughness = rough
+	mat.metallic = metallic
+	mat.metallic_specular = 0.55
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
-	mat.uv1_scale = Vector3.ONE * 0.30
+	mat.uv1_scale = Vector3.ONE * uv_scale
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return mat
+
+static func _steel_mat(tint: Color) -> StandardMaterial3D:
+	# Rusty painted metal: rust streaks, grime, chipped paint.
+	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # corrugated shell reads both sides (tunnel interior)
 	return mat
 
@@ -283,8 +290,8 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 	if _mats.is_empty():
 		for t in TINTS:
 			_mats.append(_steel_mat(t))
-		_mats.append(_steel_mat(Color(1.15, 0.95, 0.70))) # crate
-		_mats.append(_steel_mat(Color(1.30, 1.30, 1.26))) # barrier
+		_mats.append(_pbr_mat("planks", Color(1.25, 1.08, 0.88), 0.55, 0.9, 0.0)) # crate: weathered wood
+		_mats.append(_pbr_mat("concrete", Color(0.88, 0.86, 0.82), 0.35, 0.92, 0.0)) # barrier: stained concrete
 	return _mats[clampi(i, 0, _mats.size() - 1)]
 
 static var _shadow: StandardMaterial3D
@@ -297,44 +304,14 @@ static func _shadow_mat() -> StandardMaterial3D:
 	return _shadow
 
 static func _concrete_mat(tint: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = tint
-	var alb := _tex("res://assets/textures/aaa/concrete_albedo.jpg")
-	if alb != null:
-		mat.albedo_texture = alb
-	var nor := _tex("res://assets/textures/aaa/surface_normal.jpg")
-	if nor != null:
-		mat.normal_enabled = true
-		mat.normal_texture = nor
-		mat.normal_scale = 0.4
-	mat.roughness = 0.88
-	mat.metallic = 0.0
-	mat.uv1_triplanar = true
-	mat.uv1_world_triplanar = true
-	mat.uv1_scale = Vector3.ONE * 0.25
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	return mat
+	return _pbr_mat("concrete", tint, 0.20, 0.92, 0.0, 0.5)
 
 static var _ground: StandardMaterial3D
 static func _ground_mat() -> StandardMaterial3D:
 	if _ground == null:
-		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(1.12, 1.08, 1.0)
-		var alb := _tex("res://assets/textures/polyhaven/clean_asphalt_diff_1k.jpg")
-		if alb != null:
-			_ground.albedo_texture = alb
-		var nor := _tex("res://assets/textures/aaa/surface_normal.jpg")
-		if nor != null:
-			_ground.normal_enabled = true
-			_ground.normal_texture = nor
-			_ground.normal_scale = 0.5
-		_ground.roughness = 0.86
-		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.38 # faint sun sheen on asphalt
-		_ground.uv1_triplanar = true
-		_ground.uv1_world_triplanar = true
-		_ground.uv1_scale = Vector3.ONE * 0.22
-		_ground.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		# Worn asphalt: aggregate, cracks, oil-dark patches.
+		_ground = _pbr_mat("asphalt", Color(0.62, 0.60, 0.58), 0.16, 0.94, 0.0, 0.6)
+		_ground.metallic_specular = 0.32
 	return _ground
 
 # --- Container geometry ---------------------------------------------
@@ -454,7 +431,7 @@ func _add_ground(root: Node3D) -> void:
 	_mesh_instance(root, "Ground", ground, _ground_mat(), Vector3.ZERO, 0.0)
 	var apron := PlaneMesh.new()
 	apron.size = Vector2(220, 160)
-	var apron_mi := _mesh_instance(root, "Apron", apron, _concrete_mat(Color(0.48, 0.48, 0.46)), Vector3(0, -0.05, 0), 0.0)
+	var apron_mi := _mesh_instance(root, "Apron", apron, _concrete_mat(Color(0.42, 0.42, 0.40)), Vector3(0, -0.05, 0), 0.0)
 	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = Color(0.85, 0.82, 0.72, 0.55)
@@ -539,7 +516,7 @@ func _add_perimeter(root: Node3D) -> void:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
 		box.size = spec[2]
-		_mesh_instance(root, spec[0] + "Mesh", box, _concrete_mat(Color(0.82, 0.82, 0.80)), spec[1], 0.0)
+		_mesh_instance(root, spec[0] + "Mesh", box, _concrete_mat(Color(0.72, 0.71, 0.68)), spec[1], 0.0)
 
 ## Outside-the-walls depth: aligned container rows, gantry crane,
 ## light poles. No collision, no shadow casting (fake contact quads).
