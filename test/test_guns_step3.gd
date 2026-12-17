@@ -45,7 +45,7 @@ func _step(c: PlayerCombat, secs: float) -> void:
 func test_gun_data_migrated_values() -> void:
 	var ak := GunData.load_for_kind(AK)
 	assert_eq(ak.mag_size, 30)
-	assert_almost_eq(ak.base_damage, 34.0, 0.001)
+	assert_almost_eq(ak.base_damage, 10.0, 0.001)
 	assert_almost_eq(ak.rpm, 600.0, 0.001)
 	assert_almost_eq(ak.reload_tactical_secs, 2.3, 0.001)
 	assert_almost_eq(ak.reload_empty_secs, 2.9, 0.001)
@@ -66,14 +66,14 @@ func test_gun_data_migrated_values() -> void:
 func test_falloff_matches_table_at_3_distances() -> void:
 	var ak := GunData.load_for_kind(AK)
 	# Table anchors from the old 0.98/10m curve.
-	assert_almost_eq(ak.damage_at(0.0), 34.0, 0.01, "0m full damage")
-	assert_almost_eq(ak.damage_at(20.0), 34.0 * pow(0.98, 2.0), 0.01, "20m anchor")
-	assert_almost_eq(ak.damage_at(45.0), 34.0 * pow(0.98, 4.5), 0.01, "45m anchor")
+	assert_almost_eq(ak.damage_at(0.0), 10.0, 0.01, "0m full damage")
+	assert_almost_eq(ak.damage_at(20.0), 10.0 * pow(0.98, 2.0), 0.01, "20m anchor")
+	assert_almost_eq(ak.damage_at(45.0), 10.0 * pow(0.98, 4.5), 0.01, "45m anchor")
 	# Zone x armor multipliers (unit-level, zone parameter).
-	assert_almost_eq(ak.damage_for(0.0, "head", false), 54.4, 0.01, "head x1.6")
-	assert_almost_eq(ak.damage_for(0.0, "limb", false), 34.0, 0.01, "limb x1")
-	assert_almost_eq(ak.damage_for(0.0, "torso", true), 34.0 * 0.85, 0.01, "armor x0.85")
-	assert_almost_eq(ak.damage_for(0.0, "head", true), 54.4 * 0.85, 0.01, "head+armor")
+	assert_almost_eq(ak.damage_for(0.0, "head", false), 20.0, 0.01, "head x2.0")
+	assert_almost_eq(ak.damage_for(0.0, "limb", false), 10.0, 0.01, "limb x1")
+	assert_almost_eq(ak.damage_for(0.0, "torso", true), 10.0 * 0.85, 0.01, "armor x0.85")
+	assert_almost_eq(ak.damage_for(0.0, "head", true), 20.0 * 0.85, 0.01, "head+armor")
 
 func test_adding_a_gun_is_data_only() -> void:
 	# §0: a new .tres loads, validates and fires with no code change.

@@ -23,7 +23,7 @@ const BOTS := [
 	[Vector3(21.0, 0.9, -9.5), 114.3, BotController.BotPattern.STRAFE,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 	[Vector3(-9.0, 0.9, -10.0), -138.0, BotController.BotPattern.RUN,
-		BotDifficulty.Tier.NORMAL, WeaponDefs.WeaponKind.AK],
+		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK], # Patrick 2026-12-17: all bots EASY, drastically less toxic
 	[Vector3(4.5, 0.9, -10.0), 155.8, BotController.BotPattern.CROUCH,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 ]

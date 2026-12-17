@@ -76,7 +76,7 @@ func test_long_barrel_changes_stats_by_documented_percent() -> void:
 	assert_almost_eq(tuned.ads_time_secs, 0.28 * 1.10, 0.001, "long barrel: +10% ADS time")
 	assert_almost_eq(tuned.recoil_vertical, 0.05 * 0.90, 0.0001, "long barrel: -10% vertical recoil")
 	assert_almost_eq(tuned.recoil_horizontal, 0.02 * 0.85, 0.0001, "long barrel: -15% horizontal recoil")
-	assert_almost_eq(tuned.damage_close, 34.0, 0.001, "long barrel: damage untouched")
+	assert_almost_eq(tuned.damage_close, 10.0, 0.001, "long barrel: damage untouched")
 
 func test_extended_mag_adds_ten_rounds_and_slows_reload() -> void:
 	var t := WeaponTuning.from_weapon_defs(WeaponDefs.WeaponKind.MP5)
@@ -304,7 +304,7 @@ func test_loadout_ui_perk_toggle_and_stats_readout() -> void:
 	var stats: Label = ui.find_child("StatsLabel", true, false) as Label
 	assert_not_null(stats, "stats readout exists")
 	assert_true(stats.text.contains("AK"), "stats name the primary")
-	assert_true(stats.text.contains("DMG 34"), "stats show the stock AK damage")
+	assert_true(stats.text.contains("DMG 10"), "stats show the stock AK damage")
 	var perk_btn: Button = ui.find_child("Perk_quickdraw", true, false) as Button
 	assert_not_null(perk_btn, "quickdraw button exists")
 	perk_btn.pressed.emit()

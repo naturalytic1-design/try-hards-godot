@@ -1,17 +1,16 @@
 ## Fix-all tasks 4+6: server damage validation (client claims are
 ## never trusted) and the 4-gun balance pass vs 100 HP.
 ##
-## BALANCE TABLE (100 HP, shots-to-kill body/head; falloff applied):
-##   gun    base  head x  close (0 m)      30 m
-##   AK     34.0  1.6     34.0/54.4  3/2   32.0/51.2  4/2
-##   MP5    24.0  1.7     24.0/40.8  5/3   14.7/25.1  7/4
-##   Glock  22.0  1.9     22.0/41.8  5/3   15.0/28.5  7/4
-##   1911   34.0  1.7     34.0/57.8  3/2   24.8/42.1  5/3
+## BALANCE TABLE (100 HP, shots-to-kill body/head; falloff applied).
+## Patrick 2026-12-17: body ~10 / head ~20, balanced vs fire rate
+## (see test_balance_bots_detox.gd for rpm/TTK):
+##   gun    base  head x  close (0 m)       30 m
+##   AK     10.0  2.0     10.0/20.0  10/5   9.4/18.8  11/6
+##   MP5     8.0  2.0      8.0/16.0  13/7   6.2/12.5  17/9
+##   Glock  11.0  2.0     11.0/22.0  10/5   8.7/17.4  12/6
+##   1911   15.0  1.5     15.0/22.5   7/5  12.8/19.1   8/6
 ## No gun one-tap headshots at ANY range (max head damage is the
-## 1911's 57.8 at 0 m; falloff only lowers it). Before this pass the
-## AK inherited GunData's silent defaults (34 x 4.0 = 136, one-tap)
-## because ak47.tres stated neither field, and the 1911 did
-## 34 x 3.0 = 102 (also one-tap). Body damage/STK is unchanged.
+## 1911's 22.5 at 0 m; falloff only lowers it).
 extends GutTest
 
 var _net: TryHardsNetManager = null
@@ -34,10 +33,10 @@ func test_balance_table_no_one_tap_headshot() -> void:
 	# kind -> [base, head_mult, close body STK, close head STK,
 	#          30m body STK, 30m head STK]
 	var expected := {
-		WeaponDefs.WeaponKind.AK: [34.0, 1.6, 3, 2, 4, 2],
-		WeaponDefs.WeaponKind.MP5: [24.0, 1.7, 5, 3, 7, 4],
-		WeaponDefs.WeaponKind.GLOCK: [22.0, 1.9, 5, 3, 7, 4],
-		WeaponDefs.WeaponKind.COLT1911: [34.0, 1.7, 3, 2, 5, 3],
+		WeaponDefs.WeaponKind.AK: [10.0, 2.0, 10, 5, 11, 6],
+		WeaponDefs.WeaponKind.MP5: [8.0, 2.0, 13, 7, 17, 9],
+		WeaponDefs.WeaponKind.GLOCK: [11.0, 2.0, 10, 5, 12, 6],
+		WeaponDefs.WeaponKind.COLT1911: [15.0, 1.5, 7, 5, 8, 6],
 	}
 	for kind in expected:
 		var gun := GunData.load_for_kind(kind)
@@ -108,7 +107,7 @@ func _health(peer_id: int) -> float:
 func test_forged_max_damage_headshot_is_capped_and_downgraded() -> void:
 	await _setup_duel()
 	# Client claims 9999 damage + headshot; geometry is a torso hit
-	# at 10 m with an AK. Server recomputes ~33.3 torso, no headshot.
+	# at 10 m with an AK. Server recomputes ~9.8 torso, no headshot.
 	var claim := _gun_claim(Vector3(0.0, 1.2, -10.0))
 	var verdict := _net.validate_damage_request(8, 9999.0, true, 7, claim, 100000)
 	assert_true(bool(verdict["ok"]), "legit geometry passes: %s" % verdict["reason"])
@@ -119,7 +118,7 @@ func test_forged_max_damage_headshot_is_capped_and_downgraded() -> void:
 		ak.damage_for(Vector3(0.0, 1.6, 0.0).distance_to(Vector3(0.0, 1.2, -10.0)),
 			String(verdict["zone"]), false), 0.01,
 		"damage recomputed from equipped GunData + falloff, claim ignored")
-	assert_lt(float(verdict["damage"]), 40.0, "forged 9999 capped to AK torso")
+	assert_lt(float(verdict["damage"]), 15.0, "forged 9999 capped to AK torso")
 	var killed := _net._handle_damage_request(8, 9999.0, true, 7, claim, 100000)
 	assert_false(killed, "capped hit does not kill")
 	assert_almost_eq(_health(8), 100.0 - float(verdict["damage"]), 0.01,
@@ -128,10 +127,10 @@ func test_forged_max_damage_headshot_is_capped_and_downgraded() -> void:
 func test_legit_headshot_applies_at_head_multiplier() -> void:
 	await _setup_duel()
 	var claim := _gun_claim(Vector3(0.0, 1.62, -10.0))
-	var verdict := _net.validate_damage_request(8, 54.4, true, 7, claim, 100000)
+	var verdict := _net.validate_damage_request(8, 20.0, true, 7, claim, 100000)
 	assert_true(bool(verdict["ok"]), "head geometry passes: %s" % verdict["reason"])
 	assert_true(bool(verdict["headshot"]), "server ray/fallback confirms head")
-	assert_gt(float(verdict["damage"]), 45.0, "head damage at 10m AK")
+	assert_gt(float(verdict["damage"]), 15.0, "head damage at 10m AK (~19.6)")
 	assert_lt(float(verdict["damage"]), 100.0, "still not a one-tap")
 
 func test_shot_through_wall_rejected_thin_cover_penetrates() -> void:

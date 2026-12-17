@@ -90,8 +90,11 @@ const PROJECTILE_POOL_SIZE := 8
 const DECAL_LIFETIME := 6.0
 const CASING_LIFETIME := 1.6
 
-const FLASH_VISIBLE_SECS := 0.06
-const TRACER_LIFETIME := 0.10
+const FLASH_VISIBLE_SECS := 0.04 # Patrick 2026-12-17: flash drastically reduced
+const FLASH_QUAD_SIZE := 0.10 # was 0.30 — blocked the screen
+const FLASH_CORE_RADIUS := 0.02 # was 0.06
+const TRACER_LIFETIME := 0.08
+const TRACER_THICKNESS := 0.004 # as thin as possible, still visible
 const KILL_CONFIRM_SECS := 1.0
 
 ## Optional shared tracer pool (main.gd's TracerPool). When set,
@@ -312,7 +315,7 @@ func muzzle_flash(at: Vector3, direction: Vector3) -> void:
 		dir = Vector3.FORWARD
 	node.global_transform = Transform3D(_basis_along(dir), at)
 	node.rotation.z = randf() * TAU
-	var s: float = randf_range(0.85, 1.25)
+	var s: float = randf_range(0.7, 1.0)
 	node.scale = Vector3(s, s, s)
 	_activate(node)
 	_flash_timers[idx] = FLASH_VISIBLE_SECS
@@ -596,7 +599,7 @@ func _build_flash_pool() -> void:
 			var quad := MeshInstance3D.new()
 			quad.name = "Quad%d" % j
 			var qm := QuadMesh.new()
-			qm.size = Vector2(0.30, 0.30)
+			qm.size = Vector2(FLASH_QUAD_SIZE, FLASH_QUAD_SIZE)
 			quad.mesh = qm
 			quad.material_override = mat
 			quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -605,8 +608,8 @@ func _build_flash_pool() -> void:
 		var core := MeshInstance3D.new()
 		core.name = "Core"
 		var sphere := SphereMesh.new()
-		sphere.radius = 0.06
-		sphere.height = 0.12
+		sphere.radius = FLASH_CORE_RADIUS
+		sphere.height = FLASH_CORE_RADIUS * 2.0
 		core.mesh = sphere
 		core.material_override = core_mat
 		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -652,7 +655,7 @@ func _build_spark_pool() -> void:
 func _build_tracer_pool() -> void:
 	var mat := _unshaded(Color(1.0, 0.95, 0.6), Color(1.0, 0.9, 0.4), 1.5)
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.02, 0.02, 1.0) # 1 m long, scaled to the shot
+	mesh.size = Vector3(TRACER_THICKNESS, TRACER_THICKNESS, 1.0) # 1 m long, scaled to the shot
 	for i in TRACER_POOL_SIZE:
 		var t := MeshInstance3D.new()
 		t.name = "InternalTracer%d" % i

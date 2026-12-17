@@ -34,14 +34,14 @@ extends Resource
 
 @export_group("Damage")
 ## Damage inside range_close_m.
-@export var damage_close := 34.0
+@export var damage_close := 10.0
 ## Damage between range_close_m and range_far_m.
-@export var damage_mid := 30.0
+@export var damage_mid := 9.6
 ## Damage beyond range_far_m.
-@export var damage_far := 27.0
+@export var damage_far := 9.1
 @export var range_close_m := 15.0
 @export var range_far_m := 35.0
-@export var head_mult := 4.0
+@export var head_mult := 2.0
 ## Limb (arm/leg) multiplier. 1.0 at launch: limbs take body damage,
 ## only the head is a bonus. A tuning choice, not a measured value.
 @export var limb_mult := 1.0

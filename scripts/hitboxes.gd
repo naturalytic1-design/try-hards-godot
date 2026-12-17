@@ -30,18 +30,24 @@ extends Node3D
 ## Heights include the caps; lengths match the UAL joint spacing
 ## (upperarm 0.274, lowerarm 0.273, thigh 0.400, calf 0.429,
 ## spine steps 0.124-0.141, neck->head 0.083 + skull).
+## Patrick 2026-12-17 (hitbox "feels weird", Blood Strike-style
+## mechanism, clean-room): capsules tightened to the mesh — head
+## and limbs slimmer so an arm holding the rifle no longer eats
+## centre-chest shots — and ShotPipeline gives head/chest/abdomen
+## priority over limbs on the same ray. Torso stays generous so
+## centre-mass hits register.
 const DEFS := {
-	"Head": ["head", 0.135, 0.34, 0.10],
-	"spine_03": ["chest", 0.21, 0.36, 0.07],
-	"spine_01": ["abdomen", 0.19, 0.34, 0.07],
-	"upperarm_l": ["limb", 0.075, 0.30, 0.13],
-	"upperarm_r": ["limb", 0.075, 0.30, 0.13],
-	"lowerarm_l": ["limb", 0.065, 0.34, 0.15],
-	"lowerarm_r": ["limb", 0.065, 0.34, 0.15],
-	"thigh_l": ["limb", 0.11, 0.44, 0.20],
-	"thigh_r": ["limb", 0.11, 0.44, 0.20],
-	"calf_l": ["limb", 0.085, 0.47, 0.21],
-	"calf_r": ["limb", 0.085, 0.47, 0.21],
+	"Head": ["head", 0.12, 0.32, 0.14],
+	"spine_03": ["chest", 0.20, 0.36, 0.07],
+	"spine_01": ["abdomen", 0.18, 0.34, 0.07],
+	"upperarm_l": ["limb", 0.06, 0.30, 0.13],
+	"upperarm_r": ["limb", 0.06, 0.30, 0.13],
+	"lowerarm_l": ["limb", 0.055, 0.34, 0.15],
+	"lowerarm_r": ["limb", 0.055, 0.34, 0.15],
+	"thigh_l": ["limb", 0.10, 0.44, 0.20],
+	"thigh_r": ["limb", 0.10, 0.44, 0.20],
+	"calf_l": ["limb", 0.08, 0.47, 0.21],
+	"calf_r": ["limb", 0.08, 0.47, 0.21],
 }
 ## Cinevva fallback bone names (retiring rig; same zones).
 const FALLBACK_BONES := {

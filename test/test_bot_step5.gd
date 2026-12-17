@@ -146,10 +146,10 @@ func test_recognition_delay_by_distance_and_tier() -> void:
 		results[[BotDifficulty.Tier.EASY, 5.0]], "hard recognises faster than easy")
 	assert_lt(results[[BotDifficulty.Tier.EASY, 5.0]],
 		results[[BotDifficulty.Tier.EASY, 40.0]], "close recognised faster than far")
-	assert_between(results[[BotDifficulty.Tier.EASY, 40.0]], 0.3, 1.0,
-		"easy/far delay in spec band (0.8 base + perception tick)")
-	assert_between(results[[BotDifficulty.Tier.HARD, 5.0]], 0.05, 0.45,
-		"hard/close delay in spec band (0.3 base, shrunk by closeness)")
+	assert_between(results[[BotDifficulty.Tier.EASY, 40.0]], 1.4, 1.8,
+		"easy/far delay in de-tox band (1.8 base, Patrick 2026-12-17)")
+	assert_between(results[[BotDifficulty.Tier.HARD, 5.0]], 0.55, 0.85,
+		"hard/close delay in de-tox band (0.65 s recognition floor)")
 
 # --- Hearing (§6 radii) ------------------------------------------------
 
@@ -182,7 +182,7 @@ func test_hearing_investigates_estimate_not_exact() -> void:
 	AudioManager.emit_sound_event("gunshot", Vector3(0.0, 0.0, -50.0))
 	assert_eq(bot.brain_state, BotController.BrainState.INVESTIGATE)
 	var err := bot._last_seen_pos.distance_to(Vector3(0.0, 0.0, -50.0))
-	print("[STEP5] hearing estimate error=%.1f m (easy sigma 35 deg)" % err)
+	print("[STEP5] hearing estimate error=%.1f m (easy sigma 50 deg)" % err)
 	assert_gt(err, 0.5, "direction estimate has error, not exact shooter pos")
 	assert_lt(err, 75.0, "estimate is in the right neighbourhood")
 
@@ -196,7 +196,7 @@ func test_memory_search_reaches_last_known_then_expires() -> void:
 	bot.target_player = p[0]
 	bot.target_combat = p[1]
 	await get_tree().physics_frame
-	_step(bot, 60)
+	_step(bot, 90) # de-tox recognition ~1.0 s at 15 m (Patrick 2026-12-17)
 	assert_true(bot.has_recognized_target(), "recognised before vanishing")
 	(p[0] as Node3D).global_position = Vector3(0.0, 0.0, 25.0) # behind wall
 	var reached := false
@@ -233,7 +233,7 @@ func test_bot_damage_is_gundata_falloff_zone() -> void:
 	var gun := bot.combat.current_gun()
 	print("[STEP5] pipeline shots=%d hits=%d dealt=%s" % [
 		bot.combat.shots, bot.combat.hits, str(dealt.slice(0, 6))])
-	assert_gt(bot.combat.shots, 8, "bot fired bursts")
+	assert_gt(bot.combat.shots, 6, "bot fired bursts (2-round, long pauses)")
 	assert_gt(dealt.size(), 2, "hits landed through the pipeline")
 	for entry in dealt:
 		var dmg: float = entry[0]
@@ -316,6 +316,7 @@ func test_bot_different_guns_are_data() -> void:
 	var p := _make_player(Vector3.ZERO)
 	var bot := _make_bot(Vector3(0.0, 0.9, -12.0),
 		180.0, BotDifficulty.Tier.NORMAL, WeaponDefs.WeaponKind.GLOCK)
+	bot.set_difficulty(BotDifficulty.Tier.NORMAL, {"aim_error_deg": 0.5})
 	bot.target_player = p[0]
 	bot.target_combat = p[1]
 	await get_tree().physics_frame
@@ -343,16 +344,15 @@ func test_bot_speeds_match_player_table() -> void:
 	print("[STEP5] seek max_speed=%.2f state=%s dist=%.1f" % [
 		max_speed, bot.state_name(),
 		bot.global_position.distance_to((p[0] as Node3D).global_position)])
-	assert_between(max_speed, GameConfig.RUN_SPEED * 0.92,
-		GameConfig.TAC_SPRINT_SPEED * 1.05,
-		"bot closing speed from player table (sprint 5.5 / tac 7.0)")
-	# Patrol walk (no target known): stick 0.75 -> ~4.1 m/s.
+	assert_between(max_speed, 3.4, 4.3,
+		"bot closing speed de-toxed (seek stick 0.7, no sprint-chase)")
+	# Patrol walk (no target known): stick 0.6 -> ~3.3 m/s.
 	var walker := _make_bot(Vector3(-25.0, 0.9, -25.0), 180.0)
 	walker.patrol_points = [Vector3(-25.0, 0.0, 25.0)]
 	await get_tree().physics_frame
 	_step(walker, 180)
 	print("[STEP5] patrol speed=%.2f state=%s" % [walker.speed, walker.state_name()])
-	assert_between(walker.speed, 3.6, 4.6, "bot patrol walk from the same sim")
+	assert_between(walker.speed, 3.0, 3.7, "bot patrol walk de-toxed (stick 0.6)")
 
 func test_no_direct_velocity_writes_in_brain() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/bot_controller.gd")

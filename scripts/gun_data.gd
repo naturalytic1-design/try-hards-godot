@@ -85,7 +85,8 @@ static func load_path(path: String) -> GunData:
 @export_group("Damage")
 ## No silent damage default: 0 fails validate(), so a .tres that
 ## omits base_damage is loud instead of quietly inheriting the AK's
-## old 34 (the AK itself now states 34.0 / x1.6 in ak47.tres).
+## old values (the AK itself now states 10.0 / x2.0 in ak47.tres;
+## Patrick 2026-12-17: body ~10 / head ~20 at 100 HP, per-gun by rpm).
 @export var base_damage := 0.0
 ## Falloff table: (distance_m, multiplier) points, linear between,
 ## clamped outside. Migrated from the old exponential per-10m curve
@@ -93,7 +94,7 @@ static func load_path(path: String) -> GunData:
 @export var falloff_table: PackedVector2Array = PackedVector2Array([Vector2(0, 1)])
 ## 1.0 = no head bonus until a .tres states its multiplier. The old
 ## 4.0 default silently gave the AK a 136-damage one-tap headshot
-## against 100 HP; every shipped gun now states its own (1.6-1.9,
+## against 100 HP; every shipped gun now states its own (1.5-2.0,
 ## no one-tap headshot at any range — see the balance table in
 ## test/test_fixall_server_damage_balance.gd).
 @export var headshot_mult := 1.0

@@ -106,7 +106,7 @@ func with_tuning(t: WeaponTuning) -> WeaponResource:
 @export var can_auto_shoot := true
 ## Seconds between shots (Jeh3no: time_between_shots).
 @export var fire_rate := 0.1
-@export var damage := 34.0
+@export var damage := 10.0
 @export var recoil := Vector3(0.05, 0.02, 0.0)
 @export var spread_degrees := 0.25
 @export var ads_fov := 60.0
