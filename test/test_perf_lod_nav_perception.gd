@@ -111,22 +111,22 @@ func test_neon_navmesh_prebaked_and_paths() -> void:
 		NavigationServer3D.map_force_update(map)
 		if NavigationServer3D.map_get_iteration_id(map) > 0 \
 				and NavigationServer3D.map_get_closest_point(
-				map, Vector3(-21.0, 0.0, -9.5)).distance_to(
-				Vector3(-21.0, 0.0, -9.5)) < 0.6:
+				map, Vector3(-25.5, 0.0, -15.5)).distance_to(
+				Vector3(-25.5, 0.0, -15.5)) < 0.6:
 			break
 	for s in ArenaNeon.get_spawn_points():
 		var closest := NavigationServer3D.map_get_closest_point(map, s)
 		assert_lt(s.distance_to(closest), 0.6,
 			"spawn %s sits on the navmesh" % str(s))
 	var path := NavigationServer3D.map_get_path(map,
-		Vector3(-21.0, 0.0, -9.5), Vector3(21.0, 0.0, 9.5), true)
+		Vector3(-25.5, 0.0, -15.5), Vector3(25.5, 0.0, 15.5), true)
 	var length := 0.0
 	for i in range(1, path.size()):
 		length += path[i].distance_to(path[i - 1])
 	print("[PERF] NW->SE nav path: %d points, %.1f m" % [path.size(), length])
 	assert_gt(path.size(), 2, "corner-to-corner path exists")
-	assert_between(length, 42.0, 65.0,
-		"path routes around cover (straight line is 45.6 m)")
+	assert_between(length, 55.0, 95.0,
+		"path routes around cover (straight line is 59.7 m)")
 
 # --- Perception stagger + ray counts -------------------------------------
 

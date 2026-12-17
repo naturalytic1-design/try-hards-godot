@@ -42,7 +42,7 @@ static func default_size(name: String) -> Vector2:
 	if name == "JOYSTICK":
 		return Vector2(280, 280)
 	if name == "MINIMAP":
-		return Vector2(360, 180)
+		return Vector2(360, 231)
 	if name == "PING":
 		return Vector2(110, 110)
 	if TouchUI.BTN_LAYOUT.has(name):

@@ -1,165 +1,151 @@
-## ArenaNeon — the PvP arena for Try Hards, built from Patrick's neon
-## map GLB (replaces ArenaPvP's procedural KayKit/Kenney/Zombie arena
-## as the played map; the old arena file is kept as fallback/reference
-## and is NOT deleted).
+## ArenaNeon — the played PvP map: a sunlit container yard in the
+## Shipment layout family (Patrick 2026-12-17: replace the neon slab,
+## "more routes parts and containers so the map wouldn't be too tight
+## for like 10 players, be creative with the layout", realistic yet
+## very light). Class name/interface kept (main/minimap/bots/tests
+## call ArenaNeon.*) so the map swap is contained in this file.
 ##
-## SOURCE: res://assets/maps/fps_map_pvp_pve_game_neon.glb
-## (Patrick upload 2026-12-09, 1,263,132 B, 50 meshes, 22,322 tris).
-## LICENCE: "FPS MAP PVP, PVE GAME NEON" (https://skfb.ly/pAKqt) by
-## neosearch, CC-BY 4.0 — confirmed by Patrick 2026-12-09, cleared
-## for use with attribution; see CREDITS.md / SOURCES.md.
+## Layout (56 x 36 m, bounds X +/-28, Z +/-18 — bigger than the old
+## 46 x 22 neon slab so 10 players are not spawn-camped in one lane):
+## - THREE east-west lanes: north yard (z ~ -10), centre lane through
+##   an OPEN container tunnel (enter either end, fight inside, roof
+##   walkable with a stacked container on top), south yard (z ~ +10).
+## - THREE north-south connectors (west x ~ -15, centre x ~ 0 via the
+##   gaps either side of the tunnel, east x ~ +15), staggered by
+##   inner containers so no connector is a straight sniper corridor.
+## - Stacked containers (2-high) at four corners + centre roof:
+##   mantle/ladder high ground, sightline breaks at two heights.
+## - Cover variety: 20ft containers, half-length containers, crate
+##   stacks, concrete barriers, barrel clusters.
+## - 10 spawns: 4 corners, 2 north-mid, 2 south-mid, west/east mid.
+##   Every spawn faces centre; min pairwise distance 12 m.
 ##
-## INTEGRATION NOTE (mirrors ArenaPvP's interface so main.gd changes
-## by two lines):
-## - Build it: `var arena := ArenaNeon.build_arena(parent)` — creates
-##   an `ArenaNeon` node under `parent`, builds the whole arena under
-##   a child root called `ArenaNeon`, returns the node. One directional
-##   sun is included (named `Sun`, so main.gd's `_set_sun_shadows`
-##   finds it the same way it finds the old arena's sun). The
-##   sky/environment still comes from main.gd's `_build_environment`.
-## - Spawns: `ArenaNeon.get_spawn_points()` returns 8 Vector3 (y = 0,
-##   ground level). `ArenaNeon.get_spawn_yaws()` returns the matching
-##   safe facing yaw (radians, rotation.y) — every spawn faces the
-##   arena centre. `ArenaNeon.random_spawn()` picks one (seeded, same
-##   pattern as ArenaPvP.random_spawn).
-## - Bounds: playable rectangle X +/-23 m, Z +/-11 m (the GLB's ground
-##   slab is 46 x 22 m). Four invisible perimeter walls at the slab
-##   edges contain players and bots — GameConfig.ARENA_HALF (36) is
-##   deliberately NOT changed, so the player/bot clamps and their
-##   tests keep working; the walls stop movement before the clamp
-##   ever engages.
-## - Layout (measured from the GLB with Blender, probe in
-##   out/neon-map/): 14 big cover blocks (2.0 m tall, tops at y = 2.0)
-##   + 10 small ~1 m neon cubes, all with box collision from their
-##   measured AABBs. Two of the big blocks are floating caps (bases at
-##   y = 2.12 / 2.40, tops at 4.12 / 4.40) — they keep collision at
-##   their real positions (players walk under them; bullets hit them).
-##   The ground slab's walkable top is at y = 0. The whole GLB is
-##   lifted +2.2 m on import (its floor sits at Blender z = -2.2).
-## - Materials: the GLB's own two materials — glossy neon blue
-##   (metallic 0.367, roughness 0.057) and red emissive strips
-##   (emissive red, strength 10.0). No image textures.
-## - Navmesh: PRE-BAKED (resources/neon_navmesh.tres, agent height
-##   1.8, radius 0.4, max slope 50 deg, static colliders only) and
-##   loaded at build — zero startup bake. The old runtime
-##   bake_navigation_mesh(true) parsed the region's own children
-##   (none), so the shipped navmesh was empty (0 polygons) and bots
-##   always direct-steered; a correct startup bake measured ~9-17 ms
-##   on desktop, several times that on phone. Regenerate after any
-##   BLOCKS/perimeter/floor change: tools/regen_neon_navmesh.gd.
-##   Covers the ground (and block tops as islands); no ramps.
-## - Performance: 22,322 tris for the whole map (vs the 250,000
-##   on-screen budget) + ~25 collision boxes + 4 perimeter walls.
-##   50 draw calls (25 glossy blocks/cubes + 25 emissive strips,
-##   measured) x shadow cascades is the real cost, not tris: the
-##   emissive strips (6,000 tris, insets on the blocks) do not cast
-##   shadows — _add_map_visual turns their casting off, saving 25
-##   shadow draws per cascade; glossy cover keeps casting (its
-##   shadow is gameplay-readable). Two materials total, no
-##   textures; the glossy blue is metallic 0.367 / roughness 0.057
-##   (specular highlight cost on mobile, kept for the neon look —
-##   Low disables sun shadows entirely via the graphics profile).
+## Look (AAA layer, GraphicsAAA): corrugated container geometry built
+## once as a shared ArrayMesh (real ribs/door bars/corner posts, not
+## flat boxes), weathered painted-steel PBR in six shipping tints,
+## triplanar asphalt ground with painted yard markings, concrete
+## perimeter, distant container stacks + gantry crane skyline outside
+## the walls for depth, sun + sky IBL + ACES grade from GraphicsAAA.
+## No external map asset: geometry is original code, textures are the
+## CC0 Poly Haven set already in the repo (see CREDITS.md). The old
+## neon GLB stays on disk, unused by the played map.
+##
+## Performance: ~55 visual meshes sharing 1 container mesh + ~10
+## materials, well under 60k tris for the whole map. Collision is
+## one box per layout entry. Navmesh pre-baked
+## (resources/neon_navmesh.tres — regenerate with
+## tools/regen_neon_navmesh.gd after any LAYOUT change).
 class_name ArenaNeon
 extends Node3D
 const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 
-const MAP_PATH := "res://assets/maps/fps_map_pvp_pve_game_neon.glb"
-## Blender floor (z = -2.2) lifts to Godot y = 0.
-const FLOOR_LIFT := 2.2
-const BOUNDS_HALF_X := 23.0
-const BOUNDS_HALF_Z := 11.0
+const BOUNDS_HALF_X := 28.0
+const BOUNDS_HALF_Z := 18.0
 const PLACEMENT_SEED := 4242
+const NAVMESH_PATH := "res://resources/neon_navmesh.tres"
 
-## 8 spawns: 4 corners + 4 mid-edges, y = 0 (ground level).
-## Measured with a solver against the cover footprints: min pairwise
-## distance 12.0 m, min clearance to any cover 3.29 m.
+## 10 spawns, y = 0. Order matters: main starts at SPAWNS[6]
+## (south-mid-east), bots take the north four (0, 1, 4, 5).
 const SPAWNS: Array[Vector3] = [
-	Vector3(-21.0, 0.0, -9.5), # NW corner
-	Vector3(21.0, 0.0, -9.5), # NE corner
-	Vector3(-21.0, 0.0, 9.5), # SW corner
-	Vector3(21.0, 0.0, 9.5), # SE corner
-	Vector3(-6.0, 0.0, 10.0), # south edge
-	Vector3(4.5, 0.0, -10.0), # north edge
-	Vector3(6.0, 0.0, 10.0), # south edge
-	Vector3(-9.0, 0.0, -10.0), # north edge
+	Vector3(-25.5, 0.0, -15.5), # 0 NW corner
+	Vector3(25.5, 0.0, -15.5), # 1 NE corner
+	Vector3(-25.5, 0.0, 15.5), # 2 SW corner
+	Vector3(25.5, 0.0, 15.5), # 3 SE corner
+	Vector3(-7.0, 0.0, -16.0), # 4 north-mid-west
+	Vector3(7.0, 0.0, -16.0), # 5 north-mid-east
+	Vector3(7.0, 0.0, 16.0), # 6 south-mid-east (player start)
+	Vector3(-7.0, 0.0, 16.0), # 7 south-mid-west
+	Vector3(-26.0, 0.0, 0.0), # 8 west mid
+	Vector3(26.0, 0.0, 0.0), # 9 east mid
 ]
 
-## Every spawn looks at the arena centre.
-const SPAWN_LOOKS: Array[Vector3] = [
-	Vector3(0.0, 0.0, 0.0),
-	Vector3(0.0, 0.0, 0.0),
-	Vector3(0.0, 0.0, 0.0),
-	Vector3(0.0, 0.0, 0.0),
-	Vector3(0.0, 0.0, 0.0),
-	Vector3(0.0, 0.0, 0.0),
-	Vector3(0.0, 0.0, 0.0),
-	Vector3(0.0, 0.0, 0.0),
+## Layout in Godot coordinates. pos = centre, size = full extents,
+## rot = rotation.y degrees, kind solid|overhead, visual =
+## container|crate|barrier|barrel|tunnel_wall|tunnel_roof, tint =
+## index into TINTS. Container standard: 6.1 long, 2.6 high, 2.44 wide.
+const LAYOUT: Array = [
+	# North row (stacks at B and D)
+	{"name": "ContN_W", "pos": Vector3(-21.0, 1.3, -14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "ContN_W2", "pos": Vector3(-13.5, 1.3, -14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "ContN_W2Top", "pos": Vector3(-13.5, 3.9, -14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 3},
+	{"name": "ContN_E2", "pos": Vector3(13.5, 1.3, -14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
+	{"name": "ContN_E", "pos": Vector3(21.0, 1.3, -14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
+	{"name": "ContN_E_Top", "pos": Vector3(21.0, 3.9, -14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 0},
+	{"name": "ContN_Divider", "pos": Vector3(0.0, 1.3, -14.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
+	# South row (stacks at F and H, offset from north for asymmetry)
+	{"name": "ContS_W", "pos": Vector3(-21.0, 1.3, 14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
+	{"name": "ContS_W_Top", "pos": Vector3(-21.0, 3.9, 14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 1},
+	{"name": "ContS_W2", "pos": Vector3(-13.5, 1.3, 14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "ContS_E2", "pos": Vector3(13.5, 1.3, 14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "ContS_E2Top", "pos": Vector3(13.5, 3.9, 14.8), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 5},
+	{"name": "ContS_E", "pos": Vector3(21.0, 1.3, 14.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "ContS_Divider", "pos": Vector3(0.0, 1.3, 14.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 4},
+	# West / east mid walls (centre lane mouths)
+	{"name": "ContW_Mid", "pos": Vector3(-19.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "ContE_Mid", "pos": Vector3(19.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "ContW_North", "pos": Vector3(-20.5, 1.3, -7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
+	{"name": "ContE_South", "pos": Vector3(20.5, 1.3, 7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
+	{"name": "ContE_North", "pos": Vector3(21.5, 1.3, -7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "ContW_South", "pos": Vector3(-21.5, 1.3, 7.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
+	# Inner stagger (breaks the connectors into S-turns)
+	{"name": "ContInner_NW", "pos": Vector3(-10.0, 1.3, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "ContInner_SE", "pos": Vector3(10.0, 1.3, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "ContInner_SW", "pos": Vector3(-10.0, 1.3, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "ContInner_NE", "pos": Vector3(10.0, 1.3, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 2},
+	# Centre open container tunnel + roof stack
+	{"name": "TunnelWallN", "pos": Vector3(0.0, 1.3, -1.35), "size": Vector3(7.5, 2.6, 0.25), "rot": 0.0, "kind": "solid", "visual": "tunnel_wall", "tint": 0},
+	{"name": "TunnelWallS", "pos": Vector3(0.0, 1.3, 1.35), "size": Vector3(7.5, 2.6, 0.25), "rot": 0.0, "kind": "solid", "visual": "tunnel_wall", "tint": 0},
+	{"name": "TunnelRoof", "pos": Vector3(0.0, 2.75, 0.0), "size": Vector3(7.5, 0.3, 2.95), "rot": 0.0, "kind": "overhead", "visual": "tunnel_roof", "tint": 0},
+	{"name": "ContCentreTop", "pos": Vector3(-1.2, 4.2, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 4},
+	# Half containers / crates / barriers / barrels at lane junctions
+	{"name": "HalfNW", "pos": Vector3(-5.0, 1.3, -10.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "HalfSE", "pos": Vector3(5.0, 1.3, 10.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
+	{"name": "CrateNE", "pos": Vector3(5.5, 0.55, -10.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 15.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateSW", "pos": Vector3(-5.5, 0.55, 10.5), "size": Vector3(1.6, 1.1, 1.6), "rot": -15.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateW", "pos": Vector3(-15.0, 0.55, -3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateE", "pos": Vector3(15.0, 0.55, 3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "BarrierN", "pos": Vector3(-15.5, 0.5, 10.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierS", "pos": Vector3(15.5, 0.5, -10.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierCentreW", "pos": Vector3(-6.5, 0.5, 0.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 90.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierCentreE", "pos": Vector3(6.5, 0.5, 0.0), "size": Vector3(2.4, 1.0, 0.55), "rot": 90.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrelsNW", "pos": Vector3(-24.5, 0.45, -4.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
+	{"name": "BarrelsSE", "pos": Vector3(24.5, 0.45, 4.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 1},
+	{"name": "BarrelsNE", "pos": Vector3(24.5, 0.45, -11.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 2},
+	{"name": "BarrelsSW", "pos": Vector3(-24.5, 0.45, 11.0), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 5},
 ]
 
-## Cover blocks, measured from the GLB (Blender coords: centre + size).
-## Godot centre = (bx, bz + FLOOR_LIFT, -by); Godot size = (sx, sz, sy);
-## Godot rotation.y = the block's Blender Z rotation (same angle — the
-## glTF basis change maps Blender Z-rotation to Godot Y-rotation).
-## The sizes below are the blocks' TRUE sizes from a PCA oriented
-## bounding box — NOT the axis-aligned AABBs: 4 blocks are rotated
-## ~43-46 deg, so their AABBs (up to 6.4 x 6.2 m) are far bigger than
-## the blocks themselves (6.72 x 2.06 m). All 14 big blocks are the
-## same 6.72 x 2.06 x 2.00 m bar; the 10 small cubes are all
-## 0.92 x 0.92 x 0.92 m.
-## "kind" is "solid" (ground-level, blocks walking + sight) or
-## "overhead" (floating cap — players walk under it, bullets hit it).
-const BLOCKS: Array = [
-	{"name": "BlockE_NE", "c": Vector3(18.15, 2.46, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockE_SE", "c": Vector3(18.15, -2.69, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockC_E", "c": Vector3(5.93, -2.69, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockC_SE", "c": Vector3(5.93, -5.09, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockW_N", "c": Vector3(-7.86, 5.68, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockW_C", "c": Vector3(-7.86, 3.27, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockW_NW", "c": Vector3(-17.54, 2.46, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockW_SW", "c": Vector3(-17.54, -2.69, -1.20), "s": Vector3(6.72, 2.06, 2.00), "kind": "solid"},
-	{"name": "BlockC_SquareE", "c": Vector3(5.93, 1.70, -1.20), "s": Vector3(6.72, 2.06, 2.00), "rot": -43.0, "kind": "solid"},
-	{"name": "BlockC_SquareW", "c": Vector3(-6.75, -1.29, -1.20), "s": Vector3(6.72, 2.06, 2.00), "rot": -43.0, "kind": "solid"},
-	{"name": "BlockC_N", "c": Vector3(-0.34, 5.68, -1.20), "s": Vector3(2.06, 6.72, 2.00), "kind": "solid"},
-	{"name": "BlockC_S", "c": Vector3(-0.34, -6.08, -1.20), "s": Vector3(2.06, 6.72, 2.00), "kind": "solid"},
-	{"name": "BlockC_CapSE", "c": Vector3(5.93, -5.09, 0.92), "s": Vector3(6.72, 2.06, 2.00), "rot": -46.2, "kind": "overhead"},
-	{"name": "BlockW_Cap", "c": Vector3(-6.89, 3.85, 1.20), "s": Vector3(6.72, 2.06, 2.00), "rot": -40.5, "kind": "overhead"},
-	{"name": "CubeW_N", "c": Vector3(-13.18, -1.37, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeW_S", "c": Vector3(-13.18, 1.75, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeE_N", "c": Vector3(14.21, -1.37, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeE_S", "c": Vector3(14.21, 1.75, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeC_W", "c": Vector3(-2.10, -0.32, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeC_E", "c": Vector3(0.85, 0.70, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeW_SE", "c": Vector3(-10.61, -6.09, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeW_S2", "c": Vector3(-7.66, -5.08, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeE_NE", "c": Vector3(8.16, 6.79, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
-	{"name": "CubeE_E", "c": Vector3(10.31, 4.53, -1.52), "s": Vector3(0.92, 0.92, 0.92), "kind": "solid"},
+## Weathered shipping tints (multiplied over painted-steel PBR).
+const TINTS: Array[Color] = [
+	Color(1.45, 0.72, 0.55), # rust red
+	Color(0.62, 0.88, 1.30), # shipping blue
+	Color(0.70, 1.10, 0.78), # green
+	Color(1.55, 1.02, 0.55), # orange
+	Color(1.25, 1.28, 1.32), # grey
+	Color(0.55, 1.15, 1.15), # teal
 ]
 
 var _built := false
-var _footprints: Array = [] # {rect: Rect2 (x,z), top_y: float, kind: String}
+var _footprints: Array = []
+static var _container_mesh: ArrayMesh
+static var _mats: Array = []
 
-## The 8 spawn points (ground level, y = 0).
 static func get_spawn_points() -> Array[Vector3]:
 	return SPAWNS.duplicate()
 
-## Safe facing yaw (rotation.y, radians) for each spawn, same order as
-## get_spawn_points(). Every spawn faces the arena centre.
 static func get_spawn_yaws() -> Array[float]:
 	var yaws: Array[float] = []
-	for i in range(SPAWNS.size()):
-		var d: Vector3 = (SPAWN_LOOKS[i] - SPAWNS[i])
+	for s in SPAWNS:
+		var d: Vector3 = -s
 		d.y = 0.0
 		d = d.normalized()
 		yaws.append(atan2(-d.x, -d.z))
 	return yaws
 
-## Random spawn point (seeded, deterministic sequence base).
 static func random_spawn() -> Vector3:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = PLACEMENT_SEED + Time.get_ticks_msec() % 997
 	return SPAWNS[rng.randi_range(0, SPAWNS.size() - 1)]
 
-## Build the arena under `parent` and return the ArenaNeon node.
 static func build_arena(parent: Node) -> ArenaNeon:
 	var arena := ArenaNeon.new()
 	arena.name = "ArenaNeon"
@@ -167,19 +153,8 @@ static func build_arena(parent: Node) -> ArenaNeon:
 	arena.build()
 	return arena
 
-## Footprints of everything solid on the ground, for the layout tests:
-## each entry is {rect: Rect2 (x, z), top_y: float, kind: String} where
-## kind is "solid" (blocks walking + sight) or "overhead" (floating
-## cap — walkable ground underneath, bullets hit it).
 func get_footprints() -> Array:
 	return _footprints.duplicate()
-
-## Blender (x, y, z) -> Godot (x, z + lift, -y).
-static func _blender_to_godot(c: Vector3) -> Vector3:
-	return Vector3(c.x, c.z + FLOOR_LIFT, -c.y)
-
-static func _blender_size_to_godot(s: Vector3) -> Vector3:
-	return Vector3(s.x, s.z, s.y)
 
 func build() -> void:
 	if _built:
@@ -188,30 +163,43 @@ func build() -> void:
 	var root := Node3D.new()
 	root.name = "ArenaNeon"
 	add_child(root)
-
-	_add_map_visual(root)
 	_add_ground(root)
-	_add_cover(root)
+	_add_layout(root)
 	_add_perimeter(root)
+	_add_skyline(root)
 	_add_ladder(root)
-
-	# One shadow-casting sun, ACES-tuned (GraphicsAAA); static-GI
-	# substitutes (reflection probe, baked-AO contact shadows,
-	# occluders) — no dynamic GI exists in Compatibility.
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(-35.0), 0.0)
 	sun.shadow_enabled = true
 	GraphicsAAA.apply_sun(sun)
 	root.add_child(sun)
-	GraphicsAAA.add_static_gi(root, BLOCKS)
-
+	# Sky bounce fill from opposite the sun: shadow sides read as
+	# blue-grey bounce instead of black. No shadows = near-free.
+	var fill := DirectionalLight3D.new()
+	fill.name = "SkyFill"
+	fill.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(145.0), 0.0)
+	fill.light_color = Color(0.62, 0.74, 0.95)
+	fill.light_energy = 0.42
+	fill.shadow_enabled = false
+	root.add_child(fill)
+	GraphicsAAA.add_static_gi(root, _gi_blocks())
 	_bake_navmesh(root)
 
-## Pre-baked navmesh (see header). Loaded, never baked at startup:
-## the map is static, so the bake belongs in the repo, not in the
-## player's first frame. Shared resource — read-only at runtime.
-const NAVMESH_PATH := "res://resources/neon_navmesh.tres"
+## GraphicsAAA.add_static_gi expects the old Blender-encoded block
+## table; convert LAYOUT (Godot) into that encoding.
+func _gi_blocks() -> Array:
+	var out: Array = []
+	for b in LAYOUT:
+		var pos: Vector3 = b["pos"]
+		var size: Vector3 = b["size"]
+		out.append({
+			"c": Vector3(pos.x, -pos.z, pos.y - 2.2),
+			"s": Vector3(size.x, size.z, size.y),
+			"rot": float(b.get("rot", 0.0)),
+			"kind": String(b["kind"]),
+		})
+	return out
 
 func _bake_navmesh(root: Node3D) -> void:
 	var region := NavigationRegion3D.new()
@@ -219,10 +207,6 @@ func _bake_navmesh(root: Node3D) -> void:
 	root.add_child(region)
 	var nav := ResourceLoader.load(NAVMESH_PATH, "NavigationMesh") as NavigationMesh
 	if nav == null or nav.get_polygon_count() == 0:
-		# Missing/corrupt pre-bake must be loud, never a silent
-		# empty navmesh again: fall back to a one-off synchronous
-		# bake from the static colliders (the ~10-20 ms desktop
-		# hitch this path exists to avoid, paid only when broken).
 		push_error("[ArenaNeon] pre-baked navmesh missing/empty at %s — baking from colliders" % NAVMESH_PATH)
 		nav = NavigationMesh.new()
 		nav.cell_size = 0.3
@@ -231,76 +215,179 @@ func _bake_navmesh(root: Node3D) -> void:
 		nav.agent_radius = 0.4
 		nav.agent_max_climb = 0.4
 		nav.agent_max_slope = 50.0
-		nav.geometry_parsed_geometry_type = \
-			NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+		nav.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 		var src := NavigationMeshSourceGeometryData3D.new()
 		NavigationServer3D.parse_source_geometry_data(nav, src, root)
 		NavigationServer3D.bake_from_source_geometry_data(nav, src)
 	region.navigation_mesh = nav
 
-## Load the map visual. TWO paths, because the file on disk differs
-## between the source tree and an exported pack (this was the
-## 2026-12-11 "neon map did not appear" bug on Patrick's phone):
-## - EXPORTED (Android APK): the raw .glb is NOT in the pack. Godot
-##   imports it to .godot/imported/*.scn and ships only that plus a
-##   .glb.import remap stub, so GLTFDocument.append_from_file()
-##   fails (err 7, "Can't open file") and the old code returned with
-##   no visual — invisible floor/cover under a sky. The imported
-##   PackedScene loads fine via ResourceLoader (verified against
-##   the shipped APK's extracted assets: 50 meshes, 22,322 tris,
-##   identity root — identical to the GLTFDocument result).
-## - SOURCE TREE (headless/editor here): no .import file exists for
-##   the .glb (headless import never writes one in this
-##   environment), so ResourceLoader.exists() is false and the raw
-##   file is parsed with GLTFDocument instead.
-## PackedScene first, raw GLB fallback. If BOTH fail, push_error
-## loudly and return null — collision/navmesh still build so the
-## match runs, but there is deliberately NO placeholder map faking
-## the visual; a missing map must be obvious in the log.
-static func load_map_visual() -> Node3D:
-	if ResourceLoader.exists(MAP_PATH, "PackedScene"):
-		var packed := ResourceLoader.load(MAP_PATH, "PackedScene") as PackedScene
-		if packed != null:
-			var scene := packed.instantiate() as Node3D
-			if scene != null:
-				print("[ArenaNeon] MapVisual loaded via imported PackedScene: %s" % MAP_PATH)
-				return scene
-		push_error("[ArenaNeon] imported PackedScene load failed, trying raw GLB: %s" % MAP_PATH)
-	var doc := GLTFDocument.new()
-	var state := GLTFState.new()
-	if doc.append_from_file(MAP_PATH, state) == OK:
-		var scene := doc.generate_scene(state) as Node3D
-		if scene != null:
-			print("[ArenaNeon] MapVisual loaded via raw GLB (GLTFDocument): %s" % MAP_PATH)
-			return scene
-	push_error("[ArenaNeon] MAP VISUAL FAILED TO LOAD (both PackedScene and raw GLB): %s" % MAP_PATH)
-	return null
+# --- Materials -------------------------------------------------------
+## Source tree: raw file first (desktop import cache may hold only
+## ETC2/S3TC variants and load() errors before falling back).
+## Exported pack: no raw file, imported ETC2/ASTC texture loads.
+static func _tex(path: String) -> Texture2D:
+	var raw := ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(raw):
+		var img := Image.load_from_file(raw)
+		if img != null:
+			img.generate_mipmaps()
+			return ImageTexture.create_from_image(img)
+	return load(path) as Texture2D
 
-func _add_map_visual(root: Node3D) -> void:
-	var scene := load_map_visual()
-	if scene == null:
-		return
-	scene.name = "MapVisual"
-	scene.position = Vector3(0.0, FLOOR_LIFT, 0.0)
-	GraphicsAAA.apply_arena_materials(scene)
-	# Emissive strips never cast (see header): inset glow
-	# geometry paying every shadow cascade for an invisible shadow.
-	for node in scene.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		for surf in mi.mesh.get_surface_count():
-			var mat := mi.mesh.surface_get_material(surf) as StandardMaterial3D
-			if mat != null and mat.emission_enabled:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				break
-	root.add_child(scene)
+static func _steel_mat(tint: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	var alb := _tex("res://assets/textures/aaa/painted_steel_albedo.jpg")
+	if alb != null:
+		mat.albedo_texture = alb
+	var nor := _tex("res://assets/textures/aaa/surface_normal.jpg")
+	if nor != null:
+		mat.normal_enabled = true
+		mat.normal_texture = nor
+		mat.normal_scale = 0.15
+	var orm_tex := _tex("res://assets/textures/aaa/surface_orm.jpg")
+	if orm_tex != null:
+		mat.ao_enabled = true
+		mat.ao_texture = orm_tex
+		mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		mat.roughness_texture = orm_tex
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	mat.roughness = 0.42
+	mat.metallic = 0.15
+	mat.metallic_specular = 0.65
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE * 0.30
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # corrugated shell reads both sides (tunnel interior)
+	return mat
 
-func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float = 0.0) -> void:
-	# rect is the axis-aligned bounding rect of the (possibly rotated)
-	# box — conservative for tests that only read rects. The true
-	# shape is the rotated box: centre (pos.x, pos.z), half-extents
-	# (size.x / 2, size.z / 2), rotation rot_deg about Y.
+static func _tint_mat(i: int) -> StandardMaterial3D:
+	if _mats.is_empty():
+		for t in TINTS:
+			_mats.append(_steel_mat(t))
+		_mats.append(_steel_mat(Color(1.15, 0.95, 0.70))) # crate
+		_mats.append(_steel_mat(Color(1.30, 1.30, 1.26))) # barrier
+	return _mats[clampi(i, 0, _mats.size() - 1)]
+
+static var _shadow: StandardMaterial3D
+static func _shadow_mat() -> StandardMaterial3D:
+	if _shadow == null:
+		_shadow = StandardMaterial3D.new()
+		_shadow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shadow.albedo_color = Color(0, 0, 0, 0.32)
+	return _shadow
+
+static func _concrete_mat(tint: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	var alb := _tex("res://assets/textures/aaa/concrete_albedo.jpg")
+	if alb != null:
+		mat.albedo_texture = alb
+	var nor := _tex("res://assets/textures/aaa/surface_normal.jpg")
+	if nor != null:
+		mat.normal_enabled = true
+		mat.normal_texture = nor
+		mat.normal_scale = 0.4
+	mat.roughness = 0.88
+	mat.metallic = 0.0
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE * 0.25
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return mat
+
+static var _ground: StandardMaterial3D
+static func _ground_mat() -> StandardMaterial3D:
+	if _ground == null:
+		_ground = StandardMaterial3D.new()
+		_ground.albedo_color = Color(1.12, 1.08, 1.0)
+		var alb := _tex("res://assets/textures/polyhaven/clean_asphalt_diff_1k.jpg")
+		if alb != null:
+			_ground.albedo_texture = alb
+		var nor := _tex("res://assets/textures/aaa/surface_normal.jpg")
+		if nor != null:
+			_ground.normal_enabled = true
+			_ground.normal_texture = nor
+			_ground.normal_scale = 0.5
+		_ground.roughness = 0.92
+		_ground.metallic = 0.0
+		_ground.uv1_triplanar = true
+		_ground.uv1_world_triplanar = true
+		_ground.uv1_scale = Vector3.ONE * 0.22
+		_ground.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return _ground
+
+# --- Container geometry ---------------------------------------------
+## One shared corrugated container mesh, unit size 6.1 x 2.6 x 2.44
+## centred at origin: ribbed long sides, door end with locking bars,
+## corrugated back end, corner posts, top rails. ~350 tris.
+static func container_mesh() -> ArrayMesh:
+	if _container_mesh != null:
+		return _container_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var L := 3.05
+	var H := 1.3
+	var W := 1.22
+	var ribs := 22
+	for side in [-1.0, 1.0]:
+		for i in ribs:
+			var x0 := -L + 2.0 * L * float(i) / ribs
+			var x1 := -L + 2.0 * L * float(i + 1) / ribs
+			var xm := (x0 + x1) * 0.5
+			var zo: float = side * W
+			var zi: float = side * (W - 0.07)
+			_quad(st, Vector3(x0, -H, zo), Vector3(xm, -H, zi), Vector3(xm, H, zi), Vector3(x0, H, zo), Vector3(0, 0, side))
+			_quad(st, Vector3(xm, -H, zi), Vector3(x1, -H, zo), Vector3(x1, H, zo), Vector3(xm, H, zi), Vector3(0, 0, side))
+	_quad(st, Vector3(-L, H, -W), Vector3(L, H, -W), Vector3(L, H + 0.03, 0), Vector3(-L, H + 0.03, 0), Vector3.UP)
+	_quad(st, Vector3(-L, H + 0.03, 0), Vector3(L, H + 0.03, 0), Vector3(L, H, W), Vector3(-L, H, W), Vector3.UP)
+	_quad(st, Vector3(-L, -H, W), Vector3(L, -H, W), Vector3(L, -H, -W), Vector3(-L, -H, -W), Vector3.DOWN)
+	var eribs := 8
+	for i in eribs:
+		var z0 := -W + 2.0 * W * float(i) / eribs
+		var z1 := -W + 2.0 * W * float(i + 1) / eribs
+		var zm := (z0 + z1) * 0.5
+		_quad(st, Vector3(-L, -H, z0), Vector3(-L + 0.07, -H, zm), Vector3(-L + 0.07, H, zm), Vector3(-L, H, z0), Vector3.LEFT)
+		_quad(st, Vector3(-L + 0.07, -H, zm), Vector3(-L, -H, z1), Vector3(-L, H, z1), Vector3(-L + 0.07, H, zm), Vector3.LEFT)
+	_quad(st, Vector3(L - 0.03, -H, -W), Vector3(L - 0.03, -H, W), Vector3(L - 0.03, H, W), Vector3(L - 0.03, H, -W), Vector3.RIGHT)
+	for bz in [-0.85, -0.30, 0.30, 0.85]:
+		_box(st, Vector3(L + 0.01, 0, bz), Vector3(0.07, 2.0 * H - 0.15, 0.07))
+	_box(st, Vector3(L + 0.01, 0, 0.0), Vector3(0.05, 2.0 * H - 0.1, 0.05))
+	for cx in [-L, L]:
+		for cz in [-W, W]:
+			_box(st, Vector3(cx, 0, cz), Vector3(0.16, 2.0 * H + 0.04, 0.16))
+	for cz in [-W, W]:
+		_box(st, Vector3(0, H - 0.02, cz), Vector3(2.0 * L, 0.14, 0.12))
+		_box(st, Vector3(0, -H + 0.02, cz), Vector3(2.0 * L, 0.14, 0.12))
+	st.generate_tangents()
+	_container_mesh = st.commit()
+	return _container_mesh
+
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+	for v in [a, b, c, a, c, d]:
+		st.set_normal(n)
+		st.set_uv(Vector2(v.x + v.z, v.y))
+		st.add_vertex(v)
+
+static func _box(st: SurfaceTool, centre: Vector3, size: Vector3) -> void:
+	var h := size * 0.5
+	var faces := [
+		[Vector3(1, 0, 0), [Vector3(h.x, -h.y, -h.z), Vector3(h.x, -h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(h.x, h.y, -h.z)]],
+		[Vector3(-1, 0, 0), [Vector3(-h.x, -h.y, h.z), Vector3(-h.x, -h.y, -h.z), Vector3(-h.x, h.y, -h.z), Vector3(-h.x, h.y, h.z)]],
+		[Vector3(0, 1, 0), [Vector3(-h.x, h.y, -h.z), Vector3(h.x, h.y, -h.z), Vector3(h.x, h.y, h.z), Vector3(-h.x, h.y, h.z)]],
+		[Vector3(0, -1, 0), [Vector3(-h.x, -h.y, h.z), Vector3(h.x, -h.y, h.z), Vector3(h.x, -h.y, -h.z), Vector3(-h.x, -h.y, -h.z)]],
+		[Vector3(0, 0, 1), [Vector3(-h.x, -h.y, h.z), Vector3(h.x, -h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(-h.x, h.y, h.z)]],
+		[Vector3(0, 0, -1), [Vector3(h.x, -h.y, -h.z), Vector3(-h.x, -h.y, -h.z), Vector3(-h.x, h.y, -h.z), Vector3(h.x, h.y, -h.z)]],
+	]
+	for f in faces:
+		var n: Vector3 = f[0]
+		var vs: Array = f[1]
+		_quad(st, centre + vs[0], centre + vs[1], centre + vs[2], centre + vs[3], n)
+
+# --- Build pieces ----------------------------------------------------
+func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float) -> void:
 	var r := deg_to_rad(rot_deg)
 	var hx := size.x / 2.0
 	var hz := size.z / 2.0
@@ -314,7 +401,7 @@ func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float
 		"half": Vector2(hx, hz),
 	})
 
-func _add_box(root: Node3D, node_name: String, pos: Vector3, size: Vector3, footprint_kind: String, rot_deg: float = 0.0) -> StaticBody3D:
+func _add_box_body(root: Node3D, node_name: String, pos: Vector3, size: Vector3, rot_deg: float) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = node_name
 	body.position = pos
@@ -325,78 +412,182 @@ func _add_box(root: Node3D, node_name: String, pos: Vector3, size: Vector3, foot
 	box_shape.size = size
 	shape.shape = box_shape
 	body.add_child(shape)
-	if footprint_kind != "":
-		_record_footprint(pos, size, footprint_kind, rot_deg)
 	return body
 
-## Ground slab: walkable top at y = 0, 0.82 m thick (Blender slab
-## z -3.02..-2.20), 46.02 x 22.16 m.
+func _mesh_instance(root: Node3D, node_name: String, mesh: Mesh, mat: Material, pos: Vector3, rot_deg: float, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.set_surface_override_material(0, mat)
+	mi.position = pos
+	mi.rotation.y = deg_to_rad(rot_deg)
+	mi.scale = scl
+	mi.visibility_range_end = 120.0
+	mi.visibility_range_end_margin = 10.0
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	root.add_child(mi)
+	return mi
+
 func _add_ground(root: Node3D) -> void:
-	_add_box(root, "Floor", Vector3(0.0, -0.41, 0.0), Vector3(46.02, 0.82, 22.16), "")
+	_add_box_body(root, "Floor", Vector3(0, -0.41, 0), Vector3(BOUNDS_HALF_X * 2.0, 0.82, BOUNDS_HALF_Z * 2.0), 0.0)
+	var ground := PlaneMesh.new()
+	ground.size = Vector2(BOUNDS_HALF_X * 2.0, BOUNDS_HALF_Z * 2.0)
+	_mesh_instance(root, "Ground", ground, _ground_mat(), Vector3.ZERO, 0.0)
+	var apron := PlaneMesh.new()
+	apron.size = Vector2(220, 160)
+	var apron_mi := _mesh_instance(root, "Apron", apron, _concrete_mat(Color(0.48, 0.48, 0.46)), Vector3(0, -0.05, 0), 0.0)
+	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(0.85, 0.82, 0.72, 0.55)
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.roughness = 0.9
+	var yellow := paint.duplicate() as StandardMaterial3D
+	yellow.albedo_color = Color(0.85, 0.65, 0.15, 0.55)
+	for spec in [
+		[Vector3(0, 0.015, -10.0), Vector2(50, 0.18), paint],
+		[Vector3(0, 0.015, 10.0), Vector2(50, 0.18), paint],
+		[Vector3(-15.0, 0.015, 0), Vector2(0.18, 28), yellow],
+		[Vector3(15.0, 0.015, 0), Vector2(0.18, 28), yellow],
+		[Vector3(0, 0.015, -4.5), Vector2(16, 0.18), yellow],
+		[Vector3(0, 0.015, 4.5), Vector2(16, 0.18), yellow],
+	]:
+		var line := PlaneMesh.new()
+		line.size = spec[1]
+		var mi := _mesh_instance(root, "Marking", line, spec[2], spec[0], 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-## Cover collision from the measured block table. The visual meshes
-## already carry the neon look; these bodies are collision only.
-func _add_cover(root: Node3D) -> void:
-	for b in BLOCKS:
-		var pos := _blender_to_godot(b["c"])
-		var size := _blender_size_to_godot(b["s"])
-		var rot: float = b.get("rot", 0.0)
-		_add_box(root, b["name"], pos, size, b["kind"], rot)
+func _add_layout(root: Node3D) -> void:
+	for b in LAYOUT:
+		var pos: Vector3 = b["pos"]
+		var size: Vector3 = b["size"]
+		var rot := float(b.get("rot", 0.0))
+		_add_box_body(root, String(b["name"]), pos, size, rot)
+		_record_footprint(pos, size, String(b["kind"]), rot)
+		var visual := String(b["visual"])
+		var tint := int(b.get("tint", 0))
+		match visual:
+			"container":
+				var scl := Vector3(size.x / 6.1, size.y / 2.6, size.z / 2.44)
+				_mesh_instance(root, String(b["name"]) + "Mesh", container_mesh(), _tint_mat(tint), pos, rot, scl)
+			"tunnel_wall", "tunnel_roof":
+				var box := BoxMesh.new()
+				box.size = size
+				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(tint), pos, rot)
+				if visual == "tunnel_wall":
+					for i in range(-3, 4):
+						var rib := BoxMesh.new()
+						rib.size = Vector3(0.14, size.y, 0.34)
+						_mesh_instance(root, "TunnelRib", rib, _tint_mat(tint), pos + Vector3(float(i) * 1.05, 0, 0), rot)
+			"crate":
+				var box := BoxMesh.new()
+				box.size = size
+				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(6), pos, rot)
+				var lid := BoxMesh.new()
+				lid.size = Vector3(size.x * 0.7, size.y * 0.55, size.z * 0.7)
+				_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6), pos + Vector3(0.15, size.y * 0.78, -0.1), rot + 20.0)
+			"barrier":
+				var box := BoxMesh.new()
+				box.size = size
+				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(7), pos, rot)
+			"barrel":
+				var cyl := CylinderMesh.new()
+				cyl.top_radius = 0.30
+				cyl.bottom_radius = 0.30
+				cyl.height = 0.9
+				cyl.radial_segments = 14
+				for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15), Vector3(0.0, 0, 0.35)]:
+					_mesh_instance(root, String(b["name"]) + "Mesh", cyl, _tint_mat(tint), pos + off, rot)
 
-## ENGINE-SPEC Step 1: one real ladder onto the centre-north cover
-## block (BlockC_N: Godot centre (-0.34, 1.0, -5.68), size
-## 2.06 x 2.0 x 6.72, top y=2.0, south face z=-2.32). The 2.0 m
-## top is above the 1.4 m mantle limit, so the ladder is the way
-## up. Volume + original box rails/rungs (no external asset);
-## push toward the block to grab, climb with the stick, step off
-## at the top. Bots do not use it yet (navmesh has no ladder link;
-## Step 5). No ladder-loop clip exists in the repo, so the rig
-## shows the standing pose while climbing (Step 2 gap, reported).
+## Visible perimeter: concrete wall + collision at the bounds.
+func _add_perimeter(root: Node3D) -> void:
+	var h := 3.2
+	var t := 0.6
+	var specs := [
+		["WallN", Vector3(0, h / 2, -BOUNDS_HALF_Z - t / 2), Vector3(BOUNDS_HALF_X * 2 + t * 2, h, t)],
+		["WallS", Vector3(0, h / 2, BOUNDS_HALF_Z + t / 2), Vector3(BOUNDS_HALF_X * 2 + t * 2, h, t)],
+		["WallW", Vector3(-BOUNDS_HALF_X - t / 2, h / 2, 0), Vector3(t, h, BOUNDS_HALF_Z * 2)],
+		["WallE", Vector3(BOUNDS_HALF_X + t / 2, h / 2, 0), Vector3(t, h, BOUNDS_HALF_Z * 2)],
+	]
+	for spec in specs:
+		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
+		var box := BoxMesh.new()
+		box.size = spec[2]
+		_mesh_instance(root, spec[0] + "Mesh", box, _concrete_mat(Color(0.82, 0.82, 0.80)), spec[1], 0.0)
+
+## Outside-the-walls depth: aligned container rows, gantry crane,
+## light poles. No collision, no shadow casting (fake contact quads).
+func _add_skyline(root: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	# Aligned port rows outside each wall (not scattered): stacks in
+	# bays along the yard, like a real container terminal.
+	var rows: Array = []
+	for x in range(-36, 37, 9):
+		rows.append([Vector3(x, 1.3, -30.0), 0.0])
+		rows.append([Vector3(x + 4, 1.3, 31.0), 0.0])
+	for z in range(-24, 25, 9):
+		rows.append([Vector3(-40.0, 1.3, z), 90.0])
+		rows.append([Vector3(41.0, 1.3, z + 4), 90.0])
+	for row in rows:
+		if rng.randf() < 0.18:
+			continue # gaps in the rows read as terminal aisles
+		var pos: Vector3 = row[0]
+		var rot: float = row[1]
+		var shadow_quad := PlaneMesh.new()
+		shadow_quad.size = Vector2(8.5, 5.0)
+		var sq := _mesh_instance(root, "SkylineShadow", shadow_quad, _shadow_mat(), pos + Vector3(0, -1.27, 0), rot)
+		sq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var stack := rng.randi_range(1, 3)
+		for s in stack:
+			var mi := _mesh_instance(root, "SkylineStack", container_mesh(),
+				_tint_mat(rng.randi_range(0, 5)),
+				pos + Vector3(0, float(s) * 2.6, 0), rot)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Gantry crane, north-west skyline.
+	var crane_mat := _steel_mat(Color(0.70, 0.78, 0.88))
+	for leg_x in [-52.0, -34.0]:
+		var leg := BoxMesh.new()
+		leg.size = Vector3(1.2, 26.0, 1.2)
+		var mi := _mesh_instance(root, "CraneLeg", leg, crane_mat, Vector3(leg_x, 13.0, -44.0), 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var beam := BoxMesh.new()
+	beam.size = Vector3(34.0, 2.0, 1.6)
+	var beam_mi := _mesh_instance(root, "CraneBeam", beam, crane_mat, Vector3(-43.0, 26.5, -44.0), 0.0)
+	beam_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var cab := BoxMesh.new()
+	cab.size = Vector3(3.0, 3.0, 3.0)
+	var cab_mi := _mesh_instance(root, "CraneCab", cab, crane_mat, Vector3(-40.0, 23.5, -44.0), 0.0)
+	cab_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Yard light poles inside the walls (visual only).
+	for p in [Vector3(-24, 0, -16), Vector3(24, 0, -16), Vector3(-24, 0, 16), Vector3(24, 0, 16)]:
+		var pole := CylinderMesh.new()
+		pole.top_radius = 0.07
+		pole.bottom_radius = 0.09
+		pole.height = 7.0
+		pole.radial_segments = 8
+		_mesh_instance(root, "LightPole", pole, crane_mat, p + Vector3(0, 3.5, 0), 0.0)
+		var head := BoxMesh.new()
+		head.size = Vector3(0.9, 0.18, 0.4)
+		_mesh_instance(root, "LightHead", head, crane_mat, p + Vector3(0, 7.05, 0), 0.0)
+
+## Ladder onto the centre tunnel roof (2.9 m top; mantle cap is
+## 2.2 m, so the ladder is the intended way up, crates the mantle
+## way). South face of the tunnel, east of centre.
 func _add_ladder(root: Node3D) -> void:
 	var ladder := LadderVolume.create(
-		Vector3(-0.34, 1.1, -1.95), Vector3(1.0, 2.2, 0.8),
+		Vector3(2.6, 1.45, 1.95), Vector3(1.0, 2.9, 0.9),
 		Vector3(0.0, 0.0, -1.0))
-	ladder.name = "LadderCentreNorth"
+	ladder.name = "LadderCentreRoof"
 	root.add_child(ladder)
-	var rail_mat := StandardMaterial3D.new()
-	rail_mat.albedo_color = Color(0.08, 0.09, 0.12)
-	rail_mat.metallic = 0.6
-	rail_mat.roughness = 0.4
-	var rung_mat := StandardMaterial3D.new()
-	rung_mat.albedo_color = Color(0.1, 0.35, 0.45)
-	rung_mat.emission_enabled = true
-	rung_mat.emission = Color(0.0, 0.7, 0.9)
-	rung_mat.emission_energy_multiplier = 1.2
-	# Rails: two verticals against the block's south face.
+	var rail_mat := _steel_mat(Color(0.60, 0.64, 0.70))
 	for dx in [-0.3, 0.3]:
-		var rail := MeshInstance3D.new()
-		var rail_mesh := BoxMesh.new()
-		rail_mesh.size = Vector3(0.06, 2.2, 0.06)
-		rail_mesh.material = rail_mat
-		rail.mesh = rail_mesh
-		rail.position = Vector3(-0.34 + dx, 1.1, -2.2)
-		root.add_child(rail)
-	# Rungs every 0.35 m.
-	var rung_y := 0.25
-	while rung_y < 2.1:
-		var rung := MeshInstance3D.new()
-		var rung_mesh := BoxMesh.new()
-		rung_mesh.size = Vector3(0.66, 0.05, 0.05)
-		rung_mesh.material = rung_mat
-		rung.mesh = rung_mesh
-		rung.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		rung.position = Vector3(-0.34, rung_y, -2.2)
-		root.add_child(rung)
+		var rail := BoxMesh.new()
+		rail.size = Vector3(0.06, 2.9, 0.06)
+		_mesh_instance(root, "LadderRail", rail, rail_mat, Vector3(2.6 + dx, 1.45, 1.62), 0.0)
+	var rung_y := 0.3
+	while rung_y < 2.85:
+		var rung := BoxMesh.new()
+		rung.size = Vector3(0.66, 0.05, 0.05)
+		var mi := _mesh_instance(root, "LadderRung", rung, rail_mat, Vector3(2.6, rung_y, 1.62), 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rung_y += 0.35
-
-## Invisible perimeter walls at the slab edges (3 m tall, 0.5 m
-## thick) — the map has no built perimeter wall, and without these a
-## player could walk off the 46 x 22 m slab into the void. They sit
-## exactly on the slab edge so the playable area is the whole slab.
-func _add_perimeter(root: Node3D) -> void:
-	var h := 3.0
-	var t := 0.5
-	_add_box(root, "WallN", Vector3(0.0, h / 2.0, -BOUNDS_HALF_Z - t / 2.0), Vector3(BOUNDS_HALF_X * 2.0 + t * 2.0, h, t), "")
-	_add_box(root, "WallS", Vector3(0.0, h / 2.0, BOUNDS_HALF_Z + t / 2.0), Vector3(BOUNDS_HALF_X * 2.0 + t * 2.0, h, t), "")
-	_add_box(root, "WallW", Vector3(-BOUNDS_HALF_X - t / 2.0, h / 2.0, 0.0), Vector3(t, h, BOUNDS_HALF_Z * 2.0), "")
-	_add_box(root, "WallE", Vector3(BOUNDS_HALF_X + t / 2.0, h / 2.0, 0.0), Vector3(t, h, BOUNDS_HALF_Z * 2.0), "")

@@ -29,8 +29,8 @@ func test_player_start_spawn_on_neon_slab() -> void:
 	# GUT counts as errors): PLAYER_SPAWN must be the neon south-mid
 	# spawn and the old off-slab start must be gone.
 	var code := FileAccess.get_file_as_string("res://scripts/main.gd")
-	assert_true(code.contains("PLAYER_SPAWN := Vector3(4.5, 1.2, 10.0)"),
-		"player start spawn must be the neon south-mid spawn (4.5, 1.2, 10)")
+	assert_true(code.contains("PLAYER_SPAWN := Vector3(7.0, 1.2, 16.0)"),
+		"player start spawn must be the yard south-mid spawn (7, 1.2, 16)")
 	assert_false(code.contains("Vector3(0.0, 1.2, 27.0)"),
 		"old ArenaPvP start spawn (0, 1.2, 27) is off the neon slab")
 

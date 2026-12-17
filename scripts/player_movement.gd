@@ -745,13 +745,23 @@ func _physics_process(delta: float) -> void:
 	# turn and a push in the same frame move along the new heading.
 	var wish_dir: Vector3 = wish_direction(camera_yaw_basis(), frame.move)
 	var wish_mag: float = clampf(frame.move.length(), 0.0, 1.0)
-	# Dedicated SPRINT button (Patrick 2026-12-15): holding it
-	# sprints in the stick direction without full deflection.
-	# Needs a real stick push (>0.2) so it never moves you alone,
-	# and it only raises the wish to sprint — tac still needs the
+	# Dedicated SPRINT button (Patrick 2026-12-15, corrected
+	# 2026-12-17: "sprint when tapped doesn't make the character
+	# run"): tap-toggle ON actually RUNS. With a stick push it
+	# sprints in the stick direction without full deflection;
+	# with a neutral stick it auto-runs camera-forward (tap
+	# again to stop). Suppressed by ADS/crouch/slide/dead/downed
+	# so it never fights aiming or a pose. Tac still needs the
 	# stick past the edge (SPRINT bit) and drains stamina.
-	if sprint_btn_held_now and wish_mag > 0.2:
-		wish_mag = maxf(wish_mag, 1.0)
+	if sprint_btn_held_now and not ads_active and not crouch_held_now \
+			and state in [State.IDLE, State.WALK, State.SPRINT,
+			State.TAC_SPRINT, State.CROUCH_IDLE, State.CROUCH_WALK,
+			State.PRONE, State.AIR]:
+		if wish_mag > 0.2:
+			wish_mag = maxf(wish_mag, 1.0)
+		else:
+			wish_dir = camera_forward()
+			wish_mag = 1.0
 	# Pivot read: reversing against momentum at speed.
 	var _vel_h := Vector3(velocity.x, 0.0, velocity.z)
 	pivot_amount = 0.0
@@ -759,16 +769,15 @@ func _physics_process(delta: float) -> void:
 		pivot_amount = clampf(-_vel_h.normalized().dot(wish_dir), 0.0, 1.0) \
 			* clampf(_vel_h.length() / GameConfig.RUN_SPEED, 0.0, 1.0)
 
-	# Auto-mantle (Blood Strike mechanism, clean-room): moving or
-	# jumping TOWARD a suitable ledge climbs it — no dedicated
-	# button. Grounded: running into the face (is_on_wall) with
-	# forward wish. Airborne: jump press toward it, or flying at
-	# it fast. Weapon lowers via the MANTLE viewmodel stance.
+	# Mantle (Patrick 2026-12-17: forward alone must NOT climb —
+	# "I don't even tap jump to mantle if I just tap forward"):
+	# jump + forward only. Grounded jump is handled in the jump
+	# branch below (mantle takes priority over the jump);
+	# airborne, a fresh jump press toward the ledge grabs it.
+	# Running into a face never mantles by itself.
 	var _mantle_auto: bool = not _diving and wish_mag > 0.5 \
-		and wish_dir.dot(camera_forward()) > 0.3 and (
-			(state == State.AIR and (frame.was_pressed(InputFrame.Btn.JUMP) or speed > 3.0))
-			or (is_on_floor() and is_on_wall()
-				and state in [State.WALK, State.SPRINT, State.TAC_SPRINT]))
+		and wish_dir.dot(camera_forward()) > 0.3 \
+		and state == State.AIR and frame.was_pressed(InputFrame.Btn.JUMP)
 	if _mantle_auto and _try_mantle(wish_dir):
 		_update_mantle(delta)
 		_tick_timers(delta)
@@ -1019,7 +1028,8 @@ func _physics_process(delta: float) -> void:
 		and _land_slow_timer <= 0.0
 	if (jump_held_now or _jump_buffer_timer > 0.0) and can_jump:
 		_jump_buffer_timer = 0.0
-		if is_on_floor() and _try_mantle(wish_dir if wish_mag > 0.3 else Vector3.ZERO):
+		if is_on_floor() and wish_mag > 0.5 \
+				and wish_dir.dot(camera_forward()) > 0.3 and _try_mantle(wish_dir):
 			pass # climbing — the MANTLE branch drives the next frames
 		else:
 			snap = Vector3.ZERO # Garbaj: jump releases the snap
@@ -1656,7 +1666,7 @@ func _update_fov_and_roll(delta: float) -> void:
 		target_kick = GameConfig.FOV_KICK_SLIDE_DEG
 	elif _want_tac:
 		target_kick = GameConfig.FOV_KICK_TAC_DEG
-	elif speed > GameConfig.RUN_SPEED * 0.9:
+	elif state == State.SPRINT or speed > GameConfig.RUN_SPEED * 0.9:
 		target_kick = GameConfig.FOV_KICK_SPRINT_DEG
 	_fov_kick = move_toward(_fov_kick, target_kick * scale, GameConfig.FOV_KICK_RATE * delta)
 	# FOV single owner: ViewmodelController writes the main camera
@@ -1683,7 +1693,13 @@ func _update_fov_and_roll(delta: float) -> void:
 	target_roll += clampf(-lateral / GameConfig.RUN_SPEED, -1.0, 1.0) * 1.6 # strafe lean
 	target_roll += _turn_lean_deg
 	_turn_lean_deg = move_toward(_turn_lean_deg, 0.0, delta * 6.0)
-	if state == State.SLIDE:
+	if state == State.MANTLE:
+		# Climb read (Patrick 2026-12-17: "no animation, player
+		# just goes up"): camera dips and rolls through the
+		# pull-up so the climb reads in FPV, not just TPS.
+		var mp: float = clampf(_mantle_timer / maxf(_mantle_duration, 0.01), 0.0, 1.0)
+		target_roll += sin(mp * PI) * 4.0
+	elif state == State.SLIDE:
 		var slide_side := signf(_slide_dir.dot(camera_right()))
 		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG * (slide_side if slide_side != 0.0 else 1.0)
 	elif state != State.MANTLE:
@@ -1699,7 +1715,11 @@ func _update_fov_and_roll(delta: float) -> void:
 	# State offset layer (sprint/tac/slide/dive) + pitch layer.
 	var target_offset := Vector3.ZERO
 	var target_pitch := 0.0
-	if state == State.SLIDE:
+	if state == State.MANTLE:
+		var mp2: float = clampf(_mantle_timer / maxf(_mantle_duration, 0.01), 0.0, 1.0)
+		target_offset = Vector3(0.0, -0.09 * sin(mp2 * PI), 0.0)
+		target_pitch = 6.0 * sin(mp2 * PI)
+	elif state == State.SLIDE:
 		target_offset = GameConfig.CAM_OFFSET_SLIDE
 		target_pitch = GameConfig.CAM_PITCH_SLIDE_DEG
 	elif state == State.AIR and _diving:

@@ -64,8 +64,8 @@ func _stance_target() -> Array:
 		StanceState.MANTLE:
 			# Weapon lowers out of the way while climbing, recovers
 			# via the stance blend when the climb ends.
-			return [hip_position + Vector3(0.05, -0.14, 0.03),
-				hip_rotation_deg + Vector3(24, -14, -18)]
+			return [hip_position + Vector3(0.06, -0.22, 0.04),
+				hip_rotation_deg + Vector3(38, -20, -26)]
 		StanceState.CROUCH, StanceState.PRONE:
 			return [hip_position + Vector3(0.0, -0.005, 0.0),
 				hip_rotation_deg + Vector3(0, 0, -2)]

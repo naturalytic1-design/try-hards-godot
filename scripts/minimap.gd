@@ -1,7 +1,7 @@
 ## Minimap — radar/minimap + ping markers (Patrick 2026-12-17, #2).
 ##
-## North-up top-down of the neon arena (46 x 22 m): cover footprints
-## from ArenaNeon.BLOCKS, self as a facing arrow, teammates always
+## North-up top-down of the container yard (56 x 36 m): cover
+## footprints from ArenaNeon.LAYOUT, self as a facing arrow, teammates always
 ## shown (blue), enemies ONLY while revealed (red) — firing reveals
 ## you for REVEAL_SECS (main connects every bot/remote combat's
 ## `fired` to reveal()). Ping markers are yellow diamonds that pulse
@@ -24,7 +24,7 @@ var _time := 0.0
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(340, 170)
+	custom_minimum_size = Vector2(340, 219)
 
 ## Register/update an actor. node is any Node3D (player/bot/remote);
 ## yaw comes from node rotation (view rig for self via set_self_yaw).
@@ -108,24 +108,23 @@ func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_rect(rect, Color(0.02, 0.05, 0.09, 0.72))
 	# Cover footprints (solid blocks only; overhead caps walk-under).
-	for b in ArenaNeon.BLOCKS:
+	for b in ArenaNeon.LAYOUT:
 		if String(b.get("kind", "solid")) != "solid":
 			continue
-		var c: Vector3 = b["c"]
-		var s: Vector3 = b["s"]
-		# Blender centre (bx,by) -> Godot (bx, -by); size (sx, sy).
-		var centre := world_to_map(Vector3(c.x, 0.0, -c.y))
+		var c: Vector3 = b["pos"]
+		var s: Vector3 = b["size"]
+		var centre := world_to_map(Vector3(c.x, 0.0, c.z))
 		var w := s.x / (2.0 * ArenaNeon.BOUNDS_HALF_X) * size.x
-		var h := s.y / (2.0 * ArenaNeon.BOUNDS_HALF_Z) * size.y
+		var h := s.z / (2.0 * ArenaNeon.BOUNDS_HALF_Z) * size.y
 		var rot := deg_to_rad(float(b.get("rot", 0.0)))
 		if absf(rot) < 0.01:
 			draw_rect(Rect2(centre - Vector2(w, h) / 2.0, Vector2(w, h)),
-				Color(0.25, 0.55, 0.75, 0.55))
+				Color(0.85, 0.55, 0.25, 0.55))
 		else:
 			var pts := PackedVector2Array()
 			for corner in [Vector2(-w, -h), Vector2(w, -h), Vector2(w, h), Vector2(-w, h)]:
 				pts.append(centre + (corner / 2.0).rotated(rot))
-			draw_colored_polygon(pts, Color(0.25, 0.55, 0.75, 0.55))
+			draw_colored_polygon(pts, Color(0.85, 0.55, 0.25, 0.55))
 	draw_rect(rect, Color(0.4, 0.85, 1.0, 0.9), false, 2.0)
 	# North marker.
 	draw_string(get_theme_default_font(), Vector2(size.x / 2.0 - 5.0, 16.0), "N",

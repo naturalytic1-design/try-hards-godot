@@ -39,8 +39,8 @@ const VIEWMODEL_SCRIPT_PATH := "res://scripts/cod_vm_variant.gd" # CoD VM varian
 ## into the void looking at the slab edge as a blue band over the sky
 ## ground colour. Every start placement (menu backdrop, demo, PLAY /
 ## PLAY AGAIN) goes through _place_player_at_spawn().
-const PLAYER_SPAWN := Vector3(4.5, 1.2, 10.0)
-const PLAYER_SPAWN_YAW := 0.423 # atan2(4.5, 10): face arena centre
+const PLAYER_SPAWN := Vector3(7.0, 1.2, 16.0)
+const PLAYER_SPAWN_YAW := 0.412 # atan2(7, 16): face arena centre
 
 var _movement: PlayerMovement
 var _combat: PlayerCombat

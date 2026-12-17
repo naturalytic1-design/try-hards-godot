@@ -18,13 +18,13 @@ extends Node3D
 # §7: pattern is flavour; tier + gun are the real assignment
 # (difficulty and weapon are data — BotDifficulty / GunData).
 const BOTS := [
-	[Vector3(-21.0, 0.9, -9.5), -114.3, BotController.BotPattern.WALK,
+	[Vector3(-25.5, 0.9, -15.5), -121.3, BotController.BotPattern.WALK,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK],
-	[Vector3(21.0, 0.9, -9.5), 114.3, BotController.BotPattern.STRAFE,
+	[Vector3(25.5, 0.9, -15.5), 121.3, BotController.BotPattern.STRAFE,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
-	[Vector3(-9.0, 0.9, -10.0), -138.0, BotController.BotPattern.RUN,
+	[Vector3(-7.0, 0.9, -16.0), -156.4, BotController.BotPattern.RUN,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK], # Patrick 2026-12-17: all bots EASY, drastically less toxic
-	[Vector3(4.5, 0.9, -10.0), 155.8, BotController.BotPattern.CROUCH,
+	[Vector3(7.0, 0.9, -16.0), 156.4, BotController.BotPattern.CROUCH,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 ]
 # Round-4 judge (minor): WALK was at (0, 0.9, 2.0) and CROUCH at
