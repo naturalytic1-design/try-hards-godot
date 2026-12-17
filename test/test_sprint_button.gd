@@ -1,7 +1,8 @@
-## Dedicated SPRINT button (Patrick 2026-12-15): tap-toggle sprint in
-## stick direction without full deflection; stick edge still
-## sprints, past edge still tac; button alone never moves you;
-## button is in the customizable HUD layout like every other.
+## Dedicated SPRINT button (Patrick 2026-12-15, corrected
+## 2026-12-17): tap-toggle ON actually runs — stick direction
+## without full deflection, camera-forward on a neutral stick;
+## tap again stops. Mantle is jump+forward only, never forward
+## alone. Button is in the customizable HUD layout.
 extends GutTest
 
 const DT := 1.0 / 60.0
@@ -46,6 +47,19 @@ func _step_n(m: PlayerMovement, n: int, move: Vector2, buttons: int = 0) -> void
 		m.enqueue_input(InputFrame.new(0, move, Vector2.ZERO, buttons, 0))
 		m._physics_process(DT)
 
+func _make_container() -> StaticBody3D:
+	# Container top y=2.0, south face z=-2.0 (own geometry: the
+	# arena map is being rebuilt, tests must not depend on it).
+	var sb := StaticBody3D.new()
+	sb.position = Vector3(0.0, 1.0, -3.2)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(6.0, 2.0, 2.4)
+	cs.shape = bs
+	sb.add_child(cs)
+	add_child_autofree(sb)
+	return sb
+
 func test_button_hold_sprints_without_full_stick() -> void:
 	var m := _make_movement()
 	await get_tree().physics_frame
@@ -62,11 +76,20 @@ func test_half_stick_without_button_walks() -> void:
 	assert_eq(m.state, PlayerMovement.State.WALK, "half stick alone walks")
 	assert_lt(m.speed, GameConfig.RUN_SPEED - 1.0, "walk speed (%.2f)" % m.speed)
 
-func test_button_alone_never_moves_you() -> void:
+func test_button_tap_alone_runs_forward() -> void:
+	# Patrick 2026-12-17: tapped sprint must make him run.
 	var m := _make_movement()
 	await get_tree().physics_frame
-	_step_n(m, 60, Vector2.ZERO, InputFrame.Btn.SPRINT_BTN)
-	assert_lt(m.speed, 0.1, "no stick direction = no movement (%.2f)" % m.speed)
+	_step_n(m, 120, Vector2.ZERO, InputFrame.Btn.SPRINT_BTN)
+	assert_eq(m.state, PlayerMovement.State.SPRINT, "tap alone = SPRINT state")
+	assert_almost_eq(m.speed, GameConfig.RUN_SPEED, 0.3,
+		"tap alone runs at 5.5 (%.2f)" % m.speed)
+	assert_lt(m.global_position.z, -3.0,
+		"auto-runs camera-forward (-z, z=%.2f)" % m.global_position.z)
+	assert_gt(m._fov_kick, 1.0, "sprint FOV kick engages (%.2f)" % m._fov_kick)
+	# Tap again (bit off) stops.
+	_step_n(m, 90, Vector2.ZERO)
+	assert_lt(m.speed, 0.5, "toggle off stops (%.2f)" % m.speed)
 
 func test_stick_past_edge_still_tac() -> void:
 	var m := _make_movement()
@@ -139,13 +162,10 @@ func test_triple_tap_jump_dives() -> void:
 	assert_true(m._diving, "triple-tap jump = dive")
 	assert_gt(m.velocity.x, 1.0, "dive follows stick direction (+x)")
 
-func test_mantle_onto_neon_container() -> void:
-	# Neon container blocks top at y=2.0 (BlockC_E centre
-	# (5.93, 1.0, 2.69), size 6.72x2.0x2.06, south face z=3.72).
-	# Mantle max was 1.4 m, so containers were unclimbable.
-	var arena := ArenaNeon.build_arena(self)
+func test_mantle_onto_container() -> void:
+	_make_container()
 	var m := _make_movement()
-	m.global_position = Vector3(5.93, 0.0, 4.35)
+	m.global_position = Vector3(0.0, 0.0, -1.55)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	# Jump press while pushing forward at the container face.
@@ -157,13 +177,14 @@ func test_mantle_onto_neon_container() -> void:
 	_step_n(m, 58, Vector2(0.0, 1.0)) # climb 0.9 s, stop before walking off
 	assert_almost_eq(m.global_position.y, 2.0, 0.15,
 		"standing on container top (y=%.2f)" % m.global_position.y)
-	assert_lt(m.global_position.z, 3.72, "over the face onto the top")
+	assert_lt(m.global_position.z, -2.0, "over the face onto the top")
 
-func test_auto_mantle_running_into_container() -> void:
-	# No jump press: sprinting into the container face auto-climbs.
-	var arena := ArenaNeon.build_arena(self)
+func test_forward_alone_never_mantles() -> void:
+	# Patrick 2026-12-17: pushing forward into the face must NOT
+	# climb — mantle is jump+forward only.
+	_make_container()
 	var m := _make_movement()
-	m.global_position = Vector3(18.15, 0.0, 0.5) # south of BlockE_NE (face z=-1.43, no cap above)
+	m.global_position = Vector3(0.0, 0.0, 1.5)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var saw_mantle := false
@@ -172,7 +193,15 @@ func test_auto_mantle_running_into_container() -> void:
 		m._physics_process(DT)
 		if m.state == PlayerMovement.State.MANTLE:
 			saw_mantle = true
-		if saw_mantle and m.global_position.y > 1.9:
-			break
-	assert_true(saw_mantle, "running into container auto-mantles")
-	assert_gt(m.global_position.y, 1.9, "ends on container top (y=%.2f)" % m.global_position.y)
+	assert_false(saw_mantle, "forward alone never mantles")
+	assert_lt(m.global_position.y, 0.5,
+		"stays on the ground (y=%.2f)" % m.global_position.y)
+
+func test_jump_forward_mantles_with_weapon_lower() -> void:
+	# Jump+forward climbs; FPV weapon stance drops well below hip.
+	var vm := ViewmodelController.new()
+	vm.stance = ViewmodelController.StanceState.MANTLE
+	var target: Array = vm._stance_target()
+	assert_lt((target[0] as Vector3).y, vm.hip_position.y - 0.18,
+		"mantle stance lowers weapon (y=%.2f)" % (target[0] as Vector3).y)
+	vm.free()
