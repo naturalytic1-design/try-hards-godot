@@ -216,7 +216,7 @@ func apply_snapshot(snap: PlayerSnapshot) -> void:
 			and _prev_weapon_state != PlayerCombat.WeaponState.RELOADING:
 		if character_anim != null:
 			character_anim.play_reload(snap.weapon_id != "glock")
-		AudioManager.play_world_event("reload", snap.position)
+		AudioManager.play_world_event("reload_" + snap.weapon_id, snap.position)
 	if snap.weapon_state == PlayerCombat.WeaponState.FIRING \
 			and _prev_weapon_state != PlayerCombat.WeaponState.FIRING:
 		if character_anim != null:
@@ -225,7 +225,7 @@ func apply_snapshot(snap: PlayerSnapshot) -> void:
 			var muzzle_pos := world_model.muzzle_global_position()
 			effects.muzzle_flash(muzzle_pos, -global_transform.basis.z)
 		fired.emit()
-		AudioManager.play_world_event("gunshot",
+		AudioManager.play_world_event("gunshot_" + snap.weapon_id,
 			world_model.muzzle_global_position() if world_model != null else snap.position)
 	if snap.movement_state == CharacterAnimation.RemoteState.MANTLE \
 			and _prev_movement_state != CharacterAnimation.RemoteState.MANTLE:

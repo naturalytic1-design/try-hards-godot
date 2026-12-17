@@ -142,7 +142,9 @@ func make_snapshot(time: float) -> PlayerSnapshot:
 
 ## §6 gunshot sound kind for the current gun (radius differs).
 func gunshot_sound_kind() -> String:
-	return "gunshot_suppressed" if is_suppressed() else "gunshot"
+	# Per-gun world sound (far layer of that gun's real recording);
+	# suppressed keeps the short radius kind.
+	return "gunshot_suppressed" if is_suppressed() else "gunshot_" + current_gun().gun_id
 
 ## Shot-ray exclusions: own movement capsule + own hitboxes, so the
 ## shooter never hits themselves (§6).
@@ -499,6 +501,7 @@ func _fire_one_shot() -> void:
 	fired.emit()
 	if is_local_player:
 		AudioManager.play_shot_gun(gun.fire_near, gun.fire_pitch)
+		AudioManager.play_casing_delayed()
 		AudioManager.emit_sound_event(gunshot_sound_kind(), global_position)
 	else:
 		# §6/§7: a bot's shot is a world sound — positional for
@@ -698,10 +701,10 @@ func start_reload() -> void:
 	if ammo_in_mag >= target or reserve_ammo == 0:
 		return
 	if is_local_player:
-		AudioManager.play_reload()
-		AudioManager.emit_sound_event("reload", global_position)
+		AudioManager.play_reload_gun(gun.gun_id)
+		AudioManager.emit_sound_event("reload_" + gun.gun_id, global_position)
 	else:
-		AudioManager.play_world_event("reload", global_position)
+		AudioManager.play_world_event("reload_" + gun.gun_id, global_position)
 	_reload_ammo_snapshot = ammo_in_mag
 	_reload_secs_total = gun.reload_tactical_secs if ammo_in_mag > 0 else gun.reload_empty_secs
 	_reload_timer = _reload_secs_total
@@ -908,12 +911,36 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 	health_changed.emit(health)
 	if amount > 0.0:
 		damage_taken.emit(amount, _from_pos)
+		if is_local_player:
+			AudioManager.play_damage_taken(_from_pos, amount)
+			_camera_flinch(amount, _from_pos)
 	if character_anim != null and character_anim.has_method("play_flinch"):
 		character_anim.play_flinch(clampf(amount / 25.0, 0.3, 1.5))
 	if health <= 0.0:
 		_die()
 		return true
 	return false
+
+## Camera flinch when hit: small pitch/yaw kick away from the
+## attacker, scaled by damage, decays via viewmodel recoil recovery
+## path (movement look owns the rig; we nudge its rotation once).
+var flinch_kick_deg := 0.0 # last kick (tests/diagnostics)
+func _camera_flinch(amount: float, from_pos: Vector3) -> void:
+	if movement == null or movement.view_rig == null:
+		return
+	var kick := clampf(amount * 0.06, 0.25, 1.4)
+	flinch_kick_deg = kick
+	var rig: Node3D = movement.view_rig
+	var side := 1.0
+	if from_pos != Vector3.ZERO:
+		var to_atk := (from_pos - global_position)
+		to_atk.y = 0.0
+		if to_atk.length() > 0.01:
+			side = signf(to_atk.normalized().dot(movement.camera_right()))
+			if side == 0.0:
+				side = 1.0
+	rig.rotation.x += deg_to_rad(kick * 0.7)
+	rig.rotation.y += deg_to_rad(kick * 0.45 * side)
 
 func _die() -> void:
 	cancel_inspect()

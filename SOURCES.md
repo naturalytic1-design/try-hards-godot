@@ -219,6 +219,34 @@ no pitch/EQ/mixing baked in. No CODM / LWRP / Warzone audio is used.
 | `match_end.ogg` | "Huge crowd cheering victory" | 462 | Mixkit SFX Free License |
 | `ambient.ogg` | "Tactical drone ambience" | 2744 | Mixkit SFX Free License |
 
+### Per-gun / per-action sounds (2026-12-17, Patrick: sound/hit/body feel)
+
+Gunshots are REAL firearm recordings, one specific sound per gun, from
+**The Free Firearm Sound Library** by Ben Jaszczak, Brian Nelson, Kevin
+Heras and Matthew Nanney (Still North Media), **CC0 1.0** (no rights
+reserved, commercial use, credit given here anyway):
+https://opengameart.org/content/the-free-firearm-sound-library
+Prepared SFX takes excerpted (single shot, mono, loudness-normalised,
+tail fade; `_far` = same take low-passed for distant/world playback):
+`fire_ak47.ogg` = AK-47 C_29P; `fire_colt1911.ogg` = 1911 A_42P;
+`fire_glock.ogg` = Walther PPQ X_31P (9mm striker pistol, Glock-class —
+no Glock recording exists in the library, not represented as one);
+`fire_mp5.ogg` = Carl Gustav M45 G_24P (9mm SMG, MP5-class, one round
+cut from a burst — not represented as an MP5 recording).
+
+Foley/UI/feedback from **Kenney** (kenney.nl) **Impact Sounds** +
+**Interface Sounds**, **CC0 1.0**, credit given anyway:
+surface footsteps (`step_concrete/grass/wood/carpet_a|b` =
+footstep_<surface>_000/002), `slide` (footstep_snow_000 pitched down),
+`land_soft/hard`, `dive_land` (impactSoft), `mantle`
+(footstep_carpet_003), `hit_body/head` (impactPunch), `damage_taken`
+(impactPunch_heavy low-passed), `casing` (impactTin), `dry_fire`
+(interface click_001), `kill_confirm`/`ui_confirm` (confirmation),
+`ui_select` (select_001), `ui_back` (back_001). Per-gun reloads
+(`reload_ak47/mp5/glock/colt1911`) are sequences layered from Kenney
+impactMetal/impactTin/interface click/close/toggle at gun-specific
+mag-out/mag-in/rack timings. All converted mono 44.1 kHz OGG Vorbis.
+
 Manager: `scripts/audio_manager.gd` (`TryHardsAudioManager`, autoload
 name `AudioManager`). Per-file notes + integration call sites:
 `audio/README.md`. Tests: `test/test_audio.gd`.

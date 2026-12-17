@@ -178,6 +178,7 @@ const TRANSITIONS := {
 signal stepped # a footstep (audio hook) — gait-stride ground travel
 signal stepped_detail(kind: String, surface: String, left_foot: bool) # gait/surface/foot for audio
 signal state_changed(from_state: int, to_state: int)
+signal action_sound(kind: String) # slide/mantle/land_soft/land_hard/dive_land (audio hook)
 
 # --- Movement core state (Patrick 2026-12-15: adapt TheHyper-Dev
 # Call-of-Duty-Movement-in-Godot-4, MIT, ditch the old Garbaj lerp
@@ -414,6 +415,10 @@ func _set_state(next_state: int) -> void:
 	if next_state != State.LADDER:
 		_ladder = null
 	state_changed.emit(from_state, next_state)
+	if next_state == State.SLIDE:
+		action_sound.emit("slide")
+	elif next_state == State.MANTLE:
+		action_sound.emit("mantle")
 
 ## Adapter-only bypass (legacy setters above). Gameplay code must
 ## use request_state(); this exists so pre-seam tests/tools that
@@ -495,6 +500,8 @@ var fov_kick: float:
 	get:
 		return _fov_kick
 var _camera_roll := 0.0
+var _turn_lean_deg := 0.0 # smoothed look-turn lean (body feel)
+var gait_bob := Vector3.ZERO # current bob offset (tests/diagnostics)
 var _slide_dir := Vector3.FORWARD
 var _dive_dir := Vector3.FORWARD
 var _slide_entry_speed := GameConfig.SLIDE_ENTRY_SPEED
@@ -556,6 +563,9 @@ func _consume_input() -> InputFrame:
 ## engine-level equivalent — enabling it is a project-wide feel
 ## change, out of this integration's scope (documented deviation).
 func _apply_look(frame: InputFrame) -> void:
+	# Turn lean: fast look yaw leans the body into the turn.
+	_turn_lean_deg = lerpf(_turn_lean_deg,
+		clampf(frame.look_delta.x * 90.0, -2.5, 2.5), 0.35)
 	if view_rig == null or frame.look_delta == Vector2.ZERO:
 		return
 	var euler: Vector3 = view_rig.rotation
@@ -1041,6 +1051,12 @@ func _physics_process(delta: float) -> void:
 		if not _was_grounded:
 			last_landing_fall_speed = fall_speed
 			landing_tier = landing_tier_for_fall(fall_speed)
+			if _diving:
+				action_sound.emit("dive_land")
+			elif landing_tier == 2:
+				action_sound.emit("land_hard")
+			elif fall_speed > 2.5:
+				action_sound.emit("land_soft")
 			if landing_tier == 2:
 				_landing_dip_depth_cur = GameConfig.LANDING_HARD_DIP_DEPTH
 				_landing_dip_secs_cur = GameConfig.LANDING_HARD_DIP_SECS
@@ -1649,14 +1665,32 @@ func _update_fov_and_roll(delta: float) -> void:
 	if _camera != null and viewmodel == null:
 		_camera.fov = GameConfig.DEFAULT_FOV + _fov_kick
 
+	# Body feel (Patrick 2026-12-17): gait bob synced to footfalls,
+	# strafe lean, turn lean, sprint roll follows the bob instead of
+	# a constant one-direction tilt, slide roll follows slide side.
+	var stride_now: float = stride_for_state(state, speed)
+	var bob_phase := 0.0
+	gait_bob = Vector3.ZERO
+	if _was_grounded and speed > 0.5 and stride_now > 0.0:
+		bob_phase = (_step_accum / stride_now + (0.0 if _step_left else 1.0)) * PI
+		var amp := 0.030 if _want_tac else (0.026 if speed > GameConfig.RUN_SPEED * 0.9 else 0.017)
+		if state in [State.CROUCH_IDLE, State.CROUCH_WALK]:
+			amp = 0.010
+		gait_bob = Vector3(sin(bob_phase) * amp * 0.55,
+			-absf(sin(bob_phase)) * amp, 0.0)
+	var lateral := Vector3(velocity.x, 0.0, velocity.z).dot(camera_right())
 	var target_roll: float = pivot_amount * 3.0 # lean into a reversal
+	target_roll += clampf(-lateral / GameConfig.RUN_SPEED, -1.0, 1.0) * 1.6 # strafe lean
+	target_roll += _turn_lean_deg
+	_turn_lean_deg = move_toward(_turn_lean_deg, 0.0, delta * 6.0)
 	if state == State.SLIDE:
-		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG
+		var slide_side := signf(_slide_dir.dot(camera_right()))
+		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG * (slide_side if slide_side != 0.0 else 1.0)
 	elif state != State.MANTLE:
 		if _want_tac:
-			target_roll = GameConfig.CAMERA_TILT_TAC_DEG
+			target_roll += sin(bob_phase) * 1.8
 		elif speed > GameConfig.RUN_SPEED * 0.9:
-			target_roll = GameConfig.CAMERA_TILT_SPRINT_DEG
+			target_roll += sin(bob_phase) * 1.2
 	_camera_roll = move_toward(_camera_roll, target_roll * scale, GameConfig.CAMERA_ROLL_RATE * delta)
 	if view_rig != null:
 		var euler: Vector3 = view_rig.rotation
@@ -1683,7 +1717,9 @@ func _update_fov_and_roll(delta: float) -> void:
 	camera_pitch_offset_deg = _camera_pitch_cur
 	# Landing layer rides on top, un-eased (its own sin envelope),
 	# scaled the same way; total returns to ZERO when all layers end.
-	camera_offset = _camera_offset_cur + Vector3(0.0, -landing_dip * scale, 0.0)
+	var bob_scale := 0.15 if ads_active else motion_scale()
+	camera_offset = _camera_offset_cur + Vector3(0.0, -landing_dip * scale, 0.0) \
+		+ gait_bob * bob_scale
 	if view_rig != null:
 		view_rig.position = Vector3(camera_offset.x,
 			_eye_height + camera_offset.y, camera_offset.z)

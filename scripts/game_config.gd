@@ -117,7 +117,7 @@ const FRICTION_SLIDE := 0.15
 const CAMERA_ROLL_SLIDE_DEG := 8.0
 const CAMERA_TILT_SPRINT_DEG := 2.0
 const CAMERA_TILT_TAC_DEG := 3.5
-const CAMERA_ROLL_RATE := 30.0 # deg/s toward the target roll
+const CAMERA_ROLL_RATE := 45.0 # deg/s toward the target roll
 
 # --- Layered camera offsets (PlayerMovement.camera_offset) ---
 # Additive on top of pose eye height; every layer eases back to
@@ -212,10 +212,10 @@ const LANDING_SLOW_FALL := 12.0 # legacy alias of the hard-tier threshold
 # sprint cap; hard = deeper/longer dip + clamp to walk + re-jump
 # holdoff. Below soft: no dip, no clamp beyond sprint cap.
 const LANDING_SOFT_MIN_FALL := 6.0
-const LANDING_SOFT_DIP_DEPTH := 0.05 # metres, envelope peak
+const LANDING_SOFT_DIP_DEPTH := 0.07 # metres, envelope peak
 const LANDING_SOFT_DIP_SECS := 0.18
 const LANDING_HARD_MIN_FALL := 12.0
-const LANDING_HARD_DIP_DEPTH := 0.14
+const LANDING_HARD_DIP_DEPTH := 0.18
 const LANDING_HARD_DIP_SECS := 0.32
 const LANDING_HARD_SLOW_SECS := 0.45 # re-jump holdoff after a hard landing
 const FALL_GRAVITY_MULT := 1.3 # falling is snappier than rising (jump arc asymmetry)

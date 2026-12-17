@@ -1,7 +1,9 @@
 [gd_resource type="Resource" script_class="GunData" format=3]
 
-[ext_resource type="AudioStream" path="res://audio/shot.ogg" id="1_ev8dx"]
-[ext_resource type="AudioStream" path="res://audio/reload.ogg" id="2_nxln6"]
+[ext_resource type="AudioStream" path="res://audio/fire_glock.ogg" id="1_ev8dx"]
+[ext_resource type="AudioStream" path="res://audio/fire_glock_far.ogg" id="4_glockfar"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_glockdry"]
+[ext_resource type="AudioStream" path="res://audio/reload_glock.ogg" id="2_nxln6"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_aj3i6"]
 
 [resource]
@@ -36,6 +38,7 @@ bloom_recovery_deg_per_sec = 4.0
 sway_amount = 0.7
 projectile_speed_mps = 360.0
 fire_near = ExtResource("1_ev8dx")
-fire_far = ExtResource("1_ev8dx")
-fire_pitch = 1.15
+fire_far = ExtResource("4_glockfar")
+fire_pitch = 1.0
+dry_fire = ExtResource("5_glockdry")
 reload_steps = Array[AudioStream]([ExtResource("2_nxln6")])
