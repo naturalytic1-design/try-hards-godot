@@ -156,3 +156,4 @@
 
 - Gunshot recordings: The Free Firearm Sound Library (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney), CC0 1.0 — https://opengameart.org/content/the-free-firearm-sound-library
 - Foley/UI sounds: Kenney Impact Sounds + Interface Sounds (kenney.nl), CC0 1.0.
+- Sky HDRI: "Kloofendal 48d Partly Cloudy (Pure Sky)" (Poly Haven, Greg Zaal), CC0 1.0 — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky (1K, converted HDR->EXR, `assets/sky/kloofendal_puresky_1k.exr`).

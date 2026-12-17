@@ -14,6 +14,8 @@ func _init() -> void:
 	check(e.tonemap_mode == Environment.TONE_MAPPER_ACES, "ACES tonemapping")
 	check(e.fog_enabled and e.fog_sun_scatter > 0.0, "fog + sun scatter")
 	check(e.adjustment_enabled and e.adjustment_contrast > 1.0, "grade")
+	check(e.sky.sky_material is PanoramaSkyMaterial, "real HDRI panorama sky, not flat procedural")
+	check((e.sky.sky_material as PanoramaSkyMaterial).panorama != null, "sky HDRI texture loaded")
 	G.apply_level(0)
 	check(not e.ssao_enabled and not e.glow_enabled, "Low: SSAO/glow off")
 	G.apply_level(2)
