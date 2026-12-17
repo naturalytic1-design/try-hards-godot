@@ -37,8 +37,16 @@ const ANIMATION_RATES := [2, 1, 0] # Low/Med/High: 2 = quarter rate, 0 = full
 # native res + MSAA 2x with 2 shadow cascades (the engine default is
 # PSSM-4 at 100 m — 4 shadow passes over the whole arena, the single
 # biggest avoidable cost found in the audit); High is the old look.
-const MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X]
-const RENDER_SCALES := [0.75, 1.0, 1.0] # 3D scale; HUD canvas unaffected
+# BLACK-SCREEN FIX 2026-12-17 (Patrick: APK 45c3c77 blank, sound OK):
+# MSAA + 3D scaling in gl_compatibility on Android/Mali is a known
+# broken path (Godot #126228: MSAA with internal 3D buffer leaks/
+# fails on Mali; transparent SubViewport + scaling can composite
+# opaque black). The perf batch was the first build applying VM
+# scaling (0.8) + world MSAA together. Safe path: no MSAA, scale
+# 1.0 on BOTH viewports at every level. Shadows/particles/IK
+# profiles still scale. Do not re-enable without a phone test.
+const MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
+const RENDER_SCALES := [1.0, 1.0, 1.0] # 3D scale; HUD canvas unaffected
 const SHADOWS_ON := [false, true, true]
 const SHADOW_MODES := [DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
 	DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
@@ -52,9 +60,8 @@ const SOFT_SHADOW_QUALITY := [RenderingServer.SHADOW_QUALITY_HARD,
 # render. Scale is the big lever (fill), MSAA the second. Medium
 # 0.8x/no-MSAA keeps the gun readable — it is large on screen, so
 # bilinear upscale softness is far less visible than world aliasing.
-const VM_MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED,
-	Viewport.MSAA_2X]
-const VM_RENDER_SCALES := [0.6, 0.8, 1.0]
+const VM_MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
+const VM_RENDER_SCALES := [1.0, 1.0, 1.0]
 const VM_POSITIONAL_ATLAS := 256 # fill omni casts no shadow; cap anyway
 # CPU particles per burst (EffectsManager pools: 6 spark / 4 death /
 # 4 smoke). Totals: Low 108, Medium 168, High 216 (the old cap).
@@ -246,6 +253,8 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		vm_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vm_viewport.scaling_3d_scale = profile["vm_render_scale"]
 		vm_viewport.positional_shadow_atlas_size = VM_POSITIONAL_ATLAS
+		if vm_viewport is SubViewport:
+			(vm_viewport as SubViewport).transparent_bg = true
 	if effects != null and effects.has_method("set_graphics_level"):
 		effects.call("set_graphics_level", l)
 	if sun != null:
