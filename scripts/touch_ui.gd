@@ -1067,12 +1067,12 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 		return
 	if killed and effects != null:
 		effects.kill_confirm()
-	# Variants: kill red 1.5x + dot, headshot orange-red 1.25x,
-	# plain hit white 1.0x. No yellow/gold (Patrick 2026-12-17).
+	# Variants stay very small: kill red 1.15x + dot, headshot
+	# orange-red 1.08x, plain hit white 1.0x. No yellow/gold.
 	_hitmarker.set_variant(headshot, killed)
 	_hitmarker.hit_pulse() # "+" morphs to X/star, pulses, settles back
 	_hitmarker.pivot_offset = _hitmarker.size / 2.0
-	var pop := 1.5 if killed else (1.25 if headshot else 1.0)
+	var pop := 1.15 if killed else (1.08 if headshot else 1.0)
 	_hitmarker.scale = Vector2(pop, pop)
 	_hitmarker_timer = 0.30 # pulse life; sustained hits restart it
 

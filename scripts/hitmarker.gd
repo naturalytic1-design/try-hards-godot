@@ -6,7 +6,10 @@
 ## "X", four shorter star ticks fade in between them (the "*"),
 ## the whole mark expands and pulses (gap oscillates with decay),
 ## coloured by variant — body white, headshot orange-red, kill red
-## + centre dot — then it settles back to "+". No yellow/gold, no
+## + centre dot — then it settles back to "+". Patrick asked for it
+## very small, with the short star arms bobbing up/down in sequence
+## during the pulse so the hit reads as motion, not a static stamp.
+## No yellow/gold, no
 ## font glyph, no separate box. Dark shadow pass under every tick
 ## so it reads on bright sky and dark ground alike.
 ## TouchUI owns variant timing/pop scale; this node owns the morph.
@@ -20,9 +23,9 @@ const MORPH_SECS := 0.07 # + -> X snap
 const PULSE_SECS := 0.30 # expanding pulse decay
 
 var color: Color = COL_BODY
-var tick_len := 13.0 # X tick length at morph 1 (variant-sized)
-var gap := 7.0 # X centre gap half-extent at morph 1
-var width := 3.5
+var tick_len := 7.0 # X tick length at morph 1 (variant-sized, very small)
+var gap := 3.5 # X centre gap half-extent at morph 1
+var width := 2.0
 var show_dot := false # kill variant centre dot
 var morph := 0.0 # 0 = "+" crosshair, 1 = X/star hitmarker
 var _morph_target := 0.0
@@ -30,8 +33,8 @@ var _pulse_t := -1.0 # -1 idle, else seconds into the pulse
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(64, 64)
-	size = Vector2(64, 64)
+	custom_minimum_size = Vector2(40, 40)
+	size = Vector2(40, 40)
 	pivot_offset = size / 2.0
 	set_process(false)
 
@@ -39,15 +42,15 @@ func _init() -> void:
 func set_variant(headshot: bool, killed: bool) -> void:
 	if killed:
 		color = COL_KILL
-		tick_len = 16.0
+		tick_len = 8.5
 		show_dot = true
 	elif headshot:
 		color = COL_HEADSHOT
-		tick_len = 15.0
+		tick_len = 8.0
 		show_dot = false
 	else:
 		color = COL_BODY
-		tick_len = 13.0
+		tick_len = 7.0
 		show_dot = false
 	queue_redraw()
 
@@ -73,6 +76,16 @@ func clear_hit() -> void:
 func is_morphed() -> bool:
 	return morph > 0.5
 
+## Vertical bob for one short star arm. Arms are phase-offset around
+## the mark, so they ripple up/down instead of moving as one block.
+## Kept to about a pixel at game size: visible motion, still tiny.
+func star_arm_bob(arm: int) -> float:
+	if _pulse_t < 0.0 or morph <= 0.05:
+		return 0.0
+	var p := clampf(_pulse_t / PULSE_SECS, 0.0, 1.0)
+	var phase := p * TAU + float(arm) * PI / 2.0
+	return sin(phase) * 1.25 * morph * (1.0 - p * 0.35)
+
 func _process(delta: float) -> void:
 	var step := delta / MORPH_SECS
 	morph = move_toward(morph, _morph_target, step)
@@ -90,30 +103,31 @@ func _draw() -> void:
 	var pulse := 0.0
 	if _pulse_t >= 0.0:
 		var p := _pulse_t / PULSE_SECS
-		pulse = sin(p * PI * 2.0) * (1.0 - p) * 4.0
+		pulse = sin(p * PI * 2.0) * (1.0 - p) * 1.6
 	# Morph interpolates angle (+ cardinal -> X diagonal), gap and
 	# length; colour blends white -> variant as it morphs.
 	var ang := lerpf(0.0, PI / 4.0, morph)
-	var g := lerpf(5.0, gap, morph) + pulse
-	var len := lerpf(9.0, tick_len, morph) + pulse * 0.6
+	var g := lerpf(2.8, gap, morph) + pulse
+	var len := lerpf(5.0, tick_len, morph) + pulse * 0.35
 	var col := COL_BODY.lerp(color, morph)
-	_draw_ticks(c + Vector2(1, 1), Color(0, 0, 0, 0.75), width + 1.5, ang, g, len, 1.0)
-	_draw_ticks(c, col, width, ang, g, len, 1.0)
+	_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75), width + 1.0, ang, g, len)
+	_draw_ticks(c, col, width, ang, g, len)
 	# Star ticks: shorter, between the X arms, fade in with morph —
 	# the "*" read at the pulse peak.
 	if morph > 0.05:
 		var star_col := col
 		star_col.a *= morph * 0.55
 		var shadow := Color(0, 0, 0, 0.4 * morph)
-		_draw_ticks(c + Vector2(1, 1), shadow, width - 1.2, ang + PI / 4.0, g + 4.0, len * 0.38, 1.0)
-		_draw_ticks(c, star_col, width - 1.6, ang + PI / 4.0, g + 4.0, len * 0.38, 1.0)
+		_draw_ticks(c + Vector2(0.7, 0.7), shadow, 1.1, ang + PI / 4.0, g + 2.0, len * 0.45, true)
+		_draw_ticks(c, star_col, 0.9, ang + PI / 4.0, g + 2.0, len * 0.45, true)
 	# Centre dot: idle crosshair dot; kill variant dot in variant red.
 	var dot_col := COL_BODY.lerp(color, morph) if show_dot else COL_BODY
-	draw_circle(c + Vector2(1, 1), 2.4, Color(0, 0, 0, 0.75))
-	draw_circle(c, 1.8 if not show_dot else 2.6, dot_col)
+	draw_circle(c + Vector2(0.7, 0.7), 1.5, Color(0, 0, 0, 0.75))
+	draw_circle(c, 1.1 if not show_dot else 1.6, dot_col)
 
 func _draw_ticks(c: Vector2, col: Color, w: float, base_ang: float,
-		g: float, len: float, _a: float) -> void:
+		g: float, len: float, bob := false) -> void:
 	for i in 4:
 		var dir := Vector2.from_angle(base_ang + float(i) * PI / 2.0)
-		draw_line(c + dir * g, c + dir * (g + len), col, w, true)
+		var lift := Vector2(0.0, star_arm_bob(i)) if bob else Vector2.ZERO
+		draw_line(c + lift + dir * g, c + lift + dir * (g + len), col, w, true)
