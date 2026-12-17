@@ -420,19 +420,6 @@ const WZ_FULLBODY_CLIPS := ["WZ_Run_Diagonal_Fwd_Left", "WZ_Run_Diagonal_Fwd_Rig
 # diagonal 0.667 s cycle, native ~3.0 -> components 2.12).
 const RUN_DIAG_COMPONENT := 1.77
 const SPRINT_DIAG_COMPONENT := 2.12
-# OMNI rebuild pack (Patrick 2026-12-16, AGENT_HANDOFF.md): 77 fresh
-# movement clips in omni_library.res (tools/build_omni_library.gd),
-# loaded as "omni" + grip-fixed "omnifix" copies; they REPLACE the
-# old movement families in every locomotion/stance/transition slot
-# below (action clips fire/reload/swap/knife/grenade/hit and the
-# IK/twist/additive stack are untouched). Old families remain only
-# as missing-library fallbacks. Rings: walk/run/sprint 8-way at
-# blend radii 1.2/2.6/3.6 (blend pos = velocity; step-match
-# timescale in BlendEngine.blended_native_2d caps at the sprint ring).
-const OMNI_LIBRARY_PATH := "res://assets/characters/omni_library.res"
-const OMNI_WALK_RADIUS := 1.2
-const OMNI_RUN_RADIUS := 2.6
-const OMNI_SPRINT_RADIUS := 3.6
 const SLIDE_CANCEL_MIN_SPEED := 4.8 # slide exit at/above = cancel, below = push-up exit
 # Run-pivot trigger: sharp travel-direction change (rad) or fast
 # controller yaw (rad/s) at run/sprint speed. The clip carries no
@@ -447,11 +434,6 @@ var _has_wz := false
 var _has_wz_authored := false
 var _has_run_pivot := false
 var _has_wz_fullbody := false
-var _has_omni := false
-var _has_fall := false
-var _fall_fired := false
-var _omni_move_dir := Vector2(0.0, 1.0) # last body-local move dir (directional slide/dive pick)
-var _prev_pose := -1
 var _has_slide_cancel := false
 var _last_slide_exit := "" # "exit"/"cancel" (tests)
 var _has_pivot := false
@@ -758,9 +740,6 @@ const P_PIVOT_LEFT_180_REQ := "parameters/Alive/PivotLeft180Shot/request"
 const P_PIVOT_RIGHT_180_REQ := "parameters/Alive/PivotRight180Shot/request"
 const P_JUMP_LAND_HEAVY_REQ := "parameters/Alive/JumpLandHeavyShot/request"
 const P_DIVE_RECOVER_REQ := "parameters/Alive/DiveRecoverShot/request"
-const P_FALL_REQ := "parameters/Alive/FallShot/request"
-const P_PRONE_ENTER_CROUCH_REQ := "parameters/Alive/ProneEnterCrouchShot/request"
-const P_PRONE_EXIT_CROUCH_REQ := "parameters/Alive/ProneExitCrouchShot/request"
 const P_RUN_PIVOT_LEFT_REQ := "parameters/Alive/RunPivotLeftShot/request"
 const P_RUN_PIVOT_RIGHT_REQ := "parameters/Alive/RunPivotRightShot/request"
 # Crouch 8-way points at the measured Cinevva natives (docs/
@@ -856,7 +835,6 @@ func _ready() -> void:
 			_attach_wz_library()
 			_build_wz_authored_fix_clips()
 			_attach_wz_fullbody()
-			_attach_omni()
 			_build_slide_fix_clips()
 			_build_rigfix_clips()
 			if not _has_prone:
@@ -951,8 +929,6 @@ func _derive_tree_flags() -> void:
 	_has_pivot = alive.has_node("PivotLeft90Shot")
 	_has_run_pivot = alive.has_node("RunPivotLeftShot")
 	_has_dive_recover = alive.has_node("DiveRecoverShot")
-	_has_fall = alive.has_node("FallShot")
-	_has_omni = anim_player != null and anim_player.has_animation_library("omni")
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
 	_ads_2d = alive.get_node_or_null("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.get_node_or_null("CrouchLocomotion") is AnimationNodeBlendSpace2D
@@ -1051,20 +1027,16 @@ func _attach_wz_library() -> void:
 ## Authored clips play at their authored durations (scale 1.0);
 ## the cinevva/authored fallbacks keep the profile scales.
 func _sprint_enter_scale() -> float:
-	return 1.0 if (_has_omni or _has_wz_authored) else SPRINT_ENTER_SCALE
+	return 1.0 if _has_wz_authored else SPRINT_ENTER_SCALE
 
 func _sprint_stop_scale() -> float:
-	return 1.0 if (_has_omni or _has_wz_authored) else SPRINT_STOP_SCALE
+	return 1.0 if _has_wz_authored else SPRINT_STOP_SCALE
 
 func _sprint_enter_secs() -> float:
-	if _has_omni:
-		return 0.68 # OMNI_Sprint_Start authored length
 	return WZ_AUTHORED_SPRINT_ENTER_SECS if _has_wz_authored \
 		else float(BlendEngine.WZ_SPRINT_ENTER["duration"])
 
 func _sprint_stop_secs() -> float:
-	if _has_omni:
-		return 0.56 # OMNI_Sprint_Stop_* authored length
 	return WZ_AUTHORED_SPRINT_STOP_SECS if _has_wz_authored \
 		else float(BlendEngine.WZ_SPRINT_STOP["duration"])
 
@@ -1185,99 +1157,6 @@ func _wz_fullbody_source(clip_name: String) -> String:
 	if anim_library_has("wzfull/" + clip_name):
 		return "wzfull/" + clip_name
 	return ""
-
-## Load the full OMNI library as "omni" + grip-fixed "omnifix"
-## copies of every clip (cached derived lib, wzfix pattern).
-## Packed-bot path re-attaches through here. Grip policy per family:
-## locomotion/ADS/tac/idle/sprint-transitions/pivots/crouch/jump/
-## land = both arm chains take the grip pose (weapon held);
-## slide = right arm only (left hand plants, authored);
-## dive/prone = authored arms (hands to ground; IK released there);
-## mantle grip-fixed (authored swing popped 131 deg, blend test).
-## OMNI spine twist puts the foregrip beyond left-arm reach, so the
-## aim-hold upper-body layer runs at full amount in carry states
-## (TPS hold test 6/6); OMNI legs/pelvis drive locomotion.
-## OMNI keys no finger tracks, so
-## finger pose stays with _apply_finger_curl + HandIKDriver.
-func _attach_omni() -> void:
-	if anim_player == null or _rig_profile != RigProfile.UAL:
-		return
-	if ResourceLoader.exists(OMNI_LIBRARY_PATH):
-		var lib: AnimationLibrary = ResourceLoader.load(OMNI_LIBRARY_PATH) as AnimationLibrary
-		if lib != null:
-			if anim_player.has_animation_library("omni"):
-				anim_player.remove_animation_library("omni")
-			anim_player.add_animation_library("omni", lib)
-			_has_omni = lib.get_animation_list().size() >= 77 \
-				and lib.has_animation("OMNI_Sprint_Forward") \
-				and lib.has_animation("OMNI_Dive_Forward")
-	_build_omni_fix_clips()
-
-func _build_omni_fix_clips() -> void:
-	if _rig_profile != RigProfile.UAL or not _has_omni:
-		return
-	var cache_key := "omnifix|%d" % _rig_profile
-	var cached := _derived_lib(cache_key)
-	if cached != null:
-		_attach_derived_lib("omnifix", cached)
-		return
-	var grip_clip: Animation = _find_grip_clip()
-	if grip_clip == null:
-		return
-	var both_bones: Array = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
-		"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"]
-	var right_bones: Array = ["clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"]
-	var both_quats := {}
-	var right_quats := {}
-	for bone in both_bones:
-		var track := _rotation_track(grip_clip, String(bone))
-		if track >= 0 and grip_clip.track_get_key_count(track) > 0:
-			both_quats[String(bone)] = grip_clip.track_get_key_value(track, 0)
-			if right_bones.has(bone):
-				right_quats[String(bone)] = both_quats[String(bone)]
-	if both_quats.is_empty():
-		return
-	var authored_arms := ["OMNI_Dive_", "OMNI_Prone_", "OMNI_Stand_To_Prone"] # mantle grip-fixed: rifle stays in hands, authored arm swing popped 131deg in blend test
-	var lib := AnimationLibrary.new()
-	for clip_name in anim_player.get_animation_library("omni").get_animation_list():
-		var name := String(clip_name)
-		var fixed: Animation = (anim_player.get_animation("omni/" + name) as Animation).duplicate()
-		var keep_arms := false
-		for prefix in authored_arms:
-			if name.begins_with(String(prefix)):
-				keep_arms = true
-		if name.begins_with("OMNI_Slide_"):
-			overwrite_arm_tracks(fixed, right_quats)
-			apply_muzzle_fix(fixed, skeleton, false)
-		elif not keep_arms:
-			overwrite_arm_tracks(fixed, both_quats)
-			apply_muzzle_fix(fixed, skeleton, true)
-		lib.add_animation(name, fixed)
-	if lib.get_animation_list().is_empty():
-		return
-	_store_derived_lib(cache_key, lib)
-	_attach_derived_lib("omnifix", lib)
-
-## Preferred OMNI source: grip-fixed copy, then raw clip, else "".
-func _omni_source(clip_name: String) -> String:
-	if anim_library_has("omnifix/" + clip_name):
-		return "omnifix/" + clip_name
-	if anim_library_has("omni/" + clip_name):
-		return "omni/" + clip_name
-	return ""
-
-func has_omni() -> bool:
-	return _has_omni
-
-## Directional quadrant for slide/dive clip picks, from the last
-## body-local move direction (x = strafe right, y = forward).
-func _omni_dir_suffix() -> String:
-	var d := _omni_move_dir
-	if d.length() < 0.1:
-		return "Forward"
-	if absf(d.x) > absf(d.y):
-		return "Right" if d.x > 0.0 else "Left"
-	return "Forward" if d.y > 0.0 else "Backward"
 
 ## Grip/Foregrip markers on the rifle prop (§4 marker contract, body
 ## side). Created with the prop; re-ensured on the packed path.
@@ -1479,7 +1358,6 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	_attach_wz_library()
 	_build_wz_authored_fix_clips()
 	_attach_wz_fullbody()
-	_attach_omni()
 	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
@@ -2687,13 +2565,6 @@ func _build_rifle_prop() -> void:
 ## _build_tree, after _detect_rig_profile and _build_aim_fix_clips
 ## have run in setup().
 func _ads_points() -> Array:
-	if _rig_profile == RigProfile.UAL and _has_omni:
-		# OMNI ADS 4-way (diagonals triangulate in the 2D space).
-		return [[_omni_source("OMNI_Combat_Idle"), Vector2(0.0, 0.0)],
-			[_omni_source("OMNI_ADS_Walk_Forward"), Vector2(0.0, BS_ADS_WALK_NATIVE)],
-			[_omni_source("OMNI_ADS_Walk_Backward"), Vector2(0.0, -1.06)],
-			[_omni_source("OMNI_ADS_Walk_Left"), Vector2(-1.26, 0.0)],
-			[_omni_source("OMNI_ADS_Walk_Right"), Vector2(0.72, 0.0)]]
 	if _rig_profile == RigProfile.UAL:
 		if _has_shooter and anim_library_has("wz/ads_diagonal_forward_left"):
 			# WZ authored ADS diagonals (phase-aligned walk+strafe
@@ -2753,28 +2624,7 @@ func _build_tree() -> void:
 	# pose after one playthrough — frozen legs mid-run (diag11).
 	var locomotion := AnimationNodeBlendSpace2D.new()
 	locomotion.sync = true # MoCap guide: cyclic clips phase-sync across cross-fades (no foot skating pop)
-	if _has_omni:
-		# OMNI rebuild: combat idle centre + 8-way walk/run/sprint
-		# rings (handoff BlendSpace mapping, Vector2(side, forward)).
-		var omni_dirs := [["Forward", Vector2(0.0, 1.0)], ["Forward_Left", Vector2(-0.7071, 0.7071)],
-			["Forward_Right", Vector2(0.7071, 0.7071)], ["Left", Vector2(-1.0, 0.0)],
-			["Right", Vector2(1.0, 0.0)], ["Backward", Vector2(0.0, -1.0)],
-			["Backward_Left", Vector2(-0.7071, -0.7071)], ["Backward_Right", Vector2(0.7071, -0.7071)]]
-		var idle_name := _omni_source("OMNI_Combat_Idle")
-		if idle_name != "":
-			_loop_clip(idle_name)
-			locomotion.add_blend_point(_anim_node(idle_name), Vector2.ZERO, -1, idle_name)
-		for ring in [["OMNI_Walk_", OMNI_WALK_RADIUS], ["OMNI_Run_", OMNI_RUN_RADIUS],
-				["OMNI_Sprint_", OMNI_SPRINT_RADIUS]]:
-			for d in omni_dirs:
-				var clip_name := _omni_source(String(ring[0]) + String(d[0]))
-				if clip_name == "":
-					push_warning("[TryHards] CharacterAnimation: missing OMNI locomotion clip: %s%s" % [ring[0], d[0]])
-					continue
-				_loop_clip(clip_name)
-				locomotion.add_blend_point(_anim_node(clip_name),
-					(d[1] as Vector2) * float(ring[1]), -1, clip_name)
-	for point in ([] if _has_omni else BlendEngine.LOCOMOTION_POINTS_2D):
+	for point in BlendEngine.LOCOMOTION_POINTS_2D:
 		var anim_name: String = point[0]
 		if _has_shooter:
 			# One rifle-in-hand family across locomotion (phase/pose
@@ -2817,7 +2667,7 @@ func _build_tree() -> void:
 			locomotion.add_blend_point(_anim_node(anim_name), pos, -1, point_name)
 		else:
 			push_warning("[TryHards] CharacterAnimation: missing locomotion clip: %s" % anim_name)
-	if _has_shooter and not _has_omni:
+	if _has_shooter:
 		# Fast-direction points at measured natives (coverage probe):
 		# strafe-runs + banked bs_run_back (fast backpedal was missing;
 		# backpedal at game speed played walk_back at rate ~1, sliding).
@@ -2825,7 +2675,7 @@ func _build_tree() -> void:
 			if anim_library_has(fast[0]):
 				_loop_clip(fast[0])
 				locomotion.add_blend_point(_anim_node(fast[0]), fast[1], -1, fast[0])
-	if _has_wz_fullbody and not _has_omni:
+	if _has_wz_fullbody:
 		# WZ full-body diagonals: run 4-way (fills the manifest
 		# run-diagonal gap) + sprint-forward diagonals (omni-sprint;
 		# tactical sprint remains the forward-only TacBlend branch).
@@ -2895,7 +2745,7 @@ func _build_tree() -> void:
 	# NOT a BlendSpace point at 7.0: that mixed the two gaits at
 	# sprint speed and measured 21 cm/step foot slide (§10 fail);
 	# a gated Blend2 keeps walk/sprint on the pure step-matched gait.
-	var tac_clip := _omni_source("OMNI_Tactical_Sprint") if _has_omni else ("wz/tactical_sprint_loop" if anim_library_has("wz/tactical_sprint_loop") else ("shooter/bs_rifle_run" if anim_library_has("shooter/bs_rifle_run") else ("kevin/kevin_run_forward" if anim_library_has("kevin/kevin_run_forward") else "rifle/tac_sprint")))
+	var tac_clip := "wz/tactical_sprint_loop" if anim_library_has("wz/tactical_sprint_loop") else ("shooter/bs_rifle_run" if anim_library_has("shooter/bs_rifle_run") else ("kevin/kevin_run_forward" if anim_library_has("kevin/kevin_run_forward") else "rifle/tac_sprint"))
 	if anim_library_has(tac_clip):
 		_has_tac = true
 		_loop_clip(tac_clip)
@@ -2939,9 +2789,9 @@ func _build_tree() -> void:
 	# Vector2 blend_position) at the measured Cinevva natives with
 	# the idle centre, phase-synced (all gaits are 2.0 s loops).
 	# Falls back to the old 1D idle->forward space without rigfix.
-	var crouch_2d_ready := _has_omni or (anim_library_has("rigfix/crouch_fwd") \
+	var crouch_2d_ready := anim_library_has("rigfix/crouch_fwd") \
 		and anim_library_has("rigfix/crouch_back_left") \
-		and anim_library_has("extra/Crouch_Idle"))
+		and anim_library_has("extra/Crouch_Idle")
 	var crouch_locomotion: AnimationNode = AnimationNodeBlendSpace2D.new() \
 		if crouch_2d_ready else AnimationNodeBlendSpace1D.new()
 	crouch_locomotion.sync = true
@@ -2949,15 +2799,7 @@ func _build_tree() -> void:
 		(anim_library_has("extra/Crouch_Idle") and anim_library_has("extra/Crouch_Fwd"))
 	if crouch_ready and crouch_2d_ready:
 		_crouch_2d = true
-		# OMNI crouch: idle centre + 4-way move (diagonals triangulate);
-		# same measured-native hull coordinates as CROUCH_POINTS_2D so
-		# blend_position_for_velocity / direction_native stay valid.
-		var crouch_points: Array = [[_omni_source("OMNI_Crouch_Idle"), Vector2(0.0, 0.0)],
-			[_omni_source("OMNI_Crouch_Move_Forward"), Vector2(0.0, 0.50)],
-			[_omni_source("OMNI_Crouch_Move_Backward"), Vector2(0.0, -0.57)],
-			[_omni_source("OMNI_Crouch_Move_Left"), Vector2(-0.27, 0.0)],
-			[_omni_source("OMNI_Crouch_Move_Right"), Vector2(0.21, 0.0)]] if _has_omni else CROUCH_POINTS_2D
-		for point in crouch_points:
+		for point in CROUCH_POINTS_2D:
 			_loop_clip(String(point[0]))
 			(crouch_locomotion as AnimationNodeBlendSpace2D).add_blend_point(
 				_anim_node(String(point[0])), point[1], -1, String(point[0]))
@@ -2988,22 +2830,17 @@ func _build_tree() -> void:
 	# the body lowers over ~0.1 s like the eye height does. When prone
 	# the crouch blend is 0 — the prone branch replaces the crouch
 	# branch, it does not stack on it (see _apply_locomotion).
-	if _has_prone or _has_omni:
+	if _has_prone:
 		# Rig overhaul: prone is a 4-direction crawl BlendSpace2D
 		# (hold centre, x = strafe, y = forward) with its own
 		# TimeScale, driven by local movement direction/speed.
 		var prone_feed := "Prone"
-		if _has_omni or (anim_library_has("authored/prone_crawl_forward") \
-				and anim_library_has("rigfix/ProneHold")):
+		if anim_library_has("authored/prone_crawl_forward") \
+				and anim_library_has("rigfix/ProneHold"):
 			_prone_2d = true
 			var prone_locomotion := AnimationNodeBlendSpace2D.new()
 			prone_locomotion.sync = true
-			var prone_points: Array = [[_omni_source("OMNI_Prone_Idle"), Vector2(0.0, 0.0)],
-				[_omni_source("OMNI_Prone_Crawl_Forward"), Vector2(0.0, 0.50)],
-				[_omni_source("OMNI_Prone_Crawl_Backward"), Vector2(0.0, -0.40)],
-				[_omni_source("OMNI_Prone_Crawl_Left"), Vector2(-0.35, 0.0)],
-				[_omni_source("OMNI_Prone_Crawl_Right"), Vector2(0.35, 0.0)]] if _has_omni else PRONE_POINTS_2D
-			for point in prone_points:
+			for point in PRONE_POINTS_2D:
 				_loop_clip(String(point[0]))
 				prone_locomotion.add_blend_point(_anim_node(String(point[0])),
 					point[1], -1, String(point[0]))
@@ -3032,28 +2869,24 @@ func _build_tree() -> void:
 	# from the WZ profile via BlendEngine (sprint enter 0.62 s,
 	# stop 0.78 s, walk_to_sprint 0.46 s, pivots 0.42/0.62 s,
 	# crouch enter/exit 0.38/0.34 s).
-	# OMNI transients replace the WZ/cinevva/authored sources when
-	# present (timescales map OMNI authored lengths onto the profile
-	# durations the drive timers already use; sprint enter/stop play
-	# at authored length via _sprint_enter/stop_secs).
-	var sprint_enter_source := _omni_source("OMNI_Sprint_Start") if _has_omni else _wz_authored_source("WZ_Sprint_Enter", "cinevva/sprint_enter")
-	var sprint_stop_source := _omni_source("OMNI_Sprint_Stop_Centre") if _has_omni else _wz_authored_source("WZ_Sprint_Stop", "authored/sprint_stop")
-	var sprint_stop_left_source := _omni_source("OMNI_Sprint_Stop_Left") if _has_omni else _wz_authored_source("WZ_Sprint_Stop_Left", "authored/sprint_stop_left")
-	var sprint_stop_right_source := _omni_source("OMNI_Sprint_Stop_Right") if _has_omni else _wz_authored_source("WZ_Sprint_Stop_Right", "authored/sprint_stop_right")
+	var sprint_enter_source := _wz_authored_source("WZ_Sprint_Enter", "cinevva/sprint_enter")
+	var sprint_stop_source := _wz_authored_source("WZ_Sprint_Stop", "authored/sprint_stop")
+	var sprint_stop_left_source := _wz_authored_source("WZ_Sprint_Stop_Left", "authored/sprint_stop_left")
+	var sprint_stop_right_source := _wz_authored_source("WZ_Sprint_Stop_Right", "authored/sprint_stop_right")
 	for spec in [["SprintEnter", sprint_enter_source, _sprint_enter_scale(), BlendEngine.WZ_SPRINT_ENTER],
-			["WalkToSprint", _omni_source("OMNI_Sprint_Start") if _has_omni else "wz/walk_to_sprint", 0.68 / 0.46 if _has_omni else 1.0, BlendEngine.WZ_WALK_TO_SPRINT],
+			["WalkToSprint", "wz/walk_to_sprint", 1.0, BlendEngine.WZ_WALK_TO_SPRINT],
 			["SprintStop", sprint_stop_source, _sprint_stop_scale(), BlendEngine.WZ_SPRINT_STOP],
 			["SprintStopLeft", sprint_stop_left_source, _sprint_stop_scale(), BlendEngine.WZ_SPRINT_STOP],
 			["SprintStopRight", sprint_stop_right_source, _sprint_stop_scale(), BlendEngine.WZ_SPRINT_STOP],
-			["SprintStop180", _omni_source("OMNI_Sprint_Stop_Centre") if _has_omni else "wz/sprint_stop_180", 0.56 / 0.62 if _has_omni else 1.0, BlendEngine.WZ_PIVOT_180],
-			["PivotLeft90", _omni_source("OMNI_Pivot_Left_90") if _has_omni else "wz/pivot_left_90", 1.0, BlendEngine.WZ_PIVOT_90],
-			["PivotRight90", _omni_source("OMNI_Pivot_Right_90") if _has_omni else "wz/pivot_right_90", 1.0, BlendEngine.WZ_PIVOT_90],
-			["PivotLeft180", _omni_source("OMNI_Pivot_Left_180") if _has_omni else "wz/pivot_left_180", 0.56 / 0.62 if _has_omni else 1.0, BlendEngine.WZ_PIVOT_180],
-			["PivotRight180", _omni_source("OMNI_Pivot_Right_180") if _has_omni else "wz/pivot_right_180", 0.56 / 0.62 if _has_omni else 1.0, BlendEngine.WZ_PIVOT_180],
-			["RunPivotLeft", _omni_source("OMNI_Pivot_Left_90") if _has_omni else _wz_authored_source("WZ_Run_Pivot_Left", ""), 0.42 / 0.44 if _has_omni else 1.0, {"fade_in": 0.08, "fade_out": 0.12}],
-			["RunPivotRight", _omni_source("OMNI_Pivot_Right_90") if _has_omni else _wz_authored_source("WZ_Run_Pivot_Right", ""), 0.42 / 0.44 if _has_omni else 1.0, {"fade_in": 0.08, "fade_out": 0.12}],
-			["CrouchEnter", _omni_source("OMNI_Crouch_Enter") if _has_omni else "cinevva/crouch_enter", 0.28 / 0.38 if _has_omni else CROUCH_ENTER_SCALE, BlendEngine.WZ_CROUCH_ENTER],
-			["CrouchExit", _omni_source("OMNI_Crouch_Exit") if _has_omni else "cinevva/crouch_exit", 0.30 / 0.34 if _has_omni else CROUCH_EXIT_SCALE, BlendEngine.WZ_CROUCH_EXIT]]:
+			["SprintStop180", "wz/sprint_stop_180", 1.0, BlendEngine.WZ_PIVOT_180],
+			["PivotLeft90", "wz/pivot_left_90", 1.0, BlendEngine.WZ_PIVOT_90],
+			["PivotRight90", "wz/pivot_right_90", 1.0, BlendEngine.WZ_PIVOT_90],
+			["PivotLeft180", "wz/pivot_left_180", 1.0, BlendEngine.WZ_PIVOT_180],
+			["PivotRight180", "wz/pivot_right_180", 1.0, BlendEngine.WZ_PIVOT_180],
+			["RunPivotLeft", _wz_authored_source("WZ_Run_Pivot_Left", ""), 1.0, {"fade_in": 0.08, "fade_out": 0.12}],
+			["RunPivotRight", _wz_authored_source("WZ_Run_Pivot_Right", ""), 1.0, {"fade_in": 0.08, "fade_out": 0.12}],
+			["CrouchEnter", "cinevva/crouch_enter", CROUCH_ENTER_SCALE, BlendEngine.WZ_CROUCH_ENTER],
+			["CrouchExit", "cinevva/crouch_exit", CROUCH_EXIT_SCALE, BlendEngine.WZ_CROUCH_EXIT]]:
 		if not anim_library_has(String(spec[1])):
 			continue
 		alive.add_node(String(spec[0]), _anim_node(String(spec[1])))
@@ -3199,8 +3032,8 @@ func _build_tree() -> void:
 	# Turn-in-place OneShots (coverage audit 2026-12-15): banked
 	# bs_turn_left / bs_turn_right45 stepping clips, FULL body.
 	# Fired by _update_turn_in_place when yawing fast while still.
-	if _has_omni or (anim_library_has("shooter/bs_turn_left") and anim_library_has("shooter/bs_turn_right45")):
-		for turn_spec in ([["TurnLeft", _omni_source("OMNI_Pivot_Left_90")], ["TurnRight", _omni_source("OMNI_Pivot_Right_90")]] if _has_omni else [["TurnLeft", "shooter/bs_turn_left"], ["TurnRight", "shooter/bs_turn_right45"]]):
+	if anim_library_has("shooter/bs_turn_left") and anim_library_has("shooter/bs_turn_right45"):
+		for turn_spec in [["TurnLeft", "shooter/bs_turn_left"], ["TurnRight", "shooter/bs_turn_right45"]]:
 			alive.add_node(turn_spec[0], _anim_node(turn_spec[1]))
 			var turn_shot := AnimationNodeOneShot.new()
 			turn_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
@@ -3216,10 +3049,9 @@ func _build_tree() -> void:
 	# UAL (BUILD 11): the climb clip is UAL2 "ClimbUp_1m" in the merged
 	# library ("extra/ClimbUp_1m", 0.67 s — matches the 0.5-0.65 s
 	# scripted climb). The old Cinevva "extra/mantle" is retired.
-	var mantle_clip := _omni_source("OMNI_Mantle_Low") if _has_omni else ("extra/ClimbUp_1m" if anim_library_has("extra/ClimbUp_1m") else "")
-	if mantle_clip != "":
+	if anim_library_has("extra/ClimbUp_1m"):
 		_has_mantle = true
-		alive.add_node("Mantle", _anim_node(mantle_clip))
+		alive.add_node("Mantle", _anim_node("extra/ClimbUp_1m"))
 		var mantle_shot := AnimationNodeOneShot.new()
 		mantle_shot.fadein_time = BlendEngine.FADE_IN_MANTLE
 		mantle_shot.fadeout_time = BlendEngine.FADE_OUT_MANTLE
@@ -3248,9 +3080,7 @@ func _build_tree() -> void:
 	# - Dive: "extra/dive" only. No fallback to the slide clip (BUILD 11
 	#   omni update — nobody fakes a dive).
 	var jump_clip := ""
-	if _has_omni:
-		jump_clip = _omni_source("OMNI_Jump_Air")
-	elif anim_library_has(_jump_clip):
+	if anim_library_has(_jump_clip):
 		jump_clip = _jump_clip
 	elif anim_library_has("extra/Jump"):
 		jump_clip = "extra/Jump"
@@ -3275,12 +3105,11 @@ func _build_tree() -> void:
 	# dive / prone-entry sit further out and mask both.
 	# JumpLand = wz light variant (0.34 s) when present, else the
 	# rigfix recovery; JumpLandHeavy = wz heavy variant (0.58 s).
-	var jump_land_clip := _omni_source("OMNI_Jump_Land") if _has_omni else ("wz/jump_land_light" if anim_library_has("wz/jump_land_light") else "rigfix/JumpLandFixed")
-	var jump_land_scale := 1.0 if (jump_land_clip.begins_with("wz/") or jump_land_clip.contains("OMNI")) else JUMP_LAND_SCALE
-	for spec in [["JumpStart", _omni_source("OMNI_Jump_Start") if _has_omni else "rigfix/JumpStartFixed", 0.28 / 0.22 if _has_omni else JUMP_START_SCALE, BlendEngine.WZ_JUMP_START],
+	var jump_land_clip := "wz/jump_land_light" if anim_library_has("wz/jump_land_light") else "rigfix/JumpLandFixed"
+	var jump_land_scale := 1.0 if jump_land_clip.begins_with("wz/") else JUMP_LAND_SCALE
+	for spec in [["JumpStart", "rigfix/JumpStartFixed", JUMP_START_SCALE, BlendEngine.WZ_JUMP_START],
 			["JumpLand", jump_land_clip, jump_land_scale, BlendEngine.WZ_JUMP_LAND_LIGHT],
-			["JumpLandHeavy", _omni_source("OMNI_Hard_Land") if _has_omni else "wz/jump_land_heavy", 1.0, BlendEngine.WZ_JUMP_LAND_HEAVY],
-			["Fall", _omni_source("OMNI_Fall_Air") if _has_omni else "", 1.0, BlendEngine.WZ_JUMP_START]]:
+			["JumpLandHeavy", "wz/jump_land_heavy", 1.0, BlendEngine.WZ_JUMP_LAND_HEAVY]]:
 		if not anim_library_has(String(spec[1])):
 			continue
 		alive.add_node(String(spec[0]), _anim_node(String(spec[1])))
@@ -3298,28 +3127,16 @@ func _build_tree() -> void:
 	_has_jump_start = alive.has_node("JumpStartShot")
 	_has_jump_land = alive.has_node("JumpLandShot")
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
-	_has_fall = alive.has_node("FallShot")
-	if _has_omni or anim_library_has(_slide_clip):
+	if anim_library_has(_slide_clip):
 		_has_slide = true
-		# OMNI directional slide holds: Forward is the base node,
-		# Left/Right/Backward chain above it; play_slide() fires the
-		# quadrant matching the travel direction.
-		var slide_specs: Array = [["Slide", _omni_source("OMNI_Slide_Forward")],
-			["SlideLeft", _omni_source("OMNI_Slide_Left")],
-			["SlideRight", _omni_source("OMNI_Slide_Right")],
-			["SlideBackward", _omni_source("OMNI_Slide_Backward")]] if _has_omni else [["Slide", _slide_clip]]
-		for slide_spec in slide_specs:
-			if String(slide_spec[1]) == "":
-				continue
-			_loop_clip(String(slide_spec[1]))
-			alive.add_node(String(slide_spec[0]), _anim_node(String(slide_spec[1])))
-			var slide_shot := AnimationNodeOneShot.new()
-			slide_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
-			slide_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
-			alive.add_node(String(slide_spec[0]) + "Shot", slide_shot)
-			alive.connect_node(String(slide_spec[0]) + "Shot", 0, last_layer)
-			alive.connect_node(String(slide_spec[0]) + "Shot", 1, String(slide_spec[0]))
-			last_layer = String(slide_spec[0]) + "Shot"
+		alive.add_node("Slide", _anim_node(_slide_clip))
+		var slide_shot := AnimationNodeOneShot.new()
+		slide_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		slide_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("SlideShot", slide_shot)
+		alive.connect_node("SlideShot", 0, last_layer)
+		alive.connect_node("SlideShot", 1, "Slide")
+		last_layer = "SlideShot"
 	else:
 		push_warning("[TryHards] CharacterAnimation: no slide clip on the rig — Slide OneShot skipped")
 
@@ -3331,35 +3148,29 @@ func _build_tree() -> void:
 	# still wins over any slide phase. A jump or mantle fired during
 	# the exit fades the exit out (play_jump / play_mantle) instead of
 	# being masked by it.
-	if _has_omni:
-		_has_slide_start = true
-		_has_slide_exit = true
-		_slide_start_len = 0.30 # OMNI_Slide_Start_* authored length
-		_slide_exit_len = 0.34 # OMNI_Slide_Exit_* authored length
-	for phase_spec in [["SlideStart", "OMNI_Slide_Start_", _slide_start_clip, _has_slide_start],
-			["SlideExit", "OMNI_Slide_Exit_", _slide_exit_clip, _has_slide_exit]]:
-		if not bool(phase_spec[3]):
-			continue
-		var phase_specs: Array = [[String(phase_spec[0]), _omni_source(String(phase_spec[1]) + "Forward")],
-			[String(phase_spec[0]) + "Left", _omni_source(String(phase_spec[1]) + "Left")],
-			[String(phase_spec[0]) + "Right", _omni_source(String(phase_spec[1]) + "Right")],
-			[String(phase_spec[0]) + "Backward", _omni_source(String(phase_spec[1]) + "Backward")]] if _has_omni else [[String(phase_spec[0]), String(phase_spec[2])]]
-		for node_spec in phase_specs:
-			if String(node_spec[1]) == "":
-				continue
-			alive.add_node(String(node_spec[0]), _anim_node(String(node_spec[1])))
-			var phase_shot := AnimationNodeOneShot.new()
-			phase_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
-			phase_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
-			alive.add_node(String(node_spec[0]) + "Shot", phase_shot)
-			alive.connect_node(String(node_spec[0]) + "Shot", 0, last_layer)
-			alive.connect_node(String(node_spec[0]) + "Shot", 1, String(node_spec[0]))
-			last_layer = String(node_spec[0]) + "Shot"
-	if (_has_omni and _omni_source("OMNI_Slide_Cancel_To_Stand") != "") or (_has_wz_fullbody and _wz_fullbody_source("WZ_Slide_Cancel") != ""):
+	if _has_slide_start:
+		alive.add_node("SlideStart", _anim_node(_slide_start_clip))
+		var start_shot := AnimationNodeOneShot.new()
+		start_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		start_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("SlideStartShot", start_shot)
+		alive.connect_node("SlideStartShot", 0, last_layer)
+		alive.connect_node("SlideStartShot", 1, "SlideStart")
+		last_layer = "SlideStartShot"
+	if _has_slide_exit:
+		alive.add_node("SlideExit", _anim_node(_slide_exit_clip))
+		var exit_shot := AnimationNodeOneShot.new()
+		exit_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		exit_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("SlideExitShot", exit_shot)
+		alive.connect_node("SlideExitShot", 0, last_layer)
+		alive.connect_node("SlideExitShot", 1, "SlideExit")
+		last_layer = "SlideExitShot"
+	if _has_wz_fullbody and _wz_fullbody_source("WZ_Slide_Cancel") != "":
 		# Slide cancel (0.36 s slide -> sprint-ready): outside the
 		# exit, inside dive; fired instead of the push-up exit when
 		# the slide ends at speed (see _begin_slide_exit).
-		alive.add_node("SlideCancel", _anim_node(_omni_source("OMNI_Slide_Cancel_To_Stand") if _has_omni else _wz_fullbody_source("WZ_Slide_Cancel")))
+		alive.add_node("SlideCancel", _anim_node(_wz_fullbody_source("WZ_Slide_Cancel")))
 		var cancel_shot := AnimationNodeOneShot.new()
 		cancel_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
 		cancel_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
@@ -3368,33 +3179,26 @@ func _build_tree() -> void:
 		alive.connect_node("SlideCancelShot", 1, "SlideCancel")
 		last_layer = "SlideCancelShot"
 		_has_slide_cancel = true
-	var dive_specs: Array = []
-	if _has_omni:
-		# OMNI directional dives: Forward base + Left/Right/Backward.
-		for suffix in ["Forward", "Left", "Right", "Backward"]:
-			dive_specs.append(["Dive" if suffix == "Forward" else "Dive" + suffix,
-				_omni_source("OMNI_Dive_" + suffix)])
-	elif anim_library_has("rifle/dive"):
-		dive_specs = [["Dive", "rifle/dive"]]
+	var dive_clip := ""
+	if anim_library_has("rifle/dive"):
+		dive_clip = "rifle/dive"
 	elif anim_library_has("extra/dive"):
-		dive_specs = [["Dive", "extra/dive"]]
-	for dive_spec in dive_specs:
-		if String(dive_spec[1]) == "":
-			continue
+		dive_clip = "extra/dive"
+	if dive_clip != "":
 		_has_dive = true
-		alive.add_node(String(dive_spec[0]), _anim_node(String(dive_spec[1])))
+		alive.add_node("Dive", _anim_node(dive_clip))
 		var dive_shot := AnimationNodeOneShot.new()
 		dive_shot.fadein_time = float(BlendEngine.WZ_DIVE["fade_in"])
 		dive_shot.fadeout_time = float(BlendEngine.WZ_DIVE["fade_out"])
-		alive.add_node(String(dive_spec[0]) + "Shot", dive_shot)
-		alive.connect_node(String(dive_spec[0]) + "Shot", 0, last_layer)
-		alive.connect_node(String(dive_spec[0]) + "Shot", 1, String(dive_spec[0]))
-		last_layer = String(dive_spec[0]) + "Shot"
+		alive.add_node("DiveShot", dive_shot)
+		alive.connect_node("DiveShot", 0, last_layer)
+		alive.connect_node("DiveShot", 1, "Dive")
+		last_layer = "DiveShot"
 	# Dive recover (WZ authored, prone sprawl -> aim stance): above
 	# DiveShot, below prone entry — fires only when a dive ends
 	# standing (dive -> prone keeps the prone hold instead).
-	if _has_omni or anim_library_has("wz/dive_recover"):
-		alive.add_node("DiveRecover", _anim_node(_omni_source("OMNI_Prone_Exit") if _has_omni else "wz/dive_recover"))
+	if anim_library_has("wz/dive_recover"):
+		alive.add_node("DiveRecover", _anim_node("wz/dive_recover"))
 		var recover_shot := AnimationNodeOneShot.new()
 		recover_shot.fadein_time = 0.10
 		recover_shot.fadeout_time = 0.16
@@ -3413,26 +3217,24 @@ func _build_tree() -> void:
 	# authored LayToIdle forward (lying -> standing). When the entry
 	# ends, the ProneBlend (already at 1) holds the lying pose; when
 	# the exit ends, the blend (back at 0) shows the hip chain.
-	if _has_prone or _has_omni:
-		# OMNI: stand<->prone uses Stand_To_Prone / Prone_To_Stand;
-		# crouch<->prone uses Prone_Enter / Prone_Exit (selected in
-		# play_prone_entry/exit by the neighbouring pose).
-		var prone_specs: Array = [["ProneEntry", _omni_source("OMNI_Stand_To_Prone"), BlendEngine.FADE_IN_PRONE_ENTRY],
-			["ProneEnterCrouch", _omni_source("OMNI_Prone_Enter"), BlendEngine.FADE_IN_TRANSIENT],
-			["ProneExit", _omni_source("OMNI_Prone_To_Stand"), BlendEngine.FADE_IN_TRANSIENT],
-			["ProneExitCrouch", _omni_source("OMNI_Prone_Exit"), BlendEngine.FADE_IN_TRANSIENT]] if _has_omni else [["ProneEntry", "rigfix/ProneEntry" if anim_library_has("rigfix/ProneEntry") else "pronefix/ProneEntry", BlendEngine.FADE_IN_PRONE_ENTRY],
-			["ProneExit", "rigfix/ProneExit" if anim_library_has("rigfix/ProneExit") else "extra/LayToIdle", BlendEngine.FADE_IN_TRANSIENT]]
-		for prone_spec in prone_specs:
-			if String(prone_spec[1]) == "":
-				continue
-			alive.add_node(String(prone_spec[0]), _anim_node(String(prone_spec[1])))
-			var prone_shot := AnimationNodeOneShot.new()
-			prone_shot.fadein_time = float(prone_spec[2])
-			prone_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
-			alive.add_node(String(prone_spec[0]) + "Shot", prone_shot)
-			alive.connect_node(String(prone_spec[0]) + "Shot", 0, last_layer)
-			alive.connect_node(String(prone_spec[0]) + "Shot", 1, String(prone_spec[0]))
-			last_layer = String(prone_spec[0]) + "Shot"
+	if _has_prone:
+		alive.add_node("ProneEntry", _anim_node("rigfix/ProneEntry" if anim_library_has("rigfix/ProneEntry") else "pronefix/ProneEntry"))
+		var prone_entry_shot := AnimationNodeOneShot.new()
+		prone_entry_shot.fadein_time = BlendEngine.FADE_IN_PRONE_ENTRY
+		prone_entry_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("ProneEntryShot", prone_entry_shot)
+		alive.connect_node("ProneEntryShot", 0, last_layer)
+		alive.connect_node("ProneEntryShot", 1, "ProneEntry")
+		last_layer = "ProneEntryShot"
+		alive.add_node("ProneExit", _anim_node(
+			"rigfix/ProneExit" if anim_library_has("rigfix/ProneExit") else "extra/LayToIdle"))
+		var prone_exit_shot := AnimationNodeOneShot.new()
+		prone_exit_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		prone_exit_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("ProneExitShot", prone_exit_shot)
+		alive.connect_node("ProneExitShot", 0, last_layer)
+		alive.connect_node("ProneExitShot", 1, "ProneExit")
+		last_layer = "ProneExitShot"
 
 	# Ladder OneShot (Step 2, direction-aware Step 4): full-body
 	# looping climb (retargeted Climb Up, in-place — the sim moves
@@ -3674,8 +3476,6 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	var dir: Vector2 = move_dir
 	if dir.length() < 0.01:
 		dir = Vector2(0.0, 1.0)
-	if speed > 0.5:
-		_omni_move_dir = dir.normalized()
 	var target_vec: Vector2 = dir.normalized() * speed
 	# Motion matching (principles only): estimate trajectory accel from
 	# target change, predict future velocity, select best pose candidate
@@ -3744,7 +3544,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_tac_blend = tb[0]
 		_tac_vel = tb[1]
 		_set_guarded(P_TAC_BLEND, _tac_blend)
-		_set_guarded(P_TAC_TIMESCALE, clampf(speed / BlendEngine.RUN_NATIVE, 0.5, 2.9)) # step-match to the tac clip ring/native
+		_set_guarded(P_TAC_TIMESCALE, clampf(speed / BlendEngine.RUN_NATIVE, 0.5, 2.9)) # step-match: tac clip native 2.51, was speed/7 capped 1.5 = 3.2 m/s foot slide
 
 	# HoldBlend amount by state (see tree build): strongest in strafe
 	# (crossed-arms fix) and idle (low-ready two hands), partial in
@@ -3765,15 +3565,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			hold_target = 0.6
 		elif speed > 0.5:
 			hold_target = 0.65
-		if _has_omni and not prone and not _dead_latch:
-			# OMNI spine twist puts the foregrip ~0.31 m beyond
-			# left-arm reach (TPS hold test: idle at hold 0.8
-			# converged palm, ADS/walk at 0/0.2 did not; 0.8 left
-			# wrist 0.12-0.15 m short, so full hold). The aim-hold
-			# upper body carries the grip in every carry state;
-			# OMNI legs/pelvis still drive locomotion.
-			hold_target = 1.0
-		elif _has_shooter and speed > 0.5 and not crouched:
+		if _has_shooter and speed > 0.5 and not crouched:
 			# BS locomotion already holds the rifle two-handed; a
 			# strong hold layer fighting it was a glitch source.
 			hold_target = minf(hold_target, 0.2)
@@ -4137,9 +3929,6 @@ func _cancel_transients() -> void:
 	_fadeout_run_pivots()
 	if _has_dive_recover:
 		anim_tree.set(P_DIVE_RECOVER_REQ, BlendEngine.exit_request())
-	if _has_fall:
-		anim_tree.set(P_FALL_REQ, BlendEngine.exit_request())
-	_fall_fired = false
 
 func _tick_action_holds(dt: float) -> void:
 	if _reload_hold_t > 0.0:
@@ -4174,10 +3963,10 @@ func _update_turn_in_place(speed: float, turn_rate: float) -> void:
 		return
 	if turn_rate > 0.0:
 		anim_tree.set(P_TURN_LEFT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-		_turn_cooldown = 0.42 if _has_omni else 0.93 # OMNI pivot / bs_turn_left length
+		_turn_cooldown = 0.93 # bs_turn_left length
 	else:
 		anim_tree.set(P_TURN_RIGHT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-		_turn_cooldown = 0.42 if _has_omni else 1.03 # OMNI pivot / bs_turn_right45 length
+		_turn_cooldown = 1.03 # bs_turn_right45 length
 
 func has_turn_clips() -> bool:
 	return _has_turn
@@ -4306,13 +4095,12 @@ func drive(movement: PlayerMovement) -> void:
 	# hold itself is the ProneBlend, driven by _apply_locomotion).
 	if pose == PlayerMovement.Pose.PRONE:
 		if not _prone_shot_fired:
-			play_prone_entry(_prev_pose == PlayerMovement.Pose.CROUCH)
+			play_prone_entry()
 		_prone_shot_fired = true
 	else:
 		if _prone_shot_fired:
-			play_prone_exit(pose == PlayerMovement.Pose.CROUCH)
+			play_prone_exit()
 		_prone_shot_fired = false
-	_prev_pose = pose
 	if pose == PlayerMovement.Pose.DIVE:
 		if not _diving:
 			play_dive()
@@ -4337,12 +4125,6 @@ func drive(movement: PlayerMovement) -> void:
 		_air_time += get_physics_process_delta_time()
 		if not _airborne and movement.velocity.y > 0.5:
 			play_jump()
-		# OMNI fall loop: long descent swaps the jump-air hold for
-		# the fall clip (once, until landing fades it in play_land).
-		if _has_fall and not _fall_fired and _air_time > 0.45 and movement.velocity.y < -2.0 \
-				and pose not in [PlayerMovement.Pose.DIVE, PlayerMovement.Pose.SLIDE, PlayerMovement.Pose.MANTLE]:
-			anim_tree.set(P_FALL_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-			_fall_fired = true
 		_airborne = true
 
 	# Banking lean (WZ profile): turn bank capped at
@@ -4361,10 +4143,10 @@ func drive(movement: PlayerMovement) -> void:
 	# Yaw is rate-limited, never snapped: pivots turn the body.
 	var facing_yaw := mesh_yaw
 	var facing_rate := 12.0 if speed < 3.0 else 7.5
-	if pose == PlayerMovement.Pose.SLIDE and not _has_omni and movement.slide_dir.length_squared() > 0.01:
+	if pose == PlayerMovement.Pose.SLIDE and movement.slide_dir.length_squared() > 0.01:
 		facing_yaw = wrapf(atan2(-movement.slide_dir.x, -movement.slide_dir.z) - movement.global_rotation.y, -PI, PI)
 		facing_rate = 10.0
-	elif pose == PlayerMovement.Pose.DIVE and not _has_omni and movement.dive_dir.length_squared() > 0.01:
+	elif pose == PlayerMovement.Pose.DIVE and movement.dive_dir.length_squared() > 0.01:
 		facing_yaw = wrapf(atan2(-movement.dive_dir.x, -movement.dive_dir.z) - movement.global_rotation.y, -PI, PI)
 		facing_rate = 14.0
 	elif pose == PlayerMovement.Pose.PRONE:
@@ -4434,9 +4216,6 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 			play_dive_recover()
 	if state == RemoteState.JUMP:
 		_remote_air_t += _manual_step if _manual_step >= 0.0 else maxf(get_physics_process_delta_time(), 1.0 / 60.0)
-		if _has_fall and not _fall_fired and _remote_air_t > 0.9:
-			anim_tree.set(P_FALL_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-			_fall_fired = true
 	var crouched: bool = state == RemoteState.CROUCH
 	var prone: bool = state == RemoteState.PRONE
 	# Replicated pitch/lean feed Layer C so enemies see aim + lean
@@ -4466,10 +4245,10 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	elif state == RemoteState.DIVE and _remote_state != RemoteState.DIVE:
 		play_dive()
 	if state == RemoteState.PRONE and _remote_state != RemoteState.PRONE:
-		play_prone_entry(_remote_state == RemoteState.CROUCH)
+		play_prone_entry()
 		_prone_shot_fired = true
 	elif _remote_state == RemoteState.PRONE and state != RemoteState.PRONE:
-		play_prone_exit(state == RemoteState.CROUCH)
+		play_prone_exit()
 		_prone_shot_fired = false
 	# Remote facing/banking (feel pass): slide/dive/prone bodies face
 	# their travel direction (move_dir), turns bank the body — the
@@ -4477,7 +4256,7 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	# never snap the mesh. Offset eases back to 0 on stand/move.
 	var dt_r: float = _manual_step if _manual_step >= 0.0 else maxf(get_physics_process_delta_time(), 1.0 / 60.0)
 	var yaw_target := 0.0
-	if state in [RemoteState.SLIDE, RemoteState.DIVE] and not _has_omni and move_dir.length() > 0.1:
+	if state in [RemoteState.SLIDE, RemoteState.DIVE] and move_dir.length() > 0.1:
 		yaw_target = atan2(-move_dir.x, move_dir.y)
 	elif state == RemoteState.PRONE:
 		yaw_target = _remote_yaw_offset
@@ -4981,9 +4760,6 @@ func play_jump() -> void:
 ## locomotion once the dip has read (see _update_transients).
 func play_land(heavy: bool = false) -> void:
 	_fadeout_jump()
-	if _has_fall:
-		anim_tree.set(P_FALL_REQ, BlendEngine.exit_request())
-	_fall_fired = false
 	if _has_jump_start:
 		anim_tree.set(P_JUMP_START_REQ, BlendEngine.exit_request())
 	_jump_start_t = 0.0
@@ -4994,7 +4770,7 @@ func play_land(heavy: bool = false) -> void:
 		_jump_land_t = float(BlendEngine.WZ_JUMP_LAND_HEAVY["duration"])
 	elif _has_jump_land:
 		anim_tree.set(P_JUMP_LAND_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-		_jump_land_t = 0.34 if _has_omni else (float(BlendEngine.WZ_JUMP_LAND_LIGHT["duration"]) if _has_wz else 1.25 / JUMP_LAND_SCALE)
+		_jump_land_t = float(BlendEngine.WZ_JUMP_LAND_LIGHT["duration"]) if _has_wz else 1.25 / JUMP_LAND_SCALE
 	else:
 		_jump_phase = JumpPhase.GROUNDED
 
@@ -5005,44 +4781,36 @@ func play_dive_recover() -> void:
 		anim_tree.set(P_DIVE_RECOVER_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_dive_recover_t = 0.78
 
-func play_prone_entry(from_crouch: bool = false) -> void:
+func play_prone_entry() -> void:
 	_cancel_transients()
 	# Prone entry: the reversed LayToIdle (standing -> lying). The
 	# ProneBlend ramps to 1 in parallel (see _apply_locomotion), so
 	# when the 1.53 s entry ends the hold takes over seamlessly.
-	if _has_prone or _has_omni:
-		anim_tree.set(P_PRONE_ENTER_CROUCH_REQ if (from_crouch and _has_omni) else P_PRONE_ENTRY_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	if _has_prone:
+		anim_tree.set(P_PRONE_ENTRY_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
-func play_prone_exit(to_crouch: bool = false) -> void:
+func play_prone_exit() -> void:
 	# Prone exit: the authored LayToIdle forward (lying -> standing).
 	# The ProneBlend ramps to 0 in parallel, so when the 1.53 s exit
 	# ends the hip chain takes over seamlessly.
-	if _has_prone or _has_omni:
-		anim_tree.set(P_PRONE_EXIT_CROUCH_REQ if (to_crouch and _has_omni) else P_PRONE_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-
-func _omni_req(base: String) -> String:
-	# OneShot request path for a directional node: Forward = base
-	# node, other quadrants = base+suffix (OMNI slide/dive nodes).
-	if not _has_omni:
-		return "parameters/Alive/" + base + "Shot/request"
-	var suffix := _omni_dir_suffix()
-	return "parameters/Alive/" + base + ("" if suffix == "Forward" else suffix) + "Shot/request"
+	if _has_prone:
+		anim_tree.set(P_PRONE_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_slide() -> void:
 	if _has_slide:
-		anim_tree.set(_omni_req("Slide"), AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		anim_tree.set(P_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_slide_start() -> void:
 	_cancel_transients()
 	if _has_slide_start:
-		anim_tree.set(_omni_req("SlideStart"), AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		anim_tree.set(P_SLIDE_START_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 	elif _has_slide:
 		# No start clip on this rig: the hold is the entry (old behaviour).
-		anim_tree.set(_omni_req("Slide"), AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		anim_tree.set(P_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_slide_exit() -> void:
 	if _has_slide_exit:
-		anim_tree.set(_omni_req("SlideExit"), AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		anim_tree.set(P_SLIDE_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_dive() -> void:
 	_cancel_transients()
@@ -5050,7 +4818,7 @@ func play_dive() -> void:
 	# clip (BUILD 11 omni update — "nobody fakes a dive"). The pose
 	# stays in locomotion until a real dive clip exists.
 	if _has_dive:
-		anim_tree.set(_omni_req("Dive"), AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		anim_tree.set(P_DIVE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 ## --- Slide phase machine (BUILD 11, Stream C) ---
 ## drive() and drive_remote() both call _update_slide_phases() once
@@ -5198,8 +4966,7 @@ func _begin_slide_exit(speed: float = 0.0) -> void:
 
 func _cancel_slide_exit() -> void:
 	if _has_slide_exit:
-		for suffix in ["", "Left", "Right", "Backward"]:
-			anim_tree.set("parameters/Alive/SlideExit" + suffix + "Shot/request", BlendEngine.exit_request())
+		anim_tree.set(P_SLIDE_EXIT_REQ, BlendEngine.exit_request())
 	if _has_slide_cancel:
 		anim_tree.set(P_SLIDE_CANCEL_REQ, BlendEngine.exit_request())
 	_slide_phase = SlidePhase.NONE
@@ -5226,13 +4993,11 @@ func _fadeout_jump() -> void:
 
 func _fadeout_slide() -> void:
 	if _has_slide:
-		for suffix in ["", "Left", "Right", "Backward"]:
-			anim_tree.set("parameters/Alive/Slide" + suffix + "Shot/request", BlendEngine.exit_request())
+		anim_tree.set(P_SLIDE_REQ, BlendEngine.exit_request())
 
 func _fadeout_slide_start() -> void:
 	if _has_slide_start:
-		for suffix in ["", "Left", "Right", "Backward"]:
-			anim_tree.set("parameters/Alive/SlideStart" + suffix + "Shot/request", BlendEngine.exit_request())
+		anim_tree.set(P_SLIDE_START_REQ, BlendEngine.exit_request())
 
 func _fadeout_ladder() -> void:
 	_ladder_dir = 0
@@ -5243,8 +5008,7 @@ func _fadeout_ladder() -> void:
 
 func _fadeout_dive() -> void:
 	if _has_dive:
-		for suffix in ["", "Left", "Right", "Backward"]:
-			anim_tree.set("parameters/Alive/Dive" + suffix + "Shot/request", BlendEngine.exit_request())
+		anim_tree.set(P_DIVE_REQ, BlendEngine.exit_request())
 
 func set_ads(on: bool) -> void:
 	_ads = on
