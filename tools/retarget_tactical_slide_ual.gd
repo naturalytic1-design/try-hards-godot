@@ -306,6 +306,24 @@ func _retarget_clip(src_skel: Skeleton3D, src_anim: Animation, dst_skel: Skeleto
 				continue
 			var gs: Quaternion = (src_global[src_name] as Transform3D).basis.get_rotation_quaternion()
 			gt[dst_name] = gs * (corr[dst_name] as Quaternion)
+		# Mirror L/R: the source plants its RIGHT hand and reaches
+		# with the left, but the game's slidefix grip-fixes the
+		# right hand onto the rifle and expects the LEFT hand
+		# planted (test_slide). Mirror across the YZ plane and
+		# swap _l/_r bones: left plants, right reaches/grips,
+		# right leg extends, left leg bends. Quaternion mirror
+		# (x,y,z,w) -> (x,-y,-z,w).
+		var mirrored := {}
+		for dst_name in gt:
+			var q: Quaternion = gt[dst_name]
+			var mq := Quaternion(q.x, -q.y, -q.z, q.w)
+			var swapped: String = dst_name
+			if dst_name.ends_with("_l"):
+				swapped = dst_name.substr(0, dst_name.length() - 2) + "_r"
+			elif dst_name.ends_with("_r"):
+				swapped = dst_name.substr(0, dst_name.length() - 2) + "_l"
+			mirrored[swapped] = mq
+		gt = mirrored
 		if gt.has("spine_02") and dst_bone_idx.has("spine_03"):
 			var s03_rest_local: Quaternion = dst_skel.get_bone_rest(dst_bone_idx["spine_03"]).basis.get_rotation_quaternion()
 			gt["spine_03"] = (gt["spine_02"] as Quaternion) * s03_rest_local
@@ -343,7 +361,9 @@ func _retarget_clip(src_skel: Skeleton3D, src_anim: Animation, dst_skel: Skeleto
 		if pelvis_parent_i >= 0:
 			pelvis_parent_global = dst_rest[pelvis_parent_i] as Transform3D
 		if pos_track >= 0:
-			pelvis_world.append(src_pelvis_pos + pos_off)
+			var pw: Vector3 = src_pelvis_pos + pos_off
+			pw.x = -pw.x # L/R mirror above
+			pelvis_world.append(pw)
 			pelvis_times.append(t)
 	if pos_track >= 0 and pelvis_world.size() > 1:
 		var p0: Vector3 = pelvis_world[0]
@@ -438,11 +458,15 @@ func _init() -> void:
 	root.add_child(src_inst)
 	var src_skel: Skeleton3D = _find_skeleton(src_inst)
 	var src_player: AnimationPlayer = _find_player(src_inst)
-	# Source skeleton space (measured FK at t=2.3): forward +X
-	# (feet x +0.26, head x -0.31), left +Y (left hand y +0.52),
-	# up -Z (hips z -0.15 low, -1.11 standing). UAL space:
-	# forward +Z, left +X, up +Y. Remap basis columns accordingly.
-	_src_root = Transform3D(Basis(Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, -1, 0)), Vector3.ZERO)
+	# Source skeleton space (measured rest globals): left +X
+	# (LeftUpLeg x +0.098, RightUpLeg x -0.104), forward +Y
+	# (hands/toes ahead of hips), up -Z (head z -1.675, feet
+	# z -0.23). UAL space: left +X, up +Y, forward +Z (ball_l
+	# z +0.113). Remap: src X->UAL X, src Y->UAL Z, src Z->UAL -Y.
+	# The previous basis swapped X/Y (forward +X, left +Y), which
+	# is a reflection (det -1): legs splayed/twisted sideways.
+	# This basis is a proper rotation (det +1).
+	_src_root = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)), Vector3.ZERO)
 	print("[RETARGET] src axis remap basis=%s" % str(_src_root.basis))
 	var dst_rig: PackedScene = ResourceLoader.load(DST_RIG) as PackedScene
 	var dst_inst: Node = dst_rig.instantiate()
