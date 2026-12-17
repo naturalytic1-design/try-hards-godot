@@ -45,6 +45,7 @@ class_name TouchUI
 extends CanvasLayer
 
 signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause the match.
+signal ping_pressed # Minimap ping button: main raycasts crosshair and drops a ping marker.
 signal hud_edit_finished # Fix-all 2026-12-15: DONE pressed; the settings panel restores menu/pause overlays it hid to reach the editor.
 
 # Round-3 F8: the brief's monospace display type — JetBrains Mono Bold
@@ -184,6 +185,7 @@ var _damage_dir_timer := 0.0
 var _damage_dir_angle := 0.0 # screen angle, 0 = attacker ahead
 var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MOVE..."), shown at match start and faded out after 4 s.
 var _match_hint_timer := 0.0
+var minimap: Minimap # radar top-left, HUD-editor movable (MINIMAP key); main feeds actors/reveals/pings.
 var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed by the MatchController's kill_feed signal (via kill_feed_add) — the single feed source.
 var effects: EffectsManager = null # set by main.gd; kill-confirm banner on a confirmed kill.
 var _damage_flash: ColorRect
@@ -587,10 +589,29 @@ func _build_hud() -> void:
 	# button + FIRE. Newest kill on top, fades after 4 s.
 	kill_feed = KillFeed.new()
 	kill_feed.name = "KillFeed"
-	kill_feed.position = _to_screen(Vector2(-820.0, -430.0))
+	kill_feed.position = _to_screen(Vector2(-820.0, -285.0))
 	kill_feed.size = Vector2(560.0, 260.0) * _scale
 	kill_feed.setup(_scale)
 	_hud_root.add_child(kill_feed)
+
+	# Minimap/radar (Patrick 2026-12-17 #2): top-left under score,
+	# HUD-editor movable/resizable (MINIMAP layout key). Main feeds
+	# actors; enemies show only while revealed by firing.
+	var mm_rect: Dictionary = hud_layout.button_rect("MINIMAP")
+	minimap = Minimap.new()
+	minimap.name = "Minimap"
+	minimap.position = _to_screen(mm_rect["pos"]) - (mm_rect["size"] as Vector2) * _scale / 2.0
+	minimap.size = (mm_rect["size"] as Vector2) * _scale
+	minimap.modulate = Color(1, 1, 1, float(mm_rect["opacity"]))
+	_hud_root.add_child(minimap)
+	# Ping button beside minimap, also HUD-editor movable (PING key).
+	var ping_rect: Dictionary = hud_layout.button_rect("PING")
+	var ping_btn := _make_button("PING", ping_rect["pos"], ping_rect["size"], Color(0.0, 0.0, 0.0, 0.45), false)
+	ping_btn.modulate = Color(1, 1, 1, float(ping_rect["opacity"]))
+	_hud_buttons["PING"] = ping_btn
+	ping_btn.button_down.connect(func() -> void:
+		if not hud_edit_mode and not get_tree().paused:
+			ping_pressed.emit())
 
 	# Match timer (top-right, M:SS — the menu owns the countdown).
 	# Ref x=700, not 820: at 820 the 220-wide label ran off the right
@@ -1345,6 +1366,12 @@ func _apply_hud_button_rect(button_name: String) -> void:
 		_stick_base_pos = pos
 		_apply_stick_layout(size, opacity)
 		return
+	if button_name == "MINIMAP":
+		if minimap != null:
+			minimap.position = _to_screen(pos) - size * _scale / 2.0
+			minimap.size = size * _scale
+			minimap.modulate = Color(1, 1, 1, opacity)
+		return
 	var btn: Button = _hud_buttons.get(button_name)
 	if btn == null:
 		return
@@ -1373,6 +1400,8 @@ func _hud_button_at(screen_pos: Vector2) -> String:
 		var btn: Button = _hud_buttons[key]
 		if btn != null and btn.get_global_rect().has_point(screen_pos):
 			return String(key)
+	if minimap != null and minimap.get_global_rect().has_point(screen_pos):
+		return "MINIMAP"
 	if _stick_base != null and _stick_base.get_global_rect().has_point(screen_pos):
 		return "JOYSTICK"
 	return ""
@@ -1380,6 +1409,8 @@ func _hud_button_at(screen_pos: Vector2) -> String:
 func _hud_control_rect(button_name: String) -> Rect2:
 	if button_name == "JOYSTICK":
 		return _stick_base.get_global_rect() if _stick_base != null else Rect2()
+	if button_name == "MINIMAP":
+		return minimap.get_global_rect() if minimap != null else Rect2()
 	var btn: Button = _hud_buttons.get(button_name)
 	return btn.get_global_rect() if btn != null else Rect2()
 

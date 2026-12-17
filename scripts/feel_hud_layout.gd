@@ -19,7 +19,7 @@ class_name FeelHudLayout
 extends RefCounted
 
 const KNOWN_BUTTONS: Array[String] = [
-	"FIRE", "JUMP", "ADS", "CROUCH", "KNIFE", "RLD", "SWAP", "NADES", "SPRINT", "JOYSTICK",
+	"FIRE", "JUMP", "ADS", "CROUCH", "KNIFE", "RLD", "SWAP", "NADES", "SPRINT", "JOYSTICK", "MINIMAP", "PING",
 ]
 const DEFAULT_JOYSTICK_POS := Vector2(-780.0, 360.0) # TouchUI._stick_base_pos
 
@@ -29,6 +29,10 @@ var overrides: Dictionary = {} # name -> {"pos": Vector2, "scale": float, "opaci
 static func default_pos(name: String) -> Vector2:
 	if name == "JOYSTICK":
 		return DEFAULT_JOYSTICK_POS
+	if name == "MINIMAP":
+		return Vector2(-750.0, -390.0)
+	if name == "PING":
+		return Vector2(-520.0, -390.0)
 	if TouchUI.BTN_LAYOUT.has(name):
 		return (TouchUI.BTN_LAYOUT[name] as Array)[0]
 	return Vector2.ZERO
@@ -37,6 +41,10 @@ static func default_pos(name: String) -> Vector2:
 static func default_size(name: String) -> Vector2:
 	if name == "JOYSTICK":
 		return Vector2(280, 280)
+	if name == "MINIMAP":
+		return Vector2(360, 180)
+	if name == "PING":
+		return Vector2(110, 110)
 	if TouchUI.BTN_LAYOUT.has(name):
 		return (TouchUI.BTN_LAYOUT[name] as Array)[1]
 	return Vector2.ZERO
