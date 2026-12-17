@@ -53,13 +53,15 @@ func test_profiles_monotonic_and_complete() -> void:
 		assert_true(low.has(key) and med.has(key) and high.has(key),
 			"profile key %s at every level" % key)
 	# Every cost lever rises (or holds) Low -> Med -> High.
-	assert_lt(float(low["render_scale"]), float(med["render_scale"]))
-	assert_lt(float(low["vm_render_scale"]), float(med["vm_render_scale"]))
-	assert_lt(float(med["vm_render_scale"]), float(high["vm_render_scale"]))
+	assert_eq(float(low["render_scale"]), 1.0, "black-screen fix: no 3D scaling")
+	assert_eq(float(low["vm_render_scale"]), 1.0, "black-screen fix: VM scale 1.0")
+	assert_eq(float(med["vm_render_scale"]), 1.0)
+	assert_eq(int(med["msaa"]), Viewport.MSAA_DISABLED, "black-screen fix: no MSAA")
+	assert_eq(int(high["msaa"]), Viewport.MSAA_DISABLED)
 	assert_eq(int(low["vm_msaa"]), Viewport.MSAA_DISABLED)
 	assert_eq(int(med["vm_msaa"]), Viewport.MSAA_DISABLED,
 		"Medium VM: scale lever, no MSAA fill")
-	assert_eq(int(high["vm_msaa"]), Viewport.MSAA_2X)
+	assert_eq(int(high["vm_msaa"]), Viewport.MSAA_DISABLED)
 	assert_false(bool(low["shadows"]), "Low: sun shadows off")
 	assert_true(bool(med["shadows"]) and bool(high["shadows"]))
 	assert_eq(int(low["particle_total"]), 108)
@@ -83,16 +85,16 @@ func test_apply_level_drives_vm_viewport_and_particles() -> void:
 	add_child_autofree(fx)
 	await get_tree().process_frame
 	FeelAdaptiveQuality.apply_level(0, sun, world_vp, -1.0, vm_vp, fx)
-	assert_almost_eq(vm_vp.scaling_3d_scale, 0.6, 0.001, "Low VM scale")
+	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "Low VM scale (black fix)")
 	assert_eq(vm_vp.msaa_3d, Viewport.MSAA_DISABLED)
 	assert_eq(fx.max_total_particles(), 108, "Low particle budget live")
 	assert_eq(FeelAdaptiveQuality.current_level, 0)
 	FeelAdaptiveQuality.apply_level(1, sun, world_vp, -1.0, vm_vp, fx)
-	assert_almost_eq(vm_vp.scaling_3d_scale, 0.8, 0.001, "Med VM scale")
+	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "Med VM scale (black fix)")
 	assert_eq(fx.max_total_particles(), 168, "Med particle budget live")
 	FeelAdaptiveQuality.apply_level(2, sun, world_vp, -1.0, vm_vp, fx)
 	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "High VM scale")
-	assert_eq(vm_vp.msaa_3d, Viewport.MSAA_2X)
+	assert_eq(vm_vp.msaa_3d, Viewport.MSAA_DISABLED)
 	assert_eq(fx.max_total_particles(), 216, "High particle budget live")
 	FeelAdaptiveQuality.apply_level(1, sun) # restore Medium default
 
