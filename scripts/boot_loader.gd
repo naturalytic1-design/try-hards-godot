@@ -30,6 +30,7 @@ const PRELOAD_PATHS: Array[String] = [
 	"res://assets/viewmodel/ak74u-viewmodel.glb",
 	"res://assets/viewmodel/first-person-arms.glb",
 	"res://assets/weapons/car15-fpv.glb",
+	"res://assets/weapons/mp5a5.glb",
 	"res://assets/weapons/mega-ak-wood-stock-rifle.glb",
 	"res://assets/weapons/madson-d9.glb",
 	"res://assets/weapons/colt-1911.glb",

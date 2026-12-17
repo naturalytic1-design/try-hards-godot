@@ -339,17 +339,26 @@ func set_attachment(slot: String, on: bool) -> bool:
 ## manually apply the same path as the live game.
 func apply_swap_left_release() -> void:
 	var release := _pivot.swap_left_release() if _pivot else 0.0
+	# FPV mantle plant shares the left-hand release path: plant
+	# weight wins over swap release (never both in practice).
+	var plant := _pivot.mantle_left_plant() if _pivot else 0.0
 	if _mod_rig:
 		_mod_rig.swap_left_release = release
+		_mod_rig.mantle_left_plant = plant
+		if _pivot:
+			_mod_rig.mantle_plant_point = _pivot.mantle_left_plant_point()
 	if _ak_left_ik and _ak_skel:
-		_ak_left_ik.interpolation = release
-		_ak_left_ik.active = release > 0.001
+		var w := maxf(release, plant)
+		_ak_left_ik.interpolation = w
+		_ak_left_ik.active = w > 0.001
 		if _ak_left_ik.active and _camera:
-			# Dropped low-left in camera space, same rest point
-			# as the modular rig; magnet down-left/back so the
-			# elbow stays outside the gun silhouette.
+			# Swap: dropped low-left. Mantle: palm planted on the
+			# ledge ahead-left. Both camera space; magnet
+			# down-left/back so the elbow stays outside the gun.
+			var hand_point := _pivot.mantle_left_plant_point() if plant > release \
+				else Vector3(-0.32, -0.46, -0.38)
 			_ak_left_ik.target = Transform3D(_camera.global_transform.basis,
-				_camera.global_transform * Vector3(-0.32, -0.46, -0.38))
+				_camera.global_transform * hand_point)
 			_ak_left_ik.magnet = _ak_skel.global_transform.affine_inverse() * \
 				(_camera.global_transform * Vector3(-0.55, -0.75, -0.55))
 			_ak_left_ik.start(true)
@@ -373,6 +382,8 @@ func _process(delta: float) -> void:
 		_prev_pitch = pitch
 		var look_delta := d if d.length() < 200.0 else Vector2.ZERO
 		_pivot.set_stance(_map_stance())
+		_pivot.set_mantle(_movement.state == PlayerMovement.State.MANTLE,
+			_movement.mantle_high(), _movement.mantle_progress())
 		_pivot.update_viewmodel(delta, look_delta, _movement.move_input, _ads, _movement.is_on_floor())
 		look_delta = Vector2.ZERO # reset after pass (spec)
 	elif _pivot and _pivot.is_swapping():

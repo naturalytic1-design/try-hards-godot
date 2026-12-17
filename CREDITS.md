@@ -32,7 +32,13 @@
 - File: `assets/weapons/madson-d9.glb` (4,101,468 B; source `madson_d9.glb`)
 - Static meshes only (no armature, no actions). One copy 2,768 tris (base, mag, slide, trigger, bullet, shell); the file contains a second identical copy, use one. Use: Glock GunData gun viewmodel in scripts/fpv_bs_rig.gd (second copy hidden at build; mag part rigged for reload).
 
-## Delta CAR-15 (ACTIVE viewmodel gun — MP5 slot since per-weapon viewmodels 2026-12-12; FPV rebuild 2026-12-11)
+## MP5A5 (ACTIVE viewmodel gun — MP5 slot, Patrick 2026-12-17; slot was a CAR-15 rifle, his catch)
+- Author: **Rotuma** — "MP5 Submachine Gun" https://sketchfab.com/3d-models/mp5-submachine-gun-a73b61932a0e4eecb5db5c63c158aa24
+- License: **CC BY 4.0**. Commercial use OK provided the author is credited.
+- Source copy via cktang88/3d-fps (Patrick approved processing 2026-12-17); bundled FP arms stripped, meshopt/webp/quantized GLB converted in Blender, normal map re-wired (was base colour), gunmetal grade.
+- File: `assets/weapons/mp5a5.glb` (~1.5 MB, gun 14,248 tris, 1K PBR). Use: MP5 GunData FPV (own grip pose) + TPS hold.
+
+## Delta CAR-15 (no longer MP5 slot) (ACTIVE viewmodel gun — MP5 slot since per-weapon viewmodels 2026-12-12; FPV rebuild 2026-12-11)
 - Author: **Hung Do (hungdo)** — https://sketchfab.com/hungdo
 - License: **CC-BY-4.0** — embedded in the GLB asset extras; confirmed by Patrick 2026-12-09. Commercial use OK provided the author is credited.
 - Source: https://sketchfab.com/3d-models/delta-car-15-10eed9cddc1e49c490e5c0b55426af3f (embedded in the GLB; corrected 2026-12-12)

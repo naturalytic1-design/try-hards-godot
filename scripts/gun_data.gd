@@ -59,7 +59,7 @@ static func load_path(path: String) -> GunData:
 @export var model_scene: PackedScene
 ## First-person viewmodel profile id (step 1 per-weapon
 ## viewmodels): fpv_bs_rig builds that gun's real model with
-## measured hardpoints. AK=mega_ak, MP5=car15, Glock=madson_d9,
+## measured hardpoints. AK=mega_ak, MP5=mp5a5, Glock=madson_d9,
 ## 1911=colt_1911.
 @export var viewmodel_id := "car15"
 @export var icon: Texture2D

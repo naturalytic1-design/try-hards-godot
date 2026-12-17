@@ -241,6 +241,38 @@ var charge_offset_scale := Vector3.ONE
 
 static func weapon_profile(viewmodel_id: String) -> Dictionary:
 	match viewmodel_id:
+		"mp5a5":
+			# Real MP5A5 (Rotuma CC BY, Patrick 2026-12-17 —
+			# MP5 slot was a CAR-15 rifle, his catch). Model
+			# sockets measured: GripR (0,.02,.11), GripL
+			# (-.017,.068,-.43), Muzzle (0,.099,-.68), body
+			# z -.68..+.68 (1.36 m = 2x), top y .27. Scale
+			# 0.62 -> 0.84 m gun, sight line rig y .175,
+			# grip at (0,.02,.02), muzzle (0,.069,-.47).
+			return {
+				"path": "res://assets/weapons/mp5a5.glb",
+				"xf": Transform3D(
+					Basis.IDENTITY.scaled(Vector3.ONE * 0.56),
+					Vector3(0.0, 0.024, -0.048)),
+				"mag_node": "Magazine", "charge_node": "ChargingHandle",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"hp_gun": Vector3(0.0, 0.036, 0.014),
+				"hp_foregrip": Vector3(0.0, 0.046, -0.240),
+				"hp_tip": Vector3(0.0, 0.079, -0.429),
+				"hp_mag": Vector3(0.0, -0.013, -0.171),
+				"hp_sight": Vector3(0.0, 0.175, -0.100),
+				"hp_sight_front": Vector3(0.0, 0.172, -0.384),
+				"hp_eject": Vector3(0.034, 0.091, -0.087),
+				"hp_trigger": Vector3(0.0, 0.013, -0.059),
+				"hp_charge": Vector3(-0.018, 0.130, -0.284),
+				"contact_right_grip": Vector3(0.027, 0.029, 0.007),
+				"contact_left_support": Vector3(-0.042, 0.054, -0.231),
+				"contact_left_mag": Vector3(-0.032, -0.025, -0.162),
+				"contact_right_charge": Vector3(-0.006, 0.144, -0.274),
+				"mag_offset_scale": Vector3(1.0, 0.9, 0.8),
+				"charge_offset_scale": Vector3.ONE,
+				"hand_scale": 0.95, # slim SMG grip/handguard
+			}
 		"mega_ak":
 			# Local: muzzle z+0.385/y0.164, grip z-0.10/y0.06,
 			# mag centre z0.0/y0.064, handguard underside
@@ -381,6 +413,7 @@ const POSE_DATA_PATH := "res://resources/fpv_hand_poses.json"
 ## wrist bases, contacts and reload timelines. No shared JSON.
 const POSE_DATA_PATHS := {
 	"car15": "res://resources/fpv_hand_poses_car15.json",
+	"mp5a5": "res://resources/fpv_hand_poses_mp5a5.json",
 	"madson_d9": "res://resources/fpv_hand_poses_madson_d9.json",
 	"colt_1911": "res://resources/fpv_hand_poses_colt_1911.json",
 }
@@ -469,6 +502,12 @@ var finger_open := 0.0 # 0 curled on grip, 1 open (inspect)
 ## ViewmodelController.swap_left_release() via CodVmVariant;
 ## re-grips as the gun settles (weight ramps back to 0).
 var swap_left_release := 0.0
+## FPV mantle (Patrick 2026-12-17): left hand plants on the
+## ledge (low vault one-hand / high climb two-hand pull-up)
+## while the right hand keeps the weapon. Weight + camera-space
+## plant point driven by ViewmodelController via CodVmVariant.
+var mantle_left_plant := 0.0
+var mantle_plant_point := Vector3(-0.20, -0.24, -0.58) # camera space
 
 var _arms_root: Node3D
 var _gun_root: Node3D
@@ -546,7 +585,7 @@ func _build() -> void:
 		"root": _gun_root, "mag": part_mag, "charge": part_charge,
 		"mag_base": _mag_base, "charge_base": _charge_base,
 	}
-	for alt_id in ["mega_ak", "madson_d9", "colt_1911"]:
+	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911"]:
 		_build_alt_gun(alt_id)
 
 	# --- Hands rig ---
@@ -1454,6 +1493,35 @@ func _solve(delta: float) -> void:
 			release)
 		left_basis = _blend_basis(
 			[[left_basis, 1.0 - release], [released_basis, release]])
+	# Mantle plant: left palm flat on the ledge top ahead-left
+	# (camera space, so the pivot swing does not drag the planted
+	# hand with the gun). _hand_basis(side, finger_dir, palm_normal):
+	# fingers point FORWARD over the ledge edge (slightly down as
+	# they curl over it), palm normal DOWN onto the ledge top.
+	# (Patrick 2026-12-17: these were swapped — fingers pointed
+	# down and the palm faced forward, hand planted knuckle-first.)
+	# Desired directions are camera-space; convert to rig space so
+	# the pivot swing (gun lowered/canted) does not tilt the
+	# planted hand off the ledge.
+	var plant := clampf(mantle_left_plant, 0.0, 1.0)
+	if plant > 0.001:
+		var finger_cam := Vector3(-0.08, -0.22, -1.0)
+		var palm_cam := Vector3(0.0, -1.0, 0.22)
+		if is_inside_tree():
+			var cam := get_viewport().get_camera_3d()
+			if cam != null:
+				var to_rig := global_transform.basis.orthonormalized().inverse() \
+					* cam.global_transform.basis.orthonormalized()
+				finger_cam = to_rig * finger_cam
+				palm_cam = to_rig * palm_cam
+		var plant_basis := _hand_basis("L", finger_cam, palm_cam)
+		var plant_palm := _mantle_plant_palm_rig()
+		_interaction_targets["left_mantle_plant"] = plant_palm
+		left_target = left_target.lerp(
+			_wrist_target_for_contact("L", plant_palm, plant_basis),
+			plant)
+		left_basis = _blend_basis(
+			[[left_basis, 1.0 - plant], [plant_basis, plant]])
 	# IK targets are marker nodes, never bone writes: right marker in
 	# rig space, left marker on the gun (handguard at support, then
 	# magazine/transit through the reload) so the left hand is glued
@@ -1470,7 +1538,7 @@ func _solve(delta: float) -> void:
 		# Released: elbow pole swings forward/down so the dropped
 		# forearm points away from camera (cuff not a blob in frame).
 		var pole_l := pole_anchor_l.lerp(
-			Vector3(-0.50, -0.60, -0.35), release)
+			Vector3(-0.50, -0.60, -0.35), maxf(release, clampf(mantle_left_plant, 0.0, 1.0)))
 		left_arm_ik.magnet = skeleton.global_transform.affine_inverse() * (global_transform * pole_l)
 	if right_arm_ik != null:
 		right_arm_ik.target = global_transform \
@@ -1595,6 +1663,19 @@ func _released_left_palm_rig() -> Vector3:
 			return global_transform.affine_inverse() * \
 				(cam.global_transform * Vector3(-0.32, -0.46, -0.38))
 	return Vector3(-0.30, -0.48, 0.02)
+
+
+## Mantle plant palm in rig space: camera-space plant point
+## converted through the rig global transform (same trick as
+## the released palm — planted hand stays on the ledge while
+## the gun/pivot moves).
+func _mantle_plant_palm_rig() -> Vector3:
+	if is_inside_tree():
+		var cam := get_viewport().get_camera_3d()
+		if cam != null:
+			return global_transform.affine_inverse() * \
+				(cam.global_transform * mantle_plant_point)
+	return mantle_plant_point
 
 
 ## Wrist position that puts the palm bone on `contact` (rig space)

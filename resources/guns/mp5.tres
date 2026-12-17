@@ -8,7 +8,7 @@
 
 [resource]
 script = ExtResource("3_j16ar")
-viewmodel_id = "car15"
+viewmodel_id = "mp5a5"
 gun_id = "mp5"
 display_name = "MP5"
 category = 1

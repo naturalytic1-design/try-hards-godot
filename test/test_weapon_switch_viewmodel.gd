@@ -45,7 +45,7 @@ func test_loadout_weapon_resource_equips_each_gun() -> void:
 	# Exactly what main._apply_loadout passes: tuned WeaponResource.
 	var cases := {
 		WeaponDefs.WeaponKind.AK: "mega_ak",
-		WeaponDefs.WeaponKind.MP5: "car15",
+		WeaponDefs.WeaponKind.MP5: "mp5a5",
 		WeaponDefs.WeaponKind.GLOCK: "madson_d9",
 		WeaponDefs.WeaponKind.COLT1911: "colt_1911",
 	}
@@ -61,7 +61,7 @@ func test_in_game_swap_changes_held_gun() -> void:
 	loadout.secondary_kind = WeaponDefs.WeaponKind.COLT1911
 	_combat.apply_loadout(loadout)
 	_variant.set_weapon(_combat.tuned_resources[_combat.current_weapon])
-	_assert_holding("car15")
+	_assert_holding("mp5a5")
 	_combat.swap_weapon()
 	_finish_swing()
 	await wait_frames(2)
@@ -69,7 +69,7 @@ func test_in_game_swap_changes_held_gun() -> void:
 	_combat.swap_weapon()
 	_finish_swing()
 	await wait_frames(2)
-	_assert_holding("car15")
+	_assert_holding("mp5a5")
 
 func test_swap_to_ak_and_back() -> void:
 	var loadout := Loadout.new()
@@ -135,7 +135,7 @@ func test_swap_one_hand_left_drops_then_regrips_front() -> void:
 	loadout.secondary_kind = WeaponDefs.WeaponKind.COLT1911
 	_combat.apply_loadout(loadout)
 	_variant.set_weapon(_combat.tuned_resources[_combat.current_weapon])
-	_assert_holding("car15")
+	_assert_holding("mp5a5")
 	var rig = _variant._mod_rig
 	rig.auto_advance = false
 	rig.set_process(false)

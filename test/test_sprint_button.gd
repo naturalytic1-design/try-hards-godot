@@ -198,10 +198,13 @@ func test_forward_alone_never_mantles() -> void:
 		"stays on the ground (y=%.2f)" % m.global_position.y)
 
 func test_jump_forward_mantles_with_weapon_lower() -> void:
-	# Jump+forward climbs; FPV weapon stance drops well below hip.
+	# Jump+forward climbs; FPV high-climb curve drops the weapon
+	# well below hip (stance base + authored mantle offset).
 	var vm := ViewmodelController.new()
 	vm.stance = ViewmodelController.StanceState.MANTLE
+	vm.set_mantle(true, true, 0.5)
 	var target: Array = vm._stance_target()
-	assert_lt((target[0] as Vector3).y, vm.hip_position.y - 0.18,
-		"mantle stance lowers weapon (y=%.2f)" % (target[0] as Vector3).y)
+	var y: float = (target[0] as Vector3).y + (vm._mantle_offset()[0] as Vector3).y
+	assert_lt(y, vm.hip_position.y - 0.18,
+		"mantle lowers weapon (y=%.2f)" % y)
 	vm.free()
