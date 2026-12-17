@@ -1462,11 +1462,26 @@ func _solve(delta: float) -> void:
 			[[left_basis, 1.0 - release], [released_basis, release]])
 	# Mantle plant: left palm flat on the ledge top ahead-left
 	# (camera space, so the pivot swing does not drag the planted
-	# hand with the gun). Palm-down basis, fingers forward.
+	# hand with the gun). _hand_basis(side, finger_dir, palm_normal):
+	# fingers point FORWARD over the ledge edge (slightly down as
+	# they curl over it), palm normal DOWN onto the ledge top.
+	# (Patrick 2026-12-17: these were swapped — fingers pointed
+	# down and the palm faced forward, hand planted knuckle-first.)
+	# Desired directions are camera-space; convert to rig space so
+	# the pivot swing (gun lowered/canted) does not tilt the
+	# planted hand off the ledge.
 	var plant := clampf(mantle_left_plant, 0.0, 1.0)
 	if plant > 0.001:
-		var plant_basis := _hand_basis("L",
-			Vector3(0.0, -1.0, -0.25), Vector3(0.0, 0.25, -1.0))
+		var finger_cam := Vector3(-0.08, -0.22, -1.0)
+		var palm_cam := Vector3(0.0, -1.0, 0.22)
+		if is_inside_tree():
+			var cam := get_viewport().get_camera_3d()
+			if cam != null:
+				var to_rig := global_transform.basis.orthonormalized().inverse() \
+					* cam.global_transform.basis.orthonormalized()
+				finger_cam = to_rig * finger_cam
+				palm_cam = to_rig * palm_cam
+		var plant_basis := _hand_basis("L", finger_cam, palm_cam)
 		var plant_palm := _mantle_plant_palm_rig()
 		_interaction_targets["left_mantle_plant"] = plant_palm
 		left_target = left_target.lerp(
