@@ -29,6 +29,14 @@ const STEEL := "res://assets/textures/aaa/painted_steel_albedo.jpg"
 const NORMAL := "res://assets/textures/aaa/surface_normal.jpg"
 const ORM := "res://assets/textures/aaa/surface_orm.jpg"
 const ASPHALT := "res://assets/textures/polyhaven/clean_asphalt_diff_1k.jpg"
+## Real photographed sky (Patrick 2026-12-17: procedural sky was
+## "trash" — flat pale gradient, no clouds/sun). Poly Haven
+## "Kloofendal 48d Partly Cloudy (Pure Sky)", CC0, 1K (smallest
+## option, data-sensitive; converted HDR->EXR for Godot import,
+## VRAM HDR-compressed to ~683 KB in the pack). Pure-sky variant:
+## clouds + sun disk + horizon haze, no ground/trees to clash
+## with the map. Credit in CREDITS.md.
+const SKY_HDRI := "res://assets/sky/kloofendal_puresky_1k.exr"
 
 static func make_world_environment() -> WorldEnvironment:
 	var we := WorldEnvironment.new()
@@ -38,19 +46,30 @@ static func make_world_environment() -> WorldEnvironment:
 	var sky := Sky.new()
 	sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
 	sky.radiance_size = Sky.RADIANCE_SIZE_128 # cheap IBL, no per-frame cost
-	var m := ProceduralSkyMaterial.new()
-	m.sky_top_color = Color(0.16, 0.34, 0.62)
-	m.sky_horizon_color = Color(0.78, 0.80, 0.82)
-	m.sky_curve = 0.09
-	m.sky_energy_multiplier = 1.15
-	m.ground_bottom_color = Color(0.16, 0.14, 0.12)
-	m.ground_horizon_color = Color(0.62, 0.58, 0.50)
-	m.ground_curve = 0.06
-	m.sun_angle_max = 8.0 # tight sun disk, not a 30-degree blob
-	m.sun_curve = 0.08
-	sky.sky_material = m
+	if ResourceLoader.exists(SKY_HDRI):
+		var pano := PanoramaSkyMaterial.new()
+		pano.panorama = load(SKY_HDRI) as Texture2D
+		# HDR sky through ACES: >1 keeps blue saturated and the sun
+		# disk hot enough for the glow pass, without washing clouds.
+		pano.energy_multiplier = 1.35
+		sky.sky_material = pano
+	else:
+		# Fallback only if the HDRI is missing from the pack.
+		var m := ProceduralSkyMaterial.new()
+		m.sky_top_color = Color(0.10, 0.28, 0.58)
+		m.sky_horizon_color = Color(0.76, 0.82, 0.88)
+		m.sky_curve = 0.09
+		m.sky_energy_multiplier = 1.15
+		m.ground_bottom_color = Color(0.16, 0.14, 0.12)
+		m.ground_horizon_color = Color(0.62, 0.58, 0.50)
+		m.ground_curve = 0.06
+		m.sun_angle_max = 8.0
+		m.sun_curve = 0.08
+		sky.sky_material = m
 	e.sky = sky
-	e.sky_rotation = Vector3(0.0, deg_to_rad(35.0), 0.0)
+	# Yaw so the photographed sun sits near the DirectionalLight
+	# azimuth (arena sun yaw -35 deg): shadows and sky agree.
+	e.sky_rotation = Vector3(0.0, deg_to_rad(12.0), 0.0)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 1.05
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
@@ -72,7 +91,7 @@ static func make_world_environment() -> WorldEnvironment:
 	e.fog_density = 0.006
 	e.fog_depth_begin = 30.0
 	e.fog_depth_end = 110.0
-	e.fog_sky_affect = 0.35
+	e.fog_sky_affect = 0.12 # HDRI horizon already hazed; don't wash it
 	e.fog_height = 1.2
 	e.fog_height_density = 0.012
 	# Simplified Compatibility glow: emissive strips/sun bloom only.
