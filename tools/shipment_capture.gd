@@ -17,6 +17,10 @@ func _ready() -> void:
 		["lane", Vector3(-24, 1.7, -10), Vector3(10, 1.2, -9)],
 		["centre", Vector3(-14.5, 2.6, 2.5), Vector3(4, 1.4, -0.5)],
 		["spawn", Vector3(7, 1.7, 16), Vector3(0, 1.2, 0)],
+		# Patrick 2026-12-17: whole-map up/top view + character
+		# eye view looking up at sky + scenario.
+		["top", Vector3(0, 44, 0.01), Vector3(0, 0, 0)],
+		["sky", Vector3(-20, 1.7, 12), Vector3(6, 14, -10)],
 	]
 	for shot in shots:
 		cam.position = shot[1]

@@ -4069,7 +4069,7 @@ func has_ladder_clip() -> bool:
 func drive(movement: PlayerMovement) -> void:
 	if anim_tree == null:
 		return
-	var speed: float = movement.speed
+	var speed: float = movement.anim_speed # blocked-push gait (Patrick 2026-12-17)
 	var pose: int = movement.current_pose
 	# CROUCH uses the crouch branch; PRONE uses the prone branch
 	# (reversed LayToIdle entry + held lying pose, Stage 3) — the two
@@ -4087,7 +4087,7 @@ func drive(movement: PlayerMovement) -> void:
 	# rig yaw folds into body yaw, so camera yaw == aim yaw.
 	var cam_basis: Basis = movement.camera_yaw_basis()
 	var vel_local: Vector3 = cam_basis.inverse() * Vector3(movement.velocity.x, 0.0, movement.velocity.z)
-	var move_dir := Vector2(vel_local.x, -vel_local.z)
+	var move_dir: Vector2 = movement.anim_move_dir
 	# Turn rate + lateral velocity (banking lean + additive sway share
 	# these inputs; computed once, before the locomotion core).
 	# Camera yaw, not body yaw: body yaw is 0 forever for the player,
