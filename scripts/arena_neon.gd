@@ -269,9 +269,9 @@ static func _steel_mat(tint: Color) -> StandardMaterial3D:
 		mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		mat.roughness_texture = orm_tex
 		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-	mat.roughness = 0.42
-	mat.metallic = 0.15
-	mat.metallic_specular = 0.65
+	mat.roughness = 0.38
+	mat.metallic = 0.30
+	mat.metallic_specular = 0.72 # sun glint + sky reflection on paint
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * 0.30
@@ -328,8 +328,9 @@ static func _ground_mat() -> StandardMaterial3D:
 			_ground.normal_enabled = true
 			_ground.normal_texture = nor
 			_ground.normal_scale = 0.5
-		_ground.roughness = 0.92
+		_ground.roughness = 0.86
 		_ground.metallic = 0.0
+		_ground.metallic_specular = 0.38 # faint sun sheen on asphalt
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
 		_ground.uv1_scale = Vector3.ONE * 0.22
@@ -418,9 +419,10 @@ func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float
 		"half": Vector2(hx, hz),
 	})
 
-func _add_box_body(root: Node3D, node_name: String, pos: Vector3, size: Vector3, rot_deg: float) -> StaticBody3D:
+func _add_box_body(root: Node3D, node_name: String, pos: Vector3, size: Vector3, rot_deg: float, surface: String = "concrete") -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = node_name
+	body.set_meta("surface", surface) # bullet impact material
 	body.position = pos
 	body.rotation.y = deg_to_rad(rot_deg)
 	root.add_child(body)
@@ -478,7 +480,15 @@ func _add_layout(root: Node3D) -> void:
 		var pos: Vector3 = b["pos"]
 		var size: Vector3 = b["size"]
 		var rot := float(b.get("rot", 0.0))
-		_add_box_body(root, String(b["name"]), pos, size, rot)
+		var surf := "concrete"
+		match String(b["visual"]):
+			"container", "tunnel_wall", "tunnel_roof", "barrel":
+				surf = "metal"
+			"crate":
+				surf = "wood"
+			"barrier":
+				surf = "concrete"
+		_add_box_body(root, String(b["name"]), pos, size, rot, surf)
 		_record_footprint(pos, size, String(b["kind"]), rot)
 		var visual := String(b["visual"])
 		var tint := int(b.get("tint", 0))

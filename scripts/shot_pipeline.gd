@@ -65,6 +65,7 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 		"collider": null,
 		"distance_m": float(ctx.get("range_m", 250.0)),
 		"zone": "torso",
+		"surface": "concrete",
 		"armored": false,
 		"damage": 0.0,
 		"penetrated": false,
@@ -96,6 +97,7 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 	result["collider"] = hit["collider"]
 	result["distance_m"] = origin.distance_to(hit["position"])
 	result["zone"] = resolve_zone(hit["collider"], String(ctx.get("zone_override", "")))
+	result["surface"] = resolve_surface(hit["collider"])
 	result["armored"] = resolve_armored(hit["collider"], float(ctx.get("armor_override", -1.0)))
 	result["damage"] = gun.damage_for(result["distance_m"], result["zone"], result["armored"]) * pen_mult
 	return result
@@ -321,6 +323,28 @@ static func resolve_zone(collider: Object, zone_override: String) -> String:
 		if node.is_in_group("head"):
 			return "head"
 	return "torso"
+
+## Struck material for impact sound/FX: explicit meta/group wins,
+## then name heuristics (containers/barrels metal, crates wood,
+## floor/walls/barriers concrete). Damageable bodies = "flesh"
+## (hit-variant sound owns those, no world impact clank).
+static func resolve_surface(collider: Object) -> String:
+	if collider == null:
+		return "concrete"
+	if _is_damageable(collider) or collider is Hitbox:
+		return "flesh"
+	if collider is Node:
+		var node := collider as Node
+		var n: Node = node
+		while n != null:
+			if n.has_meta("surface"):
+				return TryHardsAudioManager.impact_surface(String(n.get_meta("surface")))
+			for group in n.get_groups():
+				if String(group).begins_with("surface_"):
+					return TryHardsAudioManager.impact_surface(String(group).trim_prefix("surface_"))
+			n = n.get_parent()
+		return TryHardsAudioManager.impact_surface(node.name)
+	return "concrete"
 
 static func resolve_armored(collider: Object, armor_override: float) -> bool:
 	if armor_override >= 0.0:

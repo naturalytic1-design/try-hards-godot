@@ -62,6 +62,15 @@ footstep_<surface>_000/002), `slide` (footstep_snow_000 pitched down),
 impactMetal/impactTin/interface click/close/toggle at gun-specific
 mag-out/mag-in/rack timings. All converted mono 44.1 kHz OGG Vorbis.
 
+Bullet impacts by struck area (2026-12-17): `impact_metal/concrete/
+wood/dirt_a|b` + `ricochet_a|b` are original layered synthesis
+(crack + material resonance/debris grains; ricochet = descending
+metallic chirp), no third-party recording. Arena bodies carry a
+`surface` meta (containers/barrels metal, crates wood, floor/walls/
+barriers concrete); grazing hits on metal/concrete can ricochet,
+and playback is positional with sound-travel delay (distance/343)
+plus air-absorption low-pass.
+
 ## Manager
 
 `scripts/audio_manager.gd` — `class_name TryHardsAudioManager`. The

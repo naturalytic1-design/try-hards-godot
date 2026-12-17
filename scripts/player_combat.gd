@@ -572,9 +572,17 @@ func _resolve_projectile_hit(gun: GunData, origin: Vector3, hit: Dictionary) -> 
 	var zone: String = ShotPipeline.resolve_zone(hit["collider"], "")
 	var armored: bool = ShotPipeline.resolve_armored(hit["collider"], -1.0)
 	var dist: float = origin.distance_to(hit["position"])
+	var surf: String = ShotPipeline.resolve_surface(hit["collider"])
+	if effects != null:
+		effects.hit_spark(hit["position"], hit["normal"])
+		effects.impact_decal(hit["position"], hit["normal"])
+	if surf != "flesh":
+		AudioManager.play_bullet_impact(surf, hit["position"], hit["normal"],
+			(hit["position"] - origin).normalized())
 	_apply_shot_result({
 		"hit": true, "position": hit["position"], "normal": hit["normal"],
 		"collider": hit["collider"], "distance_m": dist, "zone": zone,
+		"surface": ShotPipeline.resolve_surface(hit["collider"]),
 		"armored": armored, "damage": gun.damage_for(dist, zone, armored),
 		"origin": origin,
 	})
@@ -593,6 +601,11 @@ func _play_shot_effects(origin: Vector3, dir: Vector3, end: Vector3, result: Dic
 		if bool(result.get("hit", false)):
 			effects.hit_spark(result["position"], result["normal"])
 			effects.impact_decal(result["position"], result["normal"])
+	# Surface impact sound (metal/concrete/wood/dirt + ricochet),
+	# positional with sound-travel delay. Flesh = hit sound only.
+	if bool(result.get("hit", false)) and String(result.get("surface", "")) != "flesh":
+		AudioManager.play_bullet_impact(String(result.get("surface", "concrete")),
+			result["position"], result["normal"], dir)
 
 func _apply_shot_result(result: Dictionary) -> void:
 	if not bool(result.get("hit", false)):

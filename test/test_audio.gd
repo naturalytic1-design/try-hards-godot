@@ -109,6 +109,6 @@ func test_shot_and_footstep_pools_exist() -> void:
 		elif child is AudioStreamPlayer:
 			players_2d += 1
 	assert_eq(footstep_players, 4, "footstep pool must be 4x AudioStreamPlayer3D")
-	assert_eq(players_3d, 5 + TryHardsAudioManager.WORLD_POOL_SIZE, # +1 directional damage player
+	assert_eq(players_3d, 5 + TryHardsAudioManager.WORLD_POOL_SIZE + TryHardsAudioManager.IMPACT_POOL_SIZE, # +1 damage, +impact pool
 		"world-event pool exists beside the footstep pool (§6)")
 	assert_true(players_2d >= 8, "expected 4 shot + reload + hit + click + 2 stingers + ambient + local step players")

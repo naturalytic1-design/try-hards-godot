@@ -175,7 +175,7 @@ static func cover_material() -> StandardMaterial3D:
 	if _cover_mat == null:
 		# Weathered painted steel/concrete, desaturated blue-grey —
 		# replaces glossy neon blue (metallic .367/rough .057).
-		_cover_mat = _pbr(STEEL, Color(0.66, 0.70, 0.74), 0.62, 0.18, 0.30)
+		_cover_mat = _pbr(STEEL, Color(0.66, 0.70, 0.74), 0.52, 0.28, 0.30)
 	return _cover_mat
 
 static func strip_material() -> StandardMaterial3D:
@@ -225,9 +225,9 @@ static func apply_arena_materials(scene: Node3D) -> void:
 ## normal bias against acne without peter-panning.
 static func apply_sun(sun: DirectionalLight3D) -> void:
 	sun.light_color = Color(1.0, 0.90, 0.78)
-	sun.light_energy = 2.05
-	sun.light_angular_distance = 0.6
-	sun.shadow_blur = 1.4
+	sun.light_energy = 2.15
+	sun.light_angular_distance = 0.35 # tighter sun disk, crisper edge
+	sun.shadow_blur = 1.0
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 0.9
 	sun.shadow_reverse_cull_face = true
@@ -244,11 +244,13 @@ static func apply_sun(sun: DirectionalLight3D) -> void:
 static func add_static_gi(root: Node3D, blocks: Array) -> void:
 	var probe := ReflectionProbe.new()
 	probe.name = "ArenaReflectionProbe"
-	probe.position = Vector3(0.0, 3.0, 0.0)
-	probe.size = Vector3(48.0, 10.0, 24.0)
+	# Sized for the 56x36 Shipment yard (was 48x24 old arena:
+	# edge containers fell outside the probe and lost reflections).
+	probe.position = Vector3(0.0, 4.0, 0.0)
+	probe.size = Vector3(64.0, 14.0, 44.0)
 	probe.origin_offset = Vector3.ZERO
-	probe.intensity = 0.65
-	probe.max_distance = 60.0
+	probe.intensity = 0.92
+	probe.max_distance = 80.0
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	probe.box_projection = true
 	probe.enable_shadows = false

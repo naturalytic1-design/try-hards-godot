@@ -82,6 +82,12 @@ const ACTION_PATHS := {
 	"ui_confirm": "res://audio/ui_confirm.ogg",
 }
 const SURFACES: Array[String] = ["concrete", "grass", "wood", "carpet"]
+## Bullet impact by struck material (Patrick 2026-12-17). Original
+## layered synthesis (crack + material resonance/debris), 2 variants
+## each; ricochet is a descending metallic chirp on grazing hits.
+const IMPACT_SURFACES: Array[String] = ["metal", "concrete", "wood", "dirt"]
+const IMPACT_POOL_SIZE := 10
+const SPEED_OF_SOUND_MPS := 343.0
 
 ## Every sound the manager expects to exist. Tests iterate this list.
 const ALL_PATHS: Array[String] = [
@@ -112,6 +118,8 @@ const SOUND_RADII := {
 	"land_soft": 10.0,
 	"land_hard": 18.0,
 	"dive_land": 18.0,
+	"impact": 55.0,
+	"ricochet": 70.0,
 }
 ## Low-pass behind walls (§6): occluded sources play through this
 ## cutoff instead of full bandwidth.
@@ -162,6 +170,11 @@ var _surface_streams: Dictionary = {} # surface -> [a, b]
 var _action_players: Array[AudioStreamPlayer] = []
 var _action_next := 0
 var _damage_player3d: AudioStreamPlayer3D
+var _impact_streams: Dictionary = {} # surface -> [a, b]
+var _ricochet_streams: Array[AudioStream] = []
+var _impact_players: Array[AudioStreamPlayer3D] = []
+var _impact_next := 0
+var last_impact: Dictionary = {} # tests/diagnostics
 var last_action: String = "" # tests/diagnostics
 var last_hit_variant: String = ""
 
@@ -202,6 +215,13 @@ func streams_loaded() -> bool:
 		for s in _surface_streams[surf]:
 			if s == null:
 				return false
+	for surf in _impact_streams:
+		for s in _impact_streams[surf]:
+			if s == null:
+				return false
+	for s in _ricochet_streams:
+		if s == null:
+			return false
 	return true
 
 
@@ -398,6 +418,92 @@ func play_damage_taken(from_pos: Vector3, amount: float) -> void:
 	_damage_player3d.play()
 
 
+## Normalise any surface tag/name to an impact material.
+static func impact_surface(raw: String) -> String:
+	var s := raw.to_lower()
+	if s in IMPACT_SURFACES:
+		return s
+	if "metal" in s or "container" in s or "barrel" in s or "steel" in s or "ladder" in s or "crane" in s or "dummy" in s:
+		return "metal"
+	if "wood" in s or "crate" in s or "timber" in s:
+		return "wood"
+	if "dirt" in s or "sand" in s or "grass" in s or "soil" in s:
+		return "dirt"
+	return "concrete"
+
+## Pure impact profile: grazing hits on hard surfaces ricochet;
+## sound arrives after distance/343 and air absorption dulls it.
+static func impact_profile(surface: String, incidence: float, distance_m: float) -> Dictionary:
+	var surf := impact_surface(surface)
+	var graze := clampf(1.0 - incidence, 0.0, 1.0) # 1 = skimming
+	var chance := 0.0
+	if surf == "metal":
+		chance = clampf((graze - 0.55) * 1.8, 0.0, 0.8)
+	elif surf == "concrete":
+		chance = clampf((graze - 0.70) * 1.4, 0.0, 0.42)
+	return {
+		"surface": surf,
+		"ricochet_chance": chance,
+		"delay_s": clampf(distance_m / SPEED_OF_SOUND_MPS, 0.0, 0.30),
+		"cutoff_hz": lerpf(20500.0, 2400.0, clampf(distance_m / 80.0, 0.0, 1.0)),
+		"volume_db": clampf(-3.0 - distance_m * 0.10, -16.0, -3.0),
+		"radius_m": 55.0,
+	}
+
+## Bullet struck world geometry: material sound at the hit point,
+## delayed by sound travel from listener, plus ricochet chirp on
+## grazing metal/concrete. Flesh hits never call this (hit variant
+## sound owns those). Returns profile for tests/diagnostics.
+func play_bullet_impact(surface: String, pos: Vector3, normal: Vector3,
+		shot_dir: Vector3) -> Dictionary:
+	var listener_pos := listener_node.global_position if listener_node != null else pos
+	var distance := listener_pos.distance_to(pos)
+	var incidence := clampf((-shot_dir.normalized()).dot(normal.normalized()), 0.0, 1.0) \
+		if normal.length() > 0.01 and shot_dir.length() > 0.01 else 1.0
+	var profile := impact_profile(surface, incidence, distance)
+	var ricochet := randf() < float(profile["ricochet_chance"])
+	profile["ricochet"] = ricochet
+	profile["distance_m"] = distance
+	profile["incidence"] = incidence
+	last_impact = profile
+	last_action = "impact_" + String(profile["surface"]) + ("_ricochet" if ricochet else "")
+	emit_sound_event("ricochet" if ricochet else "impact_" + String(profile["surface"]), pos)
+	if _audio_disabled or _impact_players.is_empty() or distance > 90.0:
+		return profile
+	var delay := float(profile["delay_s"])
+	if delay > 0.004 and is_inside_tree():
+		get_tree().create_timer(delay).timeout.connect(
+			func() -> void: _play_impact_now(profile, pos))
+	else:
+		_play_impact_now(profile, pos)
+	return profile
+
+func _play_impact_now(profile: Dictionary, pos: Vector3) -> void:
+	if _audio_disabled or _impact_players.is_empty():
+		return
+	var pair: Array = _impact_streams.get(String(profile["surface"]), [])
+	if pair.is_empty():
+		return
+	var p := _impact_players[_impact_next]
+	_impact_next = (_impact_next + 1) % _impact_players.size()
+	p.global_position = pos
+	p.stream = pair[randi() % pair.size()]
+	p.volume_db = float(profile["volume_db"])
+	p.max_distance = 90.0
+	p.attenuation_filter_cutoff_hz = float(profile["cutoff_hz"])
+	p.pitch_scale = randf_range(0.94, 1.07)
+	p.play()
+	if bool(profile.get("ricochet", false)) and not _ricochet_streams.is_empty():
+		var r := _impact_players[_impact_next]
+		_impact_next = (_impact_next + 1) % _impact_players.size()
+		r.global_position = pos
+		r.stream = _ricochet_streams[randi() % _ricochet_streams.size()]
+		r.volume_db = float(profile["volume_db"]) - 4.0
+		r.max_distance = 100.0
+		r.attenuation_filter_cutoff_hz = float(profile["cutoff_hz"])
+		r.pitch_scale = randf_range(0.92, 1.10)
+		r.play()
+
 ## Hitmarker tick. `killed` plays it a touch higher — the kill confirm
 ## sounds different from a plain hit without needing a second file.
 func play_hit(killed: bool = false) -> void:
@@ -494,6 +600,12 @@ func _load_streams() -> void:
 		_surface_streams[surf] = [
 			_load_one("res://audio/step_%s_a.ogg" % surf),
 			_load_one("res://audio/step_%s_b.ogg" % surf)]
+	for surf in IMPACT_SURFACES:
+		_impact_streams[surf] = [
+			_load_one("res://audio/impact_%s_a.ogg" % surf),
+			_load_one("res://audio/impact_%s_b.ogg" % surf)]
+	_ricochet_streams = [_load_one("res://audio/ricochet_a.ogg"),
+		_load_one("res://audio/ricochet_b.ogg")]
 
 
 func _load_one(path: String) -> AudioStream:
@@ -540,6 +652,14 @@ func _build_players() -> void:
 	_local_step_player = _make_2d_player(-12.0)
 	for i in 6:
 		_action_players.append(_make_2d_player(-6.0))
+	for i in IMPACT_POOL_SIZE:
+		var ip := AudioStreamPlayer3D.new()
+		ip.bus = "Master"
+		ip.unit_size = 2.5
+		ip.max_distance = 90.0
+		ip.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE
+		add_child(ip)
+		_impact_players.append(ip)
 	_damage_player3d = AudioStreamPlayer3D.new()
 	_damage_player3d.bus = "Master"
 	_damage_player3d.volume_db = -4.0
@@ -554,6 +674,8 @@ static func radius_for(kind: String) -> float:
 		return float(SOUND_RADII["gunshot"])
 	if kind.begins_with("reload_"):
 		return float(SOUND_RADII["reload"])
+	if kind.begins_with("impact_"):
+		return float(SOUND_RADII["impact"])
 	return float(SOUND_RADII.get(kind, 0.0))
 
 ## Footstep kind from movement state/speed (§6 radii by gait).
@@ -638,6 +760,12 @@ func _stream_for_kind(kind: String) -> AudioStream:
 		return _gun_streams.get("fire_" + kind.trim_prefix("gunshot_") + "_far", _shot_stream)
 	if kind.begins_with("reload_"):
 		return _gun_streams.get(kind, _reload_stream)
+	if kind.begins_with("impact_"):
+		var pair: Array = _impact_streams.get(kind.trim_prefix("impact_"), [])
+		return pair[randi() % pair.size()] if not pair.is_empty() else null
+	if kind == "ricochet":
+		return _ricochet_streams[randi() % _ricochet_streams.size()] \
+			if not _ricochet_streams.is_empty() else null
 	if _action_streams.has(kind):
 		return _action_streams[kind]
 	match kind:
