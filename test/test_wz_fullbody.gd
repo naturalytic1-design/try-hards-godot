@@ -48,15 +48,13 @@ func test_bank_and_wired_inventory() -> void:
 	for i in range(loco.get_blend_point_count()):
 		names.append(String(loco.get_blend_point_name(i)))
 	var joined := " ".join(names)
-	# OMNI rebuild superseded the WZ diagonal points with 8-way
-	# walk/run/sprint rings (incl. backward sprint); tac stays a
-	# forward-only branch, never a BlendSpace point.
-	assert_true(joined.contains("OMNI_Sprint_Forward_Left"),
-		"OMNI sprint diagonal point wired")
-	assert_true(joined.contains("OMNI_Sprint_Backward"),
-		"OMNI backward sprint point wired")
+	for clip in WIRED.slice(0, 6):
+		assert_true(joined.contains(clip), "locomotion point: " + clip)
 	assert_false(joined.contains("Tactical"),
 		"no tactical-sprint blend points (forward-only branch)")
+	assert_false(joined.contains("Sprint_Backward")
+		or joined.contains("Sprint_Diagonal_Back"),
+		"no backward sprint points wired")
 	# Reload untouched.
 	assert_eq((alive.get_node("ReloadRifle") as AnimationNodeAnimation).animation,
 		"kevin/kevin_rifle_reload")
@@ -68,7 +66,7 @@ func test_diagonal_native_and_drive() -> void:
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(3.9, -3.9)), 2.37, 0.05,
 		"back-diagonal native")
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, 4.8)), 2.51, 0.01,
-		"forward native caps at measured top")
+		"forward native unchanged")
 	var anim := _make_anim()
 	var move := CharacterAnimation.RemoteState.MOVE
 	# Diagonal sprint drives without error and keeps sprint state.
