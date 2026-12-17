@@ -61,6 +61,7 @@
 ##   Low disables sun shadows entirely via the graphics profile).
 class_name ArenaNeon
 extends Node3D
+const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 
 const MAP_PATH := "res://assets/maps/fps_map_pvp_pve_game_neon.glb"
 ## Blender floor (z = -2.2) lifts to Godot y = 0.
@@ -194,15 +195,16 @@ func build() -> void:
 	_add_perimeter(root)
 	_add_ladder(root)
 
-	# Same combat light as the old arena: a warm low sun for long
-	# shadows. One shadow-casting light only; no SSAO/glow/GI.
+	# One shadow-casting sun, ACES-tuned (GraphicsAAA); static-GI
+	# substitutes (reflection probe, baked-AO contact shadows,
+	# occluders) — no dynamic GI exists in Compatibility.
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.rotation = Vector3(deg_to_rad(-38.0), deg_to_rad(-35.0), 0.0)
-	sun.light_color = Color(1.0, 0.88, 0.72)
-	sun.light_energy = 1.4
+	sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(-35.0), 0.0)
 	sun.shadow_enabled = true
+	GraphicsAAA.apply_sun(sun)
 	root.add_child(sun)
+	GraphicsAAA.add_static_gi(root, BLOCKS)
 
 	_bake_navmesh(root)
 
@@ -280,7 +282,8 @@ func _add_map_visual(root: Node3D) -> void:
 		return
 	scene.name = "MapVisual"
 	scene.position = Vector3(0.0, FLOOR_LIFT, 0.0)
-	# Emissive neon strips never cast (see header): inset glow
+	GraphicsAAA.apply_arena_materials(scene)
+	# Emissive strips never cast (see header): inset glow
 	# geometry paying every shadow cascade for an invisible shadow.
 	for node in scene.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
