@@ -40,3 +40,16 @@ func test_mantle_curves_return_to_zero() -> void:
 	vm.set_mantle(false, false, 0.5)
 	assert_eq(vm.mantle_left_plant(), 0.0, "inactive mantle never plants")
 	assert_eq(vm._mantle_offset()[0], Vector3.ZERO, "inactive mantle no offset")
+
+func test_plant_hand_basis_palm_down_fingers_forward() -> void:
+	# Patrick 2026-12-17: plant hand faced wrong (finger_dir and
+	# palm_normal swapped). _hand_basis(side, finger_dir,
+	# palm_normal) must map the hand's local finger/palm axes to
+	# fingers-forward / palm-down for the ledge plant.
+	var basis := TryHardsFpvBsRig._hand_basis("L",
+		Vector3(-0.08, -0.22, -1.0), Vector3(0.0, -1.0, 0.22))
+	var finger := (basis * TryHardsFpvBsRig.HAND_FINGER_LOCAL_L).normalized()
+	var palm := (basis * TryHardsFpvBsRig.HAND_PALM_LOCAL_L).normalized()
+	assert_lt(finger.z, -0.9, "fingers point forward over the ledge")
+	assert_lt(finger.y, 0.0, "fingers tip slightly down over the edge")
+	assert_lt(palm.y, -0.9, "palm faces down onto the ledge top")
