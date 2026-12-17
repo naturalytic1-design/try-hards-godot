@@ -203,6 +203,24 @@ var world_model: WorldModel = null # §6 own body (shadow-only + legs)
 ## Current §2 state. Read freely; change ONLY via request_state().
 var state: int = State.IDLE
 var speed := 0.0 # horizontal speed, m/s (measured after move)
+## Animation speed (Patrick 2026-12-17): sprinting into a container
+## zeroed velocity, so legs stopped dead while he kept pushing.
+## CODM keeps the gait cycling against the wall: when intended
+## speed is high but actual is blocked, anim reads intended.
+var anim_speed := 0.0
+var anim_move_dir := Vector2.ZERO # camera-local (strafe, forward)
+var _wish_dir_cur := Vector3.ZERO
+var _wish_mag_cur := 0.0
+var _target_speed_cur := 0.0
+## Buttery camera (Patrick 2026-12-17): look was applied only on
+## the 60 Hz physics tick, so turning stepped on faster displays
+## and touch drags quantized. Local player: physics sets the
+## target, _process springs the rig to it at render rate with a
+## stiff critically-damped spring (omega 40, ~ms latency).
+var smooth_look := false
+var _look_target := Vector2.ZERO # (yaw, pitch)
+var _look_vel := Vector2.ZERO
+var _look_init := false
 var lean_target := 0.0 # §3 lean input -1..1 from the current frame (Layer C spine roll)
 var stamina := 1.0 # 0..1 shared tac+slide pool
 var knife_out := false # equipment state (unlimited tac), not input
@@ -568,6 +586,14 @@ func _apply_look(frame: InputFrame) -> void:
 		clampf(frame.look_delta.x * 90.0, -2.5, 2.5), 0.35)
 	if view_rig == null or frame.look_delta == Vector2.ZERO:
 		return
+	if smooth_look:
+		if not _look_init:
+			_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
+			_look_init = true
+		_look_target.x -= frame.look_delta.x
+		_look_target.y = clampf(_look_target.y - frame.look_delta.y,
+			deg_to_rad(-89.0), deg_to_rad(89.0))
+		return
 	var euler: Vector3 = view_rig.rotation
 	euler.y -= frame.look_delta.x
 	euler.x = clampf(euler.x - frame.look_delta.y,
@@ -762,6 +788,8 @@ func _physics_process(delta: float) -> void:
 		else:
 			wish_dir = camera_forward()
 			wish_mag = 1.0
+	_wish_dir_cur = wish_dir
+	_wish_mag_cur = wish_mag
 	# Pivot read: reversing against momentum at speed.
 	var _vel_h := Vector3(velocity.x, 0.0, velocity.z)
 	pivot_amount = 0.0
@@ -935,6 +963,7 @@ func _physics_process(delta: float) -> void:
 		target_speed *= directional_multiplier(wish_dir, camera_forward())
 	if ads_active and state != State.SLIDE:
 		target_speed *= GameConfig.ADS_MOVE_MULT
+	_target_speed_cur = target_speed
 
 	# --- Slide update ---
 	# Edge-triggered cancel: only a FRESH sprint press after the
@@ -1188,8 +1217,46 @@ func _tick_timers(delta: float) -> void:
 		landing_dip = 0.0
 
 func _drive_anim() -> void:
+	# Blocked-push gait: intended >> actual while pushing grounded
+	# means a wall/container ate the velocity — keep legs cycling
+	# at intended speed in the wish direction (Patrick 2026-12-17).
+	anim_speed = speed
+	var cam_basis: Basis = camera_yaw_basis()
+	var vel_local: Vector3 = cam_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+	anim_move_dir = Vector2(vel_local.x, -vel_local.z)
+	if is_on_floor() and _wish_mag_cur > 0.3 and _target_speed_cur > 1.0 \
+			and speed < _target_speed_cur * 0.55 \
+			and state in [State.WALK, State.SPRINT, State.TAC_SPRINT, State.CROUCH_WALK]:
+		anim_speed = _target_speed_cur
+		var wish_local: Vector3 = cam_basis.inverse() * _wish_dir_cur
+		anim_move_dir = Vector2(wish_local.x, -wish_local.z) * anim_speed
 	if character_anim != null and character_anim.has_method("drive"):
 		character_anim.drive(self)
+
+## External rotation set (respawn/demo): snap spring to rig.
+func snap_look() -> void:
+	if view_rig != null:
+		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
+		_look_vel = Vector2.ZERO
+		_look_init = true
+
+func _process(delta: float) -> void:
+	if not smooth_look or view_rig == null or delta <= 0.0:
+		return
+	if not _look_init:
+		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
+		_look_init = true
+	# Critically damped spring per axis, substepped for stability.
+	var omega := 40.0
+	var steps := maxi(1, int(ceil(delta * 240.0)))
+	var h := delta / float(steps)
+	var cur := Vector2(view_rig.rotation.y, view_rig.rotation.x)
+	for i in steps:
+		var diff := Vector2(wrapf(_look_target.x - cur.x, -PI, PI), _look_target.y - cur.y)
+		_look_vel += (diff * omega * omega - _look_vel * 2.0 * omega) * h
+		cur += _look_vel * h
+	cur.y = clampf(cur.y, deg_to_rad(-89.0), deg_to_rad(89.0))
+	view_rig.rotation = Vector3(cur.y, cur.x, view_rig.rotation.z)
 
 func _clamp_to_arena() -> void:
 	global_position.x = clampf(global_position.x, -GameConfig.ARENA_HALF, GameConfig.ARENA_HALF)

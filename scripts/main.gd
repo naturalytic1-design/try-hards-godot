@@ -307,6 +307,7 @@ func _on_local_respawned() -> void:
 	_movement.rotation = Vector3.ZERO
 	if _movement.view_rig != null:
 		_movement.view_rig.rotation.y = atan2(pos.x, pos.z)
+		_movement.snap_look()
 
 func _on_kill_feed(killer_name: String, victim_name: String, _weapon_name: String, _killer_is_bot: bool, _victim_is_bot: bool) -> void:
 	if _touch_ui != null:
@@ -840,6 +841,7 @@ func _build_player() -> PlayerMovement:
 	camera.current = true
 	view_rig.add_child(camera)
 	player.view_rig = view_rig
+	player.smooth_look = true # buttery render-rate camera (Patrick 2026-12-17)
 
 	# Body rig + animation driver.
 	var anim := CharacterAnimation.new()
