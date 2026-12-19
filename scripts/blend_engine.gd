@@ -190,6 +190,26 @@ const LOCOMOTION_DAMP_RATE := 12.0
 const FIRST_MOVING_NATIVE := 0.87
 const MAX_NATIVE := 2.75
 
+## Strafe cadence cap (Patrick 2026-12-19: "the legs are too fast").
+## Pure step matching plays the fast-strafe clip (0.70 s loop, native
+## 2.75) at rate 1.66 at walk-strafe speed (4.56 m/s) and 1.90 at
+## sprint-strafe (5.23 m/s) — a 0.42/0.37 s leg cycle, ~5 steps/s,
+## which reads as a scramble. Cap the rate as movement becomes
+## strafe-dominant: forward keeps the caller's max (foot plant
+## unchanged), pure strafe caps at 1.25 (0.56 s cycle), diagonals
+## interpolate by strafe share. Trade-off, deliberate: strafe feet
+## slide some instead of planting — calmer legs over exact plant,
+## the CODM readability choice. Longer-stride strafe clips would
+## remove the trade-off; none exist in the library.
+const STRAFE_RATE_MAX := 1.25
+
+static func step_rate_cap(dir: Vector2, base_max: float) -> float:
+	var total: float = absf(dir.x) + absf(dir.y)
+	if total < 0.001:
+		return base_max
+	var strafe_share: float = absf(dir.x) / total
+	return lerpf(base_max, STRAFE_RATE_MAX, strafe_share)
+
 ## --- Additive layer (AdditiveDriver) ---
 const RECOIL_PITCH_MAX := 0.12 # rad (~7 deg) spine pitch-back at full kick
 const RECOIL_DECAY_SECS := 0.15 # kick decays to zero in ~0.15 s
