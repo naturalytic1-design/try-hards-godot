@@ -20,9 +20,9 @@ func _make_anim() -> CharacterAnimation:
 	return anim
 
 func _drive(anim: CharacterAnimation, steps: int, speed: float,
-		state: int, ads: bool) -> void:
+		state: int, ads: bool, dir: Vector2 = Vector2(0.0, 1.0)) -> void:
 	for i in steps:
-		anim.drive_remote(speed, state, ads)
+		anim.drive_remote(speed, state, ads, dir)
 		anim.anim_tree.advance(STEP)
 		anim.pump_modifiers()
 
@@ -61,6 +61,30 @@ func test_palm_contact_per_gun_per_state() -> void:
 			assert_lt(palm.x, 0.09, "%s %s right palm on grip" % [gun, state_data[0]])
 			assert_lt(palm.y, 0.11, "%s %s left palm on foregrip/grip panel" % [gun, state_data[0]])
 			assert_lt(wrist.y, 0.06, "%s %s left wrist IK converged" % [gun, state_data[0]])
+
+func test_ads_strafe_hands_stay_on_grip() -> void:
+	# Regression (2026-12-19): a verify tool comparing skeleton-space
+	# bone origins to world marker globals reported hands 8-10 cm off
+	# grip/foregrip in ADS strafe. Analytic distances (the §10
+	# measurement) read 0-2 mm; pin both strafe directions so a real
+	# regression cannot hide behind that artifact again.
+	var anim := _make_anim()
+	var M := CharacterAnimation.RemoteState.MOVE
+	for gun in GUNS:
+		anim.set_tps_weapon(gun)
+		for dir in [Vector2(-1, 0), Vector2(1, 0)]:
+			var max_w := Vector2.ZERO
+			for i in 120:
+				anim.drive_remote(2.0, M, true, dir)
+				anim.anim_tree.advance(STEP)
+				anim.pump_modifiers()
+				if i >= 60:
+					var w := anim.hand_marker_distances()
+					max_w = Vector2(maxf(max_w.x, w.x), maxf(max_w.y, w.y))
+			print("[TPSHOLD-TEST] %s ads_strafe dir=%s wrist_max R=%.3f L=%.3f" % [
+				gun, str(dir), max_w.x, max_w.y])
+			assert_lt(max_w.x, 0.01, "%s ads strafe %s right wrist on grip" % [gun, str(dir)])
+			assert_lt(max_w.y, 0.01, "%s ads strafe %s left wrist on foregrip" % [gun, str(dir)])
 
 func test_finger_poses_differ_per_action() -> void:
 	var anim := _make_anim()

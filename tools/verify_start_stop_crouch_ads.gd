@@ -35,7 +35,15 @@ func _inventory() -> void:
 		" shooter=", anim.get("_has_shooter"), " ads=", anim.get("_has_ads"))
 
 func _bone(bn: String) -> Vector3:
-	return anim.skeleton.get_bone_global_pose(anim.skeleton.find_bone(bn)).origin
+	# World space: get_bone_global_pose is SKELETON space and the GLB
+	# skeleton node carries a rotated global basis, so comparing the
+	# raw origin to marker global_position read a phantom 8-10 cm
+	# hand-to-grip offset in ADS/hip strafe (hands offset laterally
+	# from the skeleton origin) while ADS idle/fwd read 0-5 mm.
+	# World-corrected, every state reads 0-2 mm, matching the
+	# analytic CharacterAnimation.hand_marker_distances().
+	return anim.skeleton.global_transform \
+		* anim.skeleton.get_bone_global_pose(anim.skeleton.find_bone(bn)).origin
 
 func _ads_grip() -> void:
 	# ADS strafe left/right + ADS idle: hand_l to foregrip marker,
