@@ -2,15 +2,18 @@
 
 importer="texture"
 type="CompressedTexture2D"
-path="res://.godot/imported/surface_normal.jpg-9b4cad387eeac336a46a7ecfd738f98b.ctex"
+uid="uid://djnhpvkcctywg"
+path.s3tc="res://.godot/imported/surface_normal.jpg-9b4cad387eeac336a46a7ecfd738f98b.s3tc.ctex"
+path.etc2="res://.godot/imported/surface_normal.jpg-9b4cad387eeac336a46a7ecfd738f98b.etc2.ctex"
 metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/aaa/surface_normal.jpg"
-dest_files=["res://.godot/imported/surface_normal.jpg-9b4cad387eeac336a46a7ecfd738f98b.ctex"]
+dest_files=["res://.godot/imported/surface_normal.jpg-9b4cad387eeac336a46a7ecfd738f98b.s3tc.ctex", "res://.godot/imported/surface_normal.jpg-9b4cad387eeac336a46a7ecfd738f98b.etc2.ctex"]
 
 [params]
 

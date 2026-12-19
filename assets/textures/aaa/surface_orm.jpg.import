@@ -2,15 +2,18 @@
 
 importer="texture"
 type="CompressedTexture2D"
-path="res://.godot/imported/surface_orm.jpg-a189f3df20b71bbb772752b70ae17458.ctex"
+uid="uid://c6odxpl0dkt7g"
+path.s3tc="res://.godot/imported/surface_orm.jpg-a189f3df20b71bbb772752b70ae17458.s3tc.ctex"
+path.etc2="res://.godot/imported/surface_orm.jpg-a189f3df20b71bbb772752b70ae17458.etc2.ctex"
 metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/aaa/surface_orm.jpg"
-dest_files=["res://.godot/imported/surface_orm.jpg-a189f3df20b71bbb772752b70ae17458.ctex"]
+dest_files=["res://.godot/imported/surface_orm.jpg-a189f3df20b71bbb772752b70ae17458.s3tc.ctex", "res://.godot/imported/surface_orm.jpg-a189f3df20b71bbb772752b70ae17458.etc2.ctex"]
 
 [params]
 

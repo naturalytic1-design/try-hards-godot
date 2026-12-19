@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c0mx5jyjm1nkb"
-path="res://.godot/imported/clean_asphalt_diff_1k.jpg-6d540a7f568628486765409a243ae7cd.ctex"
+path.s3tc="res://.godot/imported/clean_asphalt_diff_1k.jpg-6d540a7f568628486765409a243ae7cd.s3tc.ctex"
+path.etc2="res://.godot/imported/clean_asphalt_diff_1k.jpg-6d540a7f568628486765409a243ae7cd.etc2.ctex"
 metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/polyhaven/clean_asphalt_diff_1k.jpg"
-dest_files=["res://.godot/imported/clean_asphalt_diff_1k.jpg-6d540a7f568628486765409a243ae7cd.ctex"]
+dest_files=["res://.godot/imported/clean_asphalt_diff_1k.jpg-6d540a7f568628486765409a243ae7cd.s3tc.ctex", "res://.godot/imported/clean_asphalt_diff_1k.jpg-6d540a7f568628486765409a243ae7cd.etc2.ctex"]
 
 [params]
 
