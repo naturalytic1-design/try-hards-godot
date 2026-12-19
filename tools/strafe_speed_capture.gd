@@ -80,7 +80,7 @@ func _segment(label: String, ground_speed: float, before_rate: float, seconds: f
 	for p in players:
 		p.play("shooter/bs_strafe_run_right")
 		p.seek(0.0, true)
-	var rates := [before_rate, BlendEngine.STRAFE_RATE_MAX]
+	var rates := [before_rate, BlendEngine.STRAFE_RATE_MAX] # before = previous 1.25 cap
 	var steps: int = int(seconds * FPS)
 	for s in range(steps):
 		for i in range(2):
@@ -92,9 +92,10 @@ func _segment(label: String, ground_speed: float, before_rate: float, seconds: f
 		await _snap()
 
 func _run() -> void:
-	# Walk strafe 4.8*0.95=4.56 m/s, raw rate 4.56/2.75=1.66.
-	await _segment("WALK STRAFE  BEFORE 1.66x  |  AFTER 1.25x", 4.56, 4.56 / 2.75, 3.0)
-	# Sprint strafe 5.5*0.95=5.23 m/s, raw rate 5.23/2.75=1.90.
-	await _segment("SPRINT STRAFE  BEFORE 1.90x  |  AFTER 1.25x", 5.23, 5.23 / 2.75, 3.0)
+	# Patrick "reduce it to 1x": previous 1.25 cap vs new 1.0 cap.
+	# Walk strafe 4.8*0.95=4.56 m/s ground speed.
+	await _segment("WALK STRAFE  BEFORE 1.25x  |  AFTER 1.0x", 4.56, 1.25, 3.0)
+	# Sprint strafe 5.5*0.95=5.23 m/s ground speed.
+	await _segment("SPRINT STRAFE  BEFORE 1.25x  |  AFTER 1.0x", 5.23, 1.25, 3.0)
 	print("[CAPTURE] frames=", frame)
 	get_tree().quit()

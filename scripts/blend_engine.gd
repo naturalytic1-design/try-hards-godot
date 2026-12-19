@@ -196,12 +196,13 @@ const MAX_NATIVE := 2.75
 ## sprint-strafe (5.23 m/s) — a 0.42/0.37 s leg cycle, ~5 steps/s,
 ## which reads as a scramble. Cap the rate as movement becomes
 ## strafe-dominant: forward keeps the caller's max (foot plant
-## unchanged), pure strafe caps at 1.25 (0.56 s cycle), diagonals
+## unchanged), pure strafe caps at 1.0 (Patrick 2026-12-19 "reduce
+## it to 1x": the clip's native cadence, 0.70 s cycle), diagonals
 ## interpolate by strafe share. Trade-off, deliberate: strafe feet
-## slide some instead of planting — calmer legs over exact plant,
+## slide more instead of planting — calmer legs over exact plant,
 ## the CODM readability choice. Longer-stride strafe clips would
 ## remove the trade-off; none exist in the library.
-const STRAFE_RATE_MAX := 1.25
+const STRAFE_RATE_MAX := 1.0
 
 static func step_rate_cap(dir: Vector2, base_max: float) -> float:
 	var total: float = absf(dir.x) + absf(dir.y)

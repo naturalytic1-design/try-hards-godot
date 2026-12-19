@@ -1039,8 +1039,9 @@ func test_basic_shooter_library_clips() -> void:
 		assert_true(lib.has_animation(clip), "shooter clip present: " + clip)
 
 func test_strafe_rate_cap_slows_legs_forward_unchanged() -> void:
-	# Patrick 2026-12-19 "the legs are too fast": pure strafe caps at
-	# STRAFE_RATE_MAX, forward keeps the base cap, diagonal between.
+	# Patrick 2026-12-19 "the legs are too fast" then "reduce it to
+	# 1x": pure strafe caps at exactly 1.0, forward keeps base cap.
+	assert_almost_eq(BlendEngine.STRAFE_RATE_MAX, 1.0, 0.001, "strafe cap is 1x")
 	assert_almost_eq(BlendEngine.step_rate_cap(Vector2(1, 0), 3.0), BlendEngine.STRAFE_RATE_MAX, 0.001, "pure strafe right capped")
 	assert_almost_eq(BlendEngine.step_rate_cap(Vector2(-1, 0), 3.0), BlendEngine.STRAFE_RATE_MAX, 0.001, "pure strafe left capped")
 	assert_almost_eq(BlendEngine.step_rate_cap(Vector2(0, 1), 3.0), 3.0, 0.001, "forward cap unchanged")
