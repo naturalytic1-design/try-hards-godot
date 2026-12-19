@@ -231,6 +231,14 @@ var _has_tac := false # tac_sprint clip present (BlendSpace point at 7.0)
 var _ladder := false # latch: ladder OneShot fired once per climb
 var _tac_blend := 0.0 # TacBlend amount (lerped, BlendEngine.TAC_BLEND_RATE)
 var _dead_latch := false
+## Death variants (Patrick 2026-12-19): one Death01 clip existed;
+## fall direction now follows the killing blow (front/back/left/
+## right/headshot) as a procedural rig tilt over the clip.
+var death_variant := ""
+var _death_tilt := Vector3.ZERO # target rig rotation offset, deg
+var _death_tilt_cur := Vector3.ZERO
+var _rig_base_rot := Vector3.ZERO
+var _rig_base_captured := false
 var _inspecting := false # left-hand IK off while inspecting (§3)
 var _reload_hold_t := 0.0 # >0 while a reload action runs (IK + fadeout)
 var _swap_hold_t := 0.0
@@ -4770,6 +4778,11 @@ func pump_modifiers() -> void:
 		draw_driver._process_modification()
 
 func _process(_delta: float) -> void:
+	# Death fall tilt eases in over the clip, holds till respawn.
+	if _dead_latch and _rig != null and _rig_base_captured:
+		_death_tilt_cur = _death_tilt_cur.lerp(_death_tilt,
+			1.0 - exp(-6.0 * _delta))
+		(_rig as Node3D).rotation_degrees = _rig_base_rot + _death_tilt_cur
 	if anim_tree == null:
 		return
 	match anim_tree.callback_mode_process:
@@ -4841,7 +4854,30 @@ func ladder_direction() -> int:
 func has_ladder_down_clip() -> bool:
 	return _has_ladder_down
 
-func play_death() -> void:
+func play_death(from_pos: Vector3 = Vector3.ZERO, headshot: bool = false) -> void:
+	# Variant from attacker position vs facing; headshot snaps back.
+	death_variant = "headshot" if headshot else "front"
+	_death_tilt = Vector3(-14.0, 0.0, 0.0) if headshot else Vector3(-8.0, 0.0, 0.0)
+	if from_pos != Vector3.ZERO and not headshot:
+		var to_atk := from_pos - global_position
+		to_atk.y = 0.0
+		if to_atk.length() > 0.01:
+			to_atk = to_atk.normalized()
+			var fwd := -global_transform.basis.z
+			fwd.y = 0.0
+			var right := global_transform.basis.x
+			right.y = 0.0
+			var f := to_atk.dot(fwd.normalized())
+			var r := to_atk.dot(right.normalized())
+			if absf(r) > absf(f):
+				death_variant = "right" if r > 0.0 else "left"
+				_death_tilt = Vector3(0.0, 0.0, 12.0 if r > 0.0 else -12.0)
+			elif f < 0.0:
+				death_variant = "back"
+				_death_tilt = Vector3(10.0, 0.0, 0.0)
+	if _rig != null and not _rig_base_captured:
+		_rig_base_rot = (_rig as Node3D).rotation_degrees
+		_rig_base_captured = true
 	# No reload OneShot may survive into the next life: it lives in
 	# the Alive subtree and would resume on respawn.
 	cancel_reload()
@@ -4853,6 +4889,11 @@ func play_death() -> void:
 
 func play_respawn() -> void:
 	_dead_latch = false
+	death_variant = ""
+	_death_tilt = Vector3.ZERO
+	_death_tilt_cur = Vector3.ZERO
+	if _rig != null and _rig_base_captured:
+		(_rig as Node3D).rotation_degrees = _rig_base_rot
 	# A respawn must not inherit a half-finished slide: a remote who
 	# died mid-slide would otherwise push up out of a slide they are
 	# no longer in when the next live state arrives.

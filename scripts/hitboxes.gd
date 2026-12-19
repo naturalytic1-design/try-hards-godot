@@ -36,22 +36,30 @@ extends Node3D
 ## centre-chest shots — and ShotPipeline gives head/chest/abdomen
 ## priority over limbs on the same ray. Torso stays generous so
 ## centre-mass hits register.
+## Nine hit zones (Patrick 2026-12-19): head / neck / chest /
+## abdomen / upper_arm / lower_arm / hand / thigh / calf.
+## 14 capsules (limb zones x2 sides). Was 4 zones / 11 capsules.
 const DEFS := {
 	"Head": ["head", 0.12, 0.32, 0.14],
+	"neck_01": ["neck", 0.07, 0.16, 0.04],
 	"spine_03": ["chest", 0.20, 0.36, 0.07],
 	"spine_01": ["abdomen", 0.18, 0.34, 0.07],
-	"upperarm_l": ["limb", 0.06, 0.30, 0.13],
-	"upperarm_r": ["limb", 0.06, 0.30, 0.13],
-	"lowerarm_l": ["limb", 0.055, 0.34, 0.15],
-	"lowerarm_r": ["limb", 0.055, 0.34, 0.15],
-	"thigh_l": ["limb", 0.10, 0.44, 0.20],
-	"thigh_r": ["limb", 0.10, 0.44, 0.20],
-	"calf_l": ["limb", 0.08, 0.47, 0.21],
-	"calf_r": ["limb", 0.08, 0.47, 0.21],
+	"upperarm_l": ["upper_arm", 0.06, 0.30, 0.13],
+	"upperarm_r": ["upper_arm", 0.06, 0.30, 0.13],
+	"lowerarm_l": ["lower_arm", 0.055, 0.34, 0.15],
+	"lowerarm_r": ["lower_arm", 0.055, 0.34, 0.15],
+	"hand_l": ["hand", 0.045, 0.16, 0.06],
+	"hand_r": ["hand", 0.045, 0.16, 0.06],
+	"thigh_l": ["thigh", 0.10, 0.44, 0.20],
+	"thigh_r": ["thigh", 0.10, 0.44, 0.20],
+	"calf_l": ["calf", 0.08, 0.47, 0.21],
+	"calf_r": ["calf", 0.08, 0.47, 0.21],
 }
 ## Cinevva fallback bone names (retiring rig; same zones).
 const FALLBACK_BONES := {
-	"Head": "mixamorig_Head", "spine_03": "mixamorig_Spine2",
+	"Head": "mixamorig_Head", "neck_01": "mixamorig_Neck",
+	"hand_l": "mixamorig_LeftHand", "hand_r": "mixamorig_RightHand",
+	"spine_03": "mixamorig_Spine2",
 	"spine_01": "mixamorig_Spine",
 	"upperarm_l": "mixamorig_LeftArm", "upperarm_r": "mixamorig_RightArm",
 	"lowerarm_l": "mixamorig_LeftForeArm", "lowerarm_r": "mixamorig_RightForeArm",

@@ -914,7 +914,11 @@ func throw_grenade(hold_secs: float) -> void:
 	if grenades == 0 and weapon_state != WeaponState.RELOADING:
 		swap_weapon()
 
+var _last_hit_from := Vector3.ZERO
+var _last_hit_headshot := false
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
+	_last_hit_from = _from_pos
+	_last_hit_headshot = _headshot
 	if match_controller != null and match_controller.is_spawn_protected(roster_id):
 		return false
 	if is_dead:
@@ -964,7 +968,7 @@ func _die() -> void:
 	_burst_remaining = 0
 	_respawn_timer = respawn_delay_secs
 	if character_anim != null and character_anim.has_method("play_death"):
-		character_anim.play_death()
+		character_anim.play_death(_last_hit_from, _last_hit_headshot)
 	if effects != null:
 		effects.death_burst(global_position + Vector3.UP)
 	died.emit()

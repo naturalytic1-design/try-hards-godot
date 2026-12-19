@@ -206,7 +206,9 @@ static func validate_server_ray(space: PhysicsDirectSpaceState3D,
 ## a higher-priority zone of the SAME character (head > chest >
 ## abdomen > limb) wins. A limb with nothing vital behind it, a
 ## wall, or another character still resolves exactly as before.
-const ZONE_RANK := {"head": 3, "chest": 2, "abdomen": 1, "limb": 0}
+const ZONE_RANK := {"head": 8, "neck": 7, "chest": 6, "abdomen": 5,
+	"upper_arm": 4, "thigh": 3, "lower_arm": 2, "calf": 1,
+	"hand": 0, "limb": 0}
 const ZONE_PRIORITY_LOOKAHEAD_M := 0.45
 
 static func _prioritize_zone(space: PhysicsDirectSpaceState3D,
@@ -218,7 +220,7 @@ static func _prioritize_zone(space: PhysicsDirectSpaceState3D,
 	var first_box := first as Hitbox
 	var best := hit
 	var best_rank: int = ZONE_RANK.get(first_box.zone, 0)
-	if best_rank >= 3:
+	if best_rank >= 8:
 		return hit
 	var first_dist: float = origin.distance_to(hit["position"])
 	var ex: Array = exclude.duplicate()
@@ -239,7 +241,7 @@ static func _prioritize_zone(space: PhysicsDirectSpaceState3D,
 		if rank > best_rank:
 			best = next
 			best_rank = rank
-			if best_rank >= 3:
+			if best_rank >= 8:
 				break
 		ex.append(box.get_rid())
 	return best

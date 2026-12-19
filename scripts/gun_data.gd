@@ -190,13 +190,27 @@ func damage_at(distance_m: float) -> float:
 
 ## Zone multiplier (§4; zones plug in from Step 4 hitboxes, the
 ## pipeline already resolves a zone parameter). Unknown = torso.
+## Nine zones (Patrick 2026-12-19): factors on the gun's stated
+## head/torso/limb multipliers, so shipped balance (body ~10 /
+## head ~20) holds: chest = body, head = headshot, limbs taper
+## outward (hand/calf cheapest). Legacy limb/torso still resolve.
 func zone_mult(zone: String) -> float:
 	match zone:
 		"head":
 			return headshot_mult
-		"limb":
+		"neck":
+			return lerpf(torso_mult, headshot_mult, 0.5)
+		"chest", "torso":
+			return torso_mult
+		"abdomen":
+			return torso_mult * 0.95
+		"upper_arm", "thigh", "limb":
 			return limb_mult
-		_: # torso / chest / abdomen (§6 hitbox zones)
+		"lower_arm", "calf":
+			return limb_mult * 0.9
+		"hand":
+			return limb_mult * 0.8
+		_:
 			return torso_mult
 
 ## Full damage: falloff x zone x armor.

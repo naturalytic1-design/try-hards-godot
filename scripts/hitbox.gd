@@ -12,7 +12,7 @@ extends Area3D
 ## Physics layer 6 (bit 5). ShotPipeline.HITBOX_LAYER_BIT mirrors it.
 const LAYER_BIT := 1 << 5
 
-var zone := "torso" # head / chest / abdomen / limb
+var zone := "chest" # nine zones: head/neck/chest/abdomen/upper_arm/lower_arm/hand/thigh/calf
 var bone_name := ""
 ## Node whose apply_damage(amount, headshot, from_pos) takes the hit
 ## (BotController / PlayerSync / PlayerCombat).
