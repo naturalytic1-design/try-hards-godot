@@ -172,3 +172,14 @@
   barriers/perimeter; Metal Plate https://polyhaven.com/a/metal_plate
   — diamond plate set.
 - Sky HDRI: "Kloofendal 48d Partly Cloudy (Pure Sky)" (Poly Haven, Greg Zaal), CC0 1.0 — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky (1K, converted HDR->EXR, `assets/sky/kloofendal_puresky_1k.exr`).
+
+## Iron Rift: Onslaught assets (2026-12-17)
+- Source: Patrick-supplied Iron Rift: Onslaught zip. Characters/props/
+  viewmodels AI-generated (Tripo), rig Mixamo-style, environment
+  Poly Haven CC0 per source README. No licence file in zip; Patrick's
+  call recorded 2026-12-17: CC0/AI-generated, free for commercial.
+- Use: decimated dressing/candidates only (`assets/iron-rift/`,
+  cranes/props skyline outside walls). Characters (walk/idle/run on 4 of 6;
+  breacher no idle, warden walk only, no slide clip) and viewmodel guns/hands banked as
+  reference/candidates — core movement, grips, CoD viewmodel and
+  UAL rig unchanged. No Iron Rift code/systems used.
