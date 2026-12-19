@@ -1534,11 +1534,13 @@ func _mantle_path_clear(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vec
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.3
 	capsule.height = 0.68
-	# Landing sample: the rise/over path legitimately passes roof
-	# lips on the neon map (BlockC_CapSE dips over the container
-	# edge Patrick wants climbable); what must never happen is
-	# landing INSIDE geometry — through the top or a wall behind.
-	for s_frac in [1.0]:
+	# Sample the whole scripted trajectory (rise, then over), not
+	# just the landing: landing-only sampling let the climb clip
+	# through overhangs / side walls mid-path (audit 2026-12-19).
+	# The folded pull-up capsule above is what keeps legitimate
+	# container mantles (roof lips over the edge) passing: it only
+	# needs 0.68 m of clearance over the ledge top, not stand height.
+	for s_frac in [0.25, 0.5, 0.75, 1.0]:
 		var rise: float = smoothstep(0.0, 0.5, s_frac)
 		var over: float = smoothstep(0.5, 1.0, s_frac)
 		var pos := Vector3(lerpf(from.x, to.x, over),

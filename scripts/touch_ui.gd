@@ -1257,14 +1257,9 @@ func _apply_aim_assist(raw: Vector2, is_ads: bool) -> Vector2:
 	return aim_assist.apply_delta(aim_dir, raw, dirs, is_ads)
 
 ## Target directions for aim assist (camera -> each live target).
-## INTEGRATE (player_combat.gd, new method): combat must expose
-##   func visible_target_dirs() -> Array:
-##     # Array of Vector3, each the normalised direction from
-##     # fps_camera to a live BotController / PlayerSync within
-##     # GameConfig.SHOT_RANGE (chest height, y + 1.2 m).
-## Until that method exists this returns [] and the assist is inert
-## (input passes through unchanged) — the math is wired and tested,
-## the target source is not.
+## PlayerCombat.visible_target_dirs() supplies live, in-cone,
+## LOS-clear chest directions (cached ~30 Hz). No combat / no
+## targets returns [] and the delta passes through unchanged.
 func _collect_target_dirs() -> Array:
 	if combat != null and combat.has_method("visible_target_dirs"):
 		var dirs: Variant = combat.call("visible_target_dirs")

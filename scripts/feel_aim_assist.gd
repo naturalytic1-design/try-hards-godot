@@ -16,7 +16,7 @@
 ## headless. No nodes, no tree, no input.
 ##
 ## WIRING (post-prototype, in touch_ui._apply_look_delta):
-##   var dirs: Array = combat.visible_target_dirs()  # to be added by the combat stream
+##   var dirs: Array = combat.visible_target_dirs()  # live chest dirs, LOS-checked
 ##   delta = aim_assist.apply_delta(aim_dir, delta, dirs, combat.is_ads)
 class_name FeelAimAssist
 extends RefCounted

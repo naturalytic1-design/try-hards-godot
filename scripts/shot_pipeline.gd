@@ -81,6 +81,13 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 	hit = _prioritize_zone(space, origin, dir, range_m, exclude, hit)
 	# Penetration: a non-damageable surface thinner than the gun's
 	# penetration depth lets the shot continue at reduced damage.
+	# The continuation ray alone does NOT prove thin cover: starting
+	# it pen_depth past the entry face lands INSIDE a thick wall and
+	# the ray exits the far side, so any wall was penetrable
+	# (audit 2026-12-19). Measure the real thickness first, the same
+	# way validate_server_ray does: backward world ray from the
+	# damageable hit finds the cover's far face; far-face distance
+	# minus entry distance must fit the penetration depth.
 	var pen_mult := 1.0
 	if gun.penetration_depth_m > 0.0 and not _is_damageable(hit["collider"]):
 		var exit_origin: Vector3 = (hit["position"] as Vector3) + dir * (gun.penetration_depth_m + 0.01)
@@ -88,9 +95,18 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 		if remaining > 0.0:
 			var hit2 := _ray(space, exit_origin, exit_origin + dir * remaining, exclude)
 			if not hit2.is_empty() and _is_damageable(hit2["collider"]):
-				hit = _prioritize_zone(space, origin, dir, range_m, exclude, hit2)
-				pen_mult = gun.penetration_damage_mult
-				result["penetrated"] = true
+				var entry_dist: float = origin.distance_to(hit["position"])
+				var back_exclude: Array = exclude.duplicate()
+				if hit2["collider"] is CollisionObject3D:
+					back_exclude.append((hit2["collider"] as CollisionObject3D).get_rid())
+				var back := _ray_world_only(space, hit2["position"], origin, back_exclude)
+				var thickness := INF
+				if not back.is_empty():
+					thickness = origin.distance_to(back["position"]) - entry_dist
+				if thickness <= gun.penetration_depth_m + 0.05:
+					hit = _prioritize_zone(space, origin, dir, range_m, exclude, hit2)
+					pen_mult = gun.penetration_damage_mult
+					result["penetrated"] = true
 	result["hit"] = true
 	result["position"] = hit["position"]
 	result["normal"] = hit["normal"]

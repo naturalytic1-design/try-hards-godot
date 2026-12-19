@@ -157,6 +157,78 @@ func shot_exclude_rids() -> Array:
 			exclude.append(rid)
 	return exclude
 
+## Aim-assist target provider (audit 2026-12-19: the assist math
+## was wired in TouchUI but this method never existed, so the
+## assist was inert in game). Directions from the fps camera to
+## each live enemy's chest hitbox, within SHOT_RANGE, roughly in
+## front of the camera, with a clear world LOS ray to the chest —
+## an enemy behind a wall must not magnetise the crosshair.
+## Source is the "hitbox" group (bots + remote players both carry
+## chest hitboxes; dummies have none), deduped by owner body.
+## Cached ~30 Hz: TouchUI asks on every look-drag event.
+const AIM_ASSIST_CACHE_SECS := 1.0 / 30.0
+const AIM_ASSIST_CONE_DEG := 30.0 # magnet is 8 deg; 30 = headroom
+var _aim_dirs_cache: Array = []
+var _aim_dirs_cache_msec := -100000
+
+func visible_target_dirs() -> Array:
+	if fps_camera == null or is_dead or not is_inside_tree():
+		return []
+	var now := Time.get_ticks_msec()
+	if now - _aim_dirs_cache_msec < int(AIM_ASSIST_CACHE_SECS * 1000.0):
+		return _aim_dirs_cache
+	_aim_dirs_cache_msec = now
+	var out: Array = []
+	var eye := fps_camera.global_position
+	var fwd: Vector3 = -fps_camera.global_transform.basis.z
+	var space := get_world_3d().direct_space_state
+	var seen: Dictionary = {}
+	for node in get_tree().get_nodes_in_group("hitbox"):
+		var box := node as Hitbox
+		if box == null or box.zone != "chest":
+			continue
+		var owner_body: Node = box.owner_body
+		if owner_body == null or seen.has(owner_body.get_instance_id()):
+			continue
+		seen[owner_body.get_instance_id()] = true
+		# Never assist onto ourselves (own TPS hitboxes).
+		if owner_body == movement or box.damage_target == self:
+			continue
+		# Live only: dead bots/remotes keep their hitboxes in tree.
+		var dt: Node = box.damage_target
+		if dt != null:
+			if "is_dead" in dt and bool(dt.get("is_dead")):
+				continue
+			if "health" in dt and float(dt.get("health")) <= 0.0:
+				continue
+		var chest := box.global_position
+		var to: Vector3 = chest - eye
+		var dist := to.length()
+		if dist < 0.5 or dist > GameConfig.SHOT_RANGE:
+			continue
+		var dir: Vector3 = to / dist
+		if rad_to_deg(fwd.angle_to(dir)) > AIM_ASSIST_CONE_DEG:
+			continue
+		# Obstruction: world-only ray to the chest; cover in front
+		# of the chest (beyond a small tolerance for the hitbox
+		# sitting proud of the body) blocks the assist.
+		var query := PhysicsRayQueryParameters3D.create(eye, chest)
+		query.collision_mask = 1 # world only, same as bot LOS
+		query.collide_with_areas = false
+		var exclude: Array[RID] = []
+		if movement != null:
+			exclude.append(movement.get_rid())
+		if owner_body is CollisionObject3D:
+			exclude.append((owner_body as CollisionObject3D).get_rid())
+		query.exclude = exclude
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() \
+				and eye.distance_to(hit["position"]) < dist - 0.35:
+			continue
+		out.append(dir)
+	_aim_dirs_cache = out
+	return out
+
 var is_dead := false
 var is_reloading := false # mirror of weapon_state == RELOADING
 var is_ads := false
