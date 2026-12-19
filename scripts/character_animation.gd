@@ -364,6 +364,7 @@ var _tps_models := {} # profile_id -> Node3D under WeaponGripOffset
 # every body used to ResourceLoader.load the GLB on first swap to
 # that gun; the scene resource is immutable, cache it once.
 static var _tps_scene_cache: Dictionary = {} # path -> PackedScene
+static var _tps_merged_cache: Dictionary = {} # profile -> ArrayMesh
 var _fore_marker_pos := FOREGRIP_MARKER_POS
 var _fore_contact_pos := FOREGRIP_MARKER_POS # measured palm contact (hand space)
 var _muzzle_marker_pos := MUZZLE_MARKER_POS
@@ -655,6 +656,8 @@ class DrawDriver extends SkeletonModifier3D:
 ## the body. The slung prop (build_slung_prop) is the weapon on the
 ## back: it stays visible through the draw — it IS the other weapon.
 var draw_driver: DrawDriver = null
+## WorldModel LOD tier (0 close .. 2 far): modifier pump gating.
+var perf_lod_tier := 0
 var _drawing := false
 var _draw_procedural := false
 var _draw_t := 0.0
@@ -1361,7 +1364,151 @@ func _build_tps_model(prof: Dictionary) -> Node3D:
 		if mag != null:
 			var seat_world: Vector3 = _weapon_grip_offset.global_transform.basis * mag_seat
 			mag.global_transform = Transform3D(Basis.IDENTITY, seat_world) * mag.global_transform
+	_merge_tps_gun(root, model, prof)
 	return root
+
+## Merge a TPS gun's part meshes into one ArrayMesh (surface per
+## material): a CAR-15 GLB is ~20 draws PER BOT — at 20 bots that
+## alone was hundreds of draws. The magazine subtree stays live
+## (reload animates it); everything else is rigid in hand space.
+func _merge_tps_gun(root: Node3D, model: Node, prof: Dictionary) -> void:
+	var pid: String = prof["profile_id"]
+	var mag_name: String = prof["mag_node"]
+	var hide_name: String = prof["hide_node"]
+	var mesh: ArrayMesh = _tps_merged_cache.get(pid, null)
+	var parts: Array = [] # [MeshInstance3D, Transform3D rel root]
+	var stack: Array = [[model, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var node: Node = item[0]
+		var xf: Transform3D = item[1]
+		if node is Node3D and node != model:
+			xf = xf * (node as Node3D).transform
+		if node.name == hide_name and hide_name != "":
+			continue
+		if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+			parts.append([node, xf])
+		for child in node.get_children():
+			stack.append([child, xf])
+	if mesh == null:
+		var by_mat: Dictionary = {}
+		for part in parts:
+			var mi: MeshInstance3D = part[0]
+			if mag_name != "" and (mi.name == mag_name or _is_descendant_named(mi, mag_name)):
+				continue
+			var xf: Transform3D = part[1]
+			for surf in mi.mesh.get_surface_count():
+				var mat: Material = mi.get_surface_override_material(surf)
+				if mat == null:
+					mat = mi.mesh.surface_get_material(surf)
+				var arrays := mi.mesh.surface_get_arrays(surf)
+				var bucket: Dictionary = by_mat.get(mat, {})
+				if bucket.is_empty():
+					bucket = {"v": PackedVector3Array(), "n": PackedVector3Array(),
+						"uv": PackedVector2Array(), "c": PackedColorArray(),
+						"i": PackedInt32Array()}
+					by_mat[mat] = bucket
+				var base: int = (bucket["v"] as PackedVector3Array).size()
+				var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var normals: Variant = arrays[Mesh.ARRAY_NORMAL]
+				var uvs: Variant = arrays[Mesh.ARRAY_TEX_UV]
+				var cols: Variant = arrays[Mesh.ARRAY_COLOR]
+				for i in verts.size():
+					(bucket["v"] as PackedVector3Array).append(xf * verts[i])
+					(bucket["n"] as PackedVector3Array).append(
+						(xf.basis * (normals[i] if normals != null else Vector3.UP)).normalized())
+					(bucket["uv"] as PackedVector2Array).append(uvs[i] if uvs != null else Vector2.ZERO)
+					(bucket["c"] as PackedColorArray).append(cols[i] if cols != null else Color.WHITE)
+				var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				if idx.is_empty():
+					for i in verts.size():
+						(bucket["i"] as PackedInt32Array).append(base + i)
+				else:
+					for i in idx:
+						(bucket["i"] as PackedInt32Array).append(base + i)
+		if by_mat.is_empty():
+			return
+		mesh = ArrayMesh.new()
+		for mat in by_mat:
+			var bucket: Dictionary = _decimate_bucket(by_mat[mat], 0.01)
+			var out: Array = []
+			out.resize(Mesh.ARRAY_MAX)
+			out[Mesh.ARRAY_VERTEX] = bucket["v"]
+			out[Mesh.ARRAY_NORMAL] = bucket["n"]
+			out[Mesh.ARRAY_TEX_UV] = bucket["uv"]
+			out[Mesh.ARRAY_COLOR] = bucket["c"]
+			out[Mesh.ARRAY_INDEX] = bucket["i"]
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
+		_tps_merged_cache[pid] = mesh
+		var tris := 0
+		for surf in mesh.get_surface_count():
+			tris += (mesh.surface_get_arrays(surf)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		print("[TPSGun] %s merged %d tris, %d surfaces" % [pid, tris, mesh.get_surface_count()])
+	var merged := MeshInstance3D.new()
+	merged.name = "MergedGun"
+	merged.mesh = mesh
+	merged.custom_aabb = mesh.get_aabb()
+	merged.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(merged)
+	for part in parts:
+		var mi: MeshInstance3D = part[0]
+		if mag_name != "" and (mi.name == mag_name or _is_descendant_named(mi, mag_name)):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
+		mi.visible = false
+
+## Vertex-cluster decimation for TPS guns: the FPV models are
+## 14-44k tris; third-person at 7-30 m needs a fraction. Weld
+## verts onto a 1 cm grid, drop degenerate tris. Silhouette and
+## materials survive; fine detail (screws, rails) melts — that
+## detail was invisible on a bot anyway.
+static func _decimate_bucket(bucket: Dictionary, cell: float) -> Dictionary:
+	var verts: PackedVector3Array = bucket["v"]
+	var normals: PackedVector3Array = bucket["n"]
+	var uvs: PackedVector2Array = bucket["uv"]
+	var cols: PackedColorArray = bucket["c"]
+	var idx: PackedInt32Array = bucket["i"]
+	var remap: Dictionary = {}
+	var out_v := PackedVector3Array()
+	var out_n := PackedVector3Array()
+	var out_uv := PackedVector2Array()
+	var out_c := PackedColorArray()
+	var mapped := PackedInt32Array()
+	mapped.resize(verts.size())
+	for i in verts.size():
+		var key := Vector3i((verts[i] / cell).round())
+		var id: int = remap.get(key, -1)
+		if id < 0:
+			id = out_v.size()
+			remap[key] = id
+			out_v.append(verts[i])
+			out_n.append(normals[i])
+			out_uv.append(uvs[i])
+			out_c.append(cols[i])
+		mapped[i] = id
+	var out_i := PackedInt32Array()
+	for t in range(0, idx.size() - 2, 3):
+		var a := mapped[idx[t]]
+		var b := mapped[idx[t + 1]]
+		var c := mapped[idx[t + 2]]
+		if a == b or b == c or a == c:
+			continue
+		out_i.append_array([a, b, c])
+	return {"v": out_v, "n": out_n, "uv": out_uv, "c": out_c, "i": out_i}
+
+## Far-tier bots: gun is a few pixels — hide it (body reads).
+func set_tps_gun_visible(on: bool) -> void:
+	for id in _tps_models:
+		(_tps_models[id] as Node3D).visible = on and id == TPS_HOLD.profile_id_for(_tps_weapon_id)
+
+func _is_descendant_named(node: Node, ancestor_name: String) -> bool:
+	var n := node.get_parent()
+	while n != null:
+		if n.name == ancestor_name:
+			return true
+		n = n.get_parent()
+	return false
 
 func _create_hand_ik() -> void:
 	if skeleton == null or skeleton.get_node_or_null("HandIKDriver") != null:
@@ -4812,12 +4959,16 @@ func _apply_finger_curl() -> void:
 			(_finger_rest[idx] as Quaternion) * Quaternion(Vector3.RIGHT, angle))
 
 func pump_modifiers() -> void:
-	if additive_driver != null:
+	# Far bots: additive sway/foot-plant/finger curl are invisible
+	# at range and pure CPU at 20 bots. Grip offset + hand IK
+	# (quality-gated) stay so the gun never floats.
+	if perf_lod_tier < 2 and additive_driver != null:
 		additive_driver._process_modification()
-	if foot_ik_driver != null:
+	if perf_lod_tier == 0 and foot_ik_driver != null:
 		foot_ik_driver._process_modification()
 	_update_weapon_grip_offset()
-	_apply_finger_curl()
+	if perf_lod_tier == 0:
+		_apply_finger_curl()
 	if hand_ik_driver != null:
 		hand_ik_driver._process_modification()
 	if _drawing and draw_driver != null:

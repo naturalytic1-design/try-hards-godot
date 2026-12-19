@@ -65,6 +65,13 @@ func _step_look(ctx: Dictionary) -> void:
 	(ctx["movement"] as PlayerMovement)._physics_process(STEP)
 
 
+## TouchUI normalises drag px to the 1080 reference height so
+## sensitivity is aspect-independent; expectations include it.
+func _aspect_factor() -> float:
+	var vp_h: float = _touch.get_viewport().get_visible_rect().size.y
+	return clampf(1080.0 / vp_h, 0.7, 1.3) if vp_h > 1.0 else 1.0
+
+
 # --- 1. Damage numbers + crosshair pulse ---
 
 func test_damage_number_on_confirmed_hit() -> void:
@@ -146,17 +153,17 @@ func test_per_scope_sensitivity_applied_to_look() -> void:
 	var s := _settings()
 	_touch.apply_feel_settings(s)
 	_touch.look_sensitivity = 1.0
-	# Hipfire: standard 1.0 x camera 1.2. 100 px at 0.0012 * 2.0 gain.
+	# Hipfire: standard 1.0 x camera 1.2. 100 px at LOOK_SENS_RAD * 2.0 gain.
 	combat.is_ads = false
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
 	_step_look(ctx)
-	assert_almost_eq(rig.rotation.y, -0.24 * 1.2, 0.001, "hipfire uses standard x camera")
-	# ADS: the ads scope value (0.75) replaces standard.
+	assert_almost_eq(rig.rotation.y, -100.0 * TouchUI.LOOK_SENS_RAD * 2.0 * 1.2 * _aspect_factor(), 0.001, "hipfire uses standard x camera")
+	# ADS: ads scope value (0.75) x ADS FOV compensation (0.72).
 	rig.rotation = Vector3.ZERO
 	combat.is_ads = true
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
 	_step_look(ctx)
-	assert_almost_eq(rig.rotation.y, -0.24 * 1.2 * 0.75, 0.001, "ADS uses the ads scope value")
+	assert_almost_eq(rig.rotation.y, -100.0 * TouchUI.LOOK_SENS_RAD * 2.0 * 1.2 * 0.75 * TouchUI.ADS_FOV_COMP * _aspect_factor(), 0.001, "ADS uses ads scope x FOV comp")
 	assert_eq(_touch.current_scope_key(), "ads", "scope key is ads while ADS")
 	combat.is_ads = false
 	assert_eq(_touch.current_scope_key(), "standard", "scope key is standard at hipfire")
@@ -171,12 +178,12 @@ func test_firing_sensitivity_replaces_camera_while_firing() -> void:
 	_touch._fire_held = true
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
 	_step_look(ctx)
-	assert_almost_eq(rig.rotation.y, -0.24 * 0.8, 0.001, "firing sensitivity replaces camera while the trigger is held")
+	assert_almost_eq(rig.rotation.y, -100.0 * TouchUI.LOOK_SENS_RAD * 2.0 * 0.8 * _aspect_factor(), 0.001, "firing sensitivity replaces camera while the trigger is held")
 	_touch._fire_held = false
 	rig.rotation = Vector3.ZERO
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
 	_step_look(ctx)
-	assert_almost_eq(rig.rotation.y, -0.24 * 1.2, 0.001, "camera sensitivity returns when not firing")
+	assert_almost_eq(rig.rotation.y, -100.0 * TouchUI.LOOK_SENS_RAD * 2.0 * 1.2 * _aspect_factor(), 0.001, "camera sensitivity returns when not firing")
 
 
 func test_per_scope_sensitivity_persists_across_reload() -> void:
@@ -289,7 +296,7 @@ func test_aim_assist_inert_without_target_dirs() -> void:
 	(ctx["combat"] as PlayerCombat).is_ads = true
 	_touch._apply_look_delta(Vector2(100, 0), TouchUI.LOOK_SENS_RAD * 2.0)
 	_step_look(ctx)
-	assert_almost_eq(rig.rotation.y, -0.24 * 1.2 * 0.75, 0.001, "no target dirs: look is the plain per-scope value")
+	assert_almost_eq(rig.rotation.y, -100.0 * TouchUI.LOOK_SENS_RAD * 2.0 * 1.2 * 0.75 * TouchUI.ADS_FOV_COMP * _aspect_factor(), 0.001, "no target dirs: look is the plain per-scope value")
 
 
 # --- 5. Custom HUD layout ---

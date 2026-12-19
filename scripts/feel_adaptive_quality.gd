@@ -31,7 +31,7 @@ const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 
 const STEP_DOWN_FPS := 45.0 # legacy evaluate() rule
 const STEP_UP_WINDOWS := 3 # legacy evaluate() rule
-const SHADOW_DISTANCES := [50.0, 65.0, 80.0] # Low/Med/High (CODM: 80 -> 50)
+const SHADOW_DISTANCES := [45.0, 50.0, 80.0] # Low/Med/High (CODM: 80 -> 50)
 const ANIMATION_RATES := [2, 1, 0] # Low/Med/High: 2 = quarter rate, 0 = full
 # Per-level rendering profile (2019 low-end phone is the Medium target):
 # Low trades resolution + shadows + MSAA for fill-rate; Medium keeps
@@ -52,12 +52,12 @@ const MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.M
 # Dec 17 Mali black-screen path was transparent VM scaling+MSAA);
 # world viewport scaling with no MSAA is the safe half. Phone
 # verdict still required before calling it proven on Mali.
-const RENDER_SCALES := [0.55, 0.75, 1.0] # world 3D only; HUD/VM native
+const RENDER_SCALES := [0.50, 0.70, 1.0] # world 3D only; HUD/VM native
 const SHADOWS_ON := [false, true, true]
-const SHADOW_MODES := [DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
-	DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
+const SHADOW_MODES := [DirectionalLight3D.SHADOW_ORTHOGONAL,
+	DirectionalLight3D.SHADOW_ORTHOGONAL,
 	DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS]
-const SHADOW_ATLAS_SIZES := [512, 1024, 2048] # directional atlas (runtime-settable)
+const SHADOW_ATLAS_SIZES := [512, 512, 2048] # directional atlas (runtime-settable)
 const POSITIONAL_ATLAS_SIZES := [512, 1024, 2048] # no positional shadow lights today; cap anyway
 const SOFT_SHADOW_QUALITY := [RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_HARD,
@@ -90,13 +90,13 @@ static var current_level := 1
 
 # --- Frame-time adaptive state ---------------------------------------
 const WINDOW_MS := 2000.0 # judge ~2 s of frames at a time
-const WINDOW_MIN_FRAMES := 30
+const WINDOW_MIN_FRAMES := 20
 const DOWN_P95_FACTOR := 1.35 # p95 > 1.35x budget: step down
 const DOWN_P99_FACTOR := 2.2 # p99 > 2.2x budget: hitchy, step down
 const UP_P95_FACTOR := 0.85 # p95 < 0.85x budget counts as good
 const UP_P99_FACTOR := 1.2
 const UP_WINDOWS := 4 # consecutive good windows before stepping up
-const DOWN_COOLDOWN_S := 8.0 # no second step-down inside this
+const DOWN_COOLDOWN_S := 3.0 # no second step-down inside this
 const UP_MIN_INTERVAL_S := 20.0 # no step-up inside this after a change
 const SAMPLE_CLAMP_MS := 250.0 # one loading hitch cannot poison p99
 
@@ -121,7 +121,7 @@ func reset() -> void:
 ## `ceiling` is the player's saved level: adaptation may recover
 ## toward it after a step-down but never above it. `grace_s`
 ## ignores the spawn/loading seconds at match start.
-func reset_adaptive(ceiling: int, grace_s: float = 4.0) -> void:
+func reset_adaptive(ceiling: int, grace_s: float = 1.5) -> void:
 	_ceiling = clampi(ceiling, 0, 2)
 	_grace_s = grace_s
 	_samples.clear()
@@ -168,6 +168,12 @@ func feed_frame(frame_ms: float, level: int, target_fps: int) -> int:
 			_cooldown_s = DOWN_COOLDOWN_S
 			_since_change_s = 0.0
 			level_changes += 1
+			# Catastrophic (Patrick 2026-12-19: 12-15 fps vs a 60
+			# target = p95 >3x budget): drop straight to Low in
+			# one window instead of spending ~10 s of slideshow
+			# stepping Medium first.
+			if last_p95_ms > budget * 3.0:
+				return 0
 			return level - 1
 		return level
 	if good:
@@ -256,6 +262,10 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 	GraphicsAAA.apply_level(l) # post stack tiers with the profile
 	var profile := profile_for(l)
 	if viewport != null:
+		# Occlusion culling CPU-rasterises occluders every frame;
+		# the static map is merged per-material now, so there is
+		# almost nothing left for it to cull. High only.
+		viewport.use_occlusion_culling = l >= 2
 		viewport.msaa_3d = profile["msaa"]
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.scaling_3d_scale = profile["render_scale"]
@@ -267,9 +277,23 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		vm_viewport.positional_shadow_atlas_size = VM_POSITIONAL_ATLAS
 		if vm_viewport is SubViewport:
 			(vm_viewport as SubViewport).transparent_bg = true
+		# Viewmodel lights: 3 per-pixel lights over the gun.
+		# Low = key only, Medium = key+fill, High = all.
+		var rim := vm_viewport.find_child("ViewmodelRim", true, false) as Light3D
+		if rim != null:
+			rim.visible = l >= 2
+		var vm_fill := vm_viewport.find_child("ViewmodelFill", true, false) as Light3D
+		if vm_fill != null:
+			vm_fill.visible = l >= 1
 	if effects != null and effects.has_method("set_graphics_level"):
 		effects.call("set_graphics_level", l)
 	if sun != null:
+		# SkyFill is a second full-screen directional light; its
+		# bounce is baked into ambient on Low/Medium.
+		var fill := sun.get_parent().find_child("SkyFill", false, false) as DirectionalLight3D \
+			if sun.get_parent() != null else null
+		if fill != null:
+			fill.visible = l >= 2
 		sun.shadow_enabled = profile["shadows"]
 		sun.directional_shadow_mode = profile["shadow_mode"]
 		sun.directional_shadow_max_distance = shadow_distance_override \
@@ -294,9 +318,14 @@ static func auto_level_for(ram_gb: float, cores: int, gpu: String) -> int:
 			"powervr sgx", "sgx 5", "vivante"]:
 		if bad in g:
 			return 0
-	if ram_gb > 0.0 and ram_gb <= 3.0:
+	if ram_gb > 0.0 and ram_gb <= 4.0:
 		return 0
 	if cores > 0 and cores <= 4:
+		return 0
+	# Weak tile GPUs at phone RAM sizes start Low; adaptive can
+	# step back up if the device proves it can hold the budget.
+	if ram_gb > 0.0 and ram_gb <= 6.0 and ("mali" in g or "adreno (tm) 5" in g \
+			or "adreno 5" in g or "adreno (tm) 61" in g or "adreno 61" in g):
 		return 0
 	if ram_gb > 0.0 and ram_gb <= 6.0:
 		return 1

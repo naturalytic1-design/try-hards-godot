@@ -74,7 +74,7 @@ func snap_delta(aim_dir: Vector3, target_dir: Vector3, is_ads: bool) -> Vector2:
 ## Full per-frame assist: slow the raw look delta by the nearest
 ## target inside the magnet radius, then add the snap nudge.
 ## `target_dirs` is an Array of Vector3 (camera -> target).
-func apply_delta(aim_dir: Vector3, raw_delta: Vector2, target_dirs: Array, is_ads: bool) -> Vector2:
+func apply_delta(aim_dir: Vector3, raw_delta: Vector2, target_dirs: Array, is_ads: bool, include_snap: bool = true) -> Vector2:
 	if not enabled or (ads_only and not is_ads):
 		return raw_delta
 	var best_angle := 180.0
@@ -88,9 +88,31 @@ func apply_delta(aim_dir: Vector3, raw_delta: Vector2, target_dirs: Array, is_ad
 	if best_dir == Vector3.ZERO:
 		return raw_delta
 	var out: Vector2 = raw_delta * slowdown_factor(best_angle)
-	if best_angle <= snap_window_deg:
+	if include_snap and best_angle <= snap_window_deg:
 		out += snap_delta(aim_dir, best_dir, is_ads)
 	return out
+
+## Snap nudge toward the nearest target, scaled by `strength`
+## (0..1 of the remaining offset). The touch wiring calls this ONCE
+## per physics tick with a partial strength. It must never run per
+## drag event: events arrive many-per-tick at low FPS against a
+## not-yet-updated aim direction, so a full-strength snap per event
+## stacks and yanks the crosshair past the target, then back —
+## the tracking rubber-band Patrick reported 2026-12-19.
+func snap_once(aim_dir: Vector3, target_dirs: Array, is_ads: bool, strength: float) -> Vector2:
+	if not enabled or (ads_only and not is_ads):
+		return Vector2.ZERO
+	var best_angle := 180.0
+	var best_dir := Vector3.ZERO
+	for t in target_dirs:
+		if t is Vector3:
+			var a := angle_between(aim_dir, t)
+			if a < best_angle:
+				best_angle = a
+				best_dir = t
+	if best_dir == Vector3.ZERO or best_angle > snap_window_deg:
+		return Vector2.ZERO
+	return snap_delta(aim_dir, best_dir, is_ads) * clampf(strength, 0.0, 1.0)
 
 ## Yaw of a direction: atan2(-x, -z), so forward (-Z) is 0.
 static func _yaw_of(d: Vector3) -> float:

@@ -20,12 +20,12 @@ extends CanvasLayer
 
 const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 const POOL_SIZE := 8 # max live numbers; oldest is reused, never more
-const LIFETIME_SECS := 0.9 # a number lives under a second
-const RISE_PX_PER_SEC := 60.0 # floats upward while fading
-const FADE_START := 0.5 # full alpha until here, then fades out
-const NORMAL_SIZE := 26
-const HEADSHOT_SIZE := 30
-const KILL_SIZE := 36
+const LIFETIME_SECS := 0.75 # a number lives under a second
+const RISE_PX_PER_SEC := 90.0 # floats upward while fading
+const FADE_START := 0.42 # full alpha until here, then fades out
+const NORMAL_SIZE := 32
+const HEADSHOT_SIZE := 38
+const KILL_SIZE := 46
 const COL_NORMAL := Color(1, 1, 1, 0.95)
 # Patrick 2026-12-17: no yellow/gold hit feedback. Headshot reads
 # orange-red (matches the hitmarker ticks), kill red.
@@ -51,7 +51,7 @@ func _ready() -> void:
 		l.add_theme_font_size_override("font_size", NORMAL_SIZE)
 		l.add_theme_color_override("font_color", COL_NORMAL)
 		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		l.add_theme_constant_override("outline_size", 4)
+		l.add_theme_constant_override("outline_size", 6)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -86,7 +86,7 @@ func show_damage_number(screen_pos: Vector2, amount: float, killed: bool = false
 	# Centre the label on the hit point (its size is set before positioning).
 	l.size = Vector2(120, 50)
 	l.pivot_offset = l.size / 2.0
-	l.scale = Vector2.ONE * 1.25 # pop-in, decays in _process
+	l.scale = Vector2.ONE * 1.5 # hard pop-in, decays fast in _process
 	l.position = screen_pos - l.size / 2.0
 	_activate(l)
 	set_process(true)
@@ -129,7 +129,7 @@ func _process(delta: float) -> void:
 			_pool_age[i] = -1.0
 			continue
 		_pool[i].position = _pool_start[i] + Vector2(0, -RISE_PX_PER_SEC * age)
-		_pool[i].scale = _pool[i].scale.move_toward(Vector2.ONE, delta * 2.5)
+		_pool[i].scale = _pool[i].scale.move_toward(Vector2.ONE, delta * 4.5)
 		if age > FADE_START:
 			var a := 1.0 - (age - FADE_START) / (LIFETIME_SECS - FADE_START)
 			_pool[i].modulate = Color(1, 1, 1, clampf(a, 0.0, 1.0))

@@ -216,11 +216,13 @@ var _target_speed_cur := 0.0
 ## the 60 Hz physics tick, so turning stepped on faster displays
 ## and touch drags quantized. Local player: physics sets the
 ## target, _process springs the rig to it at render rate with a
-## stiff critically-damped spring (omega 40, ~ms latency).
+## stiff critically-damped spring (omega 55; 40 added ~50 ms of
+## settle lag that read as tracking drag at low FPS).
 var smooth_look := false
 var _look_target := Vector2.ZERO # (yaw, pitch)
 var _look_vel := Vector2.ZERO
 var _look_init := false
+var _previewed_look := Vector2.ZERO # look already added to target at render rate, subtracted on the tick
 var lean_target := 0.0 # §3 lean input -1..1 from the current frame (Layer C spine roll)
 var stamina := 1.0 # 0..1 shared tac+slide pool
 var knife_out := false # equipment state (unlimited tac), not input
@@ -626,8 +628,11 @@ func _apply_look(frame: InputFrame) -> void:
 		if not _look_init:
 			_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
 			_look_init = true
-		_look_target.x -= frame.look_delta.x
-		_look_target.y = clampf(_look_target.y - frame.look_delta.y,
+		# Subtract whatever the render-rate preview already added.
+		var rest: Vector2 = frame.look_delta - _previewed_look
+		_previewed_look = Vector2.ZERO
+		_look_target.x -= rest.x
+		_look_target.y = clampf(_look_target.y - rest.y,
 			deg_to_rad(-89.0), deg_to_rad(89.0))
 		return
 	var euler: Vector3 = view_rig.rotation
@@ -1302,11 +1307,28 @@ func _drive_anim() -> void:
 	else:
 		pivot_amount = 0.0
 
+## Render-rate look preview (local player): move the spring target
+## as soon as drag input lands, instead of on the next physics
+## tick. The tick's InputFrame still carries the full look delta;
+## _apply_look subtracts the previewed part. No-op without
+## smooth_look (bots/remote keep tick-exact rotation).
+func add_look_preview(d: Vector2) -> void:
+	if not smooth_look or view_rig == null or d == Vector2.ZERO:
+		return
+	if not _look_init:
+		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
+		_look_init = true
+	_look_target.x -= d.x
+	_look_target.y = clampf(_look_target.y - d.y,
+		deg_to_rad(-89.0), deg_to_rad(89.0))
+	_previewed_look += d
+
 ## External rotation set (respawn/demo): snap spring to rig.
 func snap_look() -> void:
 	if view_rig != null:
 		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
 		_look_vel = Vector2.ZERO
+		_previewed_look = Vector2.ZERO
 		_look_init = true
 
 func _process(delta: float) -> void:
@@ -1316,7 +1338,7 @@ func _process(delta: float) -> void:
 		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
 		_look_init = true
 	# Critically damped spring per axis, substepped for stability.
-	var omega := 40.0
+	var omega := 55.0
 	var steps := maxi(1, int(ceil(delta * 240.0)))
 	var h := delta / float(steps)
 	var cur := Vector2(view_rig.rotation.y, view_rig.rotation.x)

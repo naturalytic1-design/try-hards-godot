@@ -21,6 +21,13 @@
 ## - strafe_mag / seek_mag / patrol_mag: movement pressure while
 ##   engaged / closing / patrolling (stick magnitude 0-1). Low
 ##   values = the bot is slower to close and easier to track.
+## - Maneuver levers (Patrick 2026-12-19 "add them"): slide /
+##   dive / drop-shot prone / YY swap-cancel chains, lean peek,
+##   knife, grenade, patrol inspect. Chances are per decision
+##   (cooldown-gated), NOT per tick. EASY stays de-toxed: rare,
+##   telegraphed, long cooldowns, no aim bonus while maneuvering;
+##   HARD chains like a tryhard. Bots ride the same InputFrame
+##   buttons as the player — no bot-only movement path.
 ##
 ## Patrick 2026-12-17: "make the bot very less toxic cuz I can't
 ## even shoot them reduce it drastically" — every tier was cut
@@ -49,6 +56,16 @@ const TIERS := {
 		"strafe_mag": 0.35,
 		"seek_mag": 0.55,
 		"patrol_mag": 0.5,
+		"maneuver_cooldown_secs": 9.0,
+		"slide_chance": 0.25,
+		"dive_chance": 0.12,
+		"dropshot_chance": 0.20,
+		"yy_chance": 0.20,
+		"shoot_chain_chance": 0.20,
+		"lean_chance": 0.35,
+		"knife_cooldown_secs": 10.0,
+		"grenade_chance": 0.25,
+		"inspect_chance": 0.05,
 	},
 	Tier.NORMAL: {
 		"name": "normal",
@@ -64,6 +81,16 @@ const TIERS := {
 		"strafe_mag": 0.45,
 		"seek_mag": 0.7,
 		"patrol_mag": 0.6,
+		"maneuver_cooldown_secs": 6.0,
+		"slide_chance": 0.45,
+		"dive_chance": 0.25,
+		"dropshot_chance": 0.35,
+		"yy_chance": 0.45,
+		"shoot_chain_chance": 0.45,
+		"lean_chance": 0.6,
+		"knife_cooldown_secs": 7.0,
+		"grenade_chance": 0.45,
+		"inspect_chance": 0.08,
 	},
 	Tier.HARD: {
 		"name": "hard",
@@ -79,6 +106,16 @@ const TIERS := {
 		"strafe_mag": 0.55,
 		"seek_mag": 0.85,
 		"patrol_mag": 0.75,
+		"maneuver_cooldown_secs": 3.5,
+		"slide_chance": 0.7,
+		"dive_chance": 0.45,
+		"dropshot_chance": 0.55,
+		"yy_chance": 0.75,
+		"shoot_chain_chance": 0.70,
+		"lean_chance": 0.85,
+		"knife_cooldown_secs": 4.0,
+		"grenade_chance": 0.65,
+		"inspect_chance": 0.1,
 	},
 }
 

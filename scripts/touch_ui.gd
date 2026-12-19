@@ -87,7 +87,9 @@ const JOYSTICK_RADIUS := 140.0 # = base radius (280/2): knob travel matches visu
 const STICK_DEADZONE := 0.14 # external tuning adopted 2026-12-13 (was 0.18): earlier response, rescale ramp keeps it smooth; ignore tiny thumb offsets so the player does not drift
 const STICK_RESPONSE_EXP := 1.15 # analog curve exponent (see calibration note above)
 const STICK_TAC := 1.15 # past the edge = tac sprint
-const LOOK_SENS_RAD := 0.0012 # per px, mouse; touch multiplies by TOUCH_AIM_GAIN
+const LOOK_SENS_RAD := 0.00095 # per canvas px, mouse; touch x TOUCH_AIM_GAIN. Was 0.0012 (132 deg per half-screen swipe — too hot to track, Patrick 2026-12-19); now ~104 deg hip.
+const ADS_FOV_COMP := 0.72 # ADS world FOV 55 vs hip 90: tan ratio 0.52, scope sens 0.75 alone left ADS crosshair ~44% faster on screen than hip. 0.75 x 0.72 = 0.54 effective, screen-speed matched.
+const SNAP_TICK_STRENGTH := 0.18 # fraction of remaining snap offset, once per physics tick (never per drag event)
 const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
 
 # HudBuilder.cs button layout (centre-relative, 1920x1080).
@@ -154,6 +156,7 @@ var _grenade_held := false
 var _sprint_toggled := false # dedicated SPRINT button: tap on / tap off
 var _pending_pressed := 0 # tap-button edges since the last tick (KNIFE/RLD/SWAP)
 var _pending_look := Vector2.ZERO # radians accumulated since the last tick
+var _pending_previewed := Vector2.ZERO # part of _pending_look already shown to the camera at render rate
 var _prev_buttons := 0 # last tick's held mask, for edge derivation
 var _frame_tick := 0
 var _aim_touch := -1
@@ -180,6 +183,7 @@ var _timer_label: Label
 var _crosshair: Hitmarker # same node as _hitmarker: "+" morphs to X/star on hit
 var _hitmarker: Hitmarker
 var _hitmarker_timer := 0.0
+var _hit_streak := 0 # consecutive hits <0.6s apart: pop escalates
 var _damage_dir: Label # §6 damage direction indicator (arc marker)
 var _damage_dir_timer := 0.0
 var _damage_dir_angle := 0.0 # screen angle, 0 = attacker ahead
@@ -242,6 +246,7 @@ func rebuild_hud() -> void:
 	_grenade_held = false
 	_pending_pressed = 0
 	_pending_look = Vector2.ZERO
+	_pending_previewed = Vector2.ZERO
 	_tac_latched = false
 	_stick_touch = -1
 	_edit_drag_name = ""
@@ -295,12 +300,24 @@ func _on_viewport_size_changed() -> void:
 ## a confirmed hit, red on a kill. Damage flash (Pass 3): fades out
 ## over ~0.35 s after a hit on the player.
 func _process(delta: float) -> void:
+	# Render-rate look preview: show accumulated drag to the camera
+	# spring now instead of waiting for the next physics tick (at
+	# low FPS / capped physics steps that wait is the choppiness).
+	# The InputFrame still carries the full look for the sim;
+	# PlayerMovement subtracts the previewed part so nothing
+	# double-applies.
+	if movement != null and not get_tree().paused and not hud_edit_mode:
+		var fresh: Vector2 = _pending_look - _pending_previewed
+		if fresh != Vector2.ZERO and movement.has_method("add_look_preview"):
+			movement.add_look_preview(fresh)
+			_pending_previewed = _pending_look
 	if _hitmarker_timer > 0.0:
 		_hitmarker_timer -= delta
 		if _hitmarker != null:
 			# Pop decays back to 1.0 instead of snapping off at full size.
 			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 7.0)
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
+			_hit_streak = 0
 			# Settle back to the "+" crosshair (never hides: it IS
 			# the crosshair; ADS hides it via cod_vm_variant).
 			_hitmarker.clear_hit()
@@ -954,7 +971,7 @@ func show_hit_feedback(damage: float, headshot: bool, killed: bool) -> void:
 		return
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	var centre := vp / 2.0
-	var pos := centre + Vector2(randf_range(-48.0, 48.0), randf_range(-36.0, 12.0))
+	var pos := centre + Vector2(randf_range(-36.0, 36.0), randf_range(-58.0, -24.0))
 	damage_numbers.show_damage_number(pos, damage, killed, headshot)
 	# No separate crosshair scale-pulse: the crosshair itself
 	# morphs + -> X/star and pulses (show_hitmarker -> hit_pulse).
@@ -1067,14 +1084,18 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 		return
 	if killed and effects != null:
 		effects.kill_confirm()
-	# Variants stay very small: kill red 1.15x + dot, headshot
-	# orange-red 1.08x, plain hit white 1.0x. No yellow/gold.
+	# Variants: kill red + dot, headshot orange-red, plain white.
+	# No yellow/gold. Sustained hits escalate the pop a touch so a
+	# mag-dump reads hotter than the first round (streak resets when
+	# the hold expires).
+	_hit_streak += 1
 	_hitmarker.set_variant(headshot, killed)
 	_hitmarker.hit_pulse() # "+" morphs to X/star, pulses, settles back
 	_hitmarker.pivot_offset = _hitmarker.size / 2.0
-	var pop := 1.15 if killed else (1.08 if headshot else 1.0)
+	var pop := (1.25 if killed else (1.15 if headshot else 1.05)) \
+		+ minf(float(_hit_streak - 1), 6.0) * 0.03
 	_hitmarker.scale = Vector2(pop, pop)
-	_hitmarker_timer = Hitmarker.PULSE_SECS # pulse life; sustained hits restart it
+	_hitmarker_timer = Hitmarker.HOLD_SECS # readable hold; hits restart it
 
 ## Screen angle to an attacker: 0 = ahead (marker above crosshair),
 ## +PI/2 = attacker on the right, PI = behind. Pure + testable.
@@ -1227,6 +1248,18 @@ func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 	# multiplier on top. With defaults this matches the old behaviour
 	# exactly (ADS 0.75x, hipfire 1.0x, camera/firing 1.0x).
 	var gain: float = base_gain * FeelSensitivity.multiplier(settings, current_scope_key(), is_ads, _fire_held) * look_sensitivity
+	if is_ads:
+		gain *= ADS_FOV_COMP
+	# Drag deltas are canvas px (1920x1080 reference, stretch
+	# canvas_items + expand). On wider-than-16:9 phones the visible
+	# height stays 1080 so gain per thumb-travel is already fixed;
+	# on narrower aspects the visible height grows past 1080 and the
+	# same thumb travel yields more canvas px = hotter sens.
+	# Normalise to the 1080 reference so sens is aspect-independent.
+	# (3D render scale does NOT affect input coordinates.)
+	var vp_h: float = get_viewport().get_visible_rect().size.y
+	if vp_h > 1.0:
+		delta *= clampf(1080.0 / vp_h, 0.7, 1.3)
 	var look_rad: Vector2 = delta * gain
 	# Aim assist (ADS-only): slow the look near a target + snap inside
 	# the window. Target dirs come from combat when it exposes them;
@@ -1254,7 +1287,9 @@ func _apply_aim_assist(raw: Vector2, is_ads: bool) -> Vector2:
 	if dirs.is_empty():
 		return raw
 	var aim_dir: Vector3 = -movement.view_rig.global_transform.basis.z
-	return aim_assist.apply_delta(aim_dir, raw, dirs, is_ads)
+	# Slowdown only per drag event; snap is applied once per tick
+	# in _physics_process (see FeelAimAssist.snap_once).
+	return aim_assist.apply_delta(aim_dir, raw, dirs, is_ads, false)
 
 ## Target directions for aim assist (camera -> each live target).
 ## PlayerCombat.visible_target_dirs() supplies live, in-cone,
@@ -1576,6 +1611,7 @@ func _physics_process(_delta: float) -> void:
 	if get_tree().paused:
 		_pending_pressed = 0
 		_pending_look = Vector2.ZERO
+		_pending_previewed = Vector2.ZERO
 		_prev_buttons = buttons
 		return
 	_frame_tick += 1
@@ -1585,6 +1621,7 @@ func _physics_process(_delta: float) -> void:
 		# so combat does not toggle ADS off underneath the editor.
 		_pending_pressed = 0
 		_pending_look = Vector2.ZERO
+		_pending_previewed = Vector2.ZERO
 		_prev_buttons = buttons
 		var edit_buttons: int = InputFrame.Btn.ADS if _ads_held else 0
 		movement.enqueue_input(InputFrame.new(_frame_tick, Vector2.ZERO,
@@ -1600,6 +1637,20 @@ func _physics_process(_delta: float) -> void:
 	_pending_pressed = 0
 	var look := _pending_look
 	_pending_look = Vector2.ZERO
+	_pending_previewed = Vector2.ZERO
+	# Aim-assist snap, once per tick, partial strength, only while
+	# the player is actually aiming (thumb down or look this tick).
+	# Aim direction includes this tick's queued look so the snap
+	# measures the remaining offset, not the stale pre-drag one.
+	if combat.is_ads and aim_assist != null and aim_assist.enabled \
+			and (_aim_touch != -1 or look != Vector2.ZERO) \
+			and movement.view_rig != null:
+		var dirs: Array = _collect_target_dirs()
+		if not dirs.is_empty():
+			var rig_rot: Vector3 = movement.view_rig.rotation
+			var aim_dir: Vector3 = (Basis(Vector3.UP, rig_rot.y - look.x) \
+				* Basis(Vector3.RIGHT, rig_rot.x - look.y)) * Vector3.FORWARD
+			look += aim_assist.snap_once(aim_dir, dirs, true, SNAP_TICK_STRENGTH)
 	movement.enqueue_input(InputFrame.new(_frame_tick, stick, look,
 		buttons, pressed, released, _frame_tick))
 

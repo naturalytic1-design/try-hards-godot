@@ -134,6 +134,10 @@ var _has_heard := false
 
 var _rng := RandomNumberGenerator.new()
 var _frame_tick := 0
+var _think_phase := 0
+var _think_cache: InputFrame = null
+var _think_left := 0
+var _think_interval := 1
 var _prev_buttons := 0
 var _perception_timer := 0.0
 var _perception_phase_ticks := -1 # pinned tick phase (-1 = random)
@@ -169,6 +173,29 @@ var _detour_timer := 0.0
 var _detour_dir := Vector3.ZERO
 var _ladder_target: LadderVolume = null
 var _hide_frames := 2 # bind pose never on screen (Review F3)
+# Maneuver layer (Patrick 2026-12-19): slide/dive/drop-shot/YY
+# chains, lean peek, knife, grenade, inspect — all as ordinary
+# InputFrame buttons through the shared sim/combat. Chance +
+# cooldown levers live in BotDifficulty; EASY rare/telegraphed.
+var last_maneuver := ""
+var maneuver_counts := {}
+var _maneuver_kind := ""
+var _maneuver_t := 0.0
+var _maneuver_dir := Vector3.ZERO
+var _maneuver_yy := false
+var _maneuver_bhop := false
+var _maneuver_shoot := false # chain type: fire during the chain
+var _chain_shots_start := 0
+var _maneuver_fired := {} # phase flags already sent this sequence
+var _maneuver_cooldown := 2.0 # opening grace: no instant chain on spawn
+var _knife_cooldown := 0.0
+var _lean_roll := 1.0 # re-rolled per strafe flip
+# Scratch frame fields the maneuver tick may override.
+var _mv_buttons := 0
+var _mv_pressed := 0
+var _mv_move_world := Vector3.ZERO
+var _mv_move_mag := 0.0
+var _mv_desired_pitch := 0.0
 var _eye_camera: Camera3D = null
 
 func init_bot(p_pattern: int, pos: Vector3, p_yaw_deg: float,
@@ -212,6 +239,7 @@ func set_seed(seed_value: int) -> void:
 ## the phase forever (_perceive adds the interval, never resets).
 func set_perception_phase(tick_phase: int) -> void:
 	_perception_phase_ticks = tick_phase
+	_think_left = tick_phase % 3 # brain stagger phase
 	# Nav repaths stagger on the same phase (0.4 s cycle): 4 bots
 	# never ask the nav server for a path on the same tick either.
 	_repath_timer = float(posmod(tick_phase, 4)) * 0.1
@@ -394,6 +422,9 @@ func _on_combat_respawned() -> void:
 	_has_heard = false
 	_engaged = false
 	brain_state = BrainState.PATROL
+	_maneuver_kind = ""
+	_maneuver_cooldown = 2.0
+	_knife_cooldown = 0.0
 	revived.emit(self)
 
 func _on_damage_taken(_amount: float, from_pos: Vector3) -> void:
@@ -652,7 +683,25 @@ func _physics_process(delta: float) -> void:
 	if combat.is_dead:
 		velocity = Vector3.ZERO
 		return
-	var frame := _think(delta)
+	# Brain stagger (many bots = lag): think at 30 Hz above 6
+	# bots, 20 Hz above 12, phased per bot. Movement/combat
+	# still tick every frame; the cached frame's look delta is
+	# split across the interval and pressed edges fire once.
+	_think_interval = 3 if WorldModel.bot_count > 12 else (2 if WorldModel.bot_count > 6 else 1)
+	var frame: InputFrame
+	if _think_interval == 1 or _think_cache == null or _think_left <= 0:
+		frame = _think(delta * float(_think_interval))
+		_think_cache = frame
+		_think_left = _think_interval
+		if _think_interval > 1:
+			frame = InputFrame.new(frame.tick, frame.move,
+				frame.look_delta / float(_think_interval),
+				frame.buttons, frame.pressed, frame.released)
+	else:
+		frame = InputFrame.new(_think_cache.tick + (_think_interval - _think_left),
+			_think_cache.move, _think_cache.look_delta / float(_think_interval),
+			_think_cache.buttons, 0, 0)
+	_think_left -= 1
 	enqueue_input(frame)
 	super._physics_process(delta)
 	# Fold rig yaw into body yaw (see header): model/hitboxes/
@@ -705,6 +754,8 @@ func _think(delta: float) -> InputFrame:
 	_tick_memory(delta)
 	_cover_cooldown = maxf(0.0, _cover_cooldown - delta)
 	_burst_pause = maxf(0.0, _burst_pause - delta)
+	_maneuver_cooldown = maxf(0.0, _maneuver_cooldown - delta)
+	_knife_cooldown = maxf(0.0, _knife_cooldown - delta)
 
 	var target_body: Node3D = null
 	var target_dist := INF
@@ -800,6 +851,7 @@ func _think(delta: float) -> InputFrame:
 		if _strafe_timer > _rng.randf_range(1.2, 2.2):
 			_strafe_timer = 0.0
 			_strafe_dir *= -1
+			_lean_roll = _rng.randf()
 		var to_target := target_body.global_position - global_position
 		to_target.y = 0.0
 		var dir := to_target.normalized() if to_target.length() > 0.01 else -transform.basis.z
@@ -919,6 +971,20 @@ func _think(delta: float) -> InputFrame:
 				move_mag = 0.0
 				break
 
+	# --- Maneuver layer: decide, then execute the sequence ---
+	_mv_buttons = buttons
+	_mv_pressed = pressed_extra
+	_mv_move_world = move_world
+	_mv_move_mag = move_mag
+	_mv_desired_pitch = desired_pitch
+	_maneuver_decide(target_body, target_dist)
+	_maneuver_tick(delta, target_body, target_dist)
+	buttons = _mv_buttons
+	pressed_extra = _mv_pressed
+	move_world = _mv_move_world
+	move_mag = _mv_move_mag
+	desired_pitch = _mv_desired_pitch
+
 	# Prone exit: held crouch drops to prone (sim rule, same as
 	# the player); standing back up is sprint + move. Cover and
 	# long-range engage keep the prone posture on purpose.
@@ -970,6 +1036,245 @@ func _think(delta: float) -> InputFrame:
 	var look := Vector2(-clampf(yaw_err, -turn, turn),
 		-clampf(pitch_err, -turn, turn))
 	return _make_frame(move, look, buttons, pressed_extra)
+
+
+## Start a maneuver sequence (counts it, gates the next decision
+## behind the tier cooldown). Firing is suppressed for the whole
+## sequence except drop-shot — chains are movement, not aim hacks.
+func _start_maneuver(kind: String, dir: Vector3) -> void:
+	_maneuver_kind = kind
+	_maneuver_t = 0.0
+	_maneuver_dir = dir
+	_maneuver_fired = {}
+	_maneuver_yy = _rng.randf() < float(difficulty.get("yy_chance", 0.0))
+	_maneuver_bhop = _rng.randf() < 0.5
+	# Patrick 2026-12-19: shoot during movements by default.
+	# Only a complex chain (YY swap mid-slide/dive) holds fire,
+	# and only until the second swap lands — handled by the
+	# per-kind fire windows below. Tier balance comes from aim
+	# error / burst discipline / fire range, not from not firing.
+	_maneuver_shoot = true
+	_chain_shots_start = combat.shots if combat != null else 0
+	_maneuver_cooldown = float(difficulty.get("maneuver_cooldown_secs", 6.0))
+	_burst_left = 0
+	last_maneuver = kind
+	maneuver_counts[kind] = int(maneuver_counts.get(kind, 0)) + 1
+
+func _maneuver_decide(target_body: Node3D, target_dist: float) -> void:
+	if _maneuver_kind != "" or combat.is_dead:
+		return
+	# Knife: point-blank only, own long cooldown, never chained.
+	if brain_state == BrainState.ENGAGE and target_body != null \
+			and _los_cached and target_dist <= GameConfig.KNIFE_REACH + 0.1 \
+			and _knife_cooldown <= 0.0:
+		_knife_cooldown = float(difficulty.get("knife_cooldown_secs", 8.0))
+		_mv_pressed |= InputFrame.Btn.KNIFE
+		_mv_buttons &= ~InputFrame.Btn.FIRE
+		last_maneuver = "knife"
+		maneuver_counts["knife"] = int(maneuver_counts.get("knife", 0)) + 1
+		return
+	if _maneuver_cooldown > 0.0 or not is_on_floor():
+		return
+	if state in [State.SLIDE, State.PRONE, State.AIR, State.MANTLE, State.LADDER]:
+		return
+	if brain_state == BrainState.ENGAGE and target_body != null and _los_cached:
+		var to_t := target_body.global_position - global_position
+		to_t.y = 0.0
+		var dir := to_t.normalized() if to_t.length() > 0.01 else camera_forward()
+		var side := Vector3(-dir.z, 0.0, dir.x) * float(_strafe_dir)
+		# YY reload-cancel: target pushing while we reload — swap,
+		# swap back inside the YY window, fight with the other gun
+		# instead of dying mid-reload. Same rules as the player.
+		if combat.weapon_state == PlayerCombat.WeaponState.RELOADING \
+				and target_dist < 10.0 \
+				and _rng.randf() < float(difficulty.get("yy_chance", 0.0)):
+			_start_maneuver("yy", dir)
+			return
+		if combat.weapon_state == PlayerCombat.WeaponState.SWAPPING \
+				or combat.weapon_state == PlayerCombat.WeaponState.RELOADING:
+			return
+		if _engaged and target_dist >= 7.0 and target_dist <= 18.0 \
+				and _rng.randf() < float(difficulty.get("slide_chance", 0.0)):
+			# Slide diagonally across the target's aim, not into it.
+			_start_maneuver("slide", (dir * 0.6 + side).normalized())
+			return
+		if _engaged and target_dist >= 6.0 and target_dist <= 14.0 \
+				and _rng.randf() < float(difficulty.get("dive_chance", 0.0)):
+			_start_maneuver("dive", dir)
+			return
+		if _engaged and target_dist >= 12.0 and target_dist <= float(difficulty["fire_range_m"]) \
+				and bool(_target.get("chest_visible", false)) \
+				and _rng.randf() < float(difficulty.get("dropshot_chance", 0.0)):
+			_start_maneuver("dropshot", dir)
+			return
+	elif brain_state == BrainState.INVESTIGATE and _has_last_seen \
+			and combat.grenades > 0:
+		# Grenade the last-known spot from mid range. One per life
+		# (combat count), aim error comes free from the estimate.
+		var flat := Vector2(_last_seen_pos.x - global_position.x,
+			_last_seen_pos.z - global_position.z).length()
+		if flat >= 8.0 and flat <= 22.0:
+			if _rng.randf() < float(difficulty.get("grenade_chance", 0.0)):
+				var dir := (_last_seen_pos - global_position)
+				dir.y = 0.0
+				_start_maneuver("grenade", dir.normalized())
+			else:
+				_maneuver_cooldown = 3.0 # no per-tick re-roll
+	elif brain_state == BrainState.PATROL and _idle_timer > 0.0 \
+			and _rng.randf() < float(difficulty.get("inspect_chance", 0.0)) * 0.016:
+		_mv_pressed |= InputFrame.Btn.INSPECT
+		_maneuver_cooldown = float(difficulty.get("maneuver_cooldown_secs", 6.0))
+		last_maneuver = "inspect"
+		maneuver_counts["inspect"] = int(maneuver_counts.get("inspect", 0)) + 1
+
+## Execute the active sequence into the scratch frame fields.
+## Timings ride the player's own rules: slide needs speed > 5
+## (sprint build-up first), dive is triple-tap jump airborne,
+## YY is two SWAP edges inside GameConfig.YY_WINDOW_MS, grenade
+## is hold-then-release, drop-shot is held crouch + ADS + fire.
+func _maneuver_tick(delta: float, target_body: Node3D, target_dist: float) -> void:
+	# Lean peek (continuous, not a sequence): chest hidden around
+	# cover but something showing — lean toward the strafe side
+	# to peek the angle instead of walking fully out.
+	if _maneuver_kind == "" and brain_state == BrainState.ENGAGE \
+			and target_body != null and _los_cached \
+			and not bool(_target.get("chest_visible", false)) \
+			and _lean_roll < float(difficulty.get("lean_chance", 0.0)):
+		_mv_buttons |= InputFrame.Btn.LEAN_RIGHT if _strafe_dir > 0 \
+			else InputFrame.Btn.LEAN_LEFT
+	# Lean-shoot: planted ADS burst already firing — lean into it.
+	if _maneuver_kind == "" and brain_state == BrainState.ENGAGE \
+			and (_mv_buttons & InputFrame.Btn.ADS) != 0 \
+			and (_mv_buttons & InputFrame.Btn.FIRE) != 0 \
+			and _lean_roll < float(difficulty.get("lean_chance", 0.0)):
+		_mv_buttons |= InputFrame.Btn.LEAN_RIGHT if _strafe_dir > 0 \
+			else InputFrame.Btn.LEAN_LEFT
+		last_maneuver = "lean_shoot"
+	if _maneuver_kind == "":
+		return
+	_maneuver_t += delta
+	var t := _maneuver_t
+	match _maneuver_kind:
+		"slide":
+			_mv_move_world = _maneuver_dir
+			_mv_move_mag = 1.0
+			if not _maneuver_fired.has("slide"):
+				# ADS caps speed + suppresses sprint-btn: drop it.
+				_mv_buttons &= ~(InputFrame.Btn.FIRE | InputFrame.Btn.ADS \
+					| InputFrame.Btn.CROUCH)
+				_mv_buttons |= InputFrame.Btn.SPRINT_BTN # build slide speed
+				# Slide only once the sim's speed gate can pass;
+				# sprint accel needs ~0.7 s from stand.
+				if t >= 0.55 and speed > GameConfig.SLIDE_MIN_SPEED + 0.2:
+					_maneuver_fired["slide"] = true
+					_maneuver_fired["slide_t"] = t
+					_mv_pressed |= InputFrame.Btn.SLIDE
+				elif t >= 1.3:
+					_maneuver_kind = "" # never got speed: abort clean
+			else:
+				var st: float = t - float(_maneuver_fired["slide_t"])
+				# YY chain mid-slide: swap, swap back, gun ready.
+				if _maneuver_yy and st >= 0.15 and not _maneuver_fired.has("yy1"):
+					_maneuver_fired["yy1"] = true
+					_mv_pressed |= InputFrame.Btn.SWAP
+				if _maneuver_yy and st >= 0.27 and not _maneuver_fired.has("yy2"):
+					_maneuver_fired["yy2"] = true
+					_mv_pressed |= InputFrame.Btn.SWAP
+					last_maneuver = "slide_yy_shoot" if _maneuver_shoot else "slide_yy"
+					maneuver_counts[last_maneuver] = int(maneuver_counts.get(last_maneuver, 0)) + 1
+				# Shoot chain: fire through the slide (after YY if
+				# chained), short window, chest LOS + fire range.
+				if _maneuver_shoot and st >= (0.55 if _maneuver_yy else 0.1) \
+						and st <= 1.0 and target_body != null and _los_cached \
+						and target_dist <= float(difficulty["fire_range_m"]) \
+						and bool(_target.get("chest_visible", false)):
+					_mv_buttons |= InputFrame.Btn.FIRE
+					if not _maneuver_yy:
+						last_maneuver = "slide_shoot"
+				else:
+					_mv_buttons &= ~InputFrame.Btn.FIRE
+				if st >= 1.05:
+					if _maneuver_bhop:
+						_mv_pressed |= InputFrame.Btn.JUMP # slide-jump exit
+						_mv_buttons |= InputFrame.Btn.JUMP
+						# Bhop-shoot: one airborne burst window.
+						if _maneuver_shoot and target_body != null and _los_cached:
+							_mv_buttons |= InputFrame.Btn.FIRE
+							last_maneuver = "bhop_shoot"
+							maneuver_counts["bhop_shoot"] = int(maneuver_counts.get("bhop_shoot", 0)) + 1
+					_maneuver_kind = ""
+		"dive":
+			_mv_buttons &= ~InputFrame.Btn.FIRE
+			_mv_move_world = _maneuver_dir
+			_mv_move_mag = 1.0
+			if t < 0.35:
+				_mv_buttons &= ~(InputFrame.Btn.ADS | InputFrame.Btn.CROUCH)
+				_mv_buttons |= InputFrame.Btn.SPRINT_BTN
+			# Triple-tap jump: tap 1 jumps, taps 2-3 airborne dive.
+			for i in range(3):
+				var key := "tap%d" % i
+				if t >= 0.35 + float(i) * 0.07 and not _maneuver_fired.has(key):
+					_maneuver_fired[key] = true
+					_mv_pressed |= InputFrame.Btn.JUMP
+					_mv_buttons |= InputFrame.Btn.JUMP
+			if _maneuver_yy and t >= 0.75 and not _maneuver_fired.has("yy1"):
+				_maneuver_fired["yy1"] = true
+				_mv_pressed |= InputFrame.Btn.SWAP
+			if _maneuver_yy and t >= 0.87 and not _maneuver_fired.has("yy2"):
+				_maneuver_fired["yy2"] = true
+				_mv_pressed |= InputFrame.Btn.SWAP
+				last_maneuver = "dive_yy"
+			if _maneuver_shoot and t >= 0.6 and t <= 1.05 \
+					and target_body != null and _los_cached \
+					and target_dist <= float(difficulty["fire_range_m"]) \
+					and bool(_target.get("chest_visible", false)):
+				_mv_buttons |= InputFrame.Btn.FIRE # dive-shoot
+				if not _maneuver_yy:
+					last_maneuver = "dive_shoot"
+			if t >= 1.3:
+				_mv_buttons |= InputFrame.Btn.SPRINT # prone exit, get moving
+			if t >= 1.7:
+				_maneuver_kind = ""
+		"dropshot":
+			# Held crouch drops to prone while ADS-firing (burst
+			# logic above keeps shooting; only posture changes).
+			_mv_buttons |= InputFrame.Btn.CROUCH | InputFrame.Btn.ADS
+			_mv_move_mag = minf(_mv_move_mag, 0.12)
+			if _lean_roll < float(difficulty.get("lean_chance", 0.0)):
+				_mv_buttons |= InputFrame.Btn.LEAN_RIGHT if _strafe_dir > 0 \
+					else InputFrame.Btn.LEAN_LEFT
+			if t >= 1.4:
+				_mv_buttons &= ~InputFrame.Btn.CROUCH
+				_mv_buttons |= InputFrame.Btn.SPRINT # stand and move
+				_maneuver_kind = ""
+		"yy":
+			_mv_buttons &= ~InputFrame.Btn.FIRE
+			if not _maneuver_fired.has("yy1"):
+				_maneuver_fired["yy1"] = true
+				_mv_pressed |= InputFrame.Btn.SWAP
+			if t >= 0.12 and not _maneuver_fired.has("yy2"):
+				_maneuver_fired["yy2"] = true
+				_mv_pressed |= InputFrame.Btn.SWAP
+			if _maneuver_shoot and t >= 0.3 and target_body != null \
+					and _los_cached \
+					and target_dist <= float(difficulty["fire_range_m"]):
+				_mv_buttons |= InputFrame.Btn.FIRE # YY-shoot
+				last_maneuver = "yy_shoot"
+			if t >= 0.75:
+				_maneuver_kind = ""
+		"grenade":
+			_mv_buttons &= ~InputFrame.Btn.FIRE
+			_mv_move_mag = minf(_mv_move_mag, 0.4) # keep closing
+			_mv_desired_pitch = 0.38 # lob arc toward last-known
+			if t < 0.45:
+				_mv_buttons |= InputFrame.Btn.GRENADE # charging
+			elif not _maneuver_fired.has("throw"):
+				_maneuver_fired["throw"] = true
+				_mv_buttons &= ~InputFrame.Btn.GRENADE # release = throw
+			if t >= 0.65:
+				_maneuver_kind = ""
+		_:
+			_maneuver_kind = ""
 
 func _make_frame(move: Vector2, look: Vector2, buttons: int,
 		pressed_extra: int) -> InputFrame:

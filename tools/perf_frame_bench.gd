@@ -19,6 +19,7 @@ extends Node3D
 
 var _label := "bench"
 var _graphics := 1
+var _bots := 4
 var _warmup := 8.0
 var _seconds := 10.0
 var _low_processor := "keep"
@@ -42,6 +43,8 @@ func _ready() -> void:
 			_label = arg.trim_prefix("--label=")
 		elif arg.begins_with("--graphics="):
 			_graphics = clampi(int(arg.trim_prefix("--graphics=")), 0, 2)
+		elif arg.begins_with("--bots="):
+			_bots = clampi(int(arg.trim_prefix("--bots=")), 0, 20)
 		elif arg.begins_with("--warmup="):
 			_warmup = float(arg.trim_prefix("--warmup="))
 		elif arg.begins_with("--seconds="):
@@ -70,10 +73,15 @@ func _ready() -> void:
 	if settings != null:
 		settings.graphics = _graphics
 		settings.adaptive_quality = false # fixed level under test
+		settings.training_bot_count = _bots
 	_main.call("_apply_settings")
 	Engine.max_fps = 0
+	var mc: Variant = _main.get("_match_controller")
+	if mc != null:
+		mc.set_bot_count_override(_bots)
 	var menu: Variant = _main.get("_menu")
 	if menu != null:
+		menu.set_bot_count(_bots)
 		menu.on_play_pressed()
 	_last_usec = Time.get_ticks_usec()
 	_wall_start = _last_usec

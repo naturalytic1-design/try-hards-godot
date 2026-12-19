@@ -23,6 +23,17 @@ extends RefCounted
 ##   filtering capped. MSAA/render-scale stay OFF (black-screen
 ##   lesson, Godot #126228 on Mali).
 static var _env: Environment
+static var _probe: ReflectionProbe
+## PBR materials whose normal/roughness maps tier with graphics
+## level (fragment cost: triplanar = 3 samples per map per pixel).
+static var _pbr_registry: Array = []
+
+static func register_pbr_material(mat: StandardMaterial3D) -> void:
+	for e in _pbr_registry:
+		if e["mat"] == mat:
+			return
+	_pbr_registry.append({"mat": mat, "normal": mat.normal_texture,
+		"rough": mat.roughness_texture})
 
 # Real CC0 PBR sets (Poly Haven 512 px derivatives): photographic
 # albedo/normal/roughness per surface — the generated flat maps
@@ -115,12 +126,44 @@ static func make_world_environment() -> WorldEnvironment:
 ## SSAO/glow; Medium/High add them back. Called by
 ## FeelAdaptiveQuality.apply_level so adaptive steps move post too.
 static func apply_level(level: int) -> void:
+	var l := clampi(level, 0, 2)
+	# Material maps: Low albedo-only triplanar (3 samples/px),
+	# Medium +normal (6), High +roughness map (9). Anisotropy
+	# only on High (bandwidth on tile GPUs).
+	for e in _pbr_registry:
+		var mat: StandardMaterial3D = e["mat"]
+		if mat == null:
+			continue
+		mat.normal_enabled = l >= 1 and e["normal"] != null
+		if l >= 1 and e["normal"] != null:
+			mat.normal_texture = e["normal"]
+		mat.roughness_texture = e["rough"] if l >= 2 else null
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC \
+			if l >= 2 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if _probe != null and is_instance_valid(_probe):
+		_probe.visible = l >= 1 # probe specular sampling off on Low
 	if _env == null:
 		return
-	var l := clampi(level, 0, 2)
-	_env.ssao_enabled = l >= 1
-	_env.glow_enabled = l >= 1
-	_env.fog_enabled = true
+	# Post: SSAO + glow are full-screen multi-pass — High only now
+	# (Medium was paying both at 0.75 scale on a 2019 GPU).
+	_env.ssao_enabled = l >= 2
+	_env.glow_enabled = l >= 2
+	_env.fog_enabled = l >= 1 # depth+height fog per-pixel; map is 56 m
+	_env.adjustment_enabled = l >= 1
+	if l == 0:
+		# Baked-ambient substitute: flat sky-bounce colour instead
+		# of sky radiance sampling + reflections every pixel.
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		_env.ambient_light_color = Color(0.62, 0.70, 0.84)
+		_env.ambient_light_energy = 1.10
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	else:
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		# SkyFill directional is off below High; its bounce is
+		# baked into a stronger ambient so shadow sides don't
+		# crush to black (verified in bench captures).
+		_env.ambient_light_energy = 1.05 if l >= 2 else 1.50
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 static func _tex(path: String) -> Texture2D:
 	var t := load(path) as Texture2D
@@ -159,6 +202,7 @@ static func _pbr(set_name: String, tint: Color, roughness: float,
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * uv_scale
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	register_pbr_material(mat)
 	return mat
 
 static var _ground_mat: StandardMaterial3D
@@ -243,8 +287,6 @@ static func apply_sun(sun: DirectionalLight3D) -> void:
 static func add_static_gi(root: Node3D, blocks: Array) -> void:
 	var probe := ReflectionProbe.new()
 	probe.name = "ArenaReflectionProbe"
-	# Sized for the 56x36 Shipment yard (was 48x24 old arena:
-	# edge containers fell outside the probe and lost reflections).
 	probe.position = Vector3(0.0, 4.0, 0.0)
 	probe.size = Vector3(64.0, 14.0, 44.0)
 	probe.origin_offset = Vector3.ZERO
@@ -254,44 +296,111 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 	probe.box_projection = true
 	probe.enable_shadows = false
 	root.add_child(probe)
+	_probe = probe
+	# BAKED LIGHTING (Patrick 2026-12-19): LightmapGI does not run
+	# in the Compatibility renderer, so static sun shadows + contact
+	# AO are baked into ONE merged unshaded mesh (1 draw call,
+	# replaces ~40 transparent AO quads + their overdraw, and the
+	# ArrayOccluders whose CPU raster cost bought nothing once the
+	# static map merged into per-material draws). Shadow footprint =
+	# convex hull of the block rect and the rect projected along the
+	# sun direction by its top height. This is what lets Low turn
+	# dynamic shadows fully off and still read grounded.
 	var ao_mat := StandardMaterial3D.new()
 	ao_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ao_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ao_mat.albedo_color = Color(0.0, 0.0, 0.0, 0.34)
-	ao_mat.no_depth_test = false
+	ao_mat.vertex_color_use_as_albedo = true
+	ao_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(ao_mat)
+	# Sun travel direction on XZ (sun yaw -35, pitch -42 in arena).
+	var sun_xz := Vector2(0.574, -0.819).normalized()
+	var shadow_len_per_m := 1.0 / tan(deg_to_rad(42.0))
 	for b in blocks:
-		if b.get("kind", "") != "solid":
-			continue
 		var c: Vector3 = b["c"]
 		var s: Vector3 = b["s"]
-		# Blender->Godot, mirrors ArenaNeon mapping.
 		var pos := Vector3(c.x, 0.0, -c.y)
 		var size := Vector3(s.x, s.z, s.y)
 		var rot := deg_to_rad(float(b.get("rot", 0.0)))
-		var quad := MeshInstance3D.new()
-		var plane := PlaneMesh.new()
-		plane.size = Vector2(size.x + 1.1, size.z + 1.1)
-		plane.material = ao_mat
-		quad.mesh = plane
-		quad.position = pos + Vector3(0.0, 0.02, 0.0)
-		quad.rotation.y = rot
-		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(quad)
-		var occ := OccluderInstance3D.new()
-		var arr := ArrayOccluder3D.new()
-		var hx := size.x * 0.5
-		var hy := size.y
-		var hz := size.z * 0.5
-		arr.set_arrays(
-			PackedVector3Array([
-				Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz),
-				Vector3(hx, 0, hz), Vector3(-hx, 0, hz),
-				Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz),
-				Vector3(hx, hy, hz), Vector3(-hx, hy, hz)]),
-			PackedInt32Array([0,1,2, 0,2,3, 4,6,5, 4,7,6,
-				0,4,1, 1,4,5, 1,5,2, 2,5,6,
-				2,6,3, 3,6,7, 3,7,0, 0,7,4]))
-		occ.occluder = arr
-		occ.position = pos
-		occ.rotation.y = rot
-		root.add_child(occ)
+		var top_y: float = c.z + 2.2 + size.y * 0.5
+		var corners: Array[Vector2] = []
+		for lx in [-0.5, 0.5]:
+			for lz in [-0.5, 0.5]:
+				var local := Vector2(lx * size.x, lz * size.z)
+				var world := Vector2(
+					pos.x + local.x * cos(rot) + local.y * sin(rot),
+					pos.z - local.x * sin(rot) + local.y * cos(rot))
+				corners.append(world)
+		# Baked sun shadow (all blocks incl. overhead stacks).
+		var off := sun_xz * top_y * shadow_len_per_m
+		var hull_pts: Array[Vector2] = []
+		for p in corners:
+			hull_pts.append(p)
+			hull_pts.append(p + off)
+		_baked_poly(st, _convex_hull(hull_pts), 0.020, 0.26)
+		# Contact AO only where the block meets the ground.
+		if b.get("kind", "") == "solid":
+			var ao_pts: Array[Vector2] = []
+			var grow := Vector2(0.55, 0.55)
+			for lx in [-0.5, 0.5]:
+				for lz in [-0.5, 0.5]:
+					var local := Vector2(lx * (size.x + grow.x * 2.0),
+						lz * (size.z + grow.y * 2.0))
+					ao_pts.append(Vector2(
+						pos.x + local.x * cos(rot) + local.y * sin(rot),
+						pos.z - local.x * sin(rot) + local.y * cos(rot)))
+			# Order corners as a quad (lx/lz loop gives bowtie order).
+			_baked_poly(st, [ao_pts[0], ao_pts[1], ao_pts[3], ao_pts[2]], 0.015, 0.30)
+	var baked := MeshInstance3D.new()
+	baked.name = "BakedLighting"
+	baked.mesh = st.commit()
+	baked.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(baked)
+
+static func _baked_poly(st: SurfaceTool, pts: Array, y: float, alpha: float) -> void:
+	if pts.size() < 3:
+		return
+	# Ensure CCW in XZ viewed from above (+Y normal): signed area.
+	var area := 0.0
+	for i in pts.size():
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % pts.size()]
+		area += a.x * b.y - b.x * a.y
+	var ordered: Array = pts.duplicate()
+	if area > 0.0:
+		ordered.reverse()
+	for i in range(1, ordered.size() - 1):
+		for p in [ordered[0], ordered[i], ordered[i + 1]]:
+			var v: Vector2 = p
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(0, 0, 0, alpha))
+			st.add_vertex(Vector3(v.x, y, v.y))
+
+static func _convex_hull(points: Array[Vector2]) -> Array:
+	var pts: Array[Vector2] = points.duplicate()
+	pts.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.x < b.x or (a.x == b.x and a.y < b.y))
+	var uniq: Array[Vector2] = []
+	for p in pts:
+		if uniq.is_empty() or uniq[uniq.size() - 1] != p:
+			uniq.append(p)
+	if uniq.size() < 3:
+		return uniq
+	var cross := func(o: Vector2, a: Vector2, b: Vector2) -> float:
+		return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+	var lower: Array[Vector2] = []
+	for p in uniq:
+		while lower.size() >= 2 and cross.call(lower[lower.size() - 2], lower[lower.size() - 1], p) <= 0.0:
+			lower.pop_back()
+		lower.append(p)
+	var upper: Array[Vector2] = []
+	for i in range(uniq.size() - 1, -1, -1):
+		var p := uniq[i]
+		while upper.size() >= 2 and cross.call(upper[upper.size() - 2], upper[upper.size() - 1], p) <= 0.0:
+			upper.pop_back()
+		upper.append(p)
+	lower.pop_back()
+	upper.pop_back()
+	lower.append_array(upper)
+	return lower

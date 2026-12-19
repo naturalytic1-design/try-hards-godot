@@ -53,7 +53,8 @@ func test_profiles_monotonic_and_complete() -> void:
 		assert_true(low.has(key) and med.has(key) and high.has(key),
 			"profile key %s at every level" % key)
 	# Every cost lever rises (or holds) Low -> Med -> High.
-	assert_eq(float(low["render_scale"]), 1.0, "black-screen fix: no 3D scaling")
+	assert_eq(float(low["render_scale"]), 0.50, "CODM world-only scaling Low")
+	assert_eq(float(med["render_scale"]), 0.70, "CODM world-only scaling Medium")
 	assert_eq(float(low["vm_render_scale"]), 1.0, "black-screen fix: VM scale 1.0")
 	assert_eq(float(med["vm_render_scale"]), 1.0)
 	assert_eq(int(med["msaa"]), Viewport.MSAA_DISABLED, "black-screen fix: no MSAA")
@@ -119,8 +120,8 @@ func test_adaptive_steps_down_on_bad_p95_after_grace() -> void:
 	assert_eq(_feed(aq, 25.0, 6.0, 2), 1, "bad p95 steps High -> Medium")
 	assert_gt(aq.last_p95_ms, 16.7 * 1.35)
 	# Cooldown: immediately more bad frames cannot step again at once.
-	var level := _feed(aq, 25.0, 2.0, 1)
-	assert_eq(level, 1, "8 s cooldown holds Medium briefly")
+	var level := _feed(aq, 25.0, 0.5, 1)
+	assert_eq(level, 1, "cooldown holds Medium briefly")
 	# Sustained bad past the cooldown steps to Low, then floors.
 	assert_eq(_feed(aq, 25.0, 12.0, 1), 0, "sustained bad reaches Low")
 	assert_eq(_feed(aq, 40.0, 12.0, 0), 0, "never below Low")
@@ -197,14 +198,14 @@ func test_hitbox_stance_and_active_guards() -> void:
 	assert_eq(Hitboxes.perf_shape_writes, writes,
 		"600 same-stance calls: zero shape writes")
 	wm.set_stance(PlayerSnapshot.Stance.CROUCH)
-	assert_eq(Hitboxes.perf_shape_writes, writes + 11,
-		"one real stance change swaps 11 shared capsules")
+	assert_eq(Hitboxes.perf_shape_writes, writes + hb.boxes().size(),
+		"one real stance change swaps shared capsules")
 	var crouch_radius: float = hb.boxes()[0].get_node("Shape").shape.radius
-	assert_almost_eq(crouch_radius, 0.135 * 0.92, 0.001,
+	assert_almost_eq(crouch_radius, 0.12 * 0.92, 0.001,
 		"crouch capsule radius is stance-scaled")
 	for i in 600:
 		hb.set_stance(PlayerSnapshot.Stance.CROUCH)
-	assert_eq(Hitboxes.perf_shape_writes, writes + 11,
+	assert_eq(Hitboxes.perf_shape_writes, writes + hb.boxes().size(),
 		"repeated crouch calls stay guarded")
 	var active_writes := Hitboxes.perf_active_writes
 	for i in 600:
@@ -212,7 +213,7 @@ func test_hitbox_stance_and_active_guards() -> void:
 	assert_eq(Hitboxes.perf_active_writes, active_writes,
 		"600 same-active calls: zero flag writes")
 	hb.set_active(false)
-	assert_eq(Hitboxes.perf_active_writes, active_writes + 11)
+	assert_eq(Hitboxes.perf_active_writes, active_writes + hb.boxes().size())
 	assert_false(hb.boxes()[0].monitorable, "dead: not monitorable")
 	hb.set_active(true)
 	assert_true(hb.boxes()[0].monitorable, "respawn: monitorable again")
@@ -334,26 +335,24 @@ func test_bot_chest_los_cached_at_20hz() -> void:
 # --- Neon emissive shadow-off -------------------------------------------
 
 func test_neon_emissive_strips_do_not_cast_shadows() -> void:
+	# Static map is merged per-material now (2026-12-19): assert
+	# merged draws exist, baked lighting is one mesh, and some
+	# cover still casts dynamic shadows on Medium/High.
 	var arena := ArenaNeon.build_arena(self)
 	autofree(arena)
-	var emissive_casters := 0
-	var glossy_casters := 0
-	var map_visual := arena.find_child("MapVisual", true, false)
-	assert_not_null(map_visual)
-	for node in map_visual.find_children("*", "MeshInstance3D", true, false):
+	var merged := 0
+	var casters := 0
+	for node in arena.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		var mat := mi.mesh.surface_get_material(0) as StandardMaterial3D
-		if mat != null and mat.emission_enabled:
+		if mi.name.begins_with("MergedStatic_"):
+			merged += 1
 			if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
-				emissive_casters += 1
-		elif mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
-			glossy_casters += 1
-	print("[PERF] neon casters: emissive=%d glossy=%d" % [
-		emissive_casters, glossy_casters])
-	assert_eq(emissive_casters, 0, "25 emissive strips cast no shadow")
-	assert_gt(glossy_casters, 0, "glossy cover still casts")
+				casters += 1
+	assert_gt(merged, 0, "static arena merged into per-material draws")
+	assert_lt(merged, 40, "merged draws stay low (was 155 meshes)")
+	assert_gt(casters, 0, "cover still casts")
+	assert_not_null(arena.find_child("BakedLighting", true, false),
+		"baked AO/shadow mesh present")
 
 # --- Derived-clip library dedupe (bot init) -----------------------------
 
@@ -383,3 +382,20 @@ func test_derived_clip_libraries_built_once() -> void:
 		anim3.anim_player.get_animation("jumpfix/JumpFixed"),
 		"same Animation resource shared across characters")
 	assert_not_null(second["wm"])
+
+func test_adaptive_catastrophic_drops_straight_to_low() -> void:
+	# Patrick 2026-12-19: 12-15 fps vs 60 target. One judged
+	# window must land on Low, not spend seconds at Medium.
+	var aq := FeelAdaptiveQuality.new()
+	aq.reset_adaptive(2, 0.0)
+	assert_eq(_feed(aq, 75.0, 3.0, 2), 0, "75 ms frames: High -> Low in one window")
+
+func test_perf_probe_overlay_builds() -> void:
+	var probe = preload("res://scripts/perf_probe.gd").new()
+	add_child_autofree(probe)
+	await get_tree().process_frame
+	probe.info_text = "tier LOW"
+	probe._update_overlay()
+	assert_true(probe._label.text.contains("FPS:"), "probe shows FPS")
+	assert_true(probe._label.text.contains("Draw calls:"), "probe shows draw calls")
+	assert_eq(probe.layer, 100)

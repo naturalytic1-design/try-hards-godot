@@ -73,10 +73,18 @@ var _anim_accum := 0.0
 var _anim_ticks := 0
 var _stance: int = PlayerSnapshot.Stance.STAND
 var _setup_done := false
+var _blob_shadow: MeshInstance3D # Low-tier grounding (dynamic shadows off)
+var _merged_body: MeshInstance3D # bots/remotes: 1 draw instead of 5 slot draws
+var _hitbox_accum := 0.0
 
 ## Split-mesh cache: source mesh RID -> {slot: ArrayMesh}. Bots spawn
 ## from one template rig; the split runs once per source mesh.
 static var _split_cache: Dictionary = {}
+## Live bot count (spawner sets it): LOD budgets tighten as the
+## lobby fills — 20 bots at full rate is the lag Patrick reported
+## (Low + few bots = 50 fps, many bots = slideshow).
+static var bot_count := 4
+static var _merged_body_cache: Dictionary = {} # outfit+mesh -> ArrayMesh
 static var _material_cache: Dictionary = {}
 
 ## Bone name -> outfit slot. Everything not listed is torso
@@ -112,6 +120,26 @@ func setup(p_character_anim: CharacterAnimation, p_owner_body: Node,
 		push_error("[TryHards] WorldModel: no character rig — body missing")
 		return
 	_build_slots()
+	if not is_owner:
+		_build_merged_body()
+	# Blob shadow: baked-lighting partner for Low tier where the
+	# sun casts nothing — one unshaded quad per body, toggled by
+	# refresh_perf_quality. Owner included (own shadow read).
+	_blob_shadow = MeshInstance3D.new()
+	_blob_shadow.name = "BlobShadow"
+	var blob_plane := PlaneMesh.new()
+	blob_plane.size = Vector2(0.85, 0.85)
+	var blob_mat := StandardMaterial3D.new()
+	blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	blob_mat.albedo_color = Color(0, 0, 0, 0.34)
+	blob_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	blob_plane.material = blob_mat
+	_blob_shadow.mesh = blob_plane
+	_blob_shadow.position.y = 0.03
+	_blob_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blob_shadow.visible = false
+	add_child(_blob_shadow)
 	hitboxes = Hitboxes.new()
 	hitboxes.name = "Hitboxes"
 	add_child(hitboxes)
@@ -300,6 +328,88 @@ func slot_tri_count(slot: String) -> int:
 		tris += indices.size() / 3
 	return tris
 
+## Merge the 5 slot meshes into ONE skinned mesh with vertex
+## colours (slot materials are flat colours, so the look is
+## identical). 20 bots: ~100 slot draws -> 20. Owner/lobby keep
+## slots (own-legs duplicates + shadow-only need them separate).
+func _build_merged_body() -> void:
+	if _slot_meshes.is_empty() or character_anim == null:
+		return
+	_merged_body = MeshInstance3D.new()
+	_merged_body.name = "MergedBody"
+	_merged_body.layers = 1
+	_merged_body.custom_aabb = AABB(Vector3(-0.7, -0.1, -0.7), Vector3(1.4, 2.1, 1.4))
+	var first: MeshInstance3D = _slot_meshes.values()[0]
+	_merged_body.skin = first.skin
+	_merged_body.skeleton = first.skeleton
+	first.get_parent().add_child(_merged_body)
+
+func _refresh_merged_body(outfit: OutfitData) -> void:
+	if _merged_body == null:
+		return
+	# Outfit slot-mesh scenes (hair/backpack) need the slot path.
+	for slot in OutfitData.SLOTS:
+		if not outfit.mesh_path_for(slot).is_empty():
+			_merged_body.visible = false
+			return
+	var first: MeshInstance3D = _slot_meshes.values()[0]
+	var key := outfit.outfit_id + "|" + str(first.mesh.get_rid())
+	var mesh: ArrayMesh = _merged_body_cache.get(key, null)
+	if mesh == null:
+		mesh = ArrayMesh.new()
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var colors := PackedColorArray()
+		var bones := PackedInt32Array()
+		var weights := PackedFloat32Array()
+		var indices := PackedInt32Array()
+		for slot in _slot_meshes:
+			var mi: MeshInstance3D = _slot_meshes[slot]
+			if mi.mesh == null:
+				continue
+			var col: Color = outfit.color_for(slot) if outfit.has_color(slot) else Color.WHITE
+			for surf in mi.mesh.get_surface_count():
+				var arrays := mi.mesh.surface_get_arrays(surf)
+				var base := verts.size()
+				verts.append_array(arrays[Mesh.ARRAY_VERTEX])
+				if arrays[Mesh.ARRAY_NORMAL] != null:
+					normals.append_array(arrays[Mesh.ARRAY_NORMAL])
+				if arrays[Mesh.ARRAY_TEX_UV] != null:
+					uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
+				if arrays[Mesh.ARRAY_BONES] != null:
+					bones.append_array(arrays[Mesh.ARRAY_BONES])
+				if arrays[Mesh.ARRAY_WEIGHTS] != null:
+					weights.append_array(arrays[Mesh.ARRAY_WEIGHTS])
+				for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+					colors.append(col)
+				var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				if idx.is_empty():
+					for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+						indices.append(base + i)
+				else:
+					for i in idx:
+						indices.append(base + i)
+		var out: Array = []
+		out.resize(Mesh.ARRAY_MAX)
+		out[Mesh.ARRAY_VERTEX] = verts
+		out[Mesh.ARRAY_NORMAL] = normals
+		out[Mesh.ARRAY_TEX_UV] = uvs
+		out[Mesh.ARRAY_COLOR] = colors
+		out[Mesh.ARRAY_BONES] = bones
+		out[Mesh.ARRAY_WEIGHTS] = weights
+		out[Mesh.ARRAY_INDEX] = indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = outfit.roughness
+		mesh.surface_set_material(0, mat)
+		_merged_body_cache[key] = mesh
+	_merged_body.mesh = mesh
+	_merged_body.visible = true
+	for slot in _slot_meshes:
+		(_slot_meshes[slot] as MeshInstance3D).visible = false
+
 # --- Outfits ----------------------------------------------------------
 
 ## Outfit data cache: id -> OutfitData, resolved once per id
@@ -369,6 +479,7 @@ func apply_outfit(outfit: OutfitData) -> void:
 			mi.material_override = _slot_material(outfit, slot)
 		else:
 			mi.material_override = null
+	_refresh_merged_body(outfit)
 	# Own-legs duplicates wear the legs/boots materials too.
 	for dup in _own_legs:
 		var slot := dup.name.trim_prefix("OwnLegs_")
@@ -635,21 +746,33 @@ func _process(delta: float) -> void:
 
 ## Set the LOD tier from camera distance. Returns the tier.
 ## The owner never LODs (own body/shadow/legs at full rate).
+## LOD distances for the live level + bot count. Low or a full
+## lobby pulls tiers in hard: most of a 56 m map is "far" then,
+## which is the point — pose rate is the per-bot CPU cost.
+static func lod_distances() -> Vector2: # (mid, far)
+	var level := FeelAdaptiveQuality.current_level
+	if level == 0 or bot_count > 12:
+		return Vector2(7.0, 14.0)
+	if level == 1 or bot_count > 8:
+		return Vector2(12.0, 22.0)
+	return Vector2(LOD_MID_DISTANCE, LOD_FAR_DISTANCE)
+
 func update_lod(distance_m: float) -> int:
 	if is_owner:
 		return 0
+	var dists := lod_distances()
 	# Hysteresis: the exit threshold sits 2-3 m inside the entry
 	# threshold, so distance noise / a bot strafing across the
 	# line holds its tier instead of toggling pose rate (and, at
 	# far, slot visibility) on every staggered LOD check.
 	var tier := _lod_tier
-	if distance_m > LOD_FAR_DISTANCE:
+	if distance_m > dists.y:
 		tier = 2
-	elif tier == 2 and distance_m >= LOD_FAR_EXIT:
+	elif tier == 2 and distance_m >= dists.y - 3.0:
 		tier = 2
-	elif distance_m > LOD_MID_DISTANCE:
+	elif distance_m > dists.x:
 		tier = 1
-	elif tier >= 1 and distance_m >= LOD_MID_EXIT:
+	elif tier >= 1 and distance_m >= dists.x - 2.0:
 		tier = 1
 	else:
 		tier = 0
@@ -662,19 +785,23 @@ func update_lod(distance_m: float) -> int:
 		# AnimationMixer callback_mode_process: 1 = Idle, 2 = Manual
 		# (named constants are not exposed to GDScript in 4.7).
 		character_anim.anim_tree.callback_mode_process = 1 if tier == 0 else 2
-	for slot in FAR_HIDDEN_SLOTS:
-		var mi: MeshInstance3D = _slot_meshes.get(slot, null)
-		if mi != null:
-			mi.visible = tier < 2
+	# Slot visibility only when slots are the visible body
+	# (merged bots keep slots hidden at every tier).
+	if _merged_body == null or not _merged_body.visible:
+		for slot in FAR_HIDDEN_SLOTS:
+			var mi: MeshInstance3D = _slot_meshes.get(slot, null)
+			if mi != null:
+				mi.visible = tier < 2
 	# Hitboxes follow the pose, so in reduced tiers they refresh
 	# on the anim tick (tick_animation) instead of every frame —
 	# 11 capsule transform writes + broadphase updates per
 	# character per frame saved, and hitbox stays glued to the
 	# visible (equally ticked) pose: shots hit what you see.
 	if hitboxes != null:
-		hitboxes.set_process(tier == 0)
-		if tier > 0:
-			hitboxes.update_now()
+		# Capsule writes + broadphase per bot per frame is real
+		# CPU at 20 bots; tick_animation refreshes at pose rate.
+		hitboxes.set_process(false)
+		hitboxes.update_now()
 	return tier
 
 func lod_tier() -> int:
@@ -688,10 +815,27 @@ func lod_tier() -> int:
 ## mid-match level step reaches bodies already in the world. The
 ## owner never LODs: full IK, shadow-only body untouched.
 func refresh_perf_quality() -> void:
-	if character_anim != null and character_anim.hand_ik_driver != null:
-		character_anim.hand_ik_driver.set_quality(2 if is_owner else
-			FeelAdaptiveQuality.ik_quality_for(
-				FeelAdaptiveQuality.current_level, _lod_tier))
+	if _blob_shadow != null:
+		_blob_shadow.visible = FeelAdaptiveQuality.current_level == 0
+	if character_anim != null:
+		character_anim.perf_lod_tier = _lod_tier
+		if character_anim.hand_ik_driver != null:
+			# Low: hand IK only close-up and reduced; the authored
+			# hold pose carries the rest.
+			var q := 2 if is_owner else FeelAdaptiveQuality.ik_quality_for(
+				FeelAdaptiveQuality.current_level, _lod_tier)
+			if FeelAdaptiveQuality.current_level == 0 and not is_owner:
+				q = 1 if _lod_tier == 0 else 0
+			character_anim.hand_ik_driver.set_quality(q)
+		if character_anim.foot_ik_driver != null:
+			character_anim.foot_ik_driver.set_quality(
+				2 if is_owner else (0 if _lod_tier > 0 or FeelAdaptiveQuality.current_level == 0 else 1))
+	if character_anim != null:
+		character_anim.set_tps_gun_visible(_lod_tier < 2)
+	if _merged_body != null:
+		_merged_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
+			if _lod_tier < 2 and FeelAdaptiveQuality.current_level >= 1 \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not is_owner:
 		var cast := GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
 			if _lod_tier < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -702,11 +846,12 @@ func refresh_perf_quality() -> void:
 
 ## Current animation tick rate (0 = every frame / full rate).
 func anim_rate_hz() -> float:
+	var level := FeelAdaptiveQuality.current_level
 	match _lod_tier:
 		1:
-			return ANIM_RATE_MID_HZ
+			return 20.0 if level == 0 else ANIM_RATE_MID_HZ
 		2:
-			return ANIM_RATE_FAR_HZ
+			return 10.0 if level == 0 else ANIM_RATE_FAR_HZ
 		_:
 			return 0.0
 
@@ -720,6 +865,16 @@ func anim_ticks() -> int:
 func tick_animation(delta: float) -> void:
 	if _lod_tier == 0:
 		_anim_ticks += 1
+		# Close bots: hitboxes at 20 Hz (Low) / 30 Hz (Med) /
+		# every frame (High) instead of always every frame.
+		if hitboxes != null and FeelAdaptiveQuality.current_level < 2:
+			_hitbox_accum += delta
+			var step := 1.0 / 20.0 if FeelAdaptiveQuality.current_level == 0 else 1.0 / 30.0
+			if _hitbox_accum >= step:
+				_hitbox_accum = 0.0
+				hitboxes.update_now()
+		elif hitboxes != null:
+			hitboxes.update_now()
 		return
 	_anim_accum += delta
 	var step := 1.0 / anim_rate_hz()

@@ -296,7 +296,7 @@ func _rebuild_menu() -> void:
 	_set_button_icon(_deploy_btn, "res://assets/ui/icons/play.svg", int(64 * scale))
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
 
-	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, "v0.2.0", Vector2(830, 510), Vector2(220, 36), 24, COL_MUTE)
+	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, "v0.2.1", Vector2(830, 510), Vector2(220, 36), 24, COL_MUTE)
 	version.name = "VersionLabel"
 	_refresh_lobby_mode()
 

@@ -13,6 +13,7 @@
 ## No sound is ever played while testing.
 extends Node3D
 const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
+const PerfProbeScript := preload("res://scripts/perf_probe.gd")
 
 signal boot_progress(frac: float, label: String)
 signal boot_complete
@@ -71,6 +72,9 @@ var _demo_played := false # Auto-PLAY once only: without this the demo
 var _tick_t := 0.0
 var _elapsed := 0.0
 var _tracer_pool: TracerPool
+var _perf_probe: CanvasLayer
+var _vm_viewport: SubViewport
+var _minimap_sync_acc := 0.0
 var _boot_args: PackedStringArray = []
 
 func _ready() -> void:
@@ -83,6 +87,11 @@ func _ready() -> void:
 	# OS reported false on desktop), so nothing measurable is lost.
 	# project.godot now says false; this pins it at runtime too.
 	OS.low_processor_usage_mode = false
+	# Physics spiral guard (Patrick 2026-12-19, 12-15 fps): at
+	# 83 ms frames the default 8 catch-up steps/frame makes a
+	# CPU-bound phone slower every frame. Cap at 3: worst case
+	# the game runs a touch slow-motion instead of spiralling.
+	Engine.max_physics_steps_per_frame = 3
 	_boot_args = OS.get_cmdline_user_args()
 	_demo = "--demo" in _boot_args
 	# BootLoader sets staged_boot: build across frames behind the
@@ -92,7 +101,7 @@ func _ready() -> void:
 		_build_staged()
 	else:
 		for stage in _boot_stages():
-			stage.call()
+			(stage[2] as Callable).call()
 		boot_complete.emit()
 
 func _boot_stages() -> Array:
@@ -192,6 +201,9 @@ func _stage_menu() -> void:
 	_settings_panel.setup(_settings, _apply_settings)
 	_menu.settings_panel = _settings_panel
 	_menu.settings = _settings # lobby bot-count stepper reads/persists through the shared settings
+	_perf_probe = PerfProbeScript.new()
+	_perf_probe.name = "PerfProbe"
+	add_child(_perf_probe)
 	_apply_settings()
 
 	# Progress (Depth 3): best kills + matches played, shown on the menu
@@ -609,6 +621,7 @@ func _apply_settings() -> void:
 		var vps := _viewmodel.find_children("*", "SubViewport", true, false)
 		if not vps.is_empty():
 			vm_viewport = vps[0] as Viewport
+			_vm_viewport = vps[0] as SubViewport
 	FeelAdaptiveQuality.apply_level(_settings.graphics, sun, get_viewport(),
 		shadow_override, vm_viewport, _effects)
 	# Per-tier costs (TPS IK quality, far shadow casting) follow
@@ -633,11 +646,23 @@ func _apply_settings() -> void:
 		_movement.crouch_assist = _settings.crouch_assist
 	if _viewmodel != null and "corner_slice_enabled" in _viewmodel:
 		_viewmodel.corner_slice_enabled = _settings.corner_slice
+	if _perf_probe != null:
+		_perf_probe.visible = _settings.perf_overlay
+		var tier_names := ["LOW", "MED", "HIGH"]
+		_perf_probe.info_text = "tier %s  scale %.2f  target %d fps  bots %d  %s" % [
+			tier_names[clampi(_settings.graphics, 0, 2)],
+			FeelAdaptiveQuality.RENDER_SCALES[clampi(_settings.graphics, 0, 2)],
+			_settings.frame_rate,
+			_spawner.spawned_bots.size() if _spawner != null else 0,
+			RenderingServer.get_video_adapter_name()]
 
 func _process(delta: float) -> void:
 	_elapsed += delta
 	_connect_bot_footsteps()
-	_sync_minimap()
+	_minimap_sync_acc += delta
+	if _minimap_sync_acc >= 1.0 / 15.0: # minimap redraws at 15 Hz; sync no faster
+		_minimap_sync_acc = 0.0
+		_sync_minimap()
 	# §5/§6 own body: legs visible only slide/mantle/prone; hitbox
 	# stance follows the movement state.
 	if _movement != null and _movement.world_model != null:
@@ -712,7 +737,14 @@ func _process(delta: float) -> void:
 	# that made the bg opaque). The gun returns on PLAY. Hiding the
 	# node only stops rendering — its _process (ADS FOV) keeps running.
 	if _viewmodel != null:
-		_viewmodel.visible = (_menu != null and _menu.state == MenuController.GameState.PLAYING)
+		var playing := _menu != null and _menu.state == MenuController.GameState.PLAYING
+		_viewmodel.visible = playing
+		# Transparent full-screen VM viewport must not render
+		# behind the menu/lobby (second full-screen pass).
+		if _vm_viewport != null:
+			var want := SubViewport.UPDATE_ALWAYS if playing else SubViewport.UPDATE_DISABLED
+			if _vm_viewport.render_target_update_mode != want:
+				_vm_viewport.render_target_update_mode = want
 	# Round-5 F5: in MENU the camera pitches down further (-0.20 rad,
 	# was -0.12) — at 1280x720 the first screen was still ~35% empty
 	# sky and ~55% flat dark ground, with the arena a thin band at the
@@ -849,7 +881,7 @@ func _build_player() -> PlayerMovement:
 	camera.name = "Camera3D"
 	camera.fov = GameConfig.DEFAULT_FOV
 	camera.near = 0.05
-	camera.far = 500.0
+	camera.far = 170.0 # map diagonal ~65 m + skyline; 500 only widened depth range
 	camera.current = true
 	view_rig.add_child(camera)
 	player.view_rig = view_rig

@@ -741,7 +741,7 @@ func _make_arm_ik(ik_name: String, root_bone: String, tip_bone: String,
 	# the authored rig-space anchor out/down/back of the gun.
 	ik.magnet = skeleton.global_transform.affine_inverse() * (global_transform * pole_rig)
 	ik.min_distance = 0.001
-	ik.max_iterations = 128
+	ik.max_iterations = 24 # 128 CCD iters/arm/frame was pure CPU waste; 24 converges the same grip
 	ik.interpolation = 1.0
 	ik.active = true
 	ik.start()

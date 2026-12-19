@@ -212,6 +212,7 @@ func _build() -> void:
 	vm_cam.add_child(rim)
 	# fill light so hands read (layer 2 only via light cull mask)
 	var fill := OmniLight3D.new()
+	fill.name = "ViewmodelFill"
 	fill.light_energy = 0.9
 	fill.omni_range = 1.6
 	fill.position = Vector3(0, 0.12, -0.45)
@@ -299,7 +300,7 @@ func _build() -> void:
 		_ak_left_ik.override_tip_basis = false
 		_ak_left_ik.use_magnet = true
 		_ak_left_ik.min_distance = 0.001
-		_ak_left_ik.max_iterations = 128
+		_ak_left_ik.max_iterations = 24 # 128 CCD iters/arm/frame was pure CPU waste; 24 converges the same grip
 		_ak_left_ik.interpolation = 0.0
 		_ak_left_ik.active = false
 		skel.add_child(_ak_left_ik)

@@ -34,7 +34,7 @@ func _build() -> void:
 	_viewport.msaa_3d = Viewport.MSAA_DISABLED
 	_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	_viewport.scaling_3d_scale = 1.0
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE # lobby must not render behind gameplay
 	add_child(_viewport)
 
 	var we := WorldEnvironment.new()

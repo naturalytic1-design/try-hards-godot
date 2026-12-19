@@ -18,6 +18,8 @@ func _init() -> void:
 	check((e.sky.sky_material as PanoramaSkyMaterial).panorama != null, "sky HDRI texture loaded")
 	G.apply_level(0)
 	check(not e.ssao_enabled and not e.glow_enabled, "Low: SSAO/glow off")
+	G.apply_level(1)
+	check(not e.ssao_enabled and not e.glow_enabled, "Medium: SSAO/glow off (High only)")
 	G.apply_level(2)
 	check(e.ssao_enabled and e.glow_enabled, "High: SSAO/glow on")
 	var cover := G.cover_material()

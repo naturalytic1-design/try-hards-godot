@@ -201,6 +201,7 @@ func build() -> void:
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	GraphicsAAA.add_static_gi(root, _gi_blocks())
+	_merge_static(root)
 	_bake_navmesh(root)
 
 ## GraphicsAAA.add_static_gi expects the old Blender-encoded block
@@ -278,6 +279,7 @@ static func _pbr_mat(set_name: String, tint: Color, uv_scale: float, rough: floa
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * uv_scale
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	GraphicsAAA.register_pbr_material(mat)
 	return mat
 
 static func _steel_mat(tint: Color) -> StandardMaterial3D:
@@ -584,3 +586,58 @@ func _add_ladder(root: Node3D) -> void:
 		var mi := _mesh_instance(root, "LadderRung", rung, rail_mat, Vector3(2.6, rung_y, 1.62), 0.0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rung_y += 0.35
+
+## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
+## draw calls of individual containers/ribs/barrels/skyline stacks
+## before characters, viewmodel or HUD. Every static MeshInstance
+## is baked into one ArrayMesh per (material, shadow-flag) — the
+## whole map becomes ~15 draws. Map tris are ~40k total, so losing
+## per-object frustum culling costs less vertex work than 100+
+## draw-call submissions on a 2019 phone CPU. Collision bodies,
+## footprints and navmesh are untouched (separate nodes).
+func _merge_static(root: Node3D) -> void:
+	var groups: Dictionary = {} # key -> {tool, mat, shadow}
+	var victims: Array[MeshInstance3D] = []
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or mi.name == "BakedLighting":
+			continue
+		# World transform relative to arena root (identity chain in
+		# practice, but walk parents so nested dressing GLBs work
+		# even before the arena enters the tree).
+		var xf := mi.transform
+		var parent := mi.get_parent()
+		while parent != null and parent != root:
+			if parent is Node3D:
+				xf = (parent as Node3D).transform * xf
+			parent = parent.get_parent()
+		for surf in mi.mesh.get_surface_count():
+			var mat := mi.get_surface_override_material(surf)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(surf)
+			var key := "%s|%d" % [str(mat.get_instance_id()) if mat != null else "none",
+				int(mi.cast_shadow)]
+			if not groups.has(key):
+				var tool := SurfaceTool.new()
+				tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+				if mat != null:
+					tool.set_material(mat)
+				groups[key] = {"tool": tool, "shadow": mi.cast_shadow}
+			(groups[key]["tool"] as SurfaceTool).append_from(mi.mesh, surf, xf)
+		victims.append(mi)
+	for mi in victims:
+		mi.get_parent().remove_child(mi)
+		mi.free()
+	var merged := 0
+	for key in groups:
+		var tool: SurfaceTool = groups[key]["tool"]
+		var mesh := tool.commit()
+		if mesh == null:
+			continue
+		var out := MeshInstance3D.new()
+		out.name = "MergedStatic_%d" % merged
+		out.mesh = mesh
+		out.cast_shadow = groups[key]["shadow"]
+		root.add_child(out)
+		merged += 1
+	print("[ArenaNeon] static merge: %d meshes -> %d draws" % [victims.size(), merged])

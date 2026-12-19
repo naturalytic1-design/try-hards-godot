@@ -167,6 +167,7 @@ func spawn_next() -> bool:
 ## How many bots the match wants alive (0..20). _process tops up to it.
 func set_target_count(n: int) -> void:
 	target_count = clampi(n, 0, MAX_BOTS)
+	WorldModel.bot_count = target_count
 
 ## Live bots right now.
 func alive_count() -> int:
@@ -203,6 +204,7 @@ func _process(delta: float) -> void:
 func reset() -> void:
 	spawned_count = 0
 	target_count = 0
+	WorldModel.bot_count = 0
 	for bot in spawned_bots:
 		if is_instance_valid(bot):
 			bot.queue_free()

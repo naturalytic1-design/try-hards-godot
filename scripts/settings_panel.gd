@@ -174,9 +174,10 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	# Feel toggles (gap #8): damage numbers, aim assist, adaptive
 	# quality — one row of three toggle buttons. The apply step lands
 	# after the prototype; the toggles only edit + persist the data.
-	_add_toggle(vp, scale, "damage_numbers", "DMG NUMBERS", Vector2(-240, 264))
-	_add_toggle(vp, scale, "aim_assist", "AIM ASSIST", Vector2(0, 264))
-	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(240, 264))
+	_add_toggle(vp, scale, "damage_numbers", "DMG NUMBERS", Vector2(-360, 264))
+	_add_toggle(vp, scale, "aim_assist", "AIM ASSIST", Vector2(-120, 264))
+	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(120, 264))
+	_add_toggle(vp, scale, "perf_overlay", "PERF OVERLAY", Vector2(360, 264))
 	_refresh_toggles()
 
 	# Feel stream: HUD layout editing lives in TouchUI (drag to move,
@@ -210,6 +211,8 @@ func _on_toggle_pressed(key: String) -> void:
 			settings.crouch_assist = not settings.crouch_assist
 		"corner_slice":
 			settings.corner_slice = not settings.corner_slice
+		"perf_overlay":
+			settings.perf_overlay = not settings.perf_overlay
 	_refresh_toggles()
 	_emit_changed()
 
@@ -287,6 +290,8 @@ func _refresh_toggles() -> void:
 				on = settings.crouch_assist
 			"corner_slice":
 				on = settings.corner_slice
+			"perf_overlay":
+				on = settings.perf_overlay
 		_set_selected(_toggle_buttons[key], on)
 
 ## SENS page: per-scope sensitivity (9 scopes) + camera / firing.

@@ -82,6 +82,7 @@ var sprint_assist := false # any stick push sprints (walk unreachable)
 var mantle_assist := false # running into a ledge mantles (no jump)
 var crouch_assist := true # slide/dive end crouched if crouch held
 var corner_slice := true # hip-only weapon yaw near corners
+var perf_overlay := true # on-device FPS/draw-call overlay (Patrick 2026-12-19, FPS 12-15 hunt)
 
 static func load_settings(path: String = PATH) -> TryHardsSettings:
 	var s := TryHardsSettings.new()
@@ -116,6 +117,7 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.mantle_assist = bool(cfg.get_value("movement", "mantle_assist", false))
 	s.crouch_assist = bool(cfg.get_value("movement", "crouch_assist", true))
 	s.corner_slice = bool(cfg.get_value("movement", "corner_slice", true))
+	s.perf_overlay = bool(cfg.get_value("graphics", "perf_overlay", true))
 	s.apply_volume()
 	return s
 
@@ -173,4 +175,5 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("movement", "mantle_assist", mantle_assist)
 	cfg.set_value("movement", "crouch_assist", crouch_assist)
 	cfg.set_value("movement", "corner_slice", corner_slice)
+	cfg.set_value("graphics", "perf_overlay", perf_overlay)
 	cfg.save(path)

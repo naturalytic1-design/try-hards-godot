@@ -93,7 +93,7 @@ const CASING_LIFETIME := 1.6
 const FLASH_VISIBLE_SECS := 0.04 # Patrick 2026-12-17: flash drastically reduced
 const FLASH_QUAD_SIZE := 0.10 # was 0.30 — blocked the screen
 const FLASH_CORE_RADIUS := 0.02 # was 0.06
-const TRACER_LIFETIME := 0.08
+const TRACER_LIFETIME := 0.14 # matches TracerPool fade life
 const TRACER_THICKNESS := 0.004 # as thin as possible, still visible
 const KILL_CONFIRM_SECS := 1.0
 
@@ -322,8 +322,13 @@ func muzzle_flash(at: Vector3, direction: Vector3) -> void:
 	_wake()
 
 
-## --- 2. Hit spark: a small CPU-particle burst at the impact point ---
-func hit_spark(at: Vector3, normal: Vector3) -> void:
+## --- 2. Hit spark / flesh burst at the impact point ---
+## Wall hits: white-hot sparks. Flesh hits (Patrick 2026-12-19:
+## feedback was meh): a distinct dark-red burst, bigger and slower,
+## so a body hit reads instantly vs a wall hit. Same pool/budget —
+## per-emitter material + particle scale/velocity switch per burst.
+func hit_spark(at: Vector3, normal: Vector3, flesh := false,
+		headshot := false) -> void:
 	if _spark_pool.is_empty():
 		return
 	var idx: int = _spark_next
@@ -333,6 +338,27 @@ func hit_spark(at: Vector3, normal: Vector3) -> void:
 	if n.length_squared() < 0.01:
 		n = Vector3.UP
 	p.global_transform = Transform3D(_basis_along(n), at)
+	var mat := (p.mesh as QuadMesh).material as StandardMaterial3D
+	if flesh:
+		mat.albedo_color = Color(0.55, 0.04, 0.04)
+		mat.emission = Color(0.45, 0.02, 0.02)
+		mat.emission_energy_multiplier = 0.7
+		p.scale_amount_min = 1.6
+		p.scale_amount_max = 2.6 if headshot else 2.2
+		p.initial_velocity_min = 2.0
+		p.initial_velocity_max = 5.5 if headshot else 4.5
+		p.gravity = Vector3(0, -14.0, 0)
+		p.spread = 75.0
+	else:
+		mat.albedo_color = Color(1.0, 0.92, 0.85)
+		mat.emission = Color(1.0, 0.45, 0.12)
+		mat.emission_energy_multiplier = 2.0
+		p.scale_amount_min = 0.8
+		p.scale_amount_max = 1.2
+		p.initial_velocity_min = 4.0
+		p.initial_velocity_max = 8.0
+		p.gravity = Vector3(0, -9.8, 0)
+		p.spread = 60.0
 	_activate(p) # before restart(): a disabled emitter does not update
 	p.restart()
 	_spark_timers[idx] = p.lifetime + 0.1
@@ -627,10 +653,12 @@ func _build_flash_pool() -> void:
 func _build_spark_pool() -> void:
 	# Patrick 2026-12-17: the yellow hit box is gone — small
 	# white-hot sparks with an orange tail, never a yellow quad.
-	var mat := _unshaded(Color(1.0, 0.92, 0.85), Color(1.0, 0.45, 0.12), 2.0)
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.028, 0.028)
 	for i in SPARK_POOL_SIZE:
+		# Per-emitter mesh+material: flesh/wall switch per burst.
+		var mat := _unshaded(Color(1.0, 0.92, 0.85), Color(1.0, 0.45, 0.12), 2.0)
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.034, 0.034)
+		quad.material = mat
 		var p := CPUParticles3D.new()
 		p.name = "HitSpark%d" % i
 		p.amount = MAX_SPARK_PARTICLES
@@ -649,7 +677,6 @@ func _build_spark_pool() -> void:
 		# script error and the burst never renders. The mesh's
 		# material carries the colour (no per-particle material slot).
 		p.mesh = quad
-		quad.material = mat
 		p.emitting = false
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(p)

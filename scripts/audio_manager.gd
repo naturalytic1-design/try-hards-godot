@@ -393,10 +393,10 @@ func play_casing_delayed() -> void:
 func play_hit_variant(headshot: bool, killed: bool) -> void:
 	last_hit_variant = "kill" if killed else ("head" if headshot else "body")
 	if killed:
-		play_action("kill_confirm", -8.0)
-		play_action("hit_head" if headshot else "hit_body", -10.0)
-	else:
+		play_action("kill_confirm", -5.0)
 		play_action("hit_head" if headshot else "hit_body", -7.0)
+	else:
+		play_action("hit_head" if headshot else "hit_body", -4.0)
 
 ## Damage taken, panned toward the attacker: 3D player placed on the
 ## attacker side of the listener so left/right/behind reads by ear.
