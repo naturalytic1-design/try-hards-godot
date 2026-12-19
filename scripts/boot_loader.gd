@@ -5,6 +5,8 @@
 ## keeps moving instead of one giant synchronous block.
 extends Node
 
+const ResourcePacks := preload("res://scripts/resource_packs.gd")
+
 const MAIN_SCENE := "res://main.tscn"
 ## Heavy resources Main/CharacterAnimation/viewmodel load in _ready.
 ## Threaded-preloading them here warms ResourceLoader's cache; the
@@ -66,9 +68,20 @@ func _ready() -> void:
 	await get_tree().process_frame
 	if "--boot-shot" in OS.get_cmdline_user_args():
 		_save_shot("res://out/loading/boot-loading.png")
+	# Mount optional .pck packs (future DLC in user://packs) before
+	# preloading so their resources resolve like base content.
+	ResourcePacks.mount_optional_packs()
+	print("[TryHards] RAM %.1f GB, low_memory=%s, preload budget %d MB, preloading %d/%d paths" % [
+		float(ResourcePacks.physical_ram_bytes()) / 1073741824.0,
+		str(is_low_memory()), ResourcePacks.memory_budget_mb(),
+		preload_paths().size(), ResourcePacks.all_preload_paths().size()])
 	await _preload_all()
 	await _build_main_staged()
 	print("[TryHards] Boot complete in %.2fs" % ((Time.get_ticks_msec() - _t0) / 1000.0))
+	if is_low_memory():
+		# Don't pin the preload cache on low RAM; Main holds what
+		# it actually uses, the rest may be evicted under pressure.
+		_loaded_refs.clear()
 	_layer.queue_free()
 
 func _build_ui() -> void:
@@ -169,22 +182,15 @@ func _set_progress(frac: float, label: String) -> void:
 		_shot_saved = true
 		_save_shot("res://out/loading/boot-loading.png")
 
-## CODM low-memory path: <=3 GB RAM skips preload of non-essential
-## heavy assets (AK74U rig, TPS rifle prop, derived anim libs load
-## lazily on first use instead) — trade load time for not OOMing.
+## CODM low-memory path (top-5 #5): pack manifest + budget live in
+## scripts/resource_packs.gd. <=3 GB RAM preloads essential packs
+## only (AK74U rig, TPS rifle prop, derived anim libs load lazily
+## on first use) — trade load time for not OOMing.
 static func is_low_memory() -> bool:
-	var mem := OS.get_memory_info()
-	return mem.has("physical") and float(mem["physical"]) <= 3.0 * 1073741824.0
+	return ResourcePacks.is_low_memory()
 
 static func preload_paths() -> Array[String]:
-	if not is_low_memory():
-		return PRELOAD_PATHS.duplicate()
-	var out: Array[String] = []
-	for p in PRELOAD_PATHS:
-		if "ak74u" in p or "quaternius" in p or "/derived/" in p:
-			continue
-		out.append(p)
-	return out
+	return ResourcePacks.preload_paths()
 
 func _preload_all() -> void:
 	var paths: Array[String] = []
