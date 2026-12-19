@@ -975,9 +975,9 @@ func _derive_tree_flags() -> void:
 	_has_run_pivot = alive.has_node("RunPivotLeftShot")
 	_has_dive_recover = alive.has_node("DiveRecoverShot")
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
-	_ads_2d = alive.get_node_or_null("AdsLocomotion") is AnimationNodeBlendSpace2D
-	_crouch_2d = alive.get_node_or_null("CrouchLocomotion") is AnimationNodeBlendSpace2D
-	_prone_2d = alive.get_node_or_null("ProneLocomotion") is AnimationNodeBlendSpace2D
+	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
+	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
+	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
 
 ## Load the retargeted rifle library as "rifle" (UAL rig only; the
 ## clips are UAL-skeleton tracks). Idempotent: pack() drops runtime
