@@ -792,7 +792,7 @@ func test_blendspace2d_shape_and_points() -> void:
 		assert_true(found, "the forward axis has a point at %.2f (measured native)" % expected)
 	# The strafe-axis points are the retargeted Mixamo strafe clips
 	# (tools/retarget_strafe_ual.gd), measured natives ±1.39 m/s.
-	for expected in [-1.25, 0.66, -2.38, 2.75]:
+	for expected in [-1.25, 1.25, -2.75, 2.75]: # symmetric after mirror bake 2026-12-19
 		var found_x := false
 		for actual in strafe_x:
 			if absf(float(actual) - expected) < 0.01:

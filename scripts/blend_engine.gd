@@ -60,7 +60,8 @@ extends RefCounted
 # in character_animation._build_tree (locomotion coverage audit
 # 2026-12-15, tools/locomotion_coverage_probe.gd, stance-foot contact
 # speed on the UAL rig): bs_walk 0.87, bs_rifle_run 2.51,
-# bs_strafe_left 1.25, bs_strafe_right 0.66, bs_walk_back 1.00.
+# bs_strafe_left/right 1.25 (right mirrored from left 2026-12-19,
+# tools/mirror_strafe_clips.gd; pack original was 0.66), bs_walk_back 1.00.
 # The old positions (Jog 5.88 / Sprint 8.85) were UAL ball-bone
 # contact speeds that do not match step x cadence, and with the
 # Basic Shooter clips substituted the blend sat between walk/run at
@@ -72,12 +73,12 @@ const LOCOMOTION_POINTS_2D := [
 	["extra/Walk", Vector2(0.0, 0.87)],
 	["extra/Jog_Fwd", Vector2(0.0, 2.51)],
 	["extra/strafe_left", Vector2(-1.25, 0.0)],
-	["extra/strafe_right", Vector2(0.66, 0.0)],
+	["extra/strafe_right", Vector2(1.25, 0.0)],
 	["extra/Walk", Vector2(0.0, -1.00)], # backward: bs_walk_back substituted (real backpedal)
 ]
 # Fast-direction points added in _build_tree when the banked Basic
 # Shooter clips exist (measured natives, same probe):
-const FAST_STRAFE_LEFT_NATIVE := 2.38 # bs_strafe_run_left
+const FAST_STRAFE_LEFT_NATIVE := 2.75 # bs_strafe_run_left (mirrored from right 2026-12-19; pack original 2.38)
 const FAST_STRAFE_RIGHT_NATIVE := 2.75 # bs_strafe_run_right
 const RUN_BACK_NATIVE := 2.17 # bs_run_back (banked, now wired)
 const RUN_NATIVE := 2.51 # bs_rifle_run (also the tac gait clip)
@@ -321,14 +322,14 @@ static func blended_native_2d(v: Vector2) -> float:
 	if v.length() < 0.01:
 		return FIRST_MOVING_NATIVE
 	# Top native in the blend direction: forward run 2.51, back
-	# run-back 2.17, strafe fast-run ~2.56 mean. Beyond the hull the
+	# run-back 2.17, strafe fast-run 2.75 (mirrored pair). Beyond the hull the
 	# nearest clip holds, so native caps at the direction's top and
 	# step-match rate (speed / native) rises instead of feet sliding.
 	var dir: Vector2 = v.normalized()
 	# Weighted by component share (divide by |x|+|y|) so a diagonal
 	# ray caps near the diagonal clips' native (~2.51 run / ~2.17
 	# back-run) instead of the sum of both axes (~3.58, feet slide).
-	var top: float = (absf(dir.x) * 2.56 + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE) \
+	var top: float = (absf(dir.x) * FAST_STRAFE_RIGHT_NATIVE + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE) \
 		/ maxf(absf(dir.x) + absf(dir.y), 0.001)
 	return clampf(v.length(), FIRST_MOVING_NATIVE, maxf(top, FIRST_MOVING_NATIVE))
 

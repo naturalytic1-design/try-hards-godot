@@ -735,7 +735,7 @@ const BS_ADS_POINTS_2D := [
 	["shooter/bs_walk", Vector2(0.0, BS_ADS_WALK_NATIVE)],
 	["shooter/bs_walk_back", Vector2(0.0, -1.06)],
 	["shooter/bs_strafe_left", Vector2(-1.26, 0.0)],
-	["shooter/bs_strafe_right", Vector2(0.72, 0.0)],
+	["shooter/bs_strafe_right", Vector2(1.26, 0.0)], # mirrored clip, same native as left
 ]
 const P_TIMESCALE := "parameters/Alive/TimeScale/scale"
 const P_CROUCH_BLEND := "parameters/Alive/CrouchBlend/blend_amount"
