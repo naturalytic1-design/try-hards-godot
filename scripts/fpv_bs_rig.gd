@@ -604,6 +604,7 @@ func _build() -> void:
 	arms_scene.rotation.y = PI
 	_arms_root.add_child(arms_scene)
 	_arms_scene = arms_scene
+	_apply_camo_arms(arms_scene)
 	skeleton = _find(arms_scene, "Skeleton3D") as Skeleton3D
 	if skeleton == null:
 		push_warning("[FpvBsRig] arms skeleton missing")
@@ -1351,6 +1352,69 @@ func _make_lens_clear(mi: MeshInstance3D) -> void:
 		mi.set_surface_override_material(surf, mat)
 
 
+## Camo sleeve/glove (Iron Rift look, Patrick 2026-12-19): the
+## DJMaesen arms albedo recolored at build time (black cloth ->
+## desert camo, skin/fingers kept, fold detail preserved via
+## luminance). Generated from the shipped texture so no new
+## asset/import can go missing in an APK. Texture swap only —
+## 50-bone rig, fingers, per-weapon grips, HandIK unchanged.
+## Their static arms are NOT adopted.
+func _apply_camo_arms(root: Node) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		for surf in m.mesh.get_surface_count():
+			var orig := m.mesh.surface_get_material(surf) as StandardMaterial3D
+			if orig == null or orig.albedo_texture == null:
+				continue
+			var camo := _make_camo_texture(orig.albedo_texture)
+			if camo == null:
+				continue
+			var dup := orig.duplicate() as StandardMaterial3D
+			dup.albedo_texture = camo
+			dup.albedo_color = Color(1.15, 1.15, 1.15)
+			dup.metallic = 0.0
+			dup.roughness = maxf(dup.roughness, 0.8)
+			m.set_surface_override_material(surf, dup)
+
+func _make_camo_texture(src_tex: Texture2D) -> Texture2D:
+	var img := src_tex.get_image()
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGB8)
+	img.resize(512, 512, Image.INTERPOLATE_BILINEAR)
+	var noise := FastNoiseLite.new()
+	noise.seed = 20261219
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.012
+	noise.fractal_octaves = 3
+	var mask := noise.get_image(512, 512)
+	var palette := [Color(0.36, 0.38, 0.25), Color(0.48, 0.49, 0.33),
+		Color(0.66, 0.60, 0.45), Color(0.42, 0.37, 0.25),
+		Color(0.75, 0.68, 0.52)]
+	for y in 512:
+		for x in 512:
+			var c := img.get_pixel(x, y)
+			var lum := 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+			var sat := maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b))
+			var cloth := 1.0
+			if lum > 0.27:
+				cloth = maxf(0.0, 1.0 - (lum - 0.27) / 0.24)
+			if sat > 0.18 and c.r > c.g + 0.05:
+				cloth = 0.0 # skin
+			if cloth <= 0.0:
+				continue
+			var band := clampi(int(mask.get_pixel(x, y).r * 5.0), 0, 4)
+			var k := 0.45 + minf(lum, 0.35) / 0.35 * 0.85
+			var camo_col: Color = palette[band] * k
+			img.set_pixel(x, y, c.lerp(camo_col, cloth))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
 ## Viewmodel isolation: layer 2 only (SubViewport camera culls
 ## it, main camera excludes it), shadows off, no collision
 ## objects anywhere in the rig.
@@ -1368,8 +1432,25 @@ func _apply_viewmodel_layers(n: Node) -> void:
 			for surf in mi.mesh.get_surface_count():
 				var mat := mi.mesh.surface_get_material(surf) \
 					as StandardMaterial3D
-				if mat != null and mat.metallic > 0.35:
-					mat.metallic = 0.35
+				if mat != null:
+					mat.metallic = clampf(mat.metallic, 0.25, 0.5)
+					mat.roughness = clampf(mat.roughness, 0.3, 0.55)
+					# Lift near-black gunmetal so the key light reads
+					# (Iron Rift look). Skip surfaces with an override
+					# (camo arms / clear lens own those). HDR albedo
+					# multiplier lifts the texture itself.
+					if mi.get_surface_override_material(surf) == null:
+						mat.albedo_color = Color(1.25, 1.25, 1.3,
+							mat.albedo_color.a)
+						# Source albedo tex is near-black: diffuse
+						# alone reads as silhouette. Low emission
+						# from the same tex lifts detail (Iron Rift
+						# product-lit gun), lights still model it.
+						if mat.albedo_texture != null:
+							mat.emission_enabled = true
+							mat.emission_texture = mat.albedo_texture
+							mat.emission = Color(0.55, 0.57, 0.62)
+							mat.emission_energy_multiplier = 0.38
 	for c in n.get_children():
 		_apply_viewmodel_layers(c)
 

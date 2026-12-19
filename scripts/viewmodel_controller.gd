@@ -88,7 +88,7 @@ func _stance_target() -> Array:
 @export var ads_position := Vector3(0.03, -0.16, -0.10)
 @export var ads_rotation_deg := Vector3.ZERO
 @export var ads_speed := 10.0 # external advice: smoother raise
-@export var ads_viewmodel_fov := 45.0
+@export var ads_viewmodel_fov := 50.0 # Iron Rift look: clearer ADS, sight smaller in frame
 @export var hip_viewmodel_fov := 56.0 # Warzone natural perspective
 @export var hip_world_fov := 90.0
 @export var ads_world_fov := 55.0
@@ -436,6 +436,10 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		var rot_force := (target_rot - _rot_spring) * spring_stiffness
 		_rot_vel = (_rot_vel + rot_force * h) * clampf(1.0 - spring_damping * h, 0.0, 1.0)
 		_rot_spring += _rot_vel * h
+	# Recoil clamps: visible kick, no auto-fire walk-off.
+	_pos_spring.z = minf(_pos_spring.z, 0.04)
+	_pos_spring.y = minf(_pos_spring.y, 0.02)
+	_rot_spring.x = minf(_rot_spring.x, 4.0)
 	# Speed bob (feel pass): phase advances by DISTANCE travelled
 	# (footfall-locked, same stride family as footsteps), amplitude
 	# grows with gait (walk < sprint < tac), weight fades instead

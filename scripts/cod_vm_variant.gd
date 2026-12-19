@@ -29,14 +29,14 @@ const MOD_RIG_OFFSET := Vector3(0.0, 0.0, -0.12)
 ## right-aligned, pushed forward for natural perspective (scope no
 ## longer dominates top-right); yaw eased in so bore line stays on
 ## crosshair. Pivot only — authored per-weapon grips untouched.
-const MOD_HIP_POS := Vector3(0.13, -0.21, -0.24)
+const MOD_HIP_POS := Vector3(0.125, -0.20, -0.205) # Iron Rift look 2026-12-19: bigger hip presence, pivot only
 const MOD_HIP_ROT := Vector3(3.5, 5.0, -4.0)
 ## Pistol hip aligned to the 65 px target (muzzle +65 px right,
 ## ~44 px below centre at 1280x720; was +97/+23, sight level
 ## with the crosshair). Lower + more yaw, gun not shrunk.
 ## FPV polish: pitch 10/yaw 12 measured tip +58px, bore line
 ## 1px from crosshair (was +68px tip, 30px bore miss).
-const MOD_HIP_POS_PISTOL := Vector3(0.085, -0.238, -0.25)
+const MOD_HIP_POS_PISTOL := Vector3(0.082, -0.23, -0.21)
 const MOD_HIP_ROT_PISTOL := Vector3(10.0, 12.0, -4.0)
 ## ADS brought back toward camera (Patrick 2026-12-13 01:29: gun
 ## too forward, scope should almost fill screen): pivot z
@@ -49,14 +49,29 @@ const MOD_HIP_ROT_PISTOL := Vector3(10.0, 12.0, -4.0)
 ## measured -4px sight offset). Pistols z=-0.02, y -2mm for
 ## their measured -6px offset. Sight px re-measured in
 ## out/fpv-polish/after/measurements.txt.
-const MOD_ADS_POS := Vector3(0.0, -0.177, -0.05)
-const MOD_ADS_POS_PISTOL := Vector3(0.0, -0.1765, -0.02)
+const MOD_ADS_POS := Vector3(0.0, -0.177, -0.10) # pulled back: clearer sight picture, optic/drum smaller
+const MOD_ADS_POS_PISTOL := Vector3(0.0, -0.1765, -0.06)
 ## AK lowered (Patrick 2026-12-13 02:22: AK ain't perfect, too
 ## upwards): pivot down 5 cm, pitch +2.5 (up) -> -2.0 (barrel
 ## forward/level), yaw eased. Pivot only; authored rig untouched.
-const AK_HIP_POS := Vector3(0.135, -0.205, -0.18) # muzzle toward +65 px alignment, hand right/down out of centre
+const AK_HIP_POS := Vector3(0.13, -0.20, -0.135) # bigger hip, authored rig/grip untouched # muzzle toward +65 px alignment, hand right/down out of centre
 const AK_HIP_ROT := Vector3(-2.0, 6.0, -4.0)
-const AK_ADS_POS := Vector3(0.03, -0.145, -0.10) # front post raised onto centre axis (was ~29 px low)
+const AK_ADS_POS := Vector3(0.03, -0.145, -0.15) # front post raised onto centre axis (was ~29 px low)
+## Per-weapon viewmodel profile (showcase spec, Patrick 2026-12-19):
+## hip/ads pivot, recoil scale per gun. Sight anchor = HP_sight
+## hardpoint on modular rig / authored sight on AK rig; ADS pivot
+## places that anchor on the camera axis. Pivot only — authored
+## per-weapon grips, fingers, reload clips untouched.
+const WEAPON_VM_PROFILES := {
+	"mega_ak": {"recoil": 1.25},
+	"mp5a5": {"recoil": 0.8},
+	"car15": {"recoil": 1.0},
+	"madson_d9": {"recoil": 0.9},
+	"colt_1911": {"recoil": 1.15},
+}
+func _recoil_scale() -> float:
+	var prof: Dictionary = WEAPON_VM_PROFILES.get(_weapon_id, {})
+	return float(prof.get("recoil", 1.0))
 
 var muzzle: Node3D
 var eject_port: Marker3D
@@ -159,9 +174,41 @@ func _build() -> void:
 	vm_cam.cull_mask = 2
 	vm_cam.current = true
 	vp.add_child(vm_cam)
+	# Iron Rift FPV look (Patrick 2026-12-19 "steal theirs"): their
+	# clip read brighter because the gun/arms are lit like a product
+	# shot, not by one dim fill. Key + rim + camera-environment
+	# ambient, all layer-2 only; rig/grips/reload untouched.
+	var vm_env := Environment.new()
+	vm_env.background_mode = Environment.BG_CLEAR_COLOR
+	vm_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	vm_env.ambient_light_color = Color(0.62, 0.66, 0.72)
+	vm_env.ambient_light_energy = 0.85
+	vm_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	vm_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	vm_env.adjustment_enabled = true
+	vm_env.adjustment_brightness = 1.06
+	vm_env.adjustment_contrast = 1.04
+	vm_env.adjustment_saturation = 1.08
+	vm_cam.environment = vm_env
+	var key := DirectionalLight3D.new()
+	key.name = "ViewmodelKey"
+	key.rotation = Vector3(-0.85, 0.45, 0.0)
+	key.light_energy = 1.15
+	key.light_color = Color(1.0, 0.96, 0.88)
+	key.shadow_enabled = false
+	key.light_cull_mask = 2
+	vm_cam.add_child(key)
+	var rim := OmniLight3D.new()
+	rim.name = "ViewmodelRim"
+	rim.light_energy = 0.7
+	rim.light_color = Color(0.75, 0.85, 1.0)
+	rim.omni_range = 1.4
+	rim.position = Vector3(0.3, 0.32, 0.18)
+	rim.light_cull_mask = 2
+	vm_cam.add_child(rim)
 	# fill light so hands read (layer 2 only via light cull mask)
 	var fill := OmniLight3D.new()
-	fill.light_energy = 0.55
+	fill.light_energy = 0.9
 	fill.omni_range = 1.6
 	fill.position = Vector3(0, 0.12, -0.45)
 	fill.light_cull_mask = 2
@@ -195,6 +242,23 @@ func _build() -> void:
 		var m := mi as MeshInstance3D
 		m.layers = 2
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Brighten near-black PBR so key/fill read (Iron Rift look);
+		# duplicate first so TPS/shared materials are untouched.
+		if m.mesh != null:
+			for surf in m.mesh.get_surface_count():
+				var sm := m.mesh.surface_get_material(surf) as StandardMaterial3D
+				if sm != null:
+					var dup := sm.duplicate() as StandardMaterial3D
+					dup.metallic = clampf(dup.metallic, 0.25, 0.5)
+					dup.roughness = clampf(dup.roughness, 0.3, 0.55)
+					dup.albedo_color = Color(1.2, 1.2, 1.25,
+						dup.albedo_color.a)
+					if dup.albedo_texture != null:
+						dup.emission_enabled = true
+						dup.emission_texture = dup.albedo_texture
+						dup.emission = Color(0.5, 0.52, 0.57)
+						dup.emission_energy_multiplier = 0.32
+					m.set_surface_override_material(surf, dup)
 	# Diagnostic attachment points (Patrick 2026-12-12): right-hand
 	# BoneAttachment3D + WeaponGripOffset, left foregrip marker. The AK
 	# rig is ONE skin (hands+gun authored together) so the gun is NOT
@@ -412,9 +476,13 @@ func _on_fired() -> void:
 	elif _mod_rig:
 		_mod_rig.force_clip("shot")
 	if _pivot:
+		# Visible recoil (Iron Rift look): spring impulse big enough
+		# to read on screen, clamped in the controller so sustained
+		# auto fire cannot walk the gun off-frame.
+		var rs := _recoil_scale()
 		_pivot.add_recoil_impulse(
-			Vector3(randf_range(-0.004, 0.004), 0.003, 0.032), # punchier recoil kick
-			Vector3(2.2, randf_range(-1.1, 1.1), randf_range(-1.5, 1.5)))
+			Vector3(randf_range(-0.008, 0.008), 0.007, 0.085) * rs,
+			Vector3(5.5, randf_range(-2.0, 2.0), randf_range(-2.5, 2.5)) * rs)
 
 func set_ads(on: bool) -> void:
 	_ads = on
