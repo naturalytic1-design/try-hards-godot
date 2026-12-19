@@ -161,6 +161,46 @@ func test_pivot_fires_on_direction_change() -> void:
 	await _drive(anim, 90, 3.0, move, Vector2(1, 0))
 	assert_false(anim.pivot_active(), "pivot does not refire on held direction")
 
+func test_pivot_signal_single_source() -> void:
+	# Patrick 2026-12-19 pivot desync: pivot_signal() is the ONE
+	# envelope camera roll reads. It must be >0 only while a
+	# pivot-family clip actually plays, and exactly 0 when the
+	# trigger is suppressed (busy) or the clip has ended — the old
+	# movement-side velocity-vs-stick read leaned the camera into
+	# pivots the body never played.
+	var anim := _make_anim()
+	var move := CharacterAnimation.RemoteState.MOVE
+	assert_almost_eq(anim.pivot_signal(), 0.0, 0.001, "no signal at rest")
+	# 90 deg direction change at walk speed: clip fires, signal rises.
+	await _drive(anim, 30, 3.0, move, Vector2(0, 1))
+	await _drive(anim, 8, 3.0, move, Vector2(1, 0))
+	assert_true(anim.pivot_active(), "pivot clip playing")
+	assert_gt(anim.pivot_signal(), 0.05, "signal cues the playing pivot")
+	assert_lte(anim.pivot_signal(), 1.0, "signal bounded 0..1")
+	# Held direction: clip ends, signal returns to exactly 0.
+	await _drive(anim, 90, 3.0, move, Vector2(1, 0))
+	assert_false(anim.pivot_active(), "pivot ended")
+	assert_almost_eq(anim.pivot_signal(), 0.0, 0.001,
+		"signal 0 after clip ends (no stale lean)")
+	# Busy suppression: same direction change in ADS plays no
+	# pivot, so the signal (and therefore camera lean) stays 0.
+	var anim2 := _make_anim()
+	await _drive(anim2, 30, 3.0, move, Vector2(0, 1))
+	await _drive(anim2, 8, 3.0, move, Vector2(1, 0), true)
+	assert_false(anim2.pivot_active(), "ADS suppresses pivot clip")
+	assert_almost_eq(anim2.pivot_signal(), 0.0, 0.001,
+		"suppressed pivot = no camera lean cue")
+	# Sprint-stop-180 is pivot-family: reversal halt cues lean too.
+	var anim3 := _make_anim()
+	await _drive(anim3, 60, 5.5, move, Vector2(0, 1))
+	await _drive(anim3, 8, 1.0, move, Vector2(0, -1))
+	assert_eq(anim3.last_sprint_stop_variant(), "sprint_stop_180")
+	assert_gt(anim3.pivot_signal(), 0.05,
+		"stop-180 clip cues the lean while it plays")
+	await _drive(anim3, 90, 0.0, CharacterAnimation.RemoteState.IDLE)
+	assert_almost_eq(anim3.pivot_signal(), 0.0, 0.001,
+		"stop-180 signal clears after the clip")
+
 func test_land_variants_and_dive_recover() -> void:
 	var anim := _make_anim()
 	var move := CharacterAnimation.RemoteState.MOVE

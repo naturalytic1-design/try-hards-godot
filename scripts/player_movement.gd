@@ -300,7 +300,14 @@ var slide_dir: Vector3:
 var dive_dir: Vector3:
 	get:
 		return _dive_dir
-## Pivot intensity 0..1: reversing at speed (anim/camera lean read).
+## Pivot intensity 0..1, mirrored from CharacterAnimation.
+## pivot_signal() in _drive_anim — the animation driver is the
+## single source of truth for whether a pivot clip plays (busy/
+## cooldown/priority included); camera roll reads this mirror.
+## Movement must NOT recompute its own reversal read here: the old
+## velocity-vs-stick pivot_amount leaned the camera into pivots
+## the body never played, and missed pivots it did (Patrick
+## 2026-12-19 pivot desync).
 var pivot_amount := 0.0
 ## Last footstep surface tag ("concrete" default; meta/group override).
 var last_step_surface := "concrete"
@@ -825,12 +832,9 @@ func _physics_process(delta: float) -> void:
 		wish_mag = maxf(wish_mag, GameConfig.STICK_SPRINT_THRESHOLD)
 	_wish_dir_cur = wish_dir
 	_wish_mag_cur = wish_mag
-	# Pivot read: reversing against momentum at speed.
-	var _vel_h := Vector3(velocity.x, 0.0, velocity.z)
-	pivot_amount = 0.0
-	if _vel_h.length() > 2.0 and wish_mag > 0.5 and wish_dir.length_squared() > 0.01:
-		pivot_amount = clampf(-_vel_h.normalized().dot(wish_dir), 0.0, 1.0) \
-			* clampf(_vel_h.length() / GameConfig.RUN_SPEED, 0.0, 1.0)
+	# No pivot read here by design: pivot_amount is mirrored from
+	# the animation driver's pivot_signal() in _drive_anim (single
+	# source of truth — see the var declaration).
 
 	# Mantle (Patrick 2026-12-17: forward alone must NOT climb —
 	# "I don't even tap jump to mantle if I just tap forward"):
@@ -845,8 +849,8 @@ func _physics_process(delta: float) -> void:
 		_update_mantle(delta)
 		_tick_timers(delta)
 		_update_pose_height(delta)
-		_update_fov_and_roll(delta)
 		_drive_anim()
+		_update_fov_and_roll(delta)
 		return
 
 	# --- DEAD: input ignored, body settles. Look still applies
@@ -860,8 +864,8 @@ func _physics_process(delta: float) -> void:
 		speed = 0.0
 		_tick_timers(delta)
 		_update_pose_height(delta)
-		_update_fov_and_roll(delta)
 		_drive_anim()
+		_update_fov_and_roll(delta)
 		_clamp_to_arena()
 		return
 
@@ -871,8 +875,8 @@ func _physics_process(delta: float) -> void:
 		_update_mantle(delta)
 		_tick_timers(delta)
 		_update_pose_height(delta)
-		_update_fov_and_roll(delta)
 		_drive_anim()
+		_update_fov_and_roll(delta)
 		return
 
 	# --- Ladder climb (entry checked below, before ground logic).
@@ -880,8 +884,8 @@ func _physics_process(delta: float) -> void:
 		_update_ladder(frame, delta)
 		_tick_timers(delta)
 		_update_pose_height(delta)
-		_update_fov_and_roll(delta)
 		_drive_anim()
+		_update_fov_and_roll(delta)
 		_clamp_to_arena()
 		return
 
@@ -902,8 +906,8 @@ func _physics_process(delta: float) -> void:
 		_was_grounded = is_on_floor()
 		_tick_timers(delta)
 		_update_pose_height(delta)
-		_update_fov_and_roll(delta)
 		_drive_anim()
+		_update_fov_and_roll(delta)
 		_clamp_to_arena()
 		return
 
@@ -917,8 +921,8 @@ func _physics_process(delta: float) -> void:
 		_update_mantle(delta)
 		_tick_timers(delta)
 		_update_pose_height(delta)
-		_update_fov_and_roll(delta)
 		_drive_anim()
+		_update_fov_and_roll(delta)
 		return
 
 	# --- Ladder entry: pushing toward a ladder volume grabs it.
@@ -927,8 +931,8 @@ func _physics_process(delta: float) -> void:
 		_update_ladder(frame, delta)
 		_tick_timers(delta)
 		_update_pose_height(delta)
-		_update_fov_and_roll(delta)
 		_drive_anim()
+		_update_fov_and_roll(delta)
 		_clamp_to_arena()
 		return
 
@@ -1225,8 +1229,8 @@ func _physics_process(delta: float) -> void:
 
 	_tick_timers(delta)
 	_update_pose_height(delta)
-	_update_fov_and_roll(delta)
 	_drive_anim()
+	_update_fov_and_roll(delta)
 	_clamp_to_arena()
 
 func _step_kind() -> String:
@@ -1289,6 +1293,14 @@ func _drive_anim() -> void:
 		anim_move_dir = Vector2(wish_local.x, -wish_local.z) * anim_speed
 	if character_anim != null and character_anim.has_method("drive"):
 		character_anim.drive(self)
+	# Single-source pivot: mirror the clip envelope the driver just
+	# decided this tick. _drive_anim runs BEFORE _update_fov_and_roll
+	# at every call site, so the camera lean uses this tick's signal,
+	# not last tick's. No anim driver = no clip = no lean.
+	if character_anim != null and character_anim.has_method("pivot_signal"):
+		pivot_amount = character_anim.pivot_signal()
+	else:
+		pivot_amount = 0.0
 
 ## External rotation set (respawn/demo): snap spring to rig.
 func snap_look() -> void:
@@ -1837,7 +1849,9 @@ func _update_fov_and_roll(delta: float) -> void:
 		gait_bob = Vector3(sin(bob_phase) * amp * 0.55,
 			-absf(sin(bob_phase)) * amp, 0.0)
 	var lateral := Vector3(velocity.x, 0.0, velocity.z).dot(camera_right())
-	var target_roll: float = pivot_amount * 3.0 # lean into a reversal
+	# Pivot lean: pivot_amount mirrors the animation driver's
+	# pivot_signal() (clip actually playing) — never a local read.
+	var target_roll: float = pivot_amount * 3.0
 	target_roll += clampf(-lateral / GameConfig.RUN_SPEED, -1.0, 1.0) * 1.6 # strafe lean
 	target_roll += _turn_lean_deg
 	_turn_lean_deg = move_toward(_turn_lean_deg, 0.0, delta * 6.0)

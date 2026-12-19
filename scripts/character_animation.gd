@@ -506,6 +506,18 @@ var _last_sprint_stop := "" # "", "sprint_stop", "_left", "_right", "_180" (test
 var _pivot_t := 0.0
 var _pivot_cooldown := 0.0
 var _last_pivot := "" # pivot clip semantic name (tests)
+# Pivot single source of truth (Patrick 2026-12-19): THIS driver
+# decides whether a pivot-family clip plays (busy/cooldown/
+# sprint-stop/landing priority included) and exposes pivot_signal()
+# as the one envelope every consumer reads — the camera roll in
+# PlayerMovement used to compute its own velocity-vs-stick reversal
+# read, so camera and body pivoted on different signals/thresholds.
+var _pivot_strength := 0.0 # latched at fire: |dir_change|/PI, floored
+var _pivot_dur := 0.0
+var _run_pivot_strength := 0.0
+var _sprint_stop_dur := 0.0
+var _sprint_stop_is_pivot := false # stop-180 only: lean cues that clip
+var _pivot_dir_change := 0.0 # last computed direction_change (rad)
 var _run_pivot_t := 0.0
 var _run_pivot_cooldown := 0.0
 var _last_run_pivot := "" # "run_pivot_left"/"run_pivot_right" (tests)
@@ -3824,6 +3836,7 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 	# direction_change sign: negative = turning right (x=strafe
 	# right, y=forward), positive = turning left.
 	var dir_change := BlendEngine.direction_change(_prev_move_dir, dir)
+	_pivot_dir_change = dir_change
 	var prev_dir := _prev_move_dir
 	if speed > 0.5:
 		_prev_move_dir = dir
@@ -3947,6 +3960,8 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 					anim_tree.set(P_SPRINT_STOP_REQ,
 						AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 				_sprint_stop_t = float(BlendEngine.WZ_PIVOT_180["duration"]) if _last_sprint_stop == "sprint_stop_180" else _sprint_stop_secs()
+				_sprint_stop_dur = _sprint_stop_t
+				_sprint_stop_is_pivot = _last_sprint_stop == "sprint_stop_180"
 				_sprint_transition = SprintTransition.STOP
 			else:
 				_sprint_transition = SprintTransition.NONE
@@ -3980,7 +3995,9 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 			P_PIVOT_RIGHT_180_REQ if is_180 else \
 			P_PIVOT_LEFT_90_REQ if turning_left else P_PIVOT_RIGHT_90_REQ
 		anim_tree.set(req, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-		_pivot_t = float(BlendEngine.WZ_PIVOT_180["duration"]) if is_180 else float(BlendEngine.WZ_PIVOT_90["duration"])
+		_pivot_dur = float(BlendEngine.WZ_PIVOT_180["duration"]) if is_180 else float(BlendEngine.WZ_PIVOT_90["duration"])
+		_pivot_t = _pivot_dur
+		_pivot_strength = clampf(absf(dir_change) / PI, 0.35, 1.0)
 		_pivot_cooldown = _pivot_t + 0.15
 	# --- WZ authored run pivots (0.44 s) ---
 	# At run/sprint speed the 90/180 pivots above stay out (speed
@@ -4004,10 +4021,12 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 		anim_tree.set(P_RUN_PIVOT_LEFT_REQ if turning_left else P_RUN_PIVOT_RIGHT_REQ,
 			AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_run_pivot_t = WZ_AUTHORED_RUN_PIVOT_SECS
+		_run_pivot_strength = clampf(absf(dir_change) / PI, 0.35, 1.0)
 		_run_pivot_cooldown = _run_pivot_t + RUN_PIVOT_COOLDOWN_PAD
 	_prev_speed = speed
 
 func _fadeout_sprint_stop() -> void:
+	_sprint_stop_is_pivot = false
 	if anim_tree == null:
 		return
 	if _has_sprint_stop:
@@ -4039,7 +4058,10 @@ func _cancel_transients() -> void:
 	_jump_start_t = 0.0
 	_jump_land_t = 0.0
 	_pivot_t = 0.0
+	_pivot_strength = 0.0
 	_run_pivot_t = 0.0
+	_run_pivot_strength = 0.0
+	_sprint_stop_is_pivot = false
 	_dive_recover_t = 0.0
 	_sprint_transition = SprintTransition.NONE
 	_was_sprinting = false
@@ -5302,6 +5324,32 @@ func last_run_pivot() -> String:
 
 func run_pivot_active() -> bool:
 	return _run_pivot_t > 0.0
+
+## Last direction_change (rad) the pivot trigger read — the single
+## steering signal; consumers must not recompute their own.
+func pivot_dir_change() -> float:
+	return _pivot_dir_change
+
+## Pivot envelope 0..1: >0 ONLY while a pivot-family clip is
+## actually playing (90/180 pivot, run pivot, sprint-stop-180),
+## sine over the clip, peak = latched strength. Busy states,
+## cooldowns, sprint-stop and landing outrank the trigger, so a
+## suppressed pivot yields exactly 0 — camera lean reading this
+## can never cue a pivot the body did not play (and vice versa).
+func pivot_signal() -> float:
+	var sig := 0.0
+	if _pivot_t > 0.0 and _pivot_dur > 0.0:
+		sig = maxf(sig, _pivot_strength \
+			* sin(PI * clampf(1.0 - _pivot_t / _pivot_dur, 0.0, 1.0)))
+	if _run_pivot_t > 0.0:
+		sig = maxf(sig, _run_pivot_strength \
+			* sin(PI * clampf(1.0 - _run_pivot_t \
+				/ WZ_AUTHORED_RUN_PIVOT_SECS, 0.0, 1.0)))
+	if _sprint_stop_is_pivot and _sprint_stop_t > 0.0 \
+			and _sprint_stop_dur > 0.0:
+		sig = maxf(sig, sin(PI * clampf( \
+			1.0 - _sprint_stop_t / _sprint_stop_dur, 0.0, 1.0)))
+	return clampf(sig, 0.0, 1.0)
 
 func dive_recover_active() -> bool:
 	return _dive_recover_t > 0.0

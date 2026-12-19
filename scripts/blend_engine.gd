@@ -336,7 +336,9 @@ static func blended_native_2d(v: Vector2) -> float:
 ## Signed direction change between two body-local move directions
 ## (x = strafe/right, y = forward), radians in [-PI, PI]; 0 when
 ## either direction is (near) zero — no steering info, no pivot.
-## Positive = turning toward the character's right. Drives pivot /
+## Positive = turning toward the character's LEFT (forward->right
+## is -PI/2; character_animation's pivot side read relies on this).
+## Drives pivot /
 ## sprint-stop-variant decisions and the timeline audit.
 static func direction_change(prev_dir: Vector2, dir: Vector2) -> float:
 	if prev_dir.length() < 0.01 or dir.length() < 0.01:
