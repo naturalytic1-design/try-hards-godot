@@ -84,6 +84,14 @@ var hip_fov_override := -1.0:
 		if value > 0.0 and _pivot != null:
 			_pivot.hip_world_fov = value
 
+## Corner slice toggle (settings, Patrick 2026-12-19): forwards
+## to the pivot; applied on setup too (settings load first).
+var corner_slice_enabled := true:
+	set(value):
+		corner_slice_enabled = value
+		if _pivot != null:
+			_pivot.corner_slice_enabled = value
+
 var _combat: PlayerCombat
 var _movement: PlayerMovement
 var _camera: Camera3D
@@ -213,6 +221,7 @@ func _build() -> void:
 	_pivot.name = "ViewModelPivot"
 	if hip_fov_override > 0.0:
 		_pivot.hip_world_fov = hip_fov_override
+	_pivot.corner_slice_enabled = corner_slice_enabled
 	_pivot.main_camera = _camera
 	_pivot.player_body = _movement
 	_pivot.swap_midpoint.connect(_on_swap_midpoint)

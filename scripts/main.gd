@@ -621,6 +621,13 @@ func _apply_settings() -> void:
 		_touch_ui.apply_feel_settings(_settings)
 	if _viewmodel != null and "hip_fov_override" in _viewmodel:
 		_viewmodel.hip_fov_override = _settings.hip_fov
+	# Intelligent Movement assists + corner slice (Patrick 2026-12-19).
+	if _movement != null:
+		_movement.sprint_assist = _settings.sprint_assist
+		_movement.mantle_assist = _settings.mantle_assist
+		_movement.crouch_assist = _settings.crouch_assist
+	if _viewmodel != null and "corner_slice_enabled" in _viewmodel:
+		_viewmodel.corner_slice_enabled = _settings.corner_slice
 
 func _process(delta: float) -> void:
 	_elapsed += delta

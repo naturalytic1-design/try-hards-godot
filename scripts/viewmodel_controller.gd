@@ -114,6 +114,19 @@ func _stance_target() -> Array:
 @export var sway_pos_amount := 0.0015
 @export var sway_rot_amount := 0.32
 @export var strafe_roll_deg := 3.0
+## CORNER SLICING (Patrick 2026-12-19, BO6 gap): hip-only weapon
+## yaw when strafing near a wall/corner, inverse-speed scaled
+## (full at slow clear, 0.15x at sprint). Capped 7deg — the
+## supplied 22deg overwrote pivot yaw, fought sway/recoil/ADS
+## and swept the protected centre (leaned-gun lesson). ADS
+## exactly zero. Wall gate: side rays in the PLAYER world
+## (this pivot lives in the SubViewport world).
+var corner_slice_enabled := true
+var corner_slice_deg := 0.0 # current applied yaw, read by tests
+var corner_wall_override := -1.0 # >=0 forces proximity 0..1 (tools/tests)
+const CORNER_SLICE_MAX_DEG := 7.0
+const CORNER_WALL_RANGE := 1.4
+var _corner_slice := 0.0
 ## LEANED-GUN CLAMPS (Patrick 2026-12-19): look_delta is px-equiv
 ## (yaw rad x800), so a normal 90deg/s turn fed target roll
 ## -5.4deg and a fast flick -27deg, unclamped — gun leaned hard
@@ -539,10 +552,25 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	var melee := _melee_offset()
 	var guard := _guard_offset()
 	var mantle := _mantle_offset()
+	# Corner slice target: lateral stick x inverse-speed x wall
+	# proximity, hip only (ads_w kills it, stance slide/dive/
+	# mantle/tac excluded — those carries own the gun angle).
+	var corner_target := 0.0
+	if corner_slice_enabled and ads_w < 0.05 and is_grounded \
+			and stance in [StanceState.IDLE_WALK, StanceState.SPRINT, StanceState.CROUCH] \
+			and absf(move_input.x) > 0.15:
+		var speed_ratio := clampf(body_speed / 5.5, 0.0, 1.0)
+		var slice_scale := lerpf(1.0, 0.15, speed_ratio)
+		corner_target = -move_input.x * CORNER_SLICE_MAX_DEG \
+			* slice_scale * _corner_wall_proximity()
+	_corner_slice = lerpf(_corner_slice, corner_target,
+		1.0 - exp(-12.0 * delta))
+	corner_slice_deg = _corner_slice
 	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset \
 		+ breath_pos + swap[0] + melee[0] + guard[0] + mantle[0]
 	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring \
-		+ breath_rot + swap[1] + melee[1] + guard[1] + mantle[1]
+		+ breath_rot + swap[1] + melee[1] + guard[1] + mantle[1] \
+		+ Vector3(0.0, _corner_slice, 0.0)
 	# Same-frame camera sync (Patrick 2026-12-19): owner calls this
 	# at process_priority 100, after movement/smooth-look wrote the
 	# main camera — VM camera (pivot parent) copies that exact
@@ -551,6 +579,32 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	# design (world 90/55, VM 56/50 CoD framing), not matched.
 	if main_camera and _vm_camera:
 		_vm_camera.global_transform = main_camera.global_transform
+
+## Nearest side-wall proximity 0..1 (1 = touching). Rays left/
+## right + forward diagonals from the eye in the player world;
+## no body/camera (tools) = 0 unless overridden.
+func _corner_wall_proximity() -> float:
+	if corner_wall_override >= 0.0:
+		return clampf(corner_wall_override, 0.0, 1.0)
+	if player_body == null or main_camera == null:
+		return 0.0
+	var space: PhysicsDirectSpaceState3D = \
+		player_body.get_world_3d().direct_space_state
+	var origin: Vector3 = main_camera.global_position
+	var basis := Basis(Vector3.UP, main_camera.global_rotation.y)
+	var best := CORNER_WALL_RANGE
+	for dir in [basis.x, -basis.x,
+			(basis.x - basis.z).normalized(),
+			(-basis.x - basis.z).normalized()]:
+		var q := PhysicsRayQueryParameters3D.create(
+			origin, origin + dir * CORNER_WALL_RANGE)
+		q.collision_mask = 1
+		if player_body is CollisionObject3D:
+			q.exclude = [(player_body as CollisionObject3D).get_rid()]
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty():
+			best = minf(best, origin.distance_to(hit["position"]))
+	return clampf(1.0 - best / CORNER_WALL_RANGE, 0.0, 1.0)
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick

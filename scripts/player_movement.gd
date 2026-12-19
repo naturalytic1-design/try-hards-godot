@@ -239,6 +239,12 @@ var landing_tier := 0
 ## Reduced-motion setting (consumer/settings writes this): scales
 ## every layered camera value by GameConfig.REDUCED_MOTION_SCALE.
 var reduced_motion := false
+## Intelligent Movement assists (Patrick 2026-12-19): settings
+## toggles, defaults preserve his rules (sprint/mantle OFF,
+## crouch ON). main._apply_settings writes these.
+var sprint_assist := false
+var mantle_assist := false
+var crouch_assist := true
 ## Layered camera values, refreshed every tick. camera_offset is
 ## the TOTAL applied offset (state layer + landing layer), local
 ## space, added to pose eye height on the view rig. It eases back
@@ -811,6 +817,12 @@ func _physics_process(delta: float) -> void:
 		else:
 			wish_dir = camera_forward()
 			wish_mag = 1.0
+	# Sprint assist (opt-in): any real stick push sprints; walk
+	# becomes unreachable, tac still needs past-edge + stamina.
+	if sprint_assist and not ads_active and not crouch_held_now \
+			and wish_mag > 0.2 and state in [State.IDLE, State.WALK,
+			State.SPRINT, State.TAC_SPRINT]:
+		wish_mag = maxf(wish_mag, GameConfig.STICK_SPRINT_THRESHOLD)
 	_wish_dir_cur = wish_dir
 	_wish_mag_cur = wish_mag
 	# Pivot read: reversing against momentum at speed.
@@ -893,6 +905,20 @@ func _physics_process(delta: float) -> void:
 		_update_fov_and_roll(delta)
 		_drive_anim()
 		_clamp_to_arena()
+		return
+
+	# Mantle assist (opt-in, default OFF per Patrick 2026-12-17
+	# jump+forward rule): running into a climbable ledge mantles
+	# without jump. Same probed climb, no velocity pop.
+	if mantle_assist and is_on_floor() and not _diving and not ads_active \
+			and wish_mag > 0.5 and wish_dir.dot(camera_forward()) > 0.3 \
+			and state in [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT] \
+			and _try_mantle(wish_dir):
+		_update_mantle(delta)
+		_tick_timers(delta)
+		_update_pose_height(delta)
+		_update_fov_and_roll(delta)
+		_drive_anim()
 		return
 
 	# --- Ladder entry: pushing toward a ladder volume grabs it.
@@ -1345,7 +1371,7 @@ func _start_slide(dir: Vector3) -> void:
 func _end_slide() -> void:
 	if state != State.SLIDE:
 		return
-	request_state(State.CROUCH_IDLE)
+	request_state(State.CROUCH_IDLE if crouch_assist else State.IDLE)
 	_slide_cooldown = GameConfig.SLIDE_COOLDOWN_SECS
 	_slide_timer = 0.0
 	_slide_age = 0.0
