@@ -47,7 +47,12 @@ const ANIMATION_RATES := [2, 1, 0] # Low/Med/High: 2 = quarter rate, 0 = full
 # 1.0 on BOTH viewports at every level. Shadows/particles/IK
 # profiles still scale. Do not re-enable without a phone test.
 const MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
-const RENDER_SCALES := [1.0, 1.0, 1.0] # 3D scale; HUD canvas unaffected
+# CODM top-5 (2026-12-19): world-only resolution scaling is the
+# biggest low-end lever. VM stays 1.0 + MSAA off everywhere (the
+# Dec 17 Mali black-screen path was transparent VM scaling+MSAA);
+# world viewport scaling with no MSAA is the safe half. Phone
+# verdict still required before calling it proven on Mali.
+const RENDER_SCALES := [0.55, 0.75, 1.0] # world 3D only; HUD/VM native
 const SHADOWS_ON := [false, true, true]
 const SHADOW_MODES := [DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
 	DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
@@ -74,6 +79,9 @@ const PARTICLE_SMOKE := [6, 9, 12]
 # authored clip pose carries the hands; at 32 m+ a hand is a few
 # pixels). The owner never LODs, so own shadow hands stay full.
 const IK_BY_LOD := [[2, 0, 0], [2, 1, 0], [2, 2, 1]]
+# CODM low-quality cuts: shells/decals die first, readability stays.
+const DECALS_ON := [false, true, true]
+const CASINGS_ON := [false, true, true]
 
 ## Level last applied via apply_level (Medium until main applies
 ## settings). Distance-LOD consumers (WorldModel IK) read this so a
@@ -229,6 +237,8 @@ static func profile_for(level: int) -> Dictionary:
 		"particle_total": 6 * PARTICLE_SPARK[l] + 4 * PARTICLE_DEATH[l] \
 			+ 4 * PARTICLE_SMOKE[l],
 		"ik_by_lod": IK_BY_LOD[l].duplicate(),
+		"decals": DECALS_ON[l],
+		"casings": CASINGS_ON[l],
 	}
 
 ## Apply one graphics level to the live scene, all runtime-safe:
@@ -274,6 +284,32 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 ## Animation LOD for a level: Low 2 (quarter rate), Medium 1 (half), High 0 (full).
 static func animation_rate_for(level: int) -> int:
 	return ANIMATION_RATES[clampi(level, 0, 2)]
+
+## CODM device tiering: first-launch auto-select from RAM/cores/GPU.
+## Ancient GPUs force Low (CODM blocklist behaviour, degrade not
+## refuse); <=3 GB RAM or <=4 cores Low; <=6 GB Medium; else High.
+static func auto_level_for(ram_gb: float, cores: int, gpu: String) -> int:
+	var g := gpu.to_lower()
+	for bad in ["mali-400", "mali-450", "adreno (tm) 3", "adreno 3",
+			"powervr sgx", "sgx 5", "vivante"]:
+		if bad in g:
+			return 0
+	if ram_gb > 0.0 and ram_gb <= 3.0:
+		return 0
+	if cores > 0 and cores <= 4:
+		return 0
+	if ram_gb > 0.0 and ram_gb <= 6.0:
+		return 1
+	return 2
+
+## Live device probe for auto_level_for (first run only).
+static func detect_auto_level() -> int:
+	var ram_gb := 0.0
+	var mem := OS.get_memory_info()
+	if mem.has("physical"):
+		ram_gb = float(mem["physical"]) / 1073741824.0
+	return auto_level_for(ram_gb, OS.get_processor_count(),
+		RenderingServer.get_video_adapter_name())
 
 ## Is this fps good enough to hold the target (no step-down)?
 static func holds_target(avg_fps: float) -> bool:

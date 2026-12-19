@@ -169,9 +169,26 @@ func _set_progress(frac: float, label: String) -> void:
 		_shot_saved = true
 		_save_shot("res://out/loading/boot-loading.png")
 
+## CODM low-memory path: <=3 GB RAM skips preload of non-essential
+## heavy assets (AK74U rig, TPS rifle prop, derived anim libs load
+## lazily on first use instead) — trade load time for not OOMing.
+static func is_low_memory() -> bool:
+	var mem := OS.get_memory_info()
+	return mem.has("physical") and float(mem["physical"]) <= 3.0 * 1073741824.0
+
+static func preload_paths() -> Array[String]:
+	if not is_low_memory():
+		return PRELOAD_PATHS.duplicate()
+	var out: Array[String] = []
+	for p in PRELOAD_PATHS:
+		if "ak74u" in p or "quaternius" in p or "/derived/" in p:
+			continue
+		out.append(p)
+	return out
+
 func _preload_all() -> void:
 	var paths: Array[String] = []
-	for p in PRELOAD_PATHS:
+	for p in preload_paths():
 		if ResourceLoader.exists(p):
 			paths.append(p)
 			ResourceLoader.load_threaded_request(p, "", false, ResourceLoader.CACHE_MODE_REUSE)
