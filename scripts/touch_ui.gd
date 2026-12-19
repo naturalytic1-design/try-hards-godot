@@ -583,7 +583,7 @@ func _build_hud() -> void:
 	# button + FIRE. Newest kill on top, fades after 4 s.
 	kill_feed = KillFeed.new()
 	kill_feed.name = "KillFeed"
-	kill_feed.position = _to_screen(Vector2(-820.0, -285.0))
+	kill_feed.position = _to_screen(Vector2(-820.0, -205.0)) # below minimap
 	kill_feed.size = Vector2(560.0, 260.0) * _scale
 	kill_feed.setup(_scale)
 	_hud_root.add_child(kill_feed)

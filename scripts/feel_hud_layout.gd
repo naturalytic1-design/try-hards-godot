@@ -30,9 +30,9 @@ static func default_pos(name: String) -> Vector2:
 	if name == "JOYSTICK":
 		return DEFAULT_JOYSTICK_POS
 	if name == "MINIMAP":
-		return Vector2(-750.0, -390.0)
+		return Vector2(-750.0, -335.0) # below KILLS score (was -390, overlapped it)
 	if name == "PING":
-		return Vector2(-520.0, -390.0)
+		return Vector2(-520.0, -335.0)
 	if TouchUI.BTN_LAYOUT.has(name):
 		return (TouchUI.BTN_LAYOUT[name] as Array)[0]
 	return Vector2.ZERO
