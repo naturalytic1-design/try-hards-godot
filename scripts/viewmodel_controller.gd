@@ -97,6 +97,14 @@ func _stance_target() -> Array:
 @export var sway_pos_amount := 0.0015
 @export var sway_rot_amount := 0.32
 @export var strafe_roll_deg := 3.0
+## LEANED-GUN CLAMPS (Patrick 2026-12-19): look_delta is px-equiv
+## (yaw rad x800), so a normal 90deg/s turn fed target roll
+## -5.4deg and a fast flick -27deg, unclamped — gun leaned hard
+## on top of the intentional -4deg hip cant + 3deg strafe roll.
+## Dynamic sway/strafe tilt now clamps cleanly; hip cant and ADS
+## zero-roll are authored framing, untouched.
+const SWAY_POS_CLAMP := Vector3(0.035, 0.035, 0.02)
+const SWAY_ROT_CLAMP_DEG := Vector3(6.0, 7.0, 6.0) # z incl. strafe roll
 @export var spring_stiffness := 180.0
 @export var spring_damping := 18.0
 
@@ -417,14 +425,16 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		# (kick fades out as ADS zooms in).
 		main_camera.fov = lerpf(hip_world_fov, ads_world_fov, ads_w) \
 			+ fov_kick * (1.0 - ads_w)
-	var target_pos := Vector3(
+	var target_pos := (Vector3(
 		-look_delta.x * sway_pos_amount,
 		look_delta.y * sway_pos_amount,
-		-move_input.y * 0.012) * hip_factor
-	var target_rot := Vector3(
+		-move_input.y * 0.012) * hip_factor).clamp(
+		-SWAY_POS_CLAMP, SWAY_POS_CLAMP)
+	var target_rot := (Vector3(
 		-look_delta.y * sway_rot_amount,
 		-look_delta.x * sway_rot_amount,
-		(-move_input.x * strafe_roll_deg) + (-look_delta.x * sway_rot_amount * 0.8)) * hip_factor
+		(-move_input.x * strafe_roll_deg) + (-look_delta.x * sway_rot_amount * 0.8)) * hip_factor).clamp(
+		-SWAY_ROT_CLAMP_DEG, SWAY_ROT_CLAMP_DEG)
 	# Gun spring substepped at 240 Hz: identical sway feel at 30/60/
 	# 120 fps (single-step Hooke integration stiffened as fps fell).
 	var sub := maxi(1, int(ceil(delta / (1.0 / 240.0))))
@@ -436,10 +446,13 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		var rot_force := (target_rot - _rot_spring) * spring_stiffness
 		_rot_vel = (_rot_vel + rot_force * h) * clampf(1.0 - spring_damping * h, 0.0, 1.0)
 		_rot_spring += _rot_vel * h
-	# Recoil clamps: visible kick, no auto-fire walk-off.
-	_pos_spring.z = minf(_pos_spring.z, 0.04)
-	_pos_spring.y = minf(_pos_spring.y, 0.02)
-	_rot_spring.x = minf(_rot_spring.x, 4.0)
+	# Recoil/sway clamps: visible kick, no auto-fire walk-off,
+	# no leaned gun from spring overshoot on any axis.
+	_pos_spring = _pos_spring.clamp(
+		Vector3(-0.04, -0.04, -0.04), Vector3(0.04, 0.02, 0.04))
+	_rot_spring = _rot_spring.clamp(
+		Vector3(-SWAY_ROT_CLAMP_DEG.x, -SWAY_ROT_CLAMP_DEG.y, -SWAY_ROT_CLAMP_DEG.z),
+		Vector3(4.0, SWAY_ROT_CLAMP_DEG.y, SWAY_ROT_CLAMP_DEG.z))
 	# Speed bob (feel pass): phase advances by DISTANCE travelled
 	# (footfall-locked, same stride family as footsteps), amplitude
 	# grows with gait (walk < sprint < tac), weight fades instead
@@ -513,6 +526,14 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		+ breath_pos + swap[0] + melee[0] + guard[0] + mantle[0]
 	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring \
 		+ breath_rot + swap[1] + melee[1] + guard[1] + mantle[1]
+	# Same-frame camera sync (Patrick 2026-12-19): owner calls this
+	# at process_priority 100, after movement/smooth-look wrote the
+	# main camera — VM camera (pivot parent) copies that exact
+	# transform incl. roll, so gun stays screen-stable while the
+	# world tilts; no 1-frame lean mismatch. FOVs stay split by
+	# design (world 90/55, VM 56/50 CoD framing), not matched.
+	if main_camera and _vm_camera:
+		_vm_camera.global_transform = main_camera.global_transform
 
 func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick
