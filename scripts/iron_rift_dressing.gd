@@ -10,11 +10,10 @@ extends RefCounted
 ## are NOT wired into gameplay, grips or the CoD viewmodel.
 ## Credits: see CREDITS.md (Tripo AI-generated, Patrick's licence call).
 
-const CRANES := [
-	["res://assets/iron-rift/models/sts_crane.glb", Vector3(-43, 0, -48), 30.0, 0.0],
-	["res://assets/iron-rift/models/rtg_crane.glb", Vector3(38, 0, -46), 20.0, 90.0],
-	["res://assets/iron-rift/models/reach_stacker.glb", Vector3(46, 0, 18), 8.0, -90.0],
-]
+# Heavy dressing removed (Patrick 2026-12-19, too many tris):
+# STS crane 13,094 + RTG crane 18,750 + reach stacker 9,060 = 40,904 tris.
+# Only light props stay: sandbags 2,797 + jersey barrier 2,615 = 5,412 tris.
+const CRANES := []
 const PROPS := [
 	["res://assets/iron-rift/models/sandbags.glb", Vector3(-33, 0, -24), 1.1, 15.0],
 	["res://assets/iron-rift/models/jersey_barrier.glb", Vector3(33, 0, 24), 1.0, -20.0],

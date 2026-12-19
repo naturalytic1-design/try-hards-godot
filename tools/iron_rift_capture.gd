@@ -43,9 +43,6 @@ func _ready() -> void:
 	_clear()
 
 	# Cranes / stacker at skyline scale.
-	_place("res://assets/iron-rift/models/sts_crane.glb", Vector3(-16, 0, -14), 26.0)
-	_place("res://assets/iron-rift/models/rtg_crane.glb", Vector3(14, 0, -20), 18.0)
-	_place("res://assets/iron-rift/models/reach_stacker.glb", Vector3(2, 0, -6), 7.0)
 	await _shot(Vector3(0, 6, 26), Vector3(0, 7, -14), "cranes")
 	_clear()
 
