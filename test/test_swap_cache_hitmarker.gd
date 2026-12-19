@@ -46,9 +46,9 @@ func test_hitmarker_is_very_small_and_star_arms_bob() -> void:
 	var hm := Hitmarker.new()
 	add_child_autofree(hm)
 	hm.set_variant(false, false)
-	assert_true(hm.gap + hm.tick_len <= 11.0, "body hitmarker radius stays tiny")
+	assert_true(hm.gap + hm.tick_len <= 13.5, "body hitmarker radius stays small (Patrick 2026-12-19: was meh/invisible at low fps)")
 	hm.set_variant(false, true)
-	assert_true(hm.gap + hm.tick_len <= 12.5, "kill hitmarker radius stays tiny")
+	assert_true(hm.gap + hm.tick_len <= 15.5, "kill hitmarker radius stays small")
 	hm.set_variant(false, false)
 	hm.hit_pulse(true)
 	hm._pulse_t = Hitmarker.PULSE_SECS * 0.0625
@@ -66,7 +66,8 @@ func test_hitmarker_is_very_small_and_star_arms_bob() -> void:
 func test_hitmarker_pulse_is_fast_snap() -> void:
 	# Patrick 2026-12-17: previous 70ms morph / 300ms pulse read slow.
 	assert_true(Hitmarker.MORPH_SECS <= 0.03, "morph snaps in ~2 frames")
-	assert_true(Hitmarker.PULSE_SECS <= 0.20, "pulse life is a snap, not a breath")
+	assert_true(Hitmarker.PULSE_SECS <= 0.24, "pulse life is a snap, not a breath")
+	assert_true(Hitmarker.HOLD_SECS >= 0.30, "X hold readable at 15 fps (~5 frames)")
 	var hm := Hitmarker.new()
 	add_child_autofree(hm)
 	hm.hit_pulse()

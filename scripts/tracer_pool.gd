@@ -11,7 +11,7 @@ class_name TracerPool
 extends Node3D
 
 const POOL_SIZE := 6
-const TRACER_LIFETIME := 0.08
+const TRACER_LIFETIME := 0.14 # fades out; at 15 fps 0.08 was a single frame
 ## Patrick 2026-12-17: tracer as thin as possible — 4 mm, bright
 ## unshaded so it still reads, never blocks the view.
 const TRACER_THICKNESS := 0.004
@@ -60,6 +60,7 @@ func fire(from: Vector3, to: Vector3) -> void:
 	var mid: Vector3 = (from + to) * 0.5
 	t.global_transform = Transform3D(Basis.looking_at(to - from), mid)
 	t.scale = Vector3(1.0, 1.0, dist)
+	(t.material_override as StandardMaterial3D).albedo_color.a = 0.9
 	_activate(t)
 	_timers[idx] = TRACER_LIFETIME
 	set_process(true)
@@ -73,5 +74,7 @@ func _process(delta: float) -> void:
 				_deactivate(_tracers[i])
 			else:
 				any_live = true
+				var m := _tracers[i].material_override as StandardMaterial3D
+				m.albedo_color.a = 0.9 * clampf(_timers[i] / TRACER_LIFETIME, 0.0, 1.0)
 	if not any_live:
 		set_process(false) # idle again: zero callbacks until next shot

@@ -105,6 +105,24 @@ func test_hit_spark_bursts_and_stops() -> void:
 	assert_eq(_fx.active_effect_count(), 0, "spark hides itself after its lifetime")
 
 
+func test_flesh_hit_is_red_burst_not_wall_spark() -> void:
+	_fx.hit_spark(Vector3(0, 1, -3), Vector3.BACK, true, false)
+	var sparks: Array = _fx.find_children("HitSpark*", "CPUParticles3D", true, false)
+	var live: CPUParticles3D = null
+	for s in sparks:
+		if (s as CPUParticles3D).emitting:
+			live = s
+	assert_not_null(live, "flesh burst emitting")
+	var mat := (live.mesh as QuadMesh).material as StandardMaterial3D
+	assert_true(mat.albedo_color.r > 0.4 and mat.albedo_color.g < 0.15,
+		"flesh burst is dark red, distinct from white wall sparks")
+	assert_true(live.scale_amount_max > 1.5, "flesh particles bigger than sparks")
+	# Next wall hit on the same pool slot restores spark look.
+	for i in EffectsManager.SPARK_POOL_SIZE:
+		_fx.hit_spark(Vector3(i, 1, -3), Vector3.BACK, false, false)
+	assert_true(mat.albedo_color.g > 0.8, "wall spark look restored after flesh burst")
+
+
 func test_hit_spark_survives_floor_normal() -> void:
 	_fx.hit_spark(Vector3.ZERO, Vector3.UP)
 	assert_eq(_fx.active_effect_count(), 1, "floor hit (normal = up) still sparks")

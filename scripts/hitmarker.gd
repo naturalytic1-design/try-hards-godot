@@ -20,12 +20,13 @@ const COL_BODY := Color(1, 1, 1, 0.95)
 const COL_HEADSHOT := Color(1.0, 0.42, 0.16, 0.98) # orange-red, not gold
 const COL_KILL := Color(1.0, 0.16, 0.16, 0.98)
 const MORPH_SECS := 0.025 # + -> X snap (~2 frames at 60 fps)
-const PULSE_SECS := 0.18 # sharp pulse: instant kick, fast decay
+const PULSE_SECS := 0.22 # sharp pulse: instant kick, fast decay
+const HOLD_SECS := 0.34 # X stays readable ~5 frames even at 15 fps (Patrick phone)
 
 var color: Color = COL_BODY
-var tick_len := 7.0 # X tick length at morph 1 (variant-sized, very small)
-var gap := 3.5 # X centre gap half-extent at morph 1
-var width := 2.0
+var tick_len := 9.0 # X tick length at morph 1 (still small, readable at low fps)
+var gap := 4.0 # X centre gap half-extent at morph 1
+var width := 2.6
 var show_dot := false # kill variant centre dot
 var morph := 0.0 # 0 = "+" crosshair, 1 = X/star hitmarker
 var _morph_target := 0.0
@@ -42,15 +43,15 @@ func _init() -> void:
 func set_variant(headshot: bool, killed: bool) -> void:
 	if killed:
 		color = COL_KILL
-		tick_len = 8.5
+		tick_len = 11.0
 		show_dot = true
 	elif headshot:
 		color = COL_HEADSHOT
-		tick_len = 8.0
+		tick_len = 10.0
 		show_dot = false
 	else:
 		color = COL_BODY
-		tick_len = 7.0
+		tick_len = 9.0
 		show_dot = false
 	queue_redraw()
 
@@ -105,12 +106,12 @@ func _draw() -> void:
 	var pulse := 0.0
 	if _pulse_t >= 0.0:
 		var p := clampf(_pulse_t / PULSE_SECS, 0.0, 1.0)
-		pulse = cos(p * TAU * 1.5) * pow(1.0 - p, 1.5) * 2.4
+		pulse = cos(p * TAU * 1.5) * pow(1.0 - p, 1.5) * 3.2
 	# Morph interpolates angle (+ cardinal -> X diagonal), gap and
 	# length; colour blends white -> variant as it morphs.
 	var ang := lerpf(0.0, PI / 4.0, morph)
-	var g := lerpf(2.8, gap, morph) + pulse
-	var len := lerpf(5.0, tick_len, morph) + pulse * 0.35
+	var g := lerpf(3.2, gap, morph) + pulse
+	var len := lerpf(6.0, tick_len, morph) + pulse * 0.4
 	var col := COL_BODY.lerp(color, morph)
 	_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75), width + 1.0, ang, g, len)
 	_draw_ticks(c, col, width, ang, g, len)

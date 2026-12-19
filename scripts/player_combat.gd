@@ -646,8 +646,10 @@ func _resolve_projectile_hit(gun: GunData, origin: Vector3, hit: Dictionary) -> 
 	var dist: float = origin.distance_to(hit["position"])
 	var surf: String = ShotPipeline.resolve_surface(hit["collider"])
 	if effects != null:
-		effects.hit_spark(hit["position"], hit["normal"])
-		effects.impact_decal(hit["position"], hit["normal"])
+		effects.hit_spark(hit["position"], hit["normal"],
+			surf == "flesh", zone == "head")
+		if surf != "flesh":
+			effects.impact_decal(hit["position"], hit["normal"])
 	if surf != "flesh":
 		AudioManager.play_bullet_impact(surf, hit["position"], hit["normal"],
 			(hit["position"] - origin).normalized())
@@ -671,8 +673,11 @@ func _play_shot_effects(origin: Vector3, dir: Vector3, end: Vector3, result: Dic
 			effects.eject_casing(viewmodel.eject_port.global_position,
 				cam_basis.x, cam_basis.y)
 		if bool(result.get("hit", false)):
-			effects.hit_spark(result["position"], result["normal"])
-			effects.impact_decal(result["position"], result["normal"])
+			var flesh: bool = String(result.get("surface", "")) == "flesh"
+			effects.hit_spark(result["position"], result["normal"],
+				flesh, String(result.get("zone", "")) == "head")
+			if not flesh:
+				effects.impact_decal(result["position"], result["normal"])
 	# Surface impact sound (metal/concrete/wood/dirt + ricochet),
 	# positional with sound-travel delay. Flesh = hit sound only.
 	if bool(result.get("hit", false)) and String(result.get("surface", "")) != "flesh":
@@ -937,9 +942,10 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 	var hit: Dictionary = space.intersect_ray(query)
 	if hit.is_empty():
 		return
-	if effects != null:
-		effects.hit_spark(hit["position"], hit["normal"])
 	var collider: Object = hit["collider"]
+	if effects != null:
+		effects.hit_spark(hit["position"], hit["normal"],
+			collider != null and collider.has_method("apply_damage"))
 	if collider != null and collider.has_method("apply_damage"):
 		var backstab := false
 		var body_node: Node3D = collider as Node3D

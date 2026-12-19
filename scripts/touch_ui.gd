@@ -180,6 +180,7 @@ var _timer_label: Label
 var _crosshair: Hitmarker # same node as _hitmarker: "+" morphs to X/star on hit
 var _hitmarker: Hitmarker
 var _hitmarker_timer := 0.0
+var _hit_streak := 0 # consecutive hits <0.6s apart: pop escalates
 var _damage_dir: Label # §6 damage direction indicator (arc marker)
 var _damage_dir_timer := 0.0
 var _damage_dir_angle := 0.0 # screen angle, 0 = attacker ahead
@@ -301,6 +302,7 @@ func _process(delta: float) -> void:
 			# Pop decays back to 1.0 instead of snapping off at full size.
 			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 7.0)
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
+			_hit_streak = 0
 			# Settle back to the "+" crosshair (never hides: it IS
 			# the crosshair; ADS hides it via cod_vm_variant).
 			_hitmarker.clear_hit()
@@ -954,7 +956,7 @@ func show_hit_feedback(damage: float, headshot: bool, killed: bool) -> void:
 		return
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	var centre := vp / 2.0
-	var pos := centre + Vector2(randf_range(-48.0, 48.0), randf_range(-36.0, 12.0))
+	var pos := centre + Vector2(randf_range(-36.0, 36.0), randf_range(-58.0, -24.0))
 	damage_numbers.show_damage_number(pos, damage, killed, headshot)
 	# No separate crosshair scale-pulse: the crosshair itself
 	# morphs + -> X/star and pulses (show_hitmarker -> hit_pulse).
@@ -1067,14 +1069,18 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 		return
 	if killed and effects != null:
 		effects.kill_confirm()
-	# Variants stay very small: kill red 1.15x + dot, headshot
-	# orange-red 1.08x, plain hit white 1.0x. No yellow/gold.
+	# Variants: kill red + dot, headshot orange-red, plain white.
+	# No yellow/gold. Sustained hits escalate the pop a touch so a
+	# mag-dump reads hotter than the first round (streak resets when
+	# the hold expires).
+	_hit_streak += 1
 	_hitmarker.set_variant(headshot, killed)
 	_hitmarker.hit_pulse() # "+" morphs to X/star, pulses, settles back
 	_hitmarker.pivot_offset = _hitmarker.size / 2.0
-	var pop := 1.15 if killed else (1.08 if headshot else 1.0)
+	var pop := (1.25 if killed else (1.15 if headshot else 1.05)) \
+		+ minf(float(_hit_streak - 1), 6.0) * 0.03
 	_hitmarker.scale = Vector2(pop, pop)
-	_hitmarker_timer = Hitmarker.PULSE_SECS # pulse life; sustained hits restart it
+	_hitmarker_timer = Hitmarker.HOLD_SECS # readable hold; hits restart it
 
 ## Screen angle to an attacker: 0 = ahead (marker above crosshair),
 ## +PI/2 = attacker on the right, PI = behind. Pure + testable.
