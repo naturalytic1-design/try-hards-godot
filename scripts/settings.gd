@@ -55,7 +55,7 @@ const HIP_FOV_MIN := 65.0
 const HIP_FOV_MAX := 120.0 # Patrick 2026-12-13: slider must reach 120 (was capped 90 = default, felt locked)
 var hip_fov := 90.0 # 65-120 world hip FOV; viewmodel SubViewport camera keeps its own 56, does not lock this
 var graphics := GRAPHICS_MEDIUM
-var frame_rate := 60 # 30 or 60
+var frame_rate := 60 # 30, 45 or 60 (CODM: separate from graphics)
 
 # --- Feel stream fields (all new, additive) ---
 var damage_numbers := true # floating damage numbers on confirmed hits
@@ -78,12 +78,15 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	var s := TryHardsSettings.new()
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
-		return s # first run: defaults
+		# First run: CODM-style device auto-select (player can override).
+		s.graphics = FeelAdaptiveQuality.detect_auto_level()
+		return s
 	s.look_sensitivity = clampf(float(cfg.get_value("controls", "look_sensitivity", 1.0)), 0.5, 2.0)
 	s.volume = clampf(float(cfg.get_value("audio", "volume", 1.0)), 0.0, 1.0)
 	s.hip_fov = clampf(float(cfg.get_value("controls", "hip_fov", 90.0)), HIP_FOV_MIN, HIP_FOV_MAX)
 	s.graphics = clampi(int(cfg.get_value("graphics", "level", GRAPHICS_MEDIUM)), GRAPHICS_LOW, GRAPHICS_HIGH)
-	s.frame_rate = 60 if int(cfg.get_value("graphics", "frame_rate", 60)) >= 60 else 30
+	var fps_saved := int(cfg.get_value("graphics", "frame_rate", 60))
+	s.frame_rate = 60 if fps_saved >= 60 else (45 if fps_saved >= 45 else 30)
 	s.damage_numbers = bool(cfg.get_value("feel", "damage_numbers", true))
 	s.aim_assist = bool(cfg.get_value("feel", "aim_assist", true))
 	s.aim_assist_magnet_deg = clampf(float(cfg.get_value("feel", "aim_assist_magnet_deg", 8.0)), 2.0, 20.0)

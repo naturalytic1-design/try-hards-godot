@@ -164,9 +164,9 @@ func _build_main(vp: Viewport, scale: float) -> void:
 		b.pressed.connect(func() -> void: _on_graphics_pressed(level))
 		_gfx_buttons.append(b)
 	TryHardsUiKit.centred_label(_root, vp, scale, "FRAME RATE", Vector2(0, 134), Vector2(800, 40), 32)
-	for i in 2:
-		var fps := 30 if i == 0 else 60
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, "%d FPS" % fps, Vector2(-120 + i * 240, 194), Vector2(210, 70), 32, false)
+	for i in 3:
+		var fps: int = [30, 45, 60][i]
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, "%d FPS" % fps, Vector2(-240 + i * 240, 194), Vector2(210, 70), 32, false)
 		b.pressed.connect(func() -> void: _on_fps_pressed(fps))
 		_fps_buttons.append(b)
 	_refresh_buttons()
@@ -456,7 +456,7 @@ func _refresh_buttons() -> void:
 	for i in _gfx_buttons.size():
 		_set_selected(_gfx_buttons[i], settings.graphics == i)
 	for i in _fps_buttons.size():
-		_set_selected(_fps_buttons[i], settings.frame_rate == (30 if i == 0 else 60))
+		_set_selected(_fps_buttons[i], settings.frame_rate == [30, 45, 60][i])
 
 func _set_selected(b: Button, selected: bool) -> void:
 	var normal := StyleBoxFlat.new()

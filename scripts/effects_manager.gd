@@ -421,6 +421,8 @@ func smoke_puff(at: Vector3) -> void:
 ## texture (original, generated in code) stands in — same pooling
 ## contract: no instantiation during fire.
 func impact_decal(at: Vector3, normal: Vector3) -> void:
+	if _graphics_level == 0: # CODM low cut: decals die first
+		return
 	if _decal_pool.is_empty():
 		return
 	var idx: int = _decal_next
@@ -439,6 +441,8 @@ func impact_decal(at: Vector3, normal: Vector3) -> void:
 
 ## --- 8. Shell casing: pooled brass, ejected from EjectPort (§4) ---
 func eject_casing(at: Vector3, right: Vector3, up: Vector3) -> void:
+	if _graphics_level == 0: # CODM low cut: shell drop off
+		return
 	if _casing_pool.is_empty():
 		return
 	var idx: int = _casing_next
