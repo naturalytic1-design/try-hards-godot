@@ -134,7 +134,7 @@
 ##   removes ONE bot (highest-numbered first); when the last human
 ##   leaves, bots refill back to 4. Training Ground overrides the
 ##   filler with the lobby bot-count stepper (Patrick 2026-12-19):
-##   set_bot_count_override(0..4) pins the bot count for solo
+##   set_bot_count_override(0..20) pins the bot count for solo
 ##   training; -1 restores the filler rule (LAN). Bots are labelled:
 ##   name "BOT-1".."BOT-4", is_bot = true, and the kill feed shows
 ##   the BOT- prefix. Bots never count toward the win on their own
@@ -151,6 +151,7 @@ const KILLS_TO_WIN := 10 # first to 10 kills ends the match at once.
 const RESPAWN_DELAY_SECS := 3.0 # "a few seconds" dead before respawn.
 const SPAWN_PROTECTION_SECS := 3.0 # brief invulnerability after respawn.
 const TOTAL_COMBATANTS_TARGET := 5 # host + 4 filler (solo = 4 bots).
+const MAX_BOTS := 20 # Training stepper cap (Patrick 2026-12-19); LAN filler stays 4.
 const KILL_FEED_MAX := 5 # entries kept for a late-joining UI render.
 const DAMAGE_ATTRIBUTION_WINDOW_SECS := 5.0 # a death within 5 s of
 # a hit is credited to that hit's attacker (record_damage -> record_death).
@@ -169,7 +170,7 @@ signal returned_home
 var state: int = MatchState.LOBBY
 var time_left := MATCH_LENGTH_SECS
 var match_length_secs := MATCH_LENGTH_SECS
-var bot_count_override := -1 # -1 = filler rule (LAN); 0..4 = lobby Training stepper pin (Patrick 2026-12-19)
+var bot_count_override := -1 # -1 = filler rule (LAN); 0..20 = lobby Training stepper pin (Patrick 2026-12-19)
 var winner_id := ""
 var winner_name := ""
 var end_reason := "" # "kill_limit" | "time_up" | "" while playing.
@@ -573,7 +574,7 @@ func get_kill_feed() -> Array[Dictionary]:
 # --- Bot filler ---------------------------------------------------------
 
 ## One human joining removes one bot; one leaving refills one bot.
-## Bots are roster entries "bot-1".."bot-4" named "BOT-1".."BOT-4".
+## Bots are roster entries "bot-1".."bot-20" named "BOT-1".."BOT-20".
 func on_human_joined(peer_id: String, display_name: String) -> void:
 	if add_player(peer_id, display_name, false):
 		_sync_bot_filler()
@@ -582,11 +583,11 @@ func on_human_left(peer_id: String) -> void:
 	if remove_player(peer_id):
 		_sync_bot_filler()
 
-## Pin the bot count (Training Ground stepper, 0..4 — the spawner
-## has 4 slots), or pass -1 to restore the LAN filler rule. Takes
+## Pin the bot count (Training Ground stepper, 0..20), or pass -1
+## to restore the LAN filler rule. Takes
 ## effect at the next _sync_bot_filler (start_match / join / leave).
 func set_bot_count_override(n: int) -> void:
-	bot_count_override = -1 if n < 0 else clampi(n, 0, TOTAL_COMBATANTS_TARGET - 1)
+	bot_count_override = -1 if n < 0 else clampi(n, 0, MAX_BOTS)
 
 func desired_bot_count() -> int:
 	if bot_count_override >= 0:

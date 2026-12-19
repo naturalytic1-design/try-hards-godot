@@ -49,7 +49,8 @@ signal bot_stepped(pos: Vector3, kind: String)
 # §7 vision constants (spec numbers, same for every tier).
 const VIEW_FOV_DEG := 110.0
 const VIEW_RANGE_M := 120.0
-const PERCEPTION_INTERVAL := 0.1 # s, staggered across bots
+const PERCEPTION_INTERVAL := 0.1 # s base, staggered across bots; spawner stretches it at high bot counts (perf)
+const PERCEPTION_LOS_CAP := 6 # LOS-ray only the nearest 6 opponents (+ the player always): 20-bot FFA would otherwise raycast N^2
 const MEMORY_SECS := 8.0
 const ENGAGE_RANGE_MIN := 6.0 # strafe band (keep the fight readable)
 const ENGAGE_RANGE_MAX := 25.0 # enter strafe band at/below this
@@ -137,6 +138,7 @@ var _prev_buttons := 0
 var _perception_timer := 0.0
 var _perception_phase_ticks := -1 # pinned tick phase (-1 = random)
 var _perception_ticks := 0 # perf probe: perception sweeps run
+var _perception_interval := PERCEPTION_INTERVAL # spawner-scaled (0.1..0.3)
 ## Perf probe counter: rays this class fires directly (fallback
 ## LOS, cover search). WorldModel counts its own LOS rays.
 static var perf_ray_count := 0
@@ -192,7 +194,7 @@ func init_bot(p_pattern: int, pos: Vector3, p_yaw_deg: float,
 	elif pattern == BotPattern.STRAFE:
 		gun_kind = WeaponDefs.WeaponKind.MP5
 	_rng.seed = 12345 + int(pos.x * 131.0) + int(pos.z * 17.0) + pattern * 7919
-	_perception_timer = _rng.randf_range(0.0, PERCEPTION_INTERVAL)
+	_perception_timer = _rng.randf_range(0.0, _perception_interval)
 	_perception_phase_ticks = -1 # spawner may pin a tick phase
 	_repath_timer = _rng.randf_range(0.0, 0.4)
 	_strafe_dir = 1 if _rng.randf() < 0.5 else -1
@@ -213,10 +215,18 @@ func set_perception_phase(tick_phase: int) -> void:
 	# Nav repaths stagger on the same phase (0.4 s cycle): 4 bots
 	# never ask the nav server for a path on the same tick either.
 	_repath_timer = float(posmod(tick_phase, 4)) * 0.1
-	var cycle_ticks := maxi(1, int(round(PERCEPTION_INTERVAL * 60.0)))
+	var cycle_ticks := maxi(1, int(round(_perception_interval * 60.0)))
 	# +1 tick: _perceive fires when the timer reaches <= 0, so
 	# phase p must start at (p+1) ticks to fire on tick p+1.
 	_perception_timer = float(posmod(tick_phase, cycle_ticks) + 1) / 60.0
+
+## Spawner perf scaling: more bots -> slower sweeps (recognition
+## progress is interval/delay, so reaction time is unchanged).
+func set_perception_interval(secs: float) -> void:
+	_perception_interval = clampf(secs, 0.05, 0.5)
+
+func perception_interval() -> float:
+	return _perception_interval
 
 func perception_phase_ticks() -> int:
 	return _perception_phase_ticks
@@ -484,13 +494,28 @@ func _perceive(delta: float) -> void:
 		return
 	# Add, never reset: the pinned phase survives float drift and
 	# a long frame cannot re-align two bots onto the same tick.
-	_perception_timer += PERCEPTION_INTERVAL
+	_perception_timer += _perception_interval
 	if _perception_timer <= 0.0:
-		_perception_timer = PERCEPTION_INTERVAL
+		_perception_timer = _perception_interval
 	_perception_ticks += 1
 	var eye := eye_position()
 	var fwd := -Basis(Vector3.UP, aim_yaw()).z
 	var space := get_world_3d().direct_space_state
+	# Perf cap (20-bot FFA): distance is cheap, LOS rays are not.
+	# Only the nearest PERCEPTION_LOS_CAP opponents (plus the
+	# player, always) get raycast this sweep; farther opponents
+	# read not-visible and their recognition decays as usual.
+	var los_ids := {}
+	if _opponents.size() > PERCEPTION_LOS_CAP:
+		var ranked: Array = []
+		for e in _opponents:
+			var b := e["body"] as Node3D
+			if b != null and is_instance_valid(b):
+				ranked.append([eye.distance_squared_to(b.global_position), String(e["id"])])
+		ranked.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+		for i in range(mini(PERCEPTION_LOS_CAP, ranked.size())):
+			los_ids[String(ranked[i][1])] = true
+		los_ids["local"] = true
 	for entry in _opponents:
 		var body := entry["body"] as Node3D
 		if body == null or not is_instance_valid(body):
@@ -507,7 +532,7 @@ func _perceive(delta: float) -> void:
 		entry["dist"] = dist
 		var visible := false
 		entry["chest_visible"] = false
-		if dist <= VIEW_RANGE_M and dist > 0.01:
+		if dist <= VIEW_RANGE_M and dist > 0.01 and (los_ids.is_empty() or los_ids.has(String(entry["id"]))):
 			var angle := rad_to_deg(acos(clampf(
 				fwd.dot(to_body / dist), -1.0, 1.0)))
 			if angle <= VIEW_FOV_DEG * 0.5:
@@ -523,7 +548,7 @@ func _perceive(delta: float) -> void:
 			var delay: float = BotDifficulty.recognition_delay(
 				float(difficulty["reaction_secs"]), dist, target_speed)
 			entry["progress"] = minf(1.0,
-				float(entry["progress"]) + PERCEPTION_INTERVAL / delay)
+				float(entry["progress"]) + _perception_interval / delay)
 			if float(entry["progress"]) >= 1.0:
 				entry["recognized"] = true
 			if bool(entry["recognized"]):
@@ -532,7 +557,7 @@ func _perceive(delta: float) -> void:
 		else:
 			# Recognition decays when the target breaks sight;
 			# memory (last-known) runs its own 8 s clock below.
-			entry["progress"] = maxf(0.0, float(entry["progress"]) - PERCEPTION_INTERVAL * 0.5)
+			entry["progress"] = maxf(0.0, float(entry["progress"]) - _perception_interval * 0.5)
 			if float(entry["progress"]) <= 0.0 and float(entry["memory_left"]) <= 0.0:
 				entry["recognized"] = false
 	# Pick the target: nearest recognised; else nearest remembered.

@@ -10,16 +10,46 @@ extends Node3D
 ## ArenaNeon.get_spawn_yaws()).
 # §7: pattern is flavour; tier + gun are the real assignment
 # (difficulty and weapon are data — BotDifficulty / GunData).
+const MAX_BOTS := 20 # Training stepper cap (Patrick 2026-12-19)
+# Slots 1-4: the original west-base four (default match unchanged).
+# Slots 5-20: spread over both bases + lanes so 20 bots never stack
+# on one spawn; yaws face arena centre (computed in _specs()).
 const BOTS := [
 	[Vector3(-25.5, 0.9, -14.0), -118.7, BotController.BotPattern.WALK,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK],
 	[Vector3(-25.5, 0.9, 14.0), -61.3, BotController.BotPattern.STRAFE,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 	[Vector3(-25.5, 0.9, -6.0), -103.2, BotController.BotPattern.RUN,
-		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK], # Patrick 2026-12-17: all bots EASY, drastically less toxic
+		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.AK],
 	[Vector3(-25.5, 0.9, 6.0), -76.8, BotController.BotPattern.CROUCH,
 		BotDifficulty.Tier.EASY, WeaponDefs.WeaponKind.MP5],
 ]
+const EXTRA_SPAWNS: Array[Vector3] = [
+	Vector3(-25.5, 0.9, 0.0), Vector3(25.5, 0.9, -14.0),
+	Vector3(25.5, 0.9, 14.0), Vector3(25.5, 0.9, -6.0),
+	Vector3(25.5, 0.9, 6.0), Vector3(-25.5, 0.9, -10.0),
+	Vector3(-25.5, 0.9, 10.0), Vector3(25.5, 0.9, -10.0),
+	Vector3(25.5, 0.9, 10.0), Vector3(-19.0, 0.9, -14.0),
+	Vector3(19.0, 0.9, 14.0), Vector3(19.0, 0.9, -14.0),
+	Vector3(-19.0, 0.9, 14.0), Vector3(-13.0, 0.9, 4.5),
+	Vector3(13.0, 0.9, -4.5), Vector3(-6.0, 0.9, -14.0),
+]
+var _specs_cache: Array = []
+
+## All 20 slot specs [pos, yaw_deg, pattern, tier, gun].
+func _specs() -> Array:
+	if not _specs_cache.is_empty():
+		return _specs_cache
+	_specs_cache = BOTS.duplicate()
+	var patterns := [BotController.BotPattern.WALK, BotController.BotPattern.STRAFE,
+		BotController.BotPattern.RUN, BotController.BotPattern.CROUCH]
+	for i in range(EXTRA_SPAWNS.size()):
+		var pos := EXTRA_SPAWNS[i]
+		var d := Vector3(-pos.x, 0.0, -pos.z).normalized()
+		_specs_cache.append([pos, rad_to_deg(atan2(-d.x, -d.z)), patterns[i % 4],
+			BotDifficulty.Tier.EASY,
+			WeaponDefs.WeaponKind.AK if i % 2 == 0 else WeaponDefs.WeaponKind.MP5])
+	return _specs_cache
 # Round-4 judge (minor): WALK was at (0, 0.9, 2.0) and CROUCH at
 # (-1, 0.9, -2.0) — both INSIDE the platform solid (x -3..3, z -3..3,
 # y 0..2.6), so physics resolved them out to z = ±3.4 every run.
@@ -65,29 +95,30 @@ var effects: EffectsManager = null # set by main.gd; handed to each bot
 var spawned_count := 0 # bots spawned since reset (total, not live)
 var spawned_bots: Array[BotController] = []
 var target_count: int = 0 # bots the match wants alive; _process tops up to this, one per frame.
-var _occupied_slots: Array[bool] = [false, false, false, false] # slot i in use <=> BOTS[i] has a live bot.
+var _occupied_slots: Array[bool] = [] # slot i in use <=> _specs()[i] has a live bot (resized to MAX_BOTS).
 
 ## Staggered spawn: ONE bot per frame (Chimera quota), called from the
 ## menu controller when the match starts, and by _process while the
 ## live count is below target_count. No asset I/O here — the
 ## bot scene's character assets are preloaded behind the menu.
-## Slot-based: spawns the LOWEST free slot (0..3), so a despawned bot
+## Slot-based: spawns the LOWEST free slot (0..19), so a despawned bot
 ## can be re-spawned into its own slot (and keeps its "bot-N" roster
-## id — the MatchController roster is bot-1..bot-4).
+## id — the MatchController roster is bot-1..bot-20).
 ## Returns true while a free slot remains to spawn into.
 func spawn_next() -> bool:
 	if bot_scene == null:
 		return false
-	if _occupied_slots.size() != BOTS.size():
-		_occupied_slots.resize(BOTS.size())
+	var specs := _specs()
+	if _occupied_slots.size() != specs.size():
+		_occupied_slots.resize(specs.size())
 	var slot := -1
-	for i in range(BOTS.size()):
+	for i in range(specs.size()):
 		if not _occupied_slots[i]:
 			slot = i
 			break
 	if slot < 0:
 		return false
-	var spec: Array = BOTS[slot]
+	var spec: Array = specs[slot]
 	var bot: BotController = bot_scene.instantiate() as BotController
 	# Init BEFORE entering the tree: an instantiated bot sits at the
 	# origin (the middle of the fort platform) until init_bot moves
@@ -96,9 +127,11 @@ func spawn_next() -> bool:
 	# (in a headless test the same ordering launched a player standing
 	# at the origin upward by 1.28 m). Init first, add second.
 	bot.init_bot(spec[2], spec[0], spec[1], spec[3], spec[4])
-	# Perception stagger: slot = tick phase of the 0.1 s (6-tick)
-	# perception cycle, so the 4 bots' LOS sweeps land on 4
-	# different physics ticks, never all raycasting at once.
+	# Perception stagger + scale (perf at 20 bots): slot = tick
+	# phase, and the sweep interval stretches with bot count
+	# (0.1 s at <=6 bots -> 0.3 s at 20) so LOS raycasts per
+	# second stay bounded instead of scaling with N^2 opponents.
+	bot.set_perception_interval(clampf(0.1 * float(maxi(target_count, 1)) / 6.0, 0.1, 0.3))
 	bot.set_perception_phase(slot)
 	# Outfit BEFORE entering the tree: _ready applies outfit_id
 	# once. Setting it after add_child applied "default" in
@@ -126,14 +159,14 @@ func spawn_next() -> bool:
 	spawned_bots.append(bot)
 	_occupied_slots[slot] = true
 	spawned_count += 1
-	for i in range(BOTS.size()):
+	for i in range(specs.size()):
 		if not _occupied_slots[i]:
 			return true
 	return false
 
-## How many bots the match wants alive (0..4). _process tops up to it.
+## How many bots the match wants alive (0..20). _process tops up to it.
 func set_target_count(n: int) -> void:
-	target_count = clampi(n, 0, BOTS.size())
+	target_count = clampi(n, 0, MAX_BOTS)
 
 ## Live bots right now.
 func alive_count() -> int:

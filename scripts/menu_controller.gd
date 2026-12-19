@@ -92,12 +92,12 @@ var _join_search_token := 0
 enum LobbyMode { TRAINING, LAN }
 var selected_mode: int = LobbyMode.TRAINING
 ## Bot-count stepper (Patrick 2026-12-19): shown in Training mode
-## where HOST/JOIN sit in LAN, 0..4 (the spawner's slot count),
+## where HOST/JOIN sit in LAN, 0..20 (Patrick 2026-12-19: tons of bots),
 ## default 4 = the old fixed count. Persisted via settings
 ## (main.gd assigns the shared TryHardsSettings after _ready).
 const BOT_COUNT_MIN := 0
-const BOT_COUNT_MAX := 4
-var selected_bot_count: int = BOT_COUNT_MAX
+const BOT_COUNT_MAX := 20
+var selected_bot_count: int = 4 # default stays the old 4; 20 is opt-in (perf)
 var settings: TryHardsSettings:
 	set(value):
 		settings = value
@@ -376,7 +376,7 @@ func _refresh_lobby_mode() -> void:
 	_refresh_bot_selector()
 
 ## Set the Training bot count (stepper taps + tests): clamped
-## 0..4, persisted at once, card + stepper refreshed.
+## 0..20, persisted at once, card + stepper refreshed.
 func set_bot_count(n: int) -> void:
 	AudioManager.play_ui_click()
 	selected_bot_count = clampi(n, BOT_COUNT_MIN, BOT_COUNT_MAX)
