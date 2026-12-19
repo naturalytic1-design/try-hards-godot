@@ -442,6 +442,7 @@ func _process(delta: float) -> void:
 		_prev_pitch = pitch
 		var look_delta := d if d.length() < 200.0 else Vector2.ZERO
 		_pivot.set_stance(_map_stance())
+		_pivot.set_slide_lean(_movement.slide_lean)
 		_pivot.set_mantle(_movement.state == PlayerMovement.State.MANTLE,
 			_movement.mantle_high(), _movement.mantle_progress())
 		_pivot.update_viewmodel(delta, look_delta, _movement.move_input, _ads, _movement.is_on_floor())

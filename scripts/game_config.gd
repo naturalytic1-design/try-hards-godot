@@ -115,6 +115,13 @@ const FRICTION_SLIDE := 0.15
 # Slide roll is pre-existing (8 deg); sprint/tac tilt is the COD
 # reference's camera tilt during sprinting, kept subtle and bounded.
 const CAMERA_ROLL_SLIDE_DEG := 8.0
+# Directional slide lean (Patrick 2026-12-19, gap 1): camera roll
+# is proportional to the slide direction in camera space instead
+# of a binary sign — lateral slides roll full, forward keeps a
+# small baseline cant, backward rolls the other way. Weights:
+# roll = SLIDE_DEG * clamp(lateral*LAT_W + forward*FWD_W, -1, 1).
+const SLIDE_LEAN_LAT_W := 1.15
+const SLIDE_LEAN_FWD_W := 0.35
 const CAMERA_TILT_SPRINT_DEG := 2.0
 const CAMERA_TILT_TAC_DEG := 3.5
 const CAMERA_ROLL_RATE := 45.0 # deg/s toward the target roll

@@ -236,3 +236,62 @@ func test_slide_progress_interface() -> void:
 		m._physics_process(1.0 / 60.0)
 	assert_false(m.is_sliding, "the slide ends on its timer")
 	assert_almost_eq(m.slide_progress, 0.0, 0.001, "progress returns to 0 when the slide ends")
+
+# --- Directional lean (Patrick 2026-12-19, gap 1) ---
+func test_slide_lean_and_camera_roll_directional() -> void:
+	# Roll formula: proportional, not binary sign.
+	assert_almost_eq(PlayerMovement.slide_camera_roll_deg(Vector2(1, 0)), 8.0, 0.01, "right slide rolls full +8")
+	assert_almost_eq(PlayerMovement.slide_camera_roll_deg(Vector2(-1, 0)), -8.0, 0.01, "left slide rolls full -8")
+	assert_almost_eq(PlayerMovement.slide_camera_roll_deg(Vector2(0, 1)), 2.8, 0.01, "forward slide keeps small baseline cant")
+	assert_almost_eq(PlayerMovement.slide_camera_roll_deg(Vector2(0, -1)), -2.8, 0.01, "back slide rolls the other way")
+	assert_true(PlayerMovement.slide_camera_roll_deg(Vector2(-0.707, 0.707)) < -3.0, "forward-left diagonal leans left")
+	# Lean vector from a real slide (camera yaw 0: forward -Z, right +X).
+	var m := _make_movement()
+	assert_eq(m.slide_lean, Vector2.ZERO, "no lean when not sliding")
+	m.move_input = Vector2(1.0, 0.0) # stick right
+	for i in range(120):
+		m._physics_process(1.0 / 60.0)
+	m.crouch_pressed = true
+	for i in range(2):
+		m._physics_process(1.0 / 60.0)
+	assert_true(m.is_sliding, "setup: right slide started")
+	assert_almost_eq(m.slide_lean.x, 1.0, 0.05, "right slide lean.x is +1")
+	assert_almost_eq(m.slide_lean.y, 0.0, 0.05, "right slide lean.y is 0")
+
+func test_slide_stance_directional() -> void:
+	var vm := ViewmodelController.new()
+	add_child_autofree(vm)
+	vm.set_stance(ViewmodelController.StanceState.SLIDE)
+	vm.set_slide_lean(Vector2(0, 1)) # forward: authored pose unchanged
+	var fwd: Array = vm._stance_target()
+	assert_eq(fwd[1], vm.hip_rotation_deg + Vector3(2, 8, -14), "forward slide keeps authored cant")
+	vm.set_slide_lean(Vector2(1, 0)) # right: harder cant, shifted right
+	var right: Array = vm._stance_target()
+	assert_true(right[1].z < fwd[1].z - 5.0, "right slide cants harder")
+	assert_true(right[0].x > fwd[0].x, "right slide shifts gun right")
+	vm.set_slide_lean(Vector2(-1, 0)) # left: uprights, shifted left
+	var left: Array = vm._stance_target()
+	assert_true(left[1].z > fwd[1].z + 5.0, "left slide uprights the gun")
+	assert_true(left[0].x < fwd[0].x, "left slide shifts gun left")
+	vm.set_slide_lean(Vector2(0, -1)) # back: pitch differs from forward
+	var back: Array = vm._stance_target()
+	assert_true(absf(back[1].x - fwd[1].x) > 5.0, "back slide pitch reads different")
+
+# --- Airborne end (Patrick 2026-12-19, gap 2) ---
+func test_slide_ends_airborne_off_ledge() -> void:
+	var m := _make_movement()
+	m.move_input = Vector2(0.0, 1.0)
+	for i in range(120):
+		m._physics_process(1.0 / 60.0)
+	m.crouch_pressed = true
+	for i in range(2):
+		m._physics_process(1.0 / 60.0)
+	assert_true(m.is_sliding, "setup: slide started on the floor")
+	# Slide off a ledge: no floor under the body any more.
+	m.global_position = Vector3(m.global_position.x, 6.0, m.global_position.z)
+	for i in range(30): # 0.5 s: past coyote grace, inside slide timer
+		m._physics_process(1.0 / 60.0)
+	assert_false(m.is_sliding, "slide ends airborne instead of riding the timer")
+	assert_eq(m.state, PlayerMovement.State.AIR, "airborne slide-end lands in AIR, not crouch")
+	assert_true(Vector2(m.velocity.x, m.velocity.z).length() > 3.5,
+		"momentum kept through the airborne end (%.2f)" % Vector2(m.velocity.x, m.velocity.z).length())

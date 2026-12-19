@@ -306,6 +306,28 @@ var slide_progress: float:
 			return 0.0
 		return clampf(1.0 - _slide_timer / GameConfig.SLIDE_SECS, 0.0, 1.0)
 
+## Directional slide lean (Patrick 2026-12-19, gap 1): the slide
+## direction in CAMERA space — x = lateral (-1 left .. +1 right),
+## y = forward (-1 back .. +1 forward). Drives camera roll, the
+## FPV stance cant and the TPS bank, so a side/back slide leans
+## differently from a forward one (the BlendSpace2D read, without
+## a second blend tree). ZERO when not sliding. Follows steering:
+## _slide_dir bends, so the lean bends with it.
+var slide_lean: Vector2:
+	get:
+		if state != State.SLIDE:
+			return Vector2.ZERO
+		return Vector2(_slide_dir.dot(camera_right()),
+			_slide_dir.dot(camera_forward()))
+
+## Camera roll target (deg) for a slide lean: proportional, not
+## binary. Right slide +8, left -8, forward +2.8 baseline cant,
+## backward -2.8, diagonals in between (clamped).
+static func slide_camera_roll_deg(lean: Vector2) -> float:
+	return GameConfig.CAMERA_ROLL_SLIDE_DEG * clampf(
+		lean.x * GameConfig.SLIDE_LEAN_LAT_W
+		+ lean.y * GameConfig.SLIDE_LEAN_FWD_W, -1.0, 1.0)
+
 ## Legacy pose view of the state machine.
 var current_pose: int:
 	get:
@@ -1143,8 +1165,16 @@ func _physics_process(delta: float) -> void:
 	elif not is_on_floor():
 		_air_time += delta
 		_coyote_timer = maxf(0.0, _coyote_timer - delta)
+		# Slide off a ledge ends the slide (Patrick 2026-12-19,
+		# gap 2): past the coyote grace the slide becomes AIR
+		# with its momentum kept, instead of riding the slide
+		# timer out in mid-air. Landing inside the grace (a
+		# step down) keeps the slide; landing after it with
+		# Crouch held g-slides via the landing block.
+		if state == State.SLIDE and _air_time > GameConfig.COYOTE_SECS:
+			_end_slide_airborne()
 		# §2: any ground state -> AIR once off the floor past coyote.
-		if _air_time > GameConfig.COYOTE_SECS and state in [
+		elif _air_time > GameConfig.COYOTE_SECS and state in [
 				State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT,
 				State.CROUCH_IDLE, State.CROUCH_WALK]:
 			request_state(State.AIR)
@@ -1316,6 +1346,18 @@ func _end_slide() -> void:
 	if state != State.SLIDE:
 		return
 	request_state(State.CROUCH_IDLE)
+	_slide_cooldown = GameConfig.SLIDE_COOLDOWN_SECS
+	_slide_timer = 0.0
+	_slide_age = 0.0
+	_slide_crouch_cancel_armed = false
+	_ads_slide_cancel_pending = false
+
+## Slide ran off a ledge: end into AIR, momentum untouched (the
+## air core steers it from here; no crouch pose in mid-air).
+func _end_slide_airborne() -> void:
+	if state != State.SLIDE:
+		return
+	request_state(State.AIR)
 	_slide_cooldown = GameConfig.SLIDE_COOLDOWN_SECS
 	_slide_timer = 0.0
 	_slide_age = 0.0
@@ -1783,8 +1825,10 @@ func _update_fov_and_roll(delta: float) -> void:
 		# through the two-hand pull-up.
 		target_roll += sin(mp * PI) * 6.0 if not _mantle_high else sin(mp * TAU) * 2.5
 	elif state == State.SLIDE:
-		var slide_side := signf(_slide_dir.dot(camera_right()))
-		target_roll = GameConfig.CAMERA_ROLL_SLIDE_DEG * (slide_side if slide_side != 0.0 else 1.0)
+		# Directional lean: roll follows where the slide actually
+		# goes relative to the camera (was binary sign: every
+		# slide rolled a flat +-8, forward included).
+		target_roll = slide_camera_roll_deg(slide_lean)
 	elif state != State.MANTLE:
 		if _want_tac:
 			target_roll += sin(bob_phase) * 1.8
@@ -1803,8 +1847,13 @@ func _update_fov_and_roll(delta: float) -> void:
 		target_offset = Vector3(0.0, -(0.13 if _mantle_high else 0.06) * sin(mp2 * PI), 0.0)
 		target_pitch = (9.0 if _mantle_high else 4.0) * sin(mp2 * PI)
 	elif state == State.SLIDE:
-		target_offset = GameConfig.CAM_OFFSET_SLIDE
-		target_pitch = GameConfig.CAM_PITCH_SLIDE_DEG
+		# Lean shifts the camera toward the travel side and the
+		# pitch layer follows forward/back (back slide pitches
+		# the other way instead of reading as a forward slide).
+		var lean := slide_lean
+		target_offset = GameConfig.CAM_OFFSET_SLIDE \
+			+ Vector3(0.05 * lean.x, -0.02 * absf(lean.x), 0.0)
+		target_pitch = GameConfig.CAM_PITCH_SLIDE_DEG * lean.y
 	elif state == State.AIR and _diving:
 		target_offset = GameConfig.CAM_OFFSET_DIVE
 		target_pitch = GameConfig.CAM_PITCH_DIVE_DEG

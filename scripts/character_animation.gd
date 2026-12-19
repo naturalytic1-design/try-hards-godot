@@ -4260,6 +4260,13 @@ func drive(movement: PlayerMovement) -> void:
 	# 0.067 rad at a 2.6 rad/s turn, under the design roll);
 	# profile cap + response apply.
 	var target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN + lateral * GameConfig.BANK_STRAFE_GAIN, -WZAnimationProfile.MAX_BANK_RADIANS, WZAnimationProfile.MAX_BANK_RADIANS)
+	# Directional slide lean (Patrick 2026-12-19): a side slide
+	# banks the TPS body into the travel side past the strafe
+	# cap; forward/back slides keep the normal bank.
+	if pose == PlayerMovement.Pose.SLIDE:
+		target = clampf(target + movement.slide_lean.x * 0.16,
+			-WZAnimationProfile.MAX_BANK_RADIANS * 1.6,
+			WZAnimationProfile.MAX_BANK_RADIANS * 1.6)
 	# Bank spring (anim-stack tune): velocity-carrying damp so turn
 	# entry/exit roll eases instead of stepping roll velocity.
 	var bk: Array = BlendEngine.smooth_damp(_bank, _bank_vel, target,
@@ -4394,6 +4401,12 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	var bank_target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN \
 		+ move_dir.x * speed * GameConfig.BANK_STRAFE_GAIN,
 		-WZAnimationProfile.MAX_BANK_RADIANS, WZAnimationProfile.MAX_BANK_RADIANS)
+	# Directional slide lean, remote read: move_dir.x is the
+	# lateral slide direction — bank into it like the local body.
+	if state == RemoteState.SLIDE:
+		bank_target = clampf(bank_target + move_dir.x * 0.16,
+			-WZAnimationProfile.MAX_BANK_RADIANS * 1.6,
+			WZAnimationProfile.MAX_BANK_RADIANS * 1.6)
 	var bkr: Array = BlendEngine.smooth_damp(_bank, _bank_vel, bank_target,
 		2.0 / WZAnimationProfile.BANK_RESPONSE, dt_r)
 	_bank = bkr[0]; _bank_vel = bkr[1]

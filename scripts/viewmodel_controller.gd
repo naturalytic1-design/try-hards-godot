@@ -31,6 +31,15 @@ const HIP_ALIGNMENT_REF_SIZE := Vector2(1280.0, 720.0)
 func set_stance(s: StanceState) -> void:
 	stance = s
 
+## Directional slide lean (Patrick 2026-12-19, gap 1): slide
+## direction in camera space from PlayerMovement.slide_lean —
+## x lateral (-1 left..+1 right), y forward (-1 back..+1 fwd).
+## Fed every frame by the owner; ZERO outside a slide.
+var slide_lean := Vector2.ZERO
+
+func set_slide_lean(lean: Vector2) -> void:
+	slide_lean = lean
+
 ## Stance poses are OFFSETS from the per-weapon hip pose, never
 ## absolute: the old absolute sprint/tac/slide values were tuned
 ## against a hip at (0.09,-0.12) and, after hip moved lower-right
@@ -52,8 +61,16 @@ func _stance_target() -> Array:
 			return [hip_position + Vector3(0.07, -0.05, 0.01),
 				hip_rotation_deg + Vector3(18, -18, -20)]
 		StanceState.SLIDE:
-			return [hip_position + Vector3(0.02, -0.04, -0.01),
-				hip_rotation_deg + Vector3(2, 8, -14)]
+			# Directional lean: forward slide (lean 0,1) keeps
+			# the authored pose exactly; a right slide cants
+			# harder and shifts right/down, a left slide
+			# uprights and shifts left, a back slide pitches
+			# the muzzle up instead of reading forward.
+			var lean := slide_lean
+			return [hip_position + Vector3(0.02 + 0.05 * lean.x,
+					-0.04 - 0.02 * absf(lean.x), -0.01),
+				hip_rotation_deg + Vector3(2.0 + 5.0 * (lean.y - 1.0),
+					8.0 - 14.0 * lean.x, -14.0 - 10.0 * lean.x)]
 		StanceState.DIVE:
 			# Airborne dive: gun thrust forward and DOWN toward
 			# the landing, canted opposite the slide (-14 roll)
