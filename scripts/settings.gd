@@ -73,6 +73,14 @@ var hud_layout: Dictionary = {} # FeelHudLayout overrides; {} = defaults
 var shadow_distance := 80.0 # 40–100 m; adaptive scales 80 -> 50
 var animation_rate := 0 # 0 full / 1 half / 2 quarter (animation LOD)
 var adaptive_quality := true # step graphics down when fps sags
+# Intelligent Movement assists (Patrick 2026-12-19, BO6-style gaps).
+# Defaults preserve Patrick's rules exactly: sprint/mantle assists
+# OFF (tap-toggle sprint + jump+forward mantle stand), crouch
+# assist ON (slide ends crouched, as before), corner slice ON.
+var sprint_assist := false # any stick push sprints (walk unreachable)
+var mantle_assist := false # running into a ledge mantles (no jump)
+var crouch_assist := true # slide/dive end crouched if crouch held
+var corner_slice := true # hip-only weapon yaw near corners
 
 static func load_settings(path: String = PATH) -> TryHardsSettings:
 	var s := TryHardsSettings.new()
@@ -99,6 +107,10 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.shadow_distance = clampf(float(cfg.get_value("graphics", "shadow_distance", 80.0)), 40.0, 100.0)
 	s.animation_rate = clampi(int(cfg.get_value("graphics", "animation_rate", 0)), 0, 2)
 	s.adaptive_quality = bool(cfg.get_value("graphics", "adaptive_quality", true))
+	s.sprint_assist = bool(cfg.get_value("movement", "sprint_assist", false))
+	s.mantle_assist = bool(cfg.get_value("movement", "mantle_assist", false))
+	s.crouch_assist = bool(cfg.get_value("movement", "crouch_assist", true))
+	s.corner_slice = bool(cfg.get_value("movement", "corner_slice", true))
 	s.apply_volume()
 	return s
 
@@ -151,4 +163,8 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("graphics", "shadow_distance", shadow_distance)
 	cfg.set_value("graphics", "animation_rate", animation_rate)
 	cfg.set_value("graphics", "adaptive_quality", adaptive_quality)
+	cfg.set_value("movement", "sprint_assist", sprint_assist)
+	cfg.set_value("movement", "mantle_assist", mantle_assist)
+	cfg.set_value("movement", "crouch_assist", crouch_assist)
+	cfg.set_value("movement", "corner_slice", corner_slice)
 	cfg.save(path)

@@ -202,6 +202,14 @@ func _on_toggle_pressed(key: String) -> void:
 			settings.aim_assist = not settings.aim_assist
 		"adaptive_quality":
 			settings.adaptive_quality = not settings.adaptive_quality
+		"sprint_assist":
+			settings.sprint_assist = not settings.sprint_assist
+		"mantle_assist":
+			settings.mantle_assist = not settings.mantle_assist
+		"crouch_assist":
+			settings.crouch_assist = not settings.crouch_assist
+		"corner_slice":
+			settings.corner_slice = not settings.corner_slice
 	_refresh_toggles()
 	_emit_changed()
 
@@ -271,6 +279,14 @@ func _refresh_toggles() -> void:
 				on = settings.aim_assist
 			"adaptive_quality":
 				on = settings.adaptive_quality
+			"sprint_assist":
+				on = settings.sprint_assist
+			"mantle_assist":
+				on = settings.mantle_assist
+			"crouch_assist":
+				on = settings.crouch_assist
+			"corner_slice":
+				on = settings.corner_slice
 		_set_selected(_toggle_buttons[key], on)
 
 ## SENS page: per-scope sensitivity (9 scopes) + camera / firing.
@@ -404,6 +420,13 @@ func _build_gfx(vp: Viewport, scale: float) -> void:
 	_assist_sliders["snap"] = snap["slider"]
 	(snap["slider"] as HSlider).value_changed.connect(_on_assist_snap_changed)
 	_refresh_assist_labels()
+	# Intelligent Movement assists + corner slice (Patrick
+	# 2026-12-19): one row of four toggles under the aim sliders.
+	_add_toggle(vp, scale, "sprint_assist", "SPRINT AST", Vector2(-360, 264))
+	_add_toggle(vp, scale, "mantle_assist", "MANTLE AST", Vector2(-120, 264))
+	_add_toggle(vp, scale, "crouch_assist", "CROUCH AST", Vector2(120, 264))
+	_add_toggle(vp, scale, "corner_slice", "CORNER SLICE", Vector2(360, 264))
+	_refresh_toggles()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
