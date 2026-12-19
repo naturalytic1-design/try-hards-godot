@@ -15,6 +15,8 @@
 class_name CodVmVariant
 extends Node3D
 
+const VmSpec := preload("res://scripts/viewmodel_spec.gd")
+
 const AK_PATH := "res://assets/viewmodel/ak74u-viewmodel.glb"
 const RIG_OFFSET := Vector3(-0.095, -1.42, 0.0) # rig authored y~1.45
 ## Modular rig framing (Patrick 2026-12-13 01:26: hip idle gun
@@ -62,16 +64,10 @@ const AK_ADS_POS := Vector3(0.03, -0.145, -0.15) # front post raised onto centre
 ## hardpoint on modular rig / authored sight on AK rig; ADS pivot
 ## places that anchor on the camera axis. Pivot only — authored
 ## per-weapon grips, fingers, reload clips untouched.
-const WEAPON_VM_PROFILES := {
-	"mega_ak": {"recoil": 1.25},
-	"mp5a5": {"recoil": 0.8},
-	"car15": {"recoil": 1.0},
-	"madson_d9": {"recoil": 0.9},
-	"colt_1911": {"recoil": 1.15},
-}
+## Profiles/hardpoints/recoil live in VmSpec
+## (corrected supplied spec, Patrick 2026-12-19).
 func _recoil_scale() -> float:
-	var prof: Dictionary = WEAPON_VM_PROFILES.get(_weapon_id, {})
-	return float(prof.get("recoil", 1.0))
+	return VmSpec.recoil_scale_for(_weapon_id)
 
 var muzzle: Node3D
 var eject_port: Marker3D
@@ -268,14 +264,14 @@ func _build() -> void:
 	if skel:
 		var ba := BoneAttachment3D.new()
 		ba.name = "RightHandAttachment"
-		ba.bone_name = "mixamorig7:RightHand_023"
+		ba.bone_name = VmSpec.resolve_bone_name(skel, "mixamorig7:RightHand_023")
 		skel.add_child(ba)
 		var grip := Node3D.new()
 		grip.name = "WeaponGripOffset"
 		ba.add_child(grip)
 		var ba2 := BoneAttachment3D.new()
 		ba2.name = "ForegripMarker"
-		ba2.bone_name = "mixamorig7:LeftHand_05"
+		ba2.bone_name = VmSpec.resolve_bone_name(skel, "mixamorig7:LeftHand_05")
 		skel.add_child(ba2)
 		# ONE-HAND back draw (Patrick 2026-12-13): AK rig is one
 		# skin (hands+gun authored together), so the left hand
@@ -289,8 +285,8 @@ func _build() -> void:
 		_ak_skel = skel
 		_ak_left_ik = SkeletonIK3D.new()
 		_ak_left_ik.name = "AkLeftReleaseIK"
-		_ak_left_ik.root_bone = "mixamorig7_LeftArm_03"
-		_ak_left_ik.tip_bone = "mixamorig7_LeftHand_05"
+		_ak_left_ik.root_bone = VmSpec.resolve_bone_name(skel, "mixamorig7_LeftArm_03")
+		_ak_left_ik.tip_bone = VmSpec.resolve_bone_name(skel, "mixamorig7_LeftHand_05")
 		_ak_left_ik.override_tip_basis = false
 		_ak_left_ik.use_magnet = true
 		_ak_left_ik.min_distance = 0.001
@@ -479,10 +475,7 @@ func _on_fired() -> void:
 		# Visible recoil (Iron Rift look): spring impulse big enough
 		# to read on screen, clamped in the controller so sustained
 		# auto fire cannot walk the gun off-frame.
-		var rs := _recoil_scale()
-		_pivot.add_recoil_impulse(
-			Vector3(randf_range(-0.008, 0.008), 0.007, 0.085) * rs,
-			Vector3(5.5, randf_range(-2.0, 2.0), randf_range(-2.5, 2.5)) * rs)
+		_pivot.add_shot_recoil(_recoil_scale())
 
 func set_ads(on: bool) -> void:
 	_ads = on
@@ -704,17 +697,12 @@ func _equip_weapon(res: Resource, with_draw := true) -> void:
 				if _ak_rig:
 					_ak_rig.visible = true
 	if _pivot:
-		if _using_ak:
-			_pivot.hip_position = AK_HIP_POS
-			_pivot.hip_rotation_deg = AK_HIP_ROT
-			_pivot.ads_position = AK_ADS_POS
-		else:
-			var pistol := vid in ["madson_d9", "colt_1911"]
-			_pivot.hip_position = MOD_HIP_POS_PISTOL if pistol else MOD_HIP_POS
-			_pivot.hip_rotation_deg = MOD_HIP_ROT_PISTOL if pistol else MOD_HIP_ROT
-			_pivot.ads_position = MOD_ADS_POS_PISTOL if pistol \
-				else MOD_ADS_POS
-		_pivot.ads_rotation_deg = Vector3.ZERO
+		var prof: Dictionary = VmSpec.ACTIVE_PIVOT_PROFILES[
+			VmSpec.profile_key_for(vid)]
+		_pivot.hip_position = prof["hip_pos"]
+		_pivot.hip_rotation_deg = prof["hip_rot"]
+		_pivot.ads_position = prof["ads_pos"]
+		_pivot.ads_rotation_deg = prof["ads_rot"]
 	if with_draw:
 		_play_draw()
 	else:

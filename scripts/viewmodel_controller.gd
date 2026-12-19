@@ -518,6 +518,15 @@ func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 	_pos_vel += pos_kick
 	_rot_vel += rot_kick_deg
 
+## Supplied-spec name (add_shot_recoil), corrected: the supplied
+## kick was a spring VELOCITY of 0.032/2.2deg against stiffness
+## 180 — ~2mm/0.16deg on screen, invisible. Ours is the visible
+## Iron Rift impulse, per-weapon scaled, clamped in update.
+func add_shot_recoil(scale: float = 1.0) -> void:
+	add_recoil_impulse(
+		Vector3(randf_range(-0.008, 0.008), 0.007, 0.085) * scale,
+		Vector3(5.5, randf_range(-2.0, 2.0), randf_range(-2.5, 2.5)) * scale)
+
 func _sync_viewport_size() -> void:
 	if _sub_viewport == null:
 		return
