@@ -191,6 +191,7 @@ func _stage_menu() -> void:
 	add_child(_settings_panel)
 	_settings_panel.setup(_settings, _apply_settings)
 	_menu.settings_panel = _settings_panel
+	_menu.settings = _settings # lobby bot-count stepper reads/persists through the shared settings
 	_apply_settings()
 
 	# Progress (Depth 3): best kills + matches played, shown on the menu
@@ -259,6 +260,10 @@ func _on_play_started() -> void:
 	# The roster was cleared by quit_to_home; rebuild it for the new match.
 	if not _match_controller.has_player("local"):
 		_match_controller.add_local_player("YOU")
+	# Training Ground: the lobby stepper pins the bot count
+	# (Patrick 2026-12-19); LAN keeps the filler rule (-1).
+	_match_controller.set_bot_count_override(
+		_menu.selected_bot_count if _menu.selected_mode == MenuController.LobbyMode.TRAINING else -1)
 	_match_controller.start_match(_menu.match_length_secs)
 
 ## Gunsmith (BUILD 10): hand the menu's current loadout to combat

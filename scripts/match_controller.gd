@@ -132,7 +132,10 @@
 ##   bots = max(0, 5 - human_count). Solo host -> 4 bots (BOT-1..4,
 ##   the current practice count, unchanged). Each human who joins
 ##   removes ONE bot (highest-numbered first); when the last human
-##   leaves, bots refill back to 4. Bots are clearly labelled:
+##   leaves, bots refill back to 4. Training Ground overrides the
+##   filler with the lobby bot-count stepper (Patrick 2026-12-19):
+##   set_bot_count_override(0..4) pins the bot count for solo
+##   training; -1 restores the filler rule (LAN). Bots are labelled:
 ##   name "BOT-1".."BOT-4", is_bot = true, and the kill feed shows
 ##   the BOT- prefix. Bots never count toward the win on their own
 ##   beyond their kills — a bot CAN win a solo-practice match on
@@ -166,6 +169,7 @@ signal returned_home
 var state: int = MatchState.LOBBY
 var time_left := MATCH_LENGTH_SECS
 var match_length_secs := MATCH_LENGTH_SECS
+var bot_count_override := -1 # -1 = filler rule (LAN); 0..4 = lobby Training stepper pin (Patrick 2026-12-19)
 var winner_id := ""
 var winner_name := ""
 var end_reason := "" # "kill_limit" | "time_up" | "" while playing.
@@ -578,7 +582,15 @@ func on_human_left(peer_id: String) -> void:
 	if remove_player(peer_id):
 		_sync_bot_filler()
 
+## Pin the bot count (Training Ground stepper, 0..4 — the spawner
+## has 4 slots), or pass -1 to restore the LAN filler rule. Takes
+## effect at the next _sync_bot_filler (start_match / join / leave).
+func set_bot_count_override(n: int) -> void:
+	bot_count_override = -1 if n < 0 else clampi(n, 0, TOTAL_COMBATANTS_TARGET - 1)
+
 func desired_bot_count() -> int:
+	if bot_count_override >= 0:
+		return bot_count_override
 	return maxi(0, TOTAL_COMBATANTS_TARGET - human_count())
 
 func _sync_bot_filler() -> void:

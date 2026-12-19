@@ -91,6 +91,23 @@ var _join_search_token := 0
 ## bottom-left, settings gear top-right.
 enum LobbyMode { TRAINING, LAN }
 var selected_mode: int = LobbyMode.TRAINING
+## Bot-count stepper (Patrick 2026-12-19): shown in Training mode
+## where HOST/JOIN sit in LAN, 0..4 (the spawner's slot count),
+## default 4 = the old fixed count. Persisted via settings
+## (main.gd assigns the shared TryHardsSettings after _ready).
+const BOT_COUNT_MIN := 0
+const BOT_COUNT_MAX := 4
+var selected_bot_count: int = BOT_COUNT_MAX
+var settings: TryHardsSettings:
+	set(value):
+		settings = value
+		if settings != null:
+			selected_bot_count = clampi(settings.training_bot_count, BOT_COUNT_MIN, BOT_COUNT_MAX)
+			_refresh_bot_selector()
+var _bot_count_row: Array[Control] = []
+var _bot_count_value: Label
+var _bot_count_minus: Button
+var _bot_count_plus: Button
 var _mode_cards: Dictionary = {}
 var _lobby_stage: SubViewportContainer # real 3D character centre stage, built once, reparented across rebuilds
 var _lobby_bg_tex: Texture2D
@@ -172,6 +189,10 @@ func _rebuild_menu() -> void:
 		_menu_root = null
 	_mode_cards.clear()
 	_lan_row.clear()
+	_bot_count_row.clear()
+	_bot_count_value = null
+	_bot_count_minus = null
+	_bot_count_plus = null
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_menu_root = Control.new()
@@ -248,6 +269,20 @@ func _rebuild_menu() -> void:
 	join_btn.name = "JoinButton"
 	join_btn.pressed.connect(_on_join_pressed)
 	_lan_row = [host_btn, join_btn]
+
+	# Training only, same row HOST/JOIN occupy in LAN: bot-count
+	# stepper [-] N [+] (Patrick 2026-12-19). Thumb targets 110x84.
+	var bots_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "BOTS", Vector2(-820, 70), Vector2(170, 84), 38)
+	bots_label.name = "BotCountLabel"
+	_bot_count_minus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "-", Vector2(-665, 70), Vector2(110, 84), 48, false)
+	_bot_count_minus.name = "BotCountMinus"
+	_bot_count_minus.pressed.connect(func() -> void: set_bot_count(selected_bot_count - 1))
+	_bot_count_value = TryHardsUiKit.centred_label(_menu_root, vp, scale, str(selected_bot_count), Vector2(-540, 70), Vector2(120, 84), 52)
+	_bot_count_value.name = "BotCountValue"
+	_bot_count_plus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "+", Vector2(-415, 70), Vector2(110, 84), 48, false)
+	_bot_count_plus.name = "BotCountPlus"
+	_bot_count_plus.pressed.connect(func() -> void: set_bot_count(selected_bot_count + 1))
+	_bot_count_row = [bots_label, _bot_count_minus, _bot_count_value, _bot_count_plus]
 
 	# Bottom-left: loadout card (real selected guns), tap = gunsmith.
 	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(-640, 400), Vector2(600, 130), 34, false)
@@ -334,8 +369,32 @@ func _refresh_lobby_mode() -> void:
 			Color(1.0, 0.75, 0.3) if selected else Color(0.45, 0.48, 0.52)))
 	for b in _lan_row:
 		b.visible = selected_mode == LobbyMode.LAN
+	for c in _bot_count_row:
+		c.visible = selected_mode == LobbyMode.TRAINING
 	if _deploy_btn != null:
 		_deploy_btn.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST MATCH"
+	_refresh_bot_selector()
+
+## Set the Training bot count (stepper taps + tests): clamped
+## 0..4, persisted at once, card + stepper refreshed.
+func set_bot_count(n: int) -> void:
+	AudioManager.play_ui_click()
+	selected_bot_count = clampi(n, BOT_COUNT_MIN, BOT_COUNT_MAX)
+	if settings != null:
+		settings.training_bot_count = selected_bot_count
+		settings.save()
+	_refresh_bot_selector()
+
+func _refresh_bot_selector() -> void:
+	if _bot_count_value != null:
+		_bot_count_value.text = str(selected_bot_count)
+	if _bot_count_minus != null:
+		_bot_count_minus.disabled = selected_bot_count <= BOT_COUNT_MIN
+	if _bot_count_plus != null:
+		_bot_count_plus.disabled = selected_bot_count >= BOT_COUNT_MAX
+	var card: Button = _mode_cards.get(LobbyMode.TRAINING, null)
+	if card != null:
+		card.text = "TRAINING GROUND\nBots: %d · FFA" % selected_bot_count
 
 func _on_deploy_pressed() -> void:
 	if selected_mode == LobbyMode.LAN:
@@ -406,6 +465,7 @@ func _on_loadout_closed() -> void:
 func _on_loadout_deploy() -> void:
 	AudioManager.play_ui_click()
 	LoadoutStore.save(loadout)
+	selected_mode = LobbyMode.TRAINING # loadout DEPLOY is training, so the bot stepper count applies
 	on_play_pressed()
 
 ## HOST MATCH: Net creates the LAN match and the lobby opens when Net
