@@ -792,7 +792,7 @@ func test_blendspace2d_shape_and_points() -> void:
 		assert_true(found, "the forward axis has a point at %.2f (measured native)" % expected)
 	# The strafe-axis points are the retargeted Mixamo strafe clips
 	# (tools/retarget_strafe_ual.gd), measured natives ±1.39 m/s.
-	for expected in [-1.25, 0.66, -2.38, 2.75]:
+	for expected in [-1.25, 1.25, -2.75, 2.75]: # symmetric after mirror bake 2026-12-19
 		var found_x := false
 		for actual in strafe_x:
 			if absf(float(actual) - expected) < 0.01:
@@ -1037,3 +1037,18 @@ func test_basic_shooter_library_clips() -> void:
 	for clip in ["bs_rifle_run", "bs_strafe_left", "bs_strafe_right", "bs_aim_idle",
 			"bs_walk", "bs_walk_back", "bs_run_back", "bs_fire", "bs_toss_grenade", "bs_hit_reaction", "bs_strafe_run_left", "bs_strafe_run_right"]:
 		assert_true(lib.has_animation(clip), "shooter clip present: " + clip)
+
+func test_strafe_rate_cap_slows_legs_forward_unchanged() -> void:
+	# Patrick 2026-12-19 "the legs are too fast" then "reduce it to
+	# 1x": pure strafe caps at exactly 1.0, forward keeps base cap.
+	assert_almost_eq(BlendEngine.STRAFE_RATE_MAX, 1.0, 0.001, "strafe cap is 1x")
+	assert_almost_eq(BlendEngine.step_rate_cap(Vector2(1, 0), 3.0), BlendEngine.STRAFE_RATE_MAX, 0.001, "pure strafe right capped")
+	assert_almost_eq(BlendEngine.step_rate_cap(Vector2(-1, 0), 3.0), BlendEngine.STRAFE_RATE_MAX, 0.001, "pure strafe left capped")
+	assert_almost_eq(BlendEngine.step_rate_cap(Vector2(0, 1), 3.0), 3.0, 0.001, "forward cap unchanged")
+	assert_almost_eq(BlendEngine.step_rate_cap(Vector2(0, -1), 3.0), 3.0, 0.001, "backward cap unchanged")
+	var diag: float = BlendEngine.step_rate_cap(Vector2(1, 1), 3.0)
+	assert_true(diag > BlendEngine.STRAFE_RATE_MAX and diag < 3.0, "diagonal cap interpolates (%.2f)" % diag)
+	# Walk-strafe (4.56) and sprint-strafe (5.23) raw step-match rates
+	# 1.66/1.90 must both come down to the cap.
+	assert_lt(BlendEngine.STRAFE_RATE_MAX, 4.56 / 2.75, "cap below walk-strafe raw rate")
+	assert_lt(BlendEngine.STRAFE_RATE_MAX, 5.23 / 2.75, "cap below sprint-strafe raw rate")

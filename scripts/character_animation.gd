@@ -749,7 +749,7 @@ const BS_ADS_POINTS_2D := [
 	["shooter/bs_walk", Vector2(0.0, BS_ADS_WALK_NATIVE)],
 	["shooter/bs_walk_back", Vector2(0.0, -1.06)],
 	["shooter/bs_strafe_left", Vector2(-1.26, 0.0)],
-	["shooter/bs_strafe_right", Vector2(0.72, 0.0)],
+	["shooter/bs_strafe_right", Vector2(1.26, 0.0)], # mirrored clip, same native as left
 ]
 const P_TIMESCALE := "parameters/Alive/TimeScale/scale"
 const P_CROUCH_BLEND := "parameters/Alive/CrouchBlend/blend_amount"
@@ -3628,7 +3628,9 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	var native: float = BlendEngine.blended_native_2d(_blend_vec)
 	# Stride warp: cadence anticipates predicted speed (bounded).
 	var predicted_speed: float = BlendEngine.predict_trajectory(target_vec, _target_accel).length()
-	var hip_rate: float = clampf(speed / native * BlendEngine.stride_warp(speed, predicted_speed), GameConfig.STEP_RATE_MIN, GameConfig.STEP_RATE_MAX)
+	# Strafe-dominant movement caps cadence (BlendEngine.STRAFE_RATE_MAX,
+	# Patrick 2026-12-19 legs too fast); forward cap unchanged.
+	var hip_rate: float = clampf(speed / native * BlendEngine.stride_warp(speed, predicted_speed), GameConfig.STEP_RATE_MIN, BlendEngine.step_rate_cap(dir, GameConfig.STEP_RATE_MAX))
 	var step_rate: float = hip_rate
 	if _has_ads:
 		# ADS blend lerps toward 1 (aiming) or 0 (hip) at ~8/s; the ADS
@@ -3650,7 +3652,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			# WZ direction damping on the ADS blend position.
 			_ads_pos_vec = BlendEngine.wz_damp_direction(_ads_pos_vec, ads_target, dt)
 			anim_tree.set(P_ADS_BLEND_POS, _ads_pos_vec)
-			_set_guarded(P_ADS_TIMESCALE, clampf(speed / BS_ADS_WALK_NATIVE, 0.5, 3.15)) # ADS sprint 3.02 m/s needs rate 3.12 — cap below that slides feet
+			_set_guarded(P_ADS_TIMESCALE, clampf(speed / BS_ADS_WALK_NATIVE, 0.5, BlendEngine.step_rate_cap(dir, 3.15))) # ADS sprint 3.02 m/s needs rate 3.12 forward; strafe caps at STRAFE_RATE_MAX (legs too fast)
 		else:
 			_set_guarded(P_ADS_BLEND_POS, Vector2(0.0, clampf(_blend_vec.y, 0.0, ADS_WALK_NATIVE)))
 			_set_guarded(P_ADS_TIMESCALE, 1.0)

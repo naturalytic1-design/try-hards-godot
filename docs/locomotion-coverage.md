@@ -24,8 +24,8 @@ stance foot.
 | Stop | — no stop clip in any library | — | ⚠️ smooth-damp + stride warp |
 | Turn in place | bs_turn_left / bs_turn_right45 | stepping | ✅ **wired 2026-12-15** (was banked); fires on fast idle yaw |
 | Turn while moving | BlendSpace2D + orientation warp + banking lean | — | ✅ |
-| Strafe L/R | bs_strafe_left / right | 1.25 / 0.66 | ✅ BS family (Kevin strafe removed: family mix + slide) |
-| Strafe fast L/R | bs_strafe_run_left / right | 2.38 / 2.75 | ✅ points repositioned to measured natives |
+| Strafe L/R | bs_strafe_left / right | 1.25 / 1.25 | ✅ BS family; right mirrored from left 2026-12-19 (pack original 0.66, tools/mirror_strafe_clips.gd) |
+| Strafe fast L/R | bs_strafe_run_left / right | 2.75 / 2.75 | ✅ left mirrored from right 2026-12-19 (pack original 2.38) |
 | Backpedal | bs_walk_back | 1.00 | ✅ |
 | Backpedal fast | bs_run_back | 2.17 | ✅ **wired 2026-12-15** (was banked) |
 | ADS walk/strafe/back | bs_walk / strafe / walk_back (aim family) | 0.97 pt | ✅ rate cap raised 2.4→2.8 |
