@@ -161,6 +161,25 @@ func test_pivot_fires_on_direction_change() -> void:
 	await _drive(anim, 90, 3.0, move, Vector2(1, 0))
 	assert_false(anim.pivot_active(), "pivot does not refire on held direction")
 
+func test_pivot_fires_on_gradual_reversal() -> void:
+	# Stick reversal: travel direction rotates gradually frame to
+	# frame (velocity turn), never jumping >1.15 rad in one frame.
+	# Latched reference heading must still fire the pivot; a slow
+	# turn over ~2 s must not.
+	var anim := _make_anim()
+	var move := CharacterAnimation.RemoteState.MOVE
+	await _drive(anim, 30, 3.0, move, Vector2(0, 1))
+	for i in range(18):
+		var a := -PI * 0.5 * float(i + 1) / 18.0
+		await _drive(anim, 1, 3.0, move, Vector2(-sin(a), cos(a)))
+	assert_true(anim.pivot_active(), "gradual 90 deg reversal fires pivot")
+	var anim2 := _make_anim()
+	await _drive(anim2, 30, 3.0, move, Vector2(0, 1))
+	for i in range(120):
+		var a2 := -PI * 0.5 * float(i + 1) / 120.0
+		await _drive(anim2, 1, 3.0, move, Vector2(-sin(a2), cos(a2)))
+	assert_false(anim2.pivot_active(), "slow turn does not fire pivot")
+
 func test_pivot_signal_single_source() -> void:
 	# Patrick 2026-12-19 pivot desync: pivot_signal() is the ONE
 	# envelope camera roll reads. It must be >0 only while a

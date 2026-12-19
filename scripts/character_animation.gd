@@ -538,6 +538,8 @@ var _sprint_transition: int = SprintTransition.NONE
 enum JumpPhase { GROUNDED, START, AIR, LAND }
 var _jump_phase: int = JumpPhase.GROUNDED
 var _prev_move_dir := Vector2.ZERO # for BlendEngine.direction_change
+var _pivot_dir_history: Array = [] # [time, dir] samples ~0.3 s window
+var _pivot_clock := 0.0
 var _prone_shot_fired := false # entry OneShot fired for this prone stint
 var _pending_timescales := {} # node name -> scale (tree parameter, applied post-build)
 var _has_hit := false
@@ -3836,8 +3838,26 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 	# direction_change sign: negative = turning right (x=strafe
 	# right, y=forward), positive = turning left.
 	var dir_change := BlendEngine.direction_change(_prev_move_dir, dir)
-	_pivot_dir_change = dir_change
 	var prev_dir := _prev_move_dir
+	# Heading history: velocity direction rotates gradually on a
+	# stick reversal, so frame-to-frame dir_change never crosses the
+	# pivot threshold. Compare against the heading ~0.3 s ago: a fast
+	# swing (>1.15 rad in that window) fires, a slow turn does not.
+	_pivot_clock += dt
+	if speed <= 0.5 or dir.length() <= 0.5:
+		_pivot_dir_history.clear()
+	else:
+		_pivot_dir_history.append([_pivot_clock, dir])
+		while _pivot_dir_history.size() > 1 and _pivot_clock - float(_pivot_dir_history[0][0]) > 0.45:
+			_pivot_dir_history.pop_front()
+		for sample in _pivot_dir_history:
+			if _pivot_clock - float(sample[0]) >= 0.25:
+				var ref_change := BlendEngine.direction_change(sample[1], dir)
+				if absf(ref_change) > absf(dir_change):
+					dir_change = ref_change
+					prev_dir = sample[1]
+				break
+	_pivot_dir_change = dir_change
 	if speed > 0.5:
 		_prev_move_dir = dir
 	if _pivot_t > 0.0:
@@ -3999,6 +4019,7 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 		_pivot_t = _pivot_dur
 		_pivot_strength = clampf(absf(dir_change) / PI, 0.35, 1.0)
 		_pivot_cooldown = _pivot_t + 0.15
+		_pivot_dir_history.clear()
 	# --- WZ authored run pivots (0.44 s) ---
 	# At run/sprint speed the 90/180 pivots above stay out (speed
 	# cap); a sharp travel-direction change OR a fast controller
@@ -4023,6 +4044,7 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 		_run_pivot_t = WZ_AUTHORED_RUN_PIVOT_SECS
 		_run_pivot_strength = clampf(absf(dir_change) / PI, 0.35, 1.0)
 		_run_pivot_cooldown = _run_pivot_t + RUN_PIVOT_COOLDOWN_PAD
+		_pivot_dir_history.clear()
 	_prev_speed = speed
 
 func _fadeout_sprint_stop() -> void:

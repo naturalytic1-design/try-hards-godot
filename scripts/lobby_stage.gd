@@ -43,14 +43,14 @@ func _build() -> void:
 	env.background_color = Color(0, 0, 0, 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.65, 0.72, 0.85)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.42
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	we.environment = env
 	_viewport.add_child(we)
 
 	# Key light front-left, orange rim from behind-right, cool fill.
 	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.98, 0.95), 1.1, true)
-	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.9, false)
+	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.45, false) # rim kept low: 0.9 blew the lobby gun pink-white
 	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.45, false)
 
 	# Podium: dark disc + emissive orange ring (studio, not a map).
