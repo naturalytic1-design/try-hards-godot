@@ -133,6 +133,23 @@ const SOUND_RADII := {
 const OCCLUDED_CUTOFF_HZ := 800.0
 const CLEAR_CUTOFF_HZ := 20500.0
 const WORLD_POOL_SIZE := 8
+## Graded occlusion: cutoff + volume trim by walls between listener
+## and source (index = wall count, capped at 3). One container wall
+## muffles; two-plus reads as "another room", still localisable.
+const OCCLUSION_CUTOFFS_HZ: Array[float] = [20500.0, 800.0, 500.0, 320.0]
+const OCCLUSION_TRIM_DB: Array[float] = [0.0, -3.0, -6.0, -9.0]
+const OCCLUSION_MAX_WALLS := 3
+
+## Ducking (sidechain): gunfire/explosions push Music down hard and
+## Footsteps down a little (masking), Voice/SFX never duck — UI and
+## the shot itself stay intelligible, enemy steps stay readable
+## (boost slider still wins: -5 dB duck vs +12 dB max boost).
+## Implemented as an AudioEffectAmplify gain stage on each ducked
+## bus, NOT bus volume_db, so it composes with the settings sliders
+## instead of fighting TryHardsSettings.apply_volume().
+const DUCK_DEPTH_DB := {"Music": -12.0, "Footsteps": -5.0}
+const DUCK_ATTACK_PER_S := 25.0 # ~40 ms to full duck on a shot
+const DUCK_RELEASE_PER_S := 1.25 # ~0.8 s back to unity after hold
 
 ## A world sound happened (Step 5 bot hearing + netcode consume this;
 ## radius is the §6 audibility range from `pos`).
@@ -187,6 +204,10 @@ var _impact_next := 0
 var last_impact: Dictionary = {} # tests/diagnostics
 var last_action: String = "" # tests/diagnostics
 var near_miss_crack_count := 0 # tests/diagnostics (Phase 5)
+var _duck_amount := 0.0 # current envelope 0..1
+var _duck_target := 0.0
+var _duck_hold_left := 0.0
+var _duck_effects: Dictionary = {} # bus name -> AudioEffectAmplify
 var _muffle_amount := 0.0 # Phase 6 flash muffle 0..1
 var _muffle_filter: AudioEffectLowPassFilter = null
 var cook_tick_count := 0 # tests/diagnostics (Phase 6)
@@ -227,6 +248,84 @@ func set_footstep_boost(value: float) -> void:
 	if bus >= 0:
 		AudioServer.set_bus_volume_db(bus, footstep_boost * 12.0)
 
+## Find-or-create the duck gain stage on Music + Footsteps.
+## Idempotent across manager instances (tests build several):
+## an existing Amplify effect on the bus is adopted, not stacked.
+func _ensure_duck_effects() -> void:
+	ensure_buses()
+	for bus_name in DUCK_DEPTH_DB:
+		if _duck_effects.has(bus_name):
+			continue
+		var bus := AudioServer.get_bus_index(bus_name)
+		if bus < 0:
+			continue
+		var found: AudioEffectAmplify = null
+		for i in AudioServer.get_bus_effect_count(bus):
+			if AudioServer.get_bus_effect(bus, i) is AudioEffectAmplify:
+				found = AudioServer.get_bus_effect(bus, i)
+				break
+		if found == null:
+			found = AudioEffectAmplify.new()
+			found.volume_db = 0.0
+			AudioServer.add_bus_effect(bus, found)
+		_duck_effects[bus_name] = found
+
+## Duck depth for a bus at envelope `amount` (pure; tests measure).
+static func duck_depth_db(bus_name: String, amount: float) -> float:
+	return float(DUCK_DEPTH_DB.get(bus_name, 0.0)) * clampf(amount, 0.0, 1.0)
+
+## How hard a world event ducks, by kind + distance (pure).
+## Own/close gunfire ducks near-full; a shot 60 m away barely
+## dips the music. Explosions duck hardest and longest (caller
+## passes the hold). Non-combat kinds never duck.
+static func duck_strength_for(kind: String, distance_m: float) -> float:
+	if kind.begins_with("gunshot"):
+		if kind == "gunshot_suppressed":
+			return clampf(0.45 - distance_m * 0.008, 0.0, 0.45)
+		return clampf(0.9 - distance_m * 0.011, 0.0, 0.9)
+	if kind.begins_with("equipment") or kind == "explosion":
+		return clampf(1.0 - distance_m * 0.014, 0.15, 1.0)
+	if kind == "near_miss_crack":
+		return 0.5
+	return 0.0
+
+## Trigger/refresh the duck envelope. Repeated shots keep the
+## hold topped up, so music stays down through a burst and
+## releases ~0.8 s after the last one.
+func trigger_duck(strength: float, hold_s: float = 0.12) -> void:
+	strength = clampf(strength, 0.0, 1.0)
+	if strength <= 0.01:
+		return
+	_duck_target = maxf(_duck_target, strength)
+	_duck_hold_left = maxf(_duck_hold_left, hold_s)
+	_ensure_duck_effects()
+	set_process(true)
+
+func duck_amount() -> float:
+	return _duck_amount
+
+## Envelope step (called by _process; tests call it directly).
+func advance_duck(delta: float) -> void:
+	if _duck_amount < _duck_target:
+		_duck_amount = minf(_duck_target,
+			_duck_amount + DUCK_ATTACK_PER_S * delta)
+	elif _duck_hold_left > 0.0:
+		_duck_hold_left -= delta
+	else:
+		_duck_target = 0.0
+		_duck_amount = maxf(0.0, _duck_amount - DUCK_RELEASE_PER_S * delta)
+	_apply_duck()
+	if _duck_amount <= 0.0 and _duck_target <= 0.0:
+		set_process(false)
+
+func _process(delta: float) -> void:
+	advance_duck(delta)
+
+func _apply_duck() -> void:
+	for bus_name in _duck_effects:
+		(_duck_effects[bus_name] as AudioEffectAmplify).volume_db = \
+			duck_depth_db(bus_name, _duck_amount)
+
 func _ready() -> void:
 	_audio_disabled = OS.has_feature("editor") \
 		or OS.has_feature("dedicated_server") \
@@ -235,6 +334,8 @@ func _ready() -> void:
 	_load_streams()
 	_build_players()
 	_ensure_muffle_filter()
+	_ensure_duck_effects()
+	set_process(false) # duck envelope only runs while ducking
 
 ## Flash muffle (Phase 6): a low-pass on the Master bus, cutoff
 ## swept 20500 Hz (clear) down to 500 Hz (fully flashed). Combat
@@ -285,17 +386,27 @@ func play_cook_tick(urgency: float = 0.0) -> void:
 ## stun thump, synthesised, volume by distance to the listener.
 func play_equipment_detonation(kind: int, pos: Vector3) -> void:
 	last_action = "equipment_" + Grenade.name_for_kind(kind).to_lower()
+	var dist := 0.0
+	if listener_node != null:
+		dist = listener_node.global_position.distance_to(pos)
+	# Frag is the explosion: hardest duck, longest hold. Flash/
+	# stun pop, smoke hiss barely registers.
+	var duck_hold := 0.45 if kind == Grenade.Kind.FRAG else 0.2
+	trigger_duck(duck_strength_for("equipment", dist)
+		* (1.0 if kind == Grenade.Kind.FRAG else 0.55), duck_hold)
+	# Occlusion trims volume (2D player: no low-pass available;
+	# graded cutoff applies to 3D world/impact paths).
+	var occ_trim := float(occlusion_profile(
+		listener_node.global_position if listener_node != null else pos,
+		pos)["trim_db"]) if dist > 0.5 else 0.0
 	if _audio_disabled or _action_players.is_empty():
 		return
 	if not _equip_streams.has(kind):
 		_equip_streams[kind] = _make_equipment_stream(kind)
-	var dist := 0.0
-	if listener_node != null:
-		dist = listener_node.global_position.distance_to(pos)
 	var p := _action_players[_action_next]
 	_action_next = (_action_next + 1) % _action_players.size()
 	p.stream = _equip_streams[kind]
-	p.volume_db = clampf(-3.0 - dist * 0.7, -26.0, -3.0)
+	p.volume_db = clampf(-3.0 - dist * 0.7 + occ_trim, -30.0, -3.0)
 	p.pitch_scale = randf_range(0.96, 1.04)
 	p.play()
 
@@ -386,6 +497,7 @@ func play_shot() -> void:
 ## Per-gun fire sound (§4 GunData audio): the gun's own stream and
 ## pitch, through the same round-robin pool. Null stream = shared.
 func play_shot_gun(stream: AudioStream, pitch: float) -> void:
+	trigger_duck(duck_strength_for("gunshot", 0.0), 0.12)
 	if _audio_disabled:
 		return
 	var use_stream: AudioStream = stream if stream != null else _shot_stream
@@ -486,12 +598,14 @@ static func _make_heartbeat_stream() -> AudioStreamWAV:
 func play_near_miss_crack(closeness: float = 0.5) -> void:
 	last_action = "near_miss_crack"
 	near_miss_crack_count += 1
-	if _audio_disabled:
-		return
 	var now := Time.get_ticks_msec()
 	if now - _crack_last_msec < 55:
 		return
 	_crack_last_msec = now
+	trigger_duck(duck_strength_for("near_miss_crack", 0.0)
+		* clampf(closeness, 0.0, 1.0), 0.1)
+	if _audio_disabled:
+		return
 	if _crack_stream == null:
 		_crack_stream = _make_crack_stream()
 	var p: AudioStreamPlayer = null
@@ -764,6 +878,11 @@ func play_bullet_impact(surface: String, pos: Vector3, normal: Vector3,
 	var incidence := clampf((-shot_dir.normalized()).dot(normal.normalized()), 0.0, 1.0) \
 		if normal.length() > 0.01 and shot_dir.length() > 0.01 else 1.0
 	var profile := impact_profile(surface, incidence, distance)
+	var occ := occlusion_profile(listener_pos, pos)
+	profile["walls"] = int(occ["walls"])
+	profile["cutoff_hz"] = minf(float(profile["cutoff_hz"]),
+		float(occ["cutoff_hz"]))
+	profile["volume_db"] = float(profile["volume_db"]) + float(occ["trim_db"])
 	var ricochet := randf() < float(profile["ricochet_chance"])
 	profile["ricochet"] = ricochet
 	profile["distance_m"] = distance
@@ -979,6 +1098,8 @@ func _build_players() -> void:
 
 ## §6 radius for a sound kind. Unknown kinds carry 0 (silent).
 static func radius_for(kind: String) -> float:
+	if SOUND_RADII.has(kind): # exact first: gunshot_suppressed != gunshot_*
+		return float(SOUND_RADII[kind])
 	if kind.begins_with("gunshot_"):
 		return float(SOUND_RADII["gunshot"])
 	if kind.begins_with("reload_"):
@@ -1001,27 +1122,57 @@ static func footstep_kind(state: int, speed: float) -> String:
 
 ## Is a sound of `kind` at `distance_m` audible, and through what
 ## low-pass? Pure function — the boundary tests measure this.
-static func audibility(kind: String, distance_m: float, occluded: bool) -> Dictionary:
+static func audibility(kind: String, distance_m: float, occluded: bool,
+		walls: int = -1) -> Dictionary:
 	var radius := radius_for(kind)
+	var w := clampi(walls, 0, OCCLUSION_MAX_WALLS) if walls >= 0 \
+		else (1 if occluded else 0)
 	return {
 		"radius_m": radius,
 		"audible": radius > 0.0 and distance_m <= radius,
-		"cutoff_hz": OCCLUDED_CUTOFF_HZ if occluded else CLEAR_CUTOFF_HZ,
-		"occluded": occluded,
+		"cutoff_hz": OCCLUSION_CUTOFFS_HZ[w],
+		"trim_db": OCCLUSION_TRIM_DB[w],
+		"walls": w,
+		"occluded": w > 0,
 	}
 
-## Wall between listener and source? World-layer raycast; a hit
-## meaningfully before the source occludes it (§6 low-pass).
-func is_occluded(from_pos: Vector3, to_pos: Vector3) -> bool:
-	if listener_node == null or not is_inside_tree():
-		return false
+## Cutoff/trim for a wall count (pure; boundary tests measure).
+static func occlusion_for_walls(walls: int) -> Dictionary:
+	var w := clampi(walls, 0, OCCLUSION_MAX_WALLS)
+	return {"walls": w, "cutoff_hz": OCCLUSION_CUTOFFS_HZ[w],
+		"trim_db": OCCLUSION_TRIM_DB[w]}
+
+## Walls between listener and source? World-layer raycast, up to
+## OCCLUSION_MAX_WALLS hits: after each wall the ray resumes just
+## past it, so two containers muffle more than one (§6 low-pass,
+## graded). Hits within 0.5 m of the source don't count — that is
+## the source's own geometry (bot capsule, impact surface).
+## Max 3 rays, only on sound events, never per-frame.
+func occlusion_profile(from_pos: Vector3, to_pos: Vector3) -> Dictionary:
+	if listener_node == null or not is_inside_tree() \
+			or from_pos.distance_to(to_pos) < 0.6:
+		return occlusion_for_walls(0)
 	var space := listener_node.get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(from_pos, to_pos)
-	query.collision_mask = 1 # world only
-	var hit := space.intersect_ray(query)
-	if hit.is_empty():
-		return false
-	return from_pos.distance_to(hit["position"]) < from_pos.distance_to(to_pos) - 0.5
+	var dir := (to_pos - from_pos).normalized()
+	var origin := from_pos
+	var walls := 0
+	while walls < OCCLUSION_MAX_WALLS:
+		var query := PhysicsRayQueryParameters3D.create(origin, to_pos)
+		query.collision_mask = 1 # world only
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			break
+		var hit_pos: Vector3 = hit["position"]
+		if hit_pos.distance_to(to_pos) < 0.5:
+			break
+		walls += 1
+		origin = hit_pos + dir * 0.35 # step through the wall slab
+		if origin.distance_to(to_pos) < 0.5:
+			break
+	return occlusion_for_walls(walls)
+
+func is_occluded(from_pos: Vector3, to_pos: Vector3) -> bool:
+	return int(occlusion_profile(from_pos, to_pos)["walls"]) > 0
 
 ## Emit a sound event without playing it locally (the local player's
 ## own gun/reload/steps are already heard in 2D; enemies/bots hear
@@ -1040,8 +1191,9 @@ func play_world_event(kind: String, pos: Vector3,
 		surface: String = "concrete", left_foot: bool = true) -> Dictionary:
 	var listener_pos := listener_node.global_position if listener_node != null else pos
 	var distance := listener_pos.distance_to(pos)
-	var occluded := is_occluded(listener_pos, pos) if distance > 0.5 else false
-	var result := audibility(kind, distance, occluded)
+	var occ := occlusion_profile(listener_pos, pos)
+	var result := audibility(kind, distance, int(occ["walls"]) > 0,
+		int(occ["walls"]))
 	result["kind"] = kind
 	result["distance_m"] = distance
 	if kind.begins_with("footstep"):
@@ -1055,6 +1207,9 @@ func play_world_event(kind: String, pos: Vector3,
 			"sample": result["sample"], "left_foot": left_foot,
 			"pitch": result["pitch"], "pos": pos}
 	last_world_event = result
+	# Enemy/remote gunfire ducks by distance; own shot already
+	# triggered in play_shot_gun (max() makes the double harmless).
+	trigger_duck(duck_strength_for(kind, distance), 0.12)
 	emit_sound_event(kind, pos)
 	if _audio_disabled or not bool(result["audible"]):
 		return result
@@ -1068,6 +1223,7 @@ func play_world_event(kind: String, pos: Vector3,
 	p.bus = BUS_FOOTSTEPS if kind.begins_with("footstep") else BUS_SFX
 	p.max_distance = float(result["radius_m"]) \
 		* (1.0 + footstep_boost if kind.begins_with("footstep") else 1.0)
+	p.volume_db = -4.0 + float(result["trim_db"])
 	p.attenuation_filter_cutoff_hz = float(result["cutoff_hz"])
 	p.pitch_scale = (float(result["pitch"]) if result.has("pitch") else 1.0) \
 		* randf_range(0.98, 1.02)
