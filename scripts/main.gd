@@ -409,6 +409,11 @@ func _wire_audio() -> void:
 		AudioManager.play_hit_variant(head, killed))
 	_movement.stepped_detail.connect(func(kind: String, surface: String, left_foot: bool) -> void:
 		AudioManager.play_footstep_local(kind, surface, left_foot)
+		# Dust at the raycast contact point, tinted by surface.
+		if _effects != null and _movement.last_step_hit:
+			_effects.footstep_puff(_movement.last_step_position, surface,
+				0.6 if kind == "footstep_crouch" else
+				1.3 if kind == "footstep_sprint" else 1.0)
 		# Enemies hear the gait radius (§6); local step stays 2D.
 		AudioManager.emit_sound_event(kind, _movement.global_position))
 	_movement.action_sound.connect(func(kind: String) -> void:
@@ -691,8 +696,15 @@ func _connect_bot_footsteps() -> void:
 		if _killcam != null and b.roster_id != "":
 			_killcam.register(b.roster_id, b, b.combat,
 				b.roster_id.to_upper())
-		b.bot_stepped.connect(func(pos: Vector3, kind: String) -> void:
-			AudioManager.play_footstep_kind(pos, kind))
+		b.bot_stepped.connect(func(pos: Vector3, kind: String,
+				surface: String, left_foot: bool, contact: Vector3) -> void:
+			AudioManager.play_footstep_kind(pos, kind, surface, left_foot)
+			# Surface dust only where it can be seen (phone budget).
+			if _effects != null and _movement != null \
+					and pos.distance_to(_movement.global_position) < 25.0:
+				_effects.footstep_puff(contact, surface,
+					0.6 if kind == "footstep_crouch" else
+					1.3 if kind == "footstep_sprint" else 1.0))
 		b.action_sound.connect(func(kind: String) -> void:
 			AudioManager.play_world_event(kind, b.global_position))
 

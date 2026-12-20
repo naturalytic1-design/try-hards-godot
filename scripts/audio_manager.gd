@@ -18,11 +18,15 @@
 ##                   signal) -> AudioManager.play_hit(killed)
 ##   Reload:       scripts/player_combat.gd, start_reload(), first line
 ##                   -> AudioManager.play_reload()
-##   Footsteps:    NO step signal exists yet. Lead adds one emit in
-##                   scripts/player_movement.gd (bob cycle) and in
-##                   scripts/bot_controller.gd (bot steps), then:
-##                   local player -> AudioManager.play_footstep_local()
-##                   any bot/enemy -> AudioManager.play_footstep(bot_pos)
+##   Footsteps:    ONE footfall notify (PlayerMovement stride, shared
+##                   by local + bots) raycasts down at the landing foot
+##                   (FootstepSurface.detect) and emits stepped_detail
+##                   (kind, surface, left_foot) for every surface:
+##                   local -> play_footstep_local(kind, surface, left)
+##                   bot   -> play_footstep_kind(pos, kind, surface, left)
+##                   Sample + pitch + particle look come from
+##                   FootstepSurface.profile(surface) — no per-surface
+##                   notifies or call-site branches.
 ##   UI click:     scripts/menu_controller.gd + scripts/touch_ui.gd, in
 ##                   each button's pressed handler (play/host/join/settings
 ##                   in menu; pause/reload/swap/knife in touch UI)
@@ -81,6 +85,9 @@ const ACTION_PATHS := {
 	"ui_back": "res://audio/ui_back.ogg",
 	"ui_confirm": "res://audio/ui_confirm.ogg",
 }
+## Surfaces with their own step recordings (step_<surface>_{a,b}.ogg).
+## Metal/dirt/sand are canonical FootstepSurface surfaces too; they
+## reuse the concrete pair pitch-shifted (footstep_pitch below).
 const SURFACES: Array[String] = ["concrete", "grass", "wood", "carpet"]
 ## Bullet impact by struck material (Patrick 2026-12-17). Original
 ## layered synthesis (crack + material resonance/debris), 2 variants
@@ -139,6 +146,9 @@ var _world_next := 0
 ## Last world event played (tests/diagnostics): kind, radius,
 ## occluded, cutoff_hz, audible.
 var last_world_event: Dictionary = {}
+## Last footstep resolved (tests/diagnostics, recorded even headless
+## where playback is silent): kind, surface, sample, left_foot, pitch.
+var last_footstep: Dictionary = {}
 
 var _audio_disabled: bool = false
 var _master_volume := 1.0
@@ -554,27 +564,48 @@ static func _make_dry_fire_stream() -> AudioStreamWAV:
 	return stream
 
 
+## Sample pair for a surface via its FootstepSurface profile
+## (metal/dirt/sand -> concrete pair, pitch-shifted by the caller).
+func _step_stream(surface: String, left_foot: bool) -> AudioStream:
+	var pair: Array = _surface_streams.get(
+		String(FootstepSurface.profile(surface)["sample"]), [])
+	if pair.size() == 2:
+		return pair[0 if left_foot else 1]
+	if not _footstep_streams.is_empty():
+		return _footstep_streams[0 if left_foot else _footstep_streams.size() - 1]
+	return null
+
 ## A footstep at a world position — bot / enemy steps. 3D positional:
 ## Godot attenuates with distance (inaudible past FOOTSTEP_MAX_DISTANCE),
-## so a close enemy is loud and a far one is quiet. Two variants alternate.
-func play_footstep(world_pos: Vector3) -> void:
-	if _audio_disabled or _footstep_streams.is_empty():
+## so a close enemy is loud and a far one is quiet. The surface the
+## foot ray detected picks the sample pair; L/R picks the variant.
+func play_footstep(world_pos: Vector3, surface: String = "concrete",
+		left_foot: bool = true) -> void:
+	var pitch := footstep_pitch("footstep_walk", surface, left_foot)
+	last_footstep = {"kind": "footstep_walk",
+		"surface": FootstepSurface.normalize(surface),
+		"sample": String(FootstepSurface.profile(surface)["sample"]),
+		"left_foot": left_foot, "pitch": pitch, "pos": world_pos}
+	if _audio_disabled or _footstep_players.is_empty():
+		return
+	var stream := _step_stream(surface, left_foot)
+	if stream == null:
 		return
 	var p := _footstep_players[_footstep_next]
 	_footstep_next = (_footstep_next + 1) % FOOTSTEP_POOL_SIZE
 	p.global_position = world_pos
 	p.max_distance = FOOTSTEP_MAX_DISTANCE * (1.0 + footstep_boost)
-	p.stream = _footstep_streams[randi() % _footstep_streams.size()]
-	p.pitch_scale = randf_range(0.95, 1.08)
+	p.stream = stream
+	p.pitch_scale = pitch * randf_range(0.98, 1.02)
 	p.play()
 
 
 ## The local player's own step. 2D and quiet (-12 dB): your own feet are
 ## always "close", so distance attenuation would be wrong for them.
-## Gait/surface pitch+volume shaping. Only two footstep samples
-## exist (footstep_a/b) — surfaces are pitch/filter variants of
-## them, honestly not distinct recordings. L/R feet alternate
-## samples deterministically so cadence reads as two feet.
+## Gait/surface pitch+volume shaping over the per-surface recordings
+## (concrete/grass/wood/carpet; metal/dirt/sand pitch-shift concrete).
+## L/R feet alternate samples deterministically so cadence reads as
+## two feet.
 static func footstep_pitch(kind: String, surface: String, left_foot: bool) -> float:
 	var pitch := 1.0
 	match kind:
@@ -593,6 +624,8 @@ static func footstep_pitch(kind: String, surface: String, left_foot: bool) -> fl
 			pitch *= 0.78
 		"grass":
 			pitch *= 0.85
+		"carpet":
+			pitch *= 0.82
 	return pitch * (0.97 if left_foot else 1.03)
 
 static func footstep_volume_db(kind: String) -> float:
@@ -606,15 +639,18 @@ static func footstep_volume_db(kind: String) -> float:
 
 func play_footstep_local(kind: String = "footstep_walk",
 		surface: String = "concrete", left_foot: bool = true) -> void:
-	if _audio_disabled or _footstep_streams.is_empty():
+	var pitch := footstep_pitch(kind, surface, left_foot)
+	last_footstep = {"kind": kind,
+		"surface": FootstepSurface.normalize(surface),
+		"sample": String(FootstepSurface.profile(surface)["sample"]),
+		"left_foot": left_foot, "pitch": pitch}
+	if _audio_disabled:
 		return
-	# Real per-surface sample (Kenney CC0); unknown surface (metal/
-	# dirt/sand) falls back to concrete with the pitch shaping below.
-	var surf_key := surface if _surface_streams.has(surface) else "concrete"
-	var pair: Array = _surface_streams.get(surf_key, [])
-	_local_step_player.stream = pair[0 if left_foot else 1] if pair.size() == 2 \
-		else _footstep_streams[0 if left_foot else _footstep_streams.size() - 1]
-	_local_step_player.pitch_scale = footstep_pitch(kind, surface, left_foot) * randf_range(0.98, 1.02)
+	var stream := _step_stream(surface, left_foot)
+	if stream == null or _local_step_player == null:
+		return
+	_local_step_player.stream = stream
+	_local_step_player.pitch_scale = pitch * randf_range(0.98, 1.02)
 	_local_step_player.volume_db = footstep_volume_db(kind)
 	_local_step_player.play()
 
@@ -1000,18 +1036,29 @@ func emit_sound_event(kind: String, pos: Vector3) -> float:
 ## capped, low-passed behind walls. Also emits sound_emitted.
 ## Returns the audibility dictionary (audible=false past radius —
 ## nothing plays, but the event still happened for other hearers).
-func play_world_event(kind: String, pos: Vector3) -> Dictionary:
+func play_world_event(kind: String, pos: Vector3,
+		surface: String = "concrete", left_foot: bool = true) -> Dictionary:
 	var listener_pos := listener_node.global_position if listener_node != null else pos
 	var distance := listener_pos.distance_to(pos)
 	var occluded := is_occluded(listener_pos, pos) if distance > 0.5 else false
 	var result := audibility(kind, distance, occluded)
 	result["kind"] = kind
 	result["distance_m"] = distance
+	if kind.begins_with("footstep"):
+		# Surface the foot ray detected -> sample pair + pitch, on
+		# the same §6 radius/occlusion path as every world sound.
+		result["surface"] = FootstepSurface.normalize(surface)
+		result["sample"] = String(FootstepSurface.profile(surface)["sample"])
+		result["left_foot"] = left_foot
+		result["pitch"] = footstep_pitch(kind, surface, left_foot)
+		last_footstep = {"kind": kind, "surface": result["surface"],
+			"sample": result["sample"], "left_foot": left_foot,
+			"pitch": result["pitch"], "pos": pos}
 	last_world_event = result
 	emit_sound_event(kind, pos)
 	if _audio_disabled or not bool(result["audible"]):
 		return result
-	var stream := _stream_for_kind(kind)
+	var stream := _stream_for_kind(kind, surface, left_foot)
 	if stream == null or _world_players.is_empty():
 		return result
 	var p := _world_players[_world_next]
@@ -1022,14 +1069,15 @@ func play_world_event(kind: String, pos: Vector3) -> Dictionary:
 	p.max_distance = float(result["radius_m"]) \
 		* (1.0 + footstep_boost if kind.begins_with("footstep") else 1.0)
 	p.attenuation_filter_cutoff_hz = float(result["cutoff_hz"])
-	p.pitch_scale = randf_range(0.97, 1.03)
+	p.pitch_scale = (float(result["pitch"]) if result.has("pitch") else 1.0) \
+		* randf_range(0.98, 1.02)
 	p.play()
 	return result
 
-func _stream_for_kind(kind: String) -> AudioStream:
+func _stream_for_kind(kind: String, surface: String = "concrete",
+		left_foot: bool = true) -> AudioStream:
 	if kind.begins_with("footstep"):
-		return _footstep_streams[randi() % _footstep_streams.size()] \
-			if not _footstep_streams.is_empty() else null
+		return _step_stream(surface, left_foot)
 	if kind.begins_with("gunshot_"):
 		# Per-gun far layer (low-passed real recording).
 		return _gun_streams.get("fire_" + kind.trim_prefix("gunshot_") + "_far", _shot_stream)
@@ -1050,10 +1098,13 @@ func _stream_for_kind(kind: String) -> AudioStream:
 			return _reload_stream
 	return null
 
-## Bot/enemy footstep with gait radius (§6). `kind` from
-## footstep_kind(); the old play_footstep(pos) stays as walk.
-func play_footstep_kind(pos: Vector3, kind: String) -> Dictionary:
-	return play_world_event(kind, pos)
+## Bot/enemy footstep with gait radius (§6) + wall occlusion.
+## `kind` from footstep_kind(); `surface`/`left_foot` from the
+## footfall notify's downward ray (stepped_detail). The old
+## play_footstep(pos) stays as a concrete walk step.
+func play_footstep_kind(pos: Vector3, kind: String,
+		surface: String = "concrete", left_foot: bool = true) -> Dictionary:
+	return play_world_event(kind, pos, surface, left_foot)
 
 func _make_2d_player(volume_db: float, bus: String = BUS_SFX) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
