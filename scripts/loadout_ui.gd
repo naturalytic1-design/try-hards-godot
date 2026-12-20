@@ -50,6 +50,7 @@ var _secondary_buttons: Dictionary = {} # kind -> Button
 var _slot_buttons: Dictionary = {} # slot -> Button
 var _perk_buttons: Dictionary = {} # perk id -> Button
 var _stats_label: Label
+var _equipment_button: Button # Phase 6 equipment cycle
 
 func setup(p_loadout: Loadout) -> void:
 	loadout = p_loadout
@@ -142,10 +143,16 @@ func _build() -> void:
 		pb.pressed.connect(_on_perk_pressed.bind(pid))
 		_perk_buttons[pid] = pb
 
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, 235), Vector2(1200, 96), 28)
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 222), Vector2(820, 96), 28)
 	_stats_label.name = "StatsLabel"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	# Equipment (Phase 6): cycle FRAG/FLASH/SMOKE/STUN with the
+	# spawn count each carries.
+	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(520, 235), Vector2(360, 80), 28, false)
+	_equipment_button.name = "EquipmentButton"
+	_equipment_button.pressed.connect(_on_equipment_pressed)
 
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(-260, 380), Vector2(300, 80), 44, false)
 	close.name = "CloseButton"
@@ -170,6 +177,11 @@ func _refresh_all() -> void:
 		_set_selected(_slot_buttons[slot], String(att["id"]) != "none")
 	for pid in _perk_buttons:
 		_set_selected(_perk_buttons[pid], loadout.perks.has(pid))
+	if _equipment_button != null:
+		_equipment_button.text = "EQUIP: %s x%d" % [
+			Grenade.name_for_kind(loadout.equipment_kind),
+			Grenade.SPAWN_COUNTS[loadout.equipment_kind]]
+		_set_selected(_equipment_button, loadout.equipment_kind != Grenade.Kind.FRAG)
 	_refresh_stats()
 
 func _refresh_stats() -> void:
@@ -216,6 +228,11 @@ func _on_slot_pressed(slot: String) -> void:
 	loadout.set_attachment(loadout.primary_kind, slot, String(next_att["id"]))
 	_refresh_all()
 	loadout_changed.emit(loadout)
+
+func _on_equipment_pressed() -> void:
+	if loadout.set_equipment((loadout.equipment_kind + 1) % 4):
+		_refresh_all()
+		loadout_changed.emit(loadout)
 
 func _on_perk_pressed(perk_id: String) -> void:
 	if loadout.toggle_perk(perk_id):

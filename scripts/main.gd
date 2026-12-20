@@ -164,6 +164,7 @@ func _stage_match() -> void:
 	# exists (bots in match / LAN), synced in _process.
 	_combat.team_id = 1
 	_build_plate_pickups()
+	_build_equipment_pickups()
 
 func _stage_bots() -> void:
 	# Bots: one template PackedScene, spawned one per frame after PLAY.
@@ -417,6 +418,10 @@ func _wire_net() -> void:
 	_net_manager.peer_joined.connect(_on_net_peer_joined)
 	_net_manager.peer_left.connect(_on_net_peer_left)
 	_net_manager.remote_hit_confirmed.connect(_on_remote_hit_confirmed)
+	# Equipment effects (Phase 6): server-validated flash/stun
+	# for the local player + smoke clouds from other peers.
+	_net_manager.equipment_effect.connect(_on_equipment_effect)
+	_net_manager.smoke_cloud.connect(_on_smoke_cloud)
 	_net_manager.pvp_kill.connect(_on_pvp_kill)
 	_net_manager.match_ended.connect(_on_net_match_ended)
 
@@ -675,6 +680,12 @@ func _apply_settings() -> void:
 					b.combat.suppression_intensity = _settings.suppression_intensity
 		if _movement != null:
 			_movement.shake_intensity = _settings.shake_intensity
+		# Equipment (Phase 6): CTRL cycle switches live with a
+		# refill; arc preview toggle. Loadout still sets the
+		# spawn kind at match start (_apply_loadout).
+		if _combat.equipment_kind != _settings.equipment_type:
+			_combat.set_equipment(_settings.equipment_type, true)
+		_combat.arc_preview_enabled = _settings.arc_preview
 		_combat.fast_throw = _settings.fast_throw
 		_combat.quick_switch = _settings.quick_switch
 		_combat.reload_interrupts_ads = _settings.reload_interrupts_ads
@@ -704,6 +715,23 @@ func _build_plate_pickups() -> void:
 		pickup.name = "PlatePickup"
 		add_child(pickup)
 		pickup.global_position = spot
+
+## Equipment pickups (Phase 6): one fixed spawn per kind on the
+## side lanes, respawning. Combat gates the take (same kind
+## tops up, different kind only with empty hands).
+func _build_equipment_pickups() -> void:
+	var spots := {
+		Grenade.Kind.FLASH: Vector3(-16.0, 0.0, 8.0),
+		Grenade.Kind.SMOKE: Vector3(16.0, 0.0, -8.0),
+		Grenade.Kind.STUN: Vector3(0.0, 0.0, 20.0),
+		Grenade.Kind.FRAG: Vector3(0.0, 0.0, -20.0),
+	}
+	for kind in spots:
+		var pickup := EquipmentPickup.new()
+		pickup.kind = kind
+		pickup.name = "EquipmentPickup%s" % Grenade.name_for_kind(kind)
+		add_child(pickup)
+		pickup.global_position = spots[kind]
 
 func _process(delta: float) -> void:
 	_elapsed += delta
@@ -1128,3 +1156,27 @@ func _build_bot_template() -> PackedScene:
 	# packed scene already holds its own serialised copy.
 	bot.free()
 	return packed
+
+
+## Server-validated equipment effect on the local player
+## (Phase 6): flash whiteout+muffle or stun slow, duration
+## computed by the host from the validated detonation.
+func _on_equipment_effect(kind: int, pos: Vector3, duration: float) -> void:
+	if _combat == null:
+		return
+	if kind == Grenade.Kind.FLASH:
+		_combat.apply_flash(duration)
+		if _effects != null:
+			_effects.flash_burst(pos)
+		AudioManager.play_equipment_detonation(kind, pos)
+	elif kind == Grenade.Kind.STUN:
+		_combat.apply_stun(duration)
+		AudioManager.play_equipment_detonation(kind, pos)
+
+## Another peer's smoke (Phase 6): register the LOS volume and
+## spawn the cloud visual locally.
+func _on_smoke_cloud(pos: Vector3) -> void:
+	EffectsManager.register_smoke_volume(pos, Grenade.SMOKE_RADIUS_M, Grenade.SMOKE_SECS)
+	if _effects != null:
+		_effects.smoke_cloud(pos)
+	AudioManager.play_equipment_detonation(Grenade.Kind.SMOKE, pos)

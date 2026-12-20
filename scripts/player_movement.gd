@@ -255,6 +255,11 @@ var crouch_assist := true
 # longer auto-prones.
 var crouch_tap_mode := false
 var prone_button_enabled := false
+# Stun penalties (Phase 6): combat writes these from stun state;
+# 1.0 = unaffected. Speed mult scales target speed, look mult
+# scales frame look delta (bots' turn rate included - honest).
+var external_speed_mult := 1.0
+var external_look_mult := 1.0
 ## Layered camera values, refreshed every tick. camera_offset is
 ## the TOTAL applied offset (state layer + landing layer), local
 ## space, added to pose eye height on the view rig. It eases back
@@ -327,6 +332,45 @@ func add_recoil_kick(pitch_deg: float, yaw_deg: float) -> bool:
 ## player keeps a small permanent offset to correct, like CODM).
 func add_aim_punch(pitch_deg: float, yaw_deg: float) -> bool:
 	return _add_kick(pitch_deg, yaw_deg, 0.85)
+
+## Melee lunge (Phase 6): burst horizontal velocity toward a
+## target point, speed scaled by distance so the lunge closes
+## the gap without overshooting through the victim. Ground
+## friction bleeds it like any momentum; air cap still applies.
+func lunge_toward(point: Vector3) -> float:
+	var to := point - global_position
+	to.y = 0.0
+	var dist := to.length()
+	if dist < 0.05:
+		return 0.0
+	var speed := clampf(dist * 4.2, 7.0, 12.0)
+	var dir := to / dist
+	velocity.x = dir.x * speed
+	velocity.z = dir.z * speed
+	return speed
+
+## Aim assist for the lunge: swing the look target a fraction of
+## the way onto a point (never a full snap - the player still
+## owns the final aim).
+func face_toward(point: Vector3, frac: float = 0.55) -> bool:
+	if view_rig == null:
+		return false
+	if not _look_init:
+		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
+		_look_init = true
+	var to := point - view_rig.global_position
+	if to.length() < 0.05:
+		return false
+	var desired_yaw := atan2(-to.x, -to.z)
+	var desired_pitch := atan2(to.y, Vector2(to.x, to.z).length())
+	var yaw_err := wrapf(desired_yaw - _look_target.x, -PI, PI)
+	_look_target.x += yaw_err * clampf(frac, 0.0, 1.0)
+	_look_target.y = clampf(_look_target.y 		+ (desired_pitch - _look_target.y) * clampf(frac, 0.0, 1.0),
+		deg_to_rad(-89.0), deg_to_rad(89.0))
+	if not smooth_look:
+		view_rig.rotation = Vector3(_look_target.y, _look_target.x,
+			view_rig.rotation.z)
+	return true
 
 func _add_kick(pitch_deg: float, yaw_deg: float, recovery_frac: float) -> bool:
 	if view_rig == null:
@@ -723,25 +767,27 @@ func _consume_input() -> InputFrame:
 ## engine-level equivalent — enabling it is a project-wide feel
 ## change, out of this integration's scope (documented deviation).
 func _apply_look(frame: InputFrame) -> void:
+	# Stun turn penalty scales the whole look delta.
+	var look_delta := frame.look_delta * external_look_mult
 	# Turn lean: fast look yaw leans the body into the turn.
 	_turn_lean_deg = lerpf(_turn_lean_deg,
-		clampf(frame.look_delta.x * 90.0, -2.5, 2.5), 0.35)
-	if view_rig == null or frame.look_delta == Vector2.ZERO:
+		clampf(look_delta.x * 90.0, -2.5, 2.5), 0.35)
+	if view_rig == null or look_delta == Vector2.ZERO:
 		return
 	if smooth_look:
 		if not _look_init:
 			_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
 			_look_init = true
 		# Subtract whatever the render-rate preview already added.
-		var rest: Vector2 = frame.look_delta - _previewed_look
+		var rest: Vector2 = look_delta - _previewed_look * external_look_mult
 		_previewed_look = Vector2.ZERO
 		_look_target.x -= rest.x
 		_look_target.y = clampf(_look_target.y - rest.y,
 			deg_to_rad(-89.0), deg_to_rad(89.0))
 		return
 	var euler: Vector3 = view_rig.rotation
-	euler.y -= frame.look_delta.x
-	euler.x = clampf(euler.x - frame.look_delta.y,
+	euler.y -= look_delta.x
+	euler.x = clampf(euler.x - look_delta.y,
 		deg_to_rad(-89.0), deg_to_rad(89.0))
 	# Keep the camera roll the movement code owns (slide roll on z).
 	view_rig.rotation = Vector3(euler.x, euler.y, euler.z)
@@ -1141,6 +1187,7 @@ func _physics_process(delta: float) -> void:
 		target_speed *= directional_multiplier(wish_dir, camera_forward())
 	if ads_active and state != State.SLIDE:
 		target_speed *= GameConfig.ADS_MOVE_MULT
+	target_speed *= external_speed_mult # stun slow (Phase 6)
 	_target_speed_cur = target_speed
 
 	# --- Slide update ---
@@ -1489,6 +1536,11 @@ func _clamp_to_arena() -> void:
 ## Shots never land here — they resolve on §6 hitboxes.
 func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
 	var combat := get_node_or_null("PlayerCombat") as PlayerCombat
+	if combat == null: # uniquified node names in tests/templates
+		for child in get_children():
+			if child is PlayerCombat:
+				combat = child
+				break
 	if combat != null:
 		return combat.apply_damage(amount, headshot, from_pos, weapon_kind)
 	return false

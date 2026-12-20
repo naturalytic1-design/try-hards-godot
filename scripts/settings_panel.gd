@@ -604,6 +604,7 @@ func _build_ctrl(vp: Viewport, scale: float) -> void:
 		["fast_throw", "FAST THROW"], ["split_throw", "SPLIT THROW"],
 		["sprint_sensitivity", "SPRINT SENS"], ["reload_interrupts_ads", "RLD CUTS ADS"],
 		["shake_intensity", "SCREEN SHAKE"], ["suppression_intensity", "SUPPRESSION"],
+		["equipment_type", "EQUIPMENT"], ["arc_preview", "ARC PREVIEW"],
 	]
 	var y := -320.0
 	for i in rows.size():
@@ -668,6 +669,10 @@ func _on_ctrl_cycle(key: String) -> void:
 			settings.split_throw = not settings.split_throw
 		"reload_interrupts_ads":
 			settings.reload_interrupts_ads = not settings.reload_interrupts_ads
+		"equipment_type":
+			settings.equipment_type = (settings.equipment_type + 1) % 4
+		"arc_preview":
+			settings.arc_preview = not settings.arc_preview
 	_refresh_ctrl()
 	_emit_changed()
 
@@ -716,6 +721,10 @@ func _refresh_ctrl() -> void:
 				b.text = "ON" if settings.split_throw else "OFF"
 			"reload_interrupts_ads":
 				b.text = "ON" if settings.reload_interrupts_ads else "OFF"
+			"equipment_type":
+				b.text = Grenade.name_for_kind(settings.equipment_type)
+			"arc_preview":
+				b.text = "ON" if settings.arc_preview else "OFF"
 		_set_selected(b, b.text in ["ON", "TAP", "ADS", "FOLLOW", "HYBRID"])
 	if _ctrl_labels.has("stick_deadzone"):
 		(_ctrl_labels["stick_deadzone"] as Label).text = "DEADZONE %.2f" % settings.stick_deadzone

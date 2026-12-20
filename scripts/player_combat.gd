@@ -74,8 +74,23 @@ var current_weapon: int = WeaponDefs.WeaponKind.AK
 var previous_weapon: int = WeaponDefs.WeaponKind.MP5
 var ammo_in_mag := 30
 var reserve_ammo := -1 # -1 = unlimited (stock guns); finite when GunData caps it
-var grenades := 1
+var grenades := 1 # count of the equipped equipment kind (Phase 6)
+var equipment_kind: int = Grenade.Kind.FRAG
+var arc_preview_enabled := true # settings toggle (Phase 6)
 var health := GameConfig.MAX_HEALTH
+# Flash/stun state (Phase 6): timers in seconds. Flash drives
+# the local whiteout + audio muffle and blinds bot perception;
+# stun slows movement and turning via movement multipliers.
+var flash_left := 0.0
+var flash_total := 0.0
+var stun_left := 0.0
+var stun_total := 0.0
+# Cook state: pin pulled, fuse burning in the hand.
+var cooking := false
+var cook_elapsed := 0.0
+var _cook_tick_left := 0.0
+var _lunge_cooldown := 0.0
+var _pending_melee: Dictionary = {} # {damage, stab, timer}
 # --- Health system (Patrick 2026-12-20 Phase 4) ---
 # Mode from settings (main/bot wiring): REGEN default / PLATES /
 # BOTH / OFF (TryHardsSettings.HEALTH_*). Regen: CODM-style, starts
@@ -179,6 +194,91 @@ func tick_suppression(delta: float) -> void:
 func add_screen_shake(amount: float) -> void:
 	if movement != null:
 		movement.add_trauma(amount)
+
+## --- Equipment (Phase 6) ---
+func equipment_name() -> String:
+	return Grenade.name_for_kind(equipment_kind)
+
+## Switch equipped kind. refill grants the spawn count (loadout /
+## settings change); without it the carried count carries over,
+## capped at the new kind's max.
+func set_equipment(p_kind: int, refill: bool = false) -> void:
+	if not Grenade.is_valid_kind(p_kind):
+		return
+	equipment_kind = p_kind
+	if refill:
+		grenades = Grenade.SPAWN_COUNTS[p_kind]
+	else:
+		grenades = mini(grenades, Grenade.MAX_COUNTS[p_kind])
+	grenades_changed.emit(grenades)
+
+## Walk-over equipment pickup: same kind tops up to the cap;
+## a different kind is taken only with empty hands (never
+## silently swaps the loadout choice away).
+func pickup_equipment(p_kind: int) -> bool:
+	if is_dead or not Grenade.is_valid_kind(p_kind):
+		return false
+	if p_kind == equipment_kind:
+		if grenades >= Grenade.MAX_COUNTS[p_kind]:
+			return false
+		grenades += 1
+	elif grenades <= 0:
+		equipment_kind = p_kind
+		grenades = 1
+	else:
+		return false
+	grenades_changed.emit(grenades)
+	return true
+
+## --- Flash / stun (Phase 6) ---
+func is_flashed() -> bool:
+	return flash_left > 0.05
+
+func is_stunned() -> bool:
+	return stun_left > 0.05
+
+## Whiteout alpha for the HUD: full while >0.9 s remains, then
+## fades. 0 when not flashed.
+func flash_alpha() -> float:
+	if flash_left <= 0.0:
+		return 0.0
+	return clampf(flash_left / 0.9, 0.0, 1.0)
+
+## Stun strength 0..1 (full until the last 2 s, then easing).
+func stun_strength() -> float:
+	return clampf(stun_left / 2.0, 0.0, 1.0)
+
+func apply_flash(duration: float) -> void:
+	if is_dead or duration <= 0.0:
+		return
+	flash_left = maxf(flash_left, duration)
+	flash_total = maxf(flash_total, flash_left)
+	if is_ads:
+		toggle_ads(false)
+
+func apply_stun(duration: float) -> void:
+	if is_dead or duration <= 0.0:
+		return
+	stun_left = maxf(stun_left, duration)
+	stun_total = maxf(stun_total, stun_left)
+
+func tick_flash_stun(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	if flash_left > 0.0:
+		flash_left = maxf(0.0, flash_left - delta)
+		if flash_left <= 0.0:
+			flash_total = 0.0
+	if stun_left > 0.0:
+		stun_left = maxf(0.0, stun_left - delta)
+		if stun_left <= 0.0:
+			stun_total = 0.0
+	if movement != null:
+		var s := stun_strength()
+		movement.external_speed_mult = 1.0 - 0.55 * s
+		movement.external_look_mult = 1.0 - 0.60 * s
+	if is_local_player:
+		AudioManager.set_muffle(clampf(flash_left / 1.5, 0.0, 1.0) * 0.9)
 
 ## Closest distance from point p to segment a-b (+ segment t).
 static func segment_point_closest(a: Vector3, b: Vector3, p: Vector3) -> Dictionary:
@@ -542,6 +642,8 @@ func visible_target_dirs() -> Array:
 		if not hit.is_empty() \
 				and eye.distance_to(hit["position"]) < dist - 0.35:
 			continue
+		if EffectsManager.smoke_blocks_segment(eye, chest):
+			continue # smoke blocks aim assist too (Phase 6)
 		out.append(dir)
 	_aim_dirs_cache = out
 	return out
@@ -630,14 +732,15 @@ func gun_for_kind(kind: int) -> GunData:
 func _def() -> Dictionary:
 	return WeaponDefs.dict_for_gun(current_gun())
 
-func apply_loadout(loadout: Loadout) -> void:
-	loadout = loadout
+func apply_loadout(p_loadout: Loadout) -> void:
+	loadout = p_loadout
 	tuned_guns.clear()
 	tuned_resources.clear()
 	if loadout == null:
 		return
 	current_weapon = loadout.primary_kind
 	previous_weapon = loadout.secondary_kind
+	set_equipment(loadout.equipment_kind, true)
 	for kind in [loadout.primary_kind, loadout.secondary_kind]:
 		var gun: GunData = loadout.effective_gun_data(kind)
 		if gun != null:
@@ -704,6 +807,10 @@ func _process(delta: float) -> void:
 		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
 	_update_sprint_lowered()
 	tick_suppression(delta)
+	tick_flash_stun(delta)
+	tick_cook(delta)
+	_tick_pending_melee(delta)
+	_lunge_cooldown = maxf(0.0, _lunge_cooldown - delta)
 	_tick_health(delta)
 	if is_dead:
 		_respawn_timer -= delta
@@ -798,11 +905,15 @@ func _physics_process(_delta: float) -> void:
 	if frame.was_pressed(InputFrame.Btn.KNIFE):
 		knife_slash()
 	if frame.was_pressed(InputFrame.Btn.THROW):
-		throw_grenade(1.0) # split-throw: instant full-power throw
+		throw_grenade(0.0, true) # split-throw: instant, full power, uncooked
 	if frame.was_pressed(InputFrame.Btn.GRENADE):
 		_grenade_press_tick = frame.tick
+		start_cook()
 	if frame.was_released(InputFrame.Btn.GRENADE) and _grenade_press_tick >= 0:
-		throw_grenade(float(frame.tick - _grenade_press_tick) / 60.0)
+		if cooking:
+			release_cook()
+		else:
+			throw_grenade(float(frame.tick - _grenade_press_tick) / 60.0)
 		_grenade_press_tick = -1
 	# USE (Phase 4): hold near a downed teammate = revive channel;
 	# tap with no revive target = plate up.
@@ -1330,22 +1441,90 @@ func toggle_ads(on: bool) -> void:
 	if viewmodel != null:
 		viewmodel.set_ads(is_ads)
 
+# Melee lunge (Phase 6): a target inside the cone but beyond
+# knife reach pulls a lunge - burst toward them with partial
+# aim assist, hit re-checked on arrival. Own cooldown so lunges
+# cannot chain; whiffing still spends it.
+const MELEE_LUNGE_RANGE_M := 3.4
+const MELEE_LUNGE_CONE_DEG := 38.0
+const MELEE_LUNGE_COOLDOWN_SECS := 0.9
+const MELEE_LUNGE_HIT_DELAY_SECS := 0.13
+const BACKSTAB_MULT := 2.0
+var lunge_count := 0 # diagnostics/tests
+
 func knife_slash() -> void:
-	if is_dead or _melee_timer > 0.0 or _weapon_locked_by_movement():
-		return
-	cancel_inspect()
-	_melee_timer = GameConfig.KNIFE_SLASH_SECS
-	if viewmodel != null and viewmodel.has_method("play_melee"):
-		viewmodel.play_melee(GameConfig.KNIFE_SLASH_SECS)
-	_melee_attack(GameConfig.KNIFE_SLASH_DAMAGE, false)
+	_start_melee(GameConfig.KNIFE_SLASH_DAMAGE, GameConfig.KNIFE_SLASH_SECS, false)
 
 func knife_stab() -> void:
-	if is_dead or _melee_timer > 0.0 or _weapon_locked_by_movement():
+	_start_melee(GameConfig.KNIFE_STAB_DAMAGE, GameConfig.KNIFE_STAB_SECS, true)
+
+func _start_melee(damage: float, secs: float, stab: bool) -> void:
+	if is_dead or is_downed or _melee_timer > 0.0 or _weapon_locked_by_movement():
 		return
-	_melee_timer = GameConfig.KNIFE_STAB_SECS
+	cancel_inspect()
+	_melee_timer = secs
 	if viewmodel != null and viewmodel.has_method("play_melee"):
-		viewmodel.play_melee(GameConfig.KNIFE_STAB_SECS)
-	_melee_attack(GameConfig.KNIFE_STAB_DAMAGE, true)
+		viewmodel.play_melee(secs)
+	var target := _find_melee_target()
+	if target != null and movement != null and _lunge_cooldown <= 0.0:
+		var dist := eye_position().distance_to(
+			target.global_position + Vector3.UP * 1.2)
+		if dist > GameConfig.KNIFE_REACH:
+			_lunge_cooldown = MELEE_LUNGE_COOLDOWN_SECS
+			lunge_count += 1
+			movement.face_toward(target.global_position + Vector3.UP * 1.2, 0.55)
+			movement.lunge_toward(target.global_position)
+			_pending_melee = {"damage": damage, "stab": stab,
+				"timer": MELEE_LUNGE_HIT_DELAY_SECS}
+			return
+	_melee_attack(damage, stab)
+
+func _tick_pending_melee(delta: float) -> void:
+	if _pending_melee.is_empty():
+		return
+	_pending_melee["timer"] = float(_pending_melee["timer"]) - delta
+	if float(_pending_melee["timer"]) <= 0.0:
+		var damage := float(_pending_melee["damage"])
+		var stab := bool(_pending_melee["stab"])
+		_pending_melee = {}
+		if not is_dead:
+			_melee_attack(damage, stab)
+
+## Nearest live combatant inside the lunge cone with clear LOS.
+func _find_melee_target() -> PlayerCombat:
+	if fps_camera == null or not is_inside_tree():
+		return null
+	var eye := fps_camera.global_position
+	var fwd := -fps_camera.global_transform.basis.z
+	var best: PlayerCombat = null
+	var best_dist := MELEE_LUNGE_RANGE_M
+	for node in get_tree().get_nodes_in_group("combatants"):
+		var c := node as PlayerCombat
+		if c == null or c == self or c.is_dead or c.is_downed:
+			continue
+		var chest := c.global_position + Vector3.UP * 1.2
+		if c.movement != null:
+			chest = c.movement.global_position + Vector3.UP * 1.2
+		var to := chest - eye
+		var dist := to.length()
+		if dist < 0.2 or dist > best_dist:
+			continue
+		if rad_to_deg(fwd.angle_to(to / dist)) > MELEE_LUNGE_CONE_DEG:
+			continue
+		var space := get_world_3d().direct_space_state
+		var query := PhysicsRayQueryParameters3D.create(eye, chest)
+		query.collision_mask = 1 # world only
+		query.collide_with_areas = false
+		var exclude: Array[RID] = []
+		if movement != null:
+			exclude.append(movement.get_rid())
+		query.exclude = exclude
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() and eye.distance_to(hit["position"]) < dist - 0.35:
+			continue
+		best = c
+		best_dist = dist
+	return best
 
 func _melee_attack(damage: float, stab: bool = false) -> void:
 	if fps_camera == null:
@@ -1368,14 +1547,24 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 		effects.hit_spark(hit["position"], hit["normal"],
 			collider != null and collider.has_method("apply_damage"))
 	if collider != null and collider.has_method("apply_damage"):
-		var backstab := false
-		var body_node: Node3D = collider as Node3D
-		if collider is Hitbox and (collider as Hitbox).owner_body is Node3D:
-			body_node = (collider as Hitbox).owner_body as Node3D
-		if body_node != null:
-			var to_attacker: Vector3 = (global_position - body_node.global_position).normalized()
-			backstab = to_attacker.dot(body_node.global_transform.basis.z) > 0.3
-		var dmg: float = damage * 2.0 if backstab else damage
+		# Backstab: attacker behind the victim's FACING (view rig
+		# for the local player, whose body rotation is identity).
+		var victim := _combat_for_collider(collider)
+		var facing := Vector3.FORWARD
+		var victim_pos := global_position
+		if victim != null:
+			facing = Grenade._look_dir(victim)
+			victim_pos = victim.movement.global_position \
+				if victim.movement != null else victim.global_position
+		elif collider is Node3D:
+			facing = -(collider as Node3D).global_transform.basis.z
+			victim_pos = (collider as Node3D).global_position
+		facing.y = 0.0
+		var to_attacker := eye_position() - victim_pos
+		to_attacker.y = 0.0
+		var backstab := facing.length() > 0.01 and to_attacker.length() > 0.01 \
+			and to_attacker.normalized().dot(facing.normalized()) < -0.3
+		var dmg: float = damage * BACKSTAB_MULT if backstab else damage
 		var victim_id: String = _victim_id_for(collider)
 		var sync := _sync_for(collider)
 		var killed: bool
@@ -1400,26 +1589,159 @@ static func grenade_speed(hold_secs: float, fast: bool = false) -> float:
 		return 22.0
 	return lerpf(8.0, 22.0, clampf(hold_secs, 0.0, 1.0))
 
-func throw_grenade(hold_secs: float) -> void:
-	if is_dead or grenades <= 0:
+## Throw the equipped equipment. hold_secs is BOTH the charge
+## (throw power) and the cook (fuse already burned); instant =
+## split-throw (full power, full fuse). Holding past the fuse
+## overcooks - tick_cook bursts it in the hand before release.
+func throw_grenade(hold_secs: float, instant: bool = false) -> void:
+	if is_dead or is_downed or grenades <= 0:
 		return
 	cancel_inspect()
 	if fps_camera == null:
 		return
+	var fuse_total := Grenade.fuse_for_kind(equipment_kind)
+	if not instant and hold_secs >= fuse_total:
+		_overcook()
+		return
 	grenades -= 1
 	grenades_changed.emit(grenades)
 	var grenade: Grenade = Grenade.new()
+	grenade.kind = equipment_kind
 	var parent: Node = get_tree().current_scene
 	if parent == null:
 		parent = get_parent()
 	parent.add_child(grenade)
-	grenade.global_position = muzzle.global_position if muzzle != null else global_position + Vector3.UP * 1.4
+	grenade.global_position = muzzle.global_position if muzzle != null else eye_position()
 	var dir: Vector3 = -fps_camera.global_transform.basis.z
-	grenade.init(dir * grenade_speed(hold_secs, fast_throw), self)
+	var power_hold := 1.0 if instant else hold_secs
+	var fuse_left := fuse_total if instant else fuse_total - hold_secs
+	grenade.init(dir * grenade_speed(power_hold, fast_throw), self,
+		equipment_kind, fuse_left)
 	if character_anim != null and character_anim.has_method("play_grenade"):
 		character_anim.play_grenade()
 	if grenades == 0 and weapon_state != WeaponState.RELOADING:
 		swap_weapon()
+
+## --- Cooking (Phase 6): pin pulled on press, fuse burns while
+## held, ticks accelerate, arc preview shows the flight, release
+## throws with what fuse is left, holding too long bursts it in
+## the hand (frag self-damage / self-flash / self-stun / smoke
+## at the feet - all through the normal grenade explode path).
+func start_cook() -> bool:
+	if is_dead or is_downed or grenades <= 0 or cooking:
+		return false
+	if _weapon_locked_by_movement():
+		return false
+	cooking = true
+	cook_elapsed = 0.0
+	_cook_tick_left = 0.0
+	return true
+
+func cook_frac() -> float:
+	if not cooking:
+		return 0.0
+	return clampf(cook_elapsed / Grenade.fuse_for_kind(equipment_kind), 0.0, 1.0)
+
+func tick_cook(delta: float) -> void:
+	if not cooking or delta <= 0.0:
+		return
+	cook_elapsed += delta
+	if is_local_player:
+		_cook_tick_left -= delta
+		if _cook_tick_left <= 0.0:
+			AudioManager.play_cook_tick(cook_frac())
+			_cook_tick_left = lerpf(0.5, 0.12, cook_frac())
+		_update_arc_preview()
+	if cook_elapsed >= Grenade.fuse_for_kind(equipment_kind):
+		_overcook()
+
+func release_cook() -> void:
+	if not cooking:
+		return
+	cooking = false
+	_hide_arc_preview()
+	throw_grenade(cook_elapsed)
+	cook_elapsed = 0.0
+
+func cancel_cook() -> void:
+	cooking = false
+	cook_elapsed = 0.0
+	_hide_arc_preview()
+
+func _overcook() -> void:
+	cooking = false
+	cook_elapsed = 0.0
+	_hide_arc_preview()
+	if grenades <= 0 or fps_camera == null:
+		return
+	grenades -= 1
+	grenades_changed.emit(grenades)
+	var grenade: Grenade = Grenade.new()
+	grenade.kind = equipment_kind
+	var parent: Node = get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	parent.add_child(grenade)
+	grenade.global_position = muzzle.global_position if muzzle != null else eye_position()
+	grenade.init(Vector3.ZERO, self, equipment_kind, 0.05)
+
+## Dotted throw arc while cooking (local player): ballistic
+## steps under project gravity, world ray per step, one bounce
+## estimate with the grenade's own restitution/friction.
+func _update_arc_preview() -> void:
+	if effects == null or not arc_preview_enabled or fps_camera == null:
+		return
+	var origin := muzzle.global_position if muzzle != null else eye_position()
+	var dir: Vector3 = -fps_camera.global_transform.basis.z
+	var velocity := dir * grenade_speed(cook_elapsed, fast_throw)
+	var fuse_left := Grenade.fuse_for_kind(equipment_kind) - cook_elapsed
+	var sim := simulate_arc(origin, velocity, fuse_left,
+		get_world_3d().direct_space_state, shot_exclude_rids())
+	effects.show_arc_preview(sim["points"], sim["bounces"])
+
+func _hide_arc_preview() -> void:
+	if effects != null:
+		effects.hide_arc_preview()
+
+## Pure arc simulation (space may be null = no bounce checks).
+## Returns {points: Array[Vector3], bounces: Array[int]}.
+static func simulate_arc(origin: Vector3, velocity: Vector3,
+		fuse_left: float, space: PhysicsDirectSpaceState3D = null,
+		exclude: Array = []) -> Dictionary:
+	var points: Array = []
+	var bounces: Array = []
+	var pos := origin
+	var vel := velocity
+	var dt := 0.07
+	var steps := mini(28, maxi(2, int(fuse_left / dt)))
+	for i in steps:
+		vel.y -= GameConfig.GRAVITY * dt
+		var next := pos + vel * dt
+		if space != null:
+			var query := PhysicsRayQueryParameters3D.create(pos, next)
+			query.collision_mask = 1 # world only
+			query.collide_with_areas = false
+			var ex: Array[RID] = []
+			for rid in exclude:
+				ex.append(rid)
+			query.exclude = ex
+			var hit := space.intersect_ray(query)
+			if not hit.is_empty():
+				next = hit["position"]
+				points.append(next)
+				bounces.append(points.size() - 1)
+				var normal: Vector3 = hit["normal"]
+				vel = vel.bounce(normal) * Grenade.BOUNCE_RESTITUTION
+				# Tangential friction on the bounce.
+				var tangent := vel - normal * vel.dot(normal)
+				vel = normal * vel.dot(normal) + tangent * Grenade.BOUNCE_FRICTION
+				pos = next + normal * 0.05
+				if vel.length() < 1.2:
+					break
+				continue
+		pos = next
+		points.append(pos)
+	return {"points": points, "bounces": bounces}
 
 ## Regen / plate channel / bleed tick (Phase 4). Public so tests
 ## and the bot brain can step it deterministically.
@@ -1578,8 +1900,28 @@ func _drop_plate_pickup() -> void:
 	parent.add_child(pickup)
 	pickup.global_position = global_position + Vector3.UP * 0.5
 
+## Death drops one carried equipment as a world pickup.
+func _drop_equipment_pickup() -> void:
+	if grenades <= 0 or not is_inside_tree():
+		return
+	var pickup := EquipmentPickup.new()
+	pickup.kind = equipment_kind
+	pickup.one_shot = true
+	var parent: Node = get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	if parent == null:
+		return
+	parent.add_child(pickup)
+	pickup.global_position = global_position + Vector3.UP * 0.5
+
 func _die() -> void:
 	cancel_inspect()
+	cancel_cook()
+	_pending_melee = {}
+	flash_left = 0.0
+	stun_left = 0.0
+	_drop_equipment_pickup()
 	is_dead = true
 	is_downed = false
 	bleed_left = 0.0
@@ -1604,8 +1946,13 @@ func _respawn() -> void:
 	_suppression_hold = 0.0
 	health = GameConfig.MAX_HEALTH
 	set_health_mode(health_mode, true)
-	grenades = 1
+	grenades = Grenade.SPAWN_COUNTS[equipment_kind]
 	grenades_changed.emit(grenades)
+	flash_left = 0.0
+	flash_total = 0.0
+	stun_left = 0.0
+	stun_total = 0.0
+	cancel_cook()
 	is_ads = false
 	ads_changed.emit(false)
 	if viewmodel != null:

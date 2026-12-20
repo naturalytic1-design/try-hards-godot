@@ -165,6 +165,13 @@ signal player_health_updated(peer_id: int, health: float)
 ## arrives. The client's controller applies it — this is how clients
 ## learn remote-vs-remote kills, the standings, and the match end.
 signal match_snapshot_received(snapshot: Dictionary)
+## Server-validated equipment effect on the LOCAL player
+## (Phase 6): flash/stun kind, detonation pos, duration secs
+## computed by the host. Main applies it to local combat.
+signal equipment_effect(kind: int, pos: Vector3, duration: float)
+## Another peer's smoke detonated (Phase 6): spawn cloud +
+## register the LOS volume locally. Thrower already has it.
+signal smoke_cloud(pos: Vector3)
 
 var state: int = NetState.OFFLINE
 var player_name := "Player"
@@ -306,6 +313,8 @@ func start_match_for_all() -> void:
 		var entry: Dictionary = _players[peer_id]
 		entry["position_reset"] = true
 		entry["grenade_available"] = true
+		entry["equipment_kind"] = -1
+		entry["equipment_count"] = 0
 	_grenades.clear()
 	rpc("_rpc_match_started")
 	match_start_broadcast.emit()
@@ -502,6 +511,7 @@ func _register_self() -> void:
 		"fall_credit_m": _fall_credit_cap(),
 		"pending_respawn_position": null,
 		"grenade_available": true,
+		"equipment_kind": -1, "equipment_count": 0,
 		# Omnimovement replication (last accepted/relayed state):
 		# RemoteState (-1 = unknown/legacy), body-local move
 		# direction (strafe, forward), horizontal speed m/s.
@@ -550,6 +560,7 @@ func _add_remote_player(peer_id: int, p_name: String) -> PlayerSync:
 			"fall_credit_m": _fall_credit_cap(),
 			"pending_respawn_position": null,
 			"grenade_available": true,
+			"equipment_kind": -1, "equipment_count": 0,
 			# Omnimovement replication (see _register_self).
 			"movement_state": -1, "move_dir": Vector2.ZERO, "speed": -1.0,
 			"boost_started_msec": -1, "non_boost_since_msec": -1,
@@ -889,22 +900,135 @@ func _store_validated_state(entry: Dictionary, pos: Vector3, yaw: float,
 ## (offline, not connected) — an id-0 grenade still explodes locally
 ## for bots/offline, it just cannot damage remote players.
 func report_grenade_throw(origin: Vector3, velocity: Vector3,
-		on_registered: Callable) -> void:
+		on_registered: Callable, kind: int = Grenade.Kind.FRAG,
+		fuse_secs: float = -1.0) -> void:
 	if not is_in_match():
 		if on_registered.is_valid():
 			on_registered.call(0)
 		return
 	if is_server():
-		var grenade_id := register_grenade_throw(local_peer_id(), origin, velocity)
+		var grenade_id := register_grenade_throw(local_peer_id(), origin,
+			velocity, -1, kind, fuse_secs)
 		if on_registered.is_valid():
 			on_registered.call(grenade_id)
 		return
 	if _local_sync != null and _peer != null \
 			and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_pending_grenade_callbacks.append(on_registered)
-		_local_sync.rpc_id(1, "_rpc_grenade_throw_to_server", origin, velocity)
+		_local_sync.rpc_id(1, "_rpc_grenade_throw_to_server", origin, velocity,
+			kind, fuse_secs)
 	elif on_registered.is_valid():
 		on_registered.call(0)
+
+## Local equipment detonated (non-frag): ask the server to
+## validate + broadcast the effect. Host validates directly.
+func report_equipment_detonation(grenade_id: int, kind: int, pos: Vector3) -> void:
+	if not is_in_match() or grenade_id <= 0:
+		return
+	if is_server():
+		_handle_equipment_detonation(local_peer_id(), grenade_id, kind, pos)
+	elif _local_sync != null and _peer != null \
+			and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_local_sync.rpc_id(1, "_rpc_equipment_detonation_to_server",
+			grenade_id, kind, pos)
+
+## Server-only: validate an equipment detonation against the
+## tracked throw (thrower, kind, fuse window incl. cook, travel
+## bounds, once only), then broadcast: smoke cloud to everyone
+## but the thrower; flash/stun duration per peer computed HERE
+## from validated position/yaw + occlusion. Returns accepted.
+func _handle_equipment_detonation(thrower_peer_id: int, grenade_id: int,
+		kind: int, pos: Vector3, now_msec: int = -1) -> bool:
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+	if grenade_id <= 0 or not _grenades.has(grenade_id):
+		return false
+	var grenade: Dictionary = _grenades[grenade_id]
+	if int(grenade["thrower"]) != thrower_peer_id:
+		return false
+	if int(grenade.get("kind", Grenade.Kind.FRAG)) != kind \
+			or kind == Grenade.Kind.FRAG or bool(grenade.get("detonated", false)):
+		return false
+	if not pos.is_finite():
+		return false
+	var fuse_msec := int(round(float(grenade.get("fuse_secs",
+		GameConfig.GRENADE_FUSE_SECS)) * 1000.0))
+	var explode_msec := int(grenade["thrown_msec"]) + fuse_msec
+	if now < explode_msec - GRENADE_EARLY_TOLERANCE_MSEC \
+			or now > explode_msec + GRENADE_LATE_TOLERANCE_MSEC:
+		return false
+	var origin: Vector3 = grenade["origin"]
+	var velocity: Vector3 = grenade["velocity"]
+	var fuse_secs := float(grenade.get("fuse_secs", GameConfig.GRENADE_FUSE_SECS))
+	var horiz_travel := Vector2(pos.x - origin.x, pos.z - origin.z).length()
+	var max_horiz := Vector2(velocity.x, velocity.z).length() * fuse_secs \
+		+ GRENADE_BLAST_SLACK_M
+	var apex := origin.y + GRENADE_BLAST_SLACK_M
+	if velocity.y > 0.0:
+		apex += velocity.y * velocity.y / (2.0 * GameConfig.GRAVITY)
+	if horiz_travel > max_horiz or pos.y > apex or pos.y < origin.y - 30.0:
+		return false
+	grenade["detonated"] = true
+	if kind == Grenade.Kind.SMOKE:
+		for peer_id in _players.keys():
+			if peer_id == thrower_peer_id:
+				continue
+			if peer_id == local_peer_id():
+				smoke_cloud.emit(pos)
+			elif _peer_connected(peer_id):
+				var node: Node = _players_root.get_node_or_null(str(peer_id))
+				if node != null:
+					(node as PlayerSync).rpc_id(peer_id, "_rpc_smoke_cloud", pos)
+		return true
+	# Flash / stun: per-peer duration from validated state.
+	for peer_id in _players.keys():
+		var entry: Dictionary = _players[peer_id]
+		if float(entry["health"]) <= 0.0:
+			continue
+		var peer_pos := _server_position_of(peer_id)
+		var eye := peer_pos + Vector3.UP * 1.6
+		var dist := eye.distance_to(pos)
+		var occluded := _blast_occluded(pos, eye, peer_id)
+		var duration := 0.0
+		if kind == Grenade.Kind.FLASH:
+			var yaw := float(entry.get("yaw", 0.0))
+			if peer_id == local_peer_id() and _movement != null \
+					and _movement.view_rig != null:
+				yaw = _movement.view_rig.rotation.y
+			var facing := Vector3(-sin(yaw), 0.0, -cos(yaw))
+			var to_blast := pos - eye
+			var dot := facing.dot(to_blast.normalized()) \
+				if to_blast.length() > 0.01 else 1.0
+			duration = Grenade.flash_duration_for(dist, dot, occluded)
+		else:
+			duration = Grenade.stun_duration_for(dist, occluded)
+		if duration <= 0.15:
+			continue
+		if peer_id == local_peer_id():
+			equipment_effect.emit(kind, pos, duration)
+		elif _peer_connected(peer_id):
+			var node: Node = _players_root.get_node_or_null(str(peer_id))
+			if node != null:
+				(node as PlayerSync).rpc_id(peer_id,
+					"_rpc_equipment_effect", kind, pos, duration)
+	return true
+
+func _peer_connected(peer_id: int) -> bool:
+	return _peer != null \
+		and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED \
+		and multiplayer.get_peers().has(peer_id)
+
+## World occlusion between a blast and a peer's eye (server ray;
+## no world in unit tests = unoccluded).
+func _blast_occluded(from_pos: Vector3, eye: Vector3, _peer_id: int) -> bool:
+	if not is_inside_tree():
+		return false
+	var space := get_tree().root.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(from_pos, eye)
+	query.collision_mask = 1
+	query.collide_with_areas = false
+	var hit := space.intersect_ray(query)
+	return not hit.is_empty() \
+		and from_pos.distance_to(hit["position"]) < from_pos.distance_to(eye) - 0.3
 
 ## Client: the server acked (or refused) our grenade registration.
 func _on_grenade_registered(grenade_id: int) -> void:
@@ -920,15 +1044,33 @@ func _on_grenade_registered(grenade_id: int) -> void:
 ## origin not near the thrower's validated position, or a throw speed
 ## the combat code cannot produce.
 func register_grenade_throw(thrower_peer_id: int, origin: Vector3,
-		velocity: Vector3, now_msec: int = -1) -> int:
+		velocity: Vector3, now_msec: int = -1,
+		kind: int = Grenade.Kind.FRAG, fuse_secs: float = -1.0) -> int:
 	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
 	_prune_grenades(now)
 	if not _players.has(thrower_peer_id):
 		return 0
+	if not Grenade.is_valid_kind(kind):
+		return 0
+	# Cooked fuse must be plausible for the kind (Phase 6).
+	var fuse := Grenade.fuse_for_kind(kind) if fuse_secs < 0.0 else fuse_secs
+	if fuse < 0.05 or fuse > Grenade.fuse_for_kind(kind) + 0.1:
+		return 0
 	var entry: Dictionary = _players[thrower_peer_id]
 	if float(entry["health"]) <= 0.0:
 		return 0
-	if not bool(entry.get("grenade_available", true)):
+	# Equipment inventory (Phase 6): first throw of a life fixes
+	# the kind and grants its spawn count; later throws must
+	# match the kind and have count left. grenade_available stays
+	# synced for legacy readers.
+	var equipped := int(entry.get("equipment_kind", -1))
+	if equipped < 0:
+		equipped = kind
+		entry["equipment_kind"] = kind
+		entry["equipment_count"] = Grenade.SPAWN_COUNTS[kind]
+	elif equipped != kind:
+		return 0
+	if int(entry.get("equipment_count", 0)) <= 0:
 		return 0
 	if not origin.is_finite() or not velocity.is_finite():
 		return 0
@@ -944,14 +1086,18 @@ func register_grenade_throw(thrower_peer_id: int, origin: Vector3,
 		"thrower": thrower_peer_id, "origin": origin,
 		"velocity": velocity, "thrown_msec": now,
 		"hit_targets": {}, "self_damage_reported": false,
+		"kind": kind, "fuse_secs": fuse, "detonated": false,
 	}
-	entry["grenade_available"] = false
+	entry["equipment_count"] = int(entry["equipment_count"]) - 1
+	entry["grenade_available"] = int(entry["equipment_count"]) > 0
 	return grenade_id
 
 func _prune_grenades(now: int) -> void:
-	var fuse_msec := int(round(GameConfig.GRENADE_FUSE_SECS * 1000.0))
 	for grenade_id in _grenades.keys():
-		var thrown := int((_grenades[grenade_id] as Dictionary)["thrown_msec"])
+		var g: Dictionary = _grenades[grenade_id]
+		var fuse_msec := int(round(float(g.get("fuse_secs",
+			GameConfig.GRENADE_FUSE_SECS)) * 1000.0))
+		var thrown := int(g["thrown_msec"])
 		if now > thrown + fuse_msec + GRENADE_LATE_TOLERANCE_MSEC + 5000:
 			_grenades.erase(grenade_id)
 
@@ -1076,7 +1222,7 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 			if float(shooter_entry["health"]) <= 0.0:
 				return reject.call("shooter_dead")
 			if shooter_pos.distance_to(target_pos) \
-					> GameConfig.KNIFE_REACH + 1.0: # + lag slack
+					> GameConfig.KNIFE_REACH + 1.7: # lunge travel + lag slack (Phase 6)
 				return reject.call("melee_out_of_reach")
 			if _world_occluded(shooter_pos + Vector3(0.0, DAMAGE_EYE_HEIGHT_M, 0.0),
 					target_pos + Vector3(0.0, 1.0, 0.0), shooter_peer_id):
@@ -1125,12 +1271,19 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 				return reject.call("grenade_not_yours")
 			if (grenade["hit_targets"] as Dictionary).has(target_peer_id):
 				return reject.call("grenade_target_already_hit")
-			var fuse_msec := int(round(GameConfig.GRENADE_FUSE_SECS * 1000.0))
+			var fuse_secs := float(grenade.get("fuse_secs",
+				GameConfig.GRENADE_FUSE_SECS))
+			var fuse_msec := int(round(fuse_secs * 1000.0))
 			var explode_msec := int(grenade["thrown_msec"]) + fuse_msec
 			if now < explode_msec - GRENADE_EARLY_TOLERANCE_MSEC:
 				return reject.call("grenade_not_exploded_yet")
 			if now > explode_msec + GRENADE_LATE_TOLERANCE_MSEC:
 				return reject.call("grenade_claim_too_late")
+			# Flash/smoke deal no damage - a damage claim naming
+			# one is a forgery (Phase 6).
+			var g_kind := int(grenade.get("kind", Grenade.Kind.FRAG))
+			if g_kind == Grenade.Kind.FLASH or g_kind == Grenade.Kind.SMOKE:
+				return reject.call("equipment_no_damage")
 			var blast_v: Variant = claim.get("blast_position", null)
 			if not (blast_v is Vector3):
 				return reject.call("missing_blast_position")
@@ -1146,7 +1299,7 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 			var horiz_travel := Vector2(blast.x - origin.x,
 				blast.z - origin.z).length()
 			var max_horiz := Vector2(velocity.x, velocity.z).length() \
-				* GameConfig.GRENADE_FUSE_SECS + GRENADE_BLAST_SLACK_M
+				* fuse_secs + GRENADE_BLAST_SLACK_M
 			if horiz_travel > max_horiz:
 				return reject.call("blast_beyond_grenade_travel")
 			var apex := origin.y + GRENADE_BLAST_SLACK_M
@@ -1156,10 +1309,14 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 				return reject.call("blast_beyond_grenade_travel")
 			var blast_dist: float = blast.distance_to(
 				target_pos + Vector3(0.0, 0.9, 0.0))
-			if blast_dist > GameConfig.GRENADE_RADIUS + 1.0:
+			var blast_radius := Grenade.STUN_RADIUS_M \
+				if g_kind == Grenade.Kind.STUN else GameConfig.GRENADE_RADIUS
+			if blast_dist > blast_radius + 1.0:
 				return reject.call("blast_too_far_from_target")
-			var damage: float = GameConfig.GRENADE_DAMAGE * clampf(
-				1.0 - blast_dist / GameConfig.GRENADE_RADIUS, 0.0, 1.0)
+			var centre_damage := Grenade.STUN_DAMAGE \
+				if g_kind == Grenade.Kind.STUN else GameConfig.GRENADE_DAMAGE
+			var damage: float = centre_damage * clampf(
+				1.0 - blast_dist / blast_radius, 0.0, 1.0)
 			if damage <= 0.0:
 				return reject.call("blast_no_damage")
 			return {"ok": true, "damage": damage, "headshot": false,
@@ -1462,12 +1619,13 @@ func _handle_report_health(peer_id: int, new_health: float,
 	var clamped: float = clampf(new_health, 0.0, GameConfig.MAX_HEALTH)
 	if clamped >= current or current - clamped > GameConfig.GRENADE_DAMAGE:
 		return false
-	var fuse_msec := int(round(GameConfig.GRENADE_FUSE_SECS * 1000.0))
 	for grenade_id in _grenades.keys():
 		var grenade: Dictionary = _grenades[grenade_id]
 		if int(grenade["thrower"]) != peer_id \
 				or bool(grenade["self_damage_reported"]):
 			continue
+		var fuse_msec := int(round(float(grenade.get("fuse_secs",
+			GameConfig.GRENADE_FUSE_SECS)) * 1000.0))
 		var explode_msec := int(grenade["thrown_msec"]) + fuse_msec
 		if now >= explode_msec - GRENADE_EARLY_TOLERANCE_MSEC \
 				and now <= explode_msec + GRENADE_LATE_TOLERANCE_MSEC:
@@ -1489,6 +1647,8 @@ func _handle_respawned(peer_id: int, now_msec: int = -1) -> bool:
 		return false
 	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
 	entry["grenade_available"] = true
+	entry["equipment_kind"] = -1
+	entry["equipment_count"] = 0
 	var pending: Variant = entry.get("pending_respawn_position", null)
 	if pending is Vector3:
 		_store_validated_state(entry, pending,
@@ -1546,6 +1706,8 @@ func _on_local_respawned() -> void:
 		if _players.has(local_peer_id()):
 			var entry: Dictionary = _players[local_peer_id()]
 			entry["grenade_available"] = true
+			entry["equipment_kind"] = -1
+			entry["equipment_count"] = 0
 			entry["position_reset"] = true
 		_server_set_health(local_peer_id(), GameConfig.MAX_HEALTH)
 	elif _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:

@@ -268,6 +268,12 @@ var _downed_label: Label
 var _lowhp_vignette: TextureRect
 var _suppression_vignette: TextureRect # Phase 5 grey edge wash
 var _suppression_wash: ColorRect # Phase 5 blur-lite centre wash
+var _flash_whiteout: ColorRect # Phase 6 flash whiteout
+var _stun_vignette: TextureRect # Phase 6 stun slate edges
+var _cook_track: ColorRect # Phase 6 fuse bar track
+var _cook_fill: ColorRect
+var _cook_label: Label
+var _equipment_label: Label
 var _heartbeat_left := 0.0
 var _lowhp_t := 0.0
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
@@ -430,6 +436,7 @@ func _process(delta: float) -> void:
 	# past half before tac sprint engages again.
 	_tick_low_hp(delta)
 	_tick_suppression_overlay()
+	_tick_equipment_overlay()
 	if _stamina_bar != null and movement != null:
 		var frac: float = clampf(movement.stamina, 0.0, 1.0)
 		_stamina_bar.size.x = 220.0 * _scale * frac
@@ -503,6 +510,34 @@ func _tick_suppression_overlay() -> void:
 		_suppression_vignette.modulate = Color(0.30, 0.33, 0.38, amount * 0.85)
 	if _suppression_wash != null:
 		_suppression_wash.color = Color(0.45, 0.48, 0.52, amount * 0.10)
+
+## Flash whiteout / stun vignette / cook fuse bar / equipment
+## readout from combat state (Phase 6).
+func _tick_equipment_overlay() -> void:
+	if combat == null:
+		return
+	if _flash_whiteout != null:
+		_flash_whiteout.color = Color(1, 1, 1, combat.flash_alpha())
+	if _stun_vignette != null:
+		_stun_vignette.modulate = Color(0.20, 0.28, 0.45,
+			combat.stun_strength() * 0.8)
+	if _equipment_label != null:
+		_equipment_label.text = "%s x%d" % [combat.equipment_name(), combat.grenades]
+	var cooking := combat.cooking
+	if _cook_track != null:
+		_cook_track.visible = cooking
+	if _cook_fill != null:
+		_cook_fill.visible = cooking
+		if cooking:
+			var left := 1.0 - combat.cook_frac()
+			_cook_fill.size.x = 256.0 * _scale * left
+			_cook_fill.color = Color(1.0, lerpf(0.08, 0.45, left), 0.08)
+	if _cook_label != null:
+		_cook_label.visible = cooking
+		if cooking:
+			var fuse_left := Grenade.fuse_for_kind(combat.equipment_kind) \
+				- combat.cook_elapsed
+			_cook_label.text = "COOKING %s  %.1fs" % [combat.equipment_name(), fuse_left]
 
 func _scale_factor() -> float:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -791,6 +826,22 @@ func _build_hud() -> void:
 	_suppression_vignette.modulate = Color(0.30, 0.33, 0.38, 0.0)
 	_suppression_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_suppression_vignette)
+	# Stun vignette (Phase 6): slate edges while concussed.
+	_stun_vignette = TextureRect.new()
+	_stun_vignette.name = "StunVignette"
+	_stun_vignette.texture = _make_vignette_texture()
+	_stun_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stun_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+	_stun_vignette.modulate = Color(0.20, 0.28, 0.45, 0.0)
+	_stun_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_stun_vignette)
+	# Flash whiteout (Phase 6): full white, fades with flash time.
+	_flash_whiteout = ColorRect.new()
+	_flash_whiteout.name = "FlashWhiteout"
+	_flash_whiteout.color = Color(1, 1, 1, 0)
+	_flash_whiteout.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flash_whiteout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_flash_whiteout)
 
 	# Match-start hint (round-3 F3): the opening was a shooting gallery
 	# — all four bots 5-12 m ahead, so nothing asked the player to move
@@ -926,6 +977,30 @@ func _build_hud() -> void:
 	_weapon_label.name = "WeaponLabel"
 	_ammo_label = _make_label("30", Vector2(-110.0, 430.0), Vector2(220.0, 60.0), 44)
 	_ammo_label.name = "AmmoLabel"
+	# Equipment readout (Phase 6) under the ammo panel.
+	_equipment_label = _make_label("FRAG x1", Vector2(-110.0, 500.0), Vector2(220.0, 34.0), 26)
+	_equipment_label.name = "EquipmentLabel"
+	# Cook fuse bar (Phase 6): below the crosshair while the pin
+	# is pulled; fill drains orange -> red as the fuse burns.
+	_cook_track = ColorRect.new()
+	_cook_track.name = "CookTrack"
+	_cook_track.color = Color(0.0, 0.0, 0.0, 0.5)
+	_cook_track.position = _to_screen(Vector2(-130.0, 118.0))
+	_cook_track.size = Vector2(260.0, 16.0) * _scale
+	_cook_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cook_track.visible = false
+	_hud_root.add_child(_cook_track)
+	_cook_fill = ColorRect.new()
+	_cook_fill.name = "CookFill"
+	_cook_fill.color = Color(1.0, 0.45, 0.10)
+	_cook_fill.position = _to_screen(Vector2(-128.0, 120.0))
+	_cook_fill.size = Vector2(256.0, 12.0) * _scale
+	_cook_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cook_fill.visible = false
+	_hud_root.add_child(_cook_fill)
+	_cook_label = _make_label("", Vector2(-160.0, 140.0), Vector2(320.0, 36.0), 26)
+	_cook_label.name = "CookLabel"
+	_cook_label.visible = false
 
 	# Joystick, bottom-left: OUR custom follow-thumb stick (old one
 	# back, Patrick 2026-12-15). Base recentres on first touch.
@@ -1426,7 +1501,8 @@ func _update_nades_button(_grenades: int = -1) -> void:
 		return
 	var n: int = _grenades if _grenades >= 0 else (combat.grenades if combat != null else 1)
 	if _nades_count_label != null:
-		_nades_count_label.text = "x%d" % n
+		var kind_letter := combat.equipment_name().substr(0, 2) if combat != null else ""
+		_nades_count_label.text = "%s x%d" % [kind_letter, n]
 	_nades_button.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.4)
 
 func _on_health_changed(health: float) -> void:

@@ -25,6 +25,15 @@ var attachments: Dictionary = {}
 var perks: Array[String] = []
 ## §6 outfit id (ItemDB registry; unknown ids fall back to default).
 var outfit_id := "default"
+## Thrown equipment kind (Grenade.Kind, Phase 6): frag default
+## preserves the old one-grenade behaviour exactly.
+var equipment_kind: int = Grenade.Kind.FRAG
+
+func set_equipment(p_kind: int) -> bool:
+	if not Grenade.is_valid_kind(p_kind):
+		return false
+	equipment_kind = p_kind
+	return true
 
 static func default_loadout() -> Loadout:
 	var l := Loadout.new()
@@ -163,6 +172,7 @@ func to_dict() -> Dictionary:
 		"attachments": att,
 		"perks": perks.duplicate(),
 		"outfit_id": outfit_id,
+		"equipment": equipment_kind,
 	}
 
 ## Build from a Dictionary (e.g. LoadoutStore / a save file). Unknown
@@ -187,6 +197,7 @@ static func from_dict(d: Dictionary) -> Loadout:
 		for slot in per_weapon:
 			l.set_attachment(kind, String(slot), String(per_weapon[slot]))
 	l.outfit_id = String(d.get("outfit_id", "default"))
+	l.set_equipment(int(d.get("equipment", Grenade.Kind.FRAG)))
 	var perk_list: Array = d.get("perks", [])
 	for pid in perk_list:
 		# A duplicated id in the save must not toggle the perk back

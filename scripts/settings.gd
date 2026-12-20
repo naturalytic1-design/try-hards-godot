@@ -167,6 +167,11 @@ var health_mode := HEALTH_REGEN
 # + crack + spread penalty.
 var shake_intensity := 1.0 # 0.0-1.5
 var suppression_intensity := 1.0 # 0.0-1.5, 0 = off
+# Equipment (Patrick 2026-12-20 Phase 6): CTRL-page cycle that
+# switches the carried kind live (loadout sets the spawn kind);
+# arc preview is the dotted throw trajectory while cooking.
+var equipment_type := 0 # Grenade.Kind, FRAG default
+var arc_preview := true
 
 ## Apply an assist tier preset to the magnet/slowdown/snap values.
 ## BEGINNER keeps the pre-tier defaults exactly (no feel change for
@@ -251,6 +256,8 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.health_mode = clampi(int(cfg.get_value("health", "mode", HEALTH_REGEN)), HEALTH_REGEN, HEALTH_OFF)
 	s.shake_intensity = clampf(float(cfg.get_value("feel", "shake_intensity", 1.0)), 0.0, 1.5)
 	s.suppression_intensity = clampf(float(cfg.get_value("feel", "suppression_intensity", 1.0)), 0.0, 1.5)
+	s.equipment_type = clampi(int(cfg.get_value("equipment", "type", 0)), 0, 3)
+	s.arc_preview = bool(cfg.get_value("equipment", "arc_preview", true))
 	for i in 3:
 		var slot: Variant = cfg.get_value("profiles", "slot_%d" % i, {})
 		s.profile_slots[i] = slot.duplicate(true) if slot is Dictionary else {}
@@ -341,6 +348,8 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("health", "mode", health_mode)
 	cfg.set_value("feel", "shake_intensity", shake_intensity)
 	cfg.set_value("feel", "suppression_intensity", suppression_intensity)
+	cfg.set_value("equipment", "type", equipment_type)
+	cfg.set_value("equipment", "arc_preview", arc_preview)
 	for i in 3:
 		cfg.set_value("profiles", "slot_%d" % i, profile_slots[i] if i < profile_slots.size() else {})
 	cfg.save(path)
@@ -379,6 +388,7 @@ func snapshot_dict() -> Dictionary:
 		"ads_fov_sync": ads_fov_sync, "health_mode": health_mode,
 		"shake_intensity": shake_intensity,
 		"suppression_intensity": suppression_intensity,
+		"equipment_type": equipment_type, "arc_preview": arc_preview,
 		"sprint_assist": sprint_assist, "mantle_assist": mantle_assist,
 		"crouch_assist": crouch_assist, "corner_slice": corner_slice,
 	}
@@ -404,7 +414,8 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"gyro_sensitivity", "gyro_deadzone", "lean_mode", "fire_mode",
 		"ads_mode", "joystick_mode", "stick_deadzone", "crouch_mode",
 		"prone_mode", "sprint_sensitivity", "accel_curve", "accel_strength",
-		"health_mode", "shake_intensity", "suppression_intensity"]
+		"health_mode", "shake_intensity", "suppression_intensity",
+		"equipment_type"]
 	for key in num_keys:
 		if d.has(key) and (not _is_num(d[key]) or is_nan(float(d[key])) or is_inf(float(d[key]))):
 			return false
@@ -412,7 +423,7 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"aim_assist", "peek_ads", "left_fire", "hide_prone", "auto_fire",
 		"quick_switch", "fast_throw", "split_throw", "reload_interrupts_ads",
 		"ads_fov_sync", "sprint_assist", "mantle_assist", "crouch_assist",
-		"corner_slice"]
+		"corner_slice", "arc_preview"]
 	for key in bool_keys:
 		if d.has(key) and typeof(d[key]) != TYPE_BOOL:
 			return false
@@ -477,6 +488,8 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 	if d.has("health_mode"): health_mode = clampi(int(d["health_mode"]), HEALTH_REGEN, HEALTH_OFF)
 	if d.has("shake_intensity"): shake_intensity = clampf(float(d["shake_intensity"]), 0.0, 1.5)
 	if d.has("suppression_intensity"): suppression_intensity = clampf(float(d["suppression_intensity"]), 0.0, 1.5)
+	if d.has("equipment_type"): equipment_type = clampi(int(d["equipment_type"]), 0, 3)
+	if d.has("arc_preview"): arc_preview = bool(d["arc_preview"])
 	if d.has("sprint_assist"): sprint_assist = bool(d["sprint_assist"])
 	if d.has("mantle_assist"): mantle_assist = bool(d["mantle_assist"])
 	if d.has("crouch_assist"): crouch_assist = bool(d["crouch_assist"])

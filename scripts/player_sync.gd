@@ -564,14 +564,48 @@ func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float,
 ## id the explosion claim must later name. A direct call with no
 ## sender is not trusted.
 @rpc("any_peer", "reliable")
-func _rpc_grenade_throw_to_server(origin: Vector3, velocity: Vector3) -> void:
+func _rpc_grenade_throw_to_server(origin: Vector3, velocity: Vector3,
+		kind: int = Grenade.Kind.FRAG, fuse_secs: float = -1.0) -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0 or sender != peer_id:
 		return
-	var grenade_id := net_manager.register_grenade_throw(sender, origin, velocity)
+	var grenade_id := net_manager.register_grenade_throw(sender, origin,
+		velocity, -1, kind, fuse_secs)
 	rpc_id(sender, "_rpc_grenade_registered", grenade_id)
+
+## Client -> server: my non-frag equipment detonated here
+## (Phase 6). Sender is the thrower; server validates against
+## the tracked throw before broadcasting any effect.
+@rpc("any_peer", "reliable")
+func _rpc_equipment_detonation_to_server(grenade_id: int, kind: int,
+		pos: Vector3) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0 or sender != peer_id:
+		return
+	net_manager._handle_equipment_detonation(sender, grenade_id, kind, pos)
+
+## Server -> this peer: validated flash/stun effect (Phase 6),
+## duration computed by the host.
+@rpc("any_peer", "reliable")
+func _rpc_equipment_effect(kind: int, pos: Vector3, duration: float) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	if net_manager != null and peer_id == net_manager.local_peer_id():
+		net_manager.equipment_effect.emit(kind, pos, duration)
+
+## Server -> this peer: another player's smoke cloud (Phase 6).
+@rpc("any_peer", "reliable")
+func _rpc_smoke_cloud(pos: Vector3) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	if net_manager != null and peer_id == net_manager.local_peer_id():
+		net_manager.smoke_cloud.emit(pos)
 
 ## Server -> thrower only: your grenade id (0 = registration refused).
 @rpc("any_peer", "reliable")

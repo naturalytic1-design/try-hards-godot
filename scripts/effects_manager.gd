@@ -78,7 +78,12 @@ extends Node3D
 const MAX_SPARK_PARTICLES := 12   # per hit-spark burst
 const MAX_DEATH_PARTICLES := 24   # per death burst
 const MAX_SMOKE_PARTICLES := 12   # per smoke puff
-const MAX_TOTAL_PARTICLES := 216  # worst case if every pool fires at once
+const MAX_TOTAL_PARTICLES := 340  # worst case if every pool fires at once (Phase 6: + smoke clouds/flash bursts)
+const SMOKE_CLOUD_POOL_SIZE := 3
+const SMOKE_CLOUD_PARTICLES := 24 # per cloud (per-burst cap), scaled by level
+const FLASH_BURST_POOL_SIZE := 2
+const FLASH_BURST_PARTICLES := 16
+const ARC_DOT_POOL_SIZE := 28
 const FLASH_POOL_SIZE := 4
 const SPARK_POOL_SIZE := 6
 const TRACER_POOL_SIZE := 6
@@ -135,6 +140,51 @@ var _casing_next := 0
 var _projectile_pool: Array[MeshInstance3D] = []
 var _projectile_state: Array[Dictionary] = []
 var _projectile_next := 0
+var _cloud_pool: Array[CPUParticles3D] = []
+var _cloud_timers: Array[float] = []
+var _cloud_next := 0
+var _burst_pool: Array[CPUParticles3D] = []
+var _burst_timers: Array[float] = []
+var _burst_next := 0
+var _arc_dots: Array[MeshInstance3D] = []
+var _arc_visible := false
+
+# Smoke volumes (Phase 6): gameplay registry, static so bot
+# perception / aim assist can query without an effects instance.
+# {pos, radius, until_msec}. Visual clouds are pooled below;
+# the registry is what blocks sight.
+static var _smoke_volumes: Array[Dictionary] = []
+
+static func register_smoke_volume(pos: Vector3, radius: float, secs: float) -> void:
+	_prune_smoke_volumes()
+	_smoke_volumes.append({"pos": pos, "radius": radius,
+		"until_msec": Time.get_ticks_msec() + int(secs * 1000.0)})
+
+static func clear_smoke_volumes() -> void:
+	_smoke_volumes.clear()
+
+static func smoke_volume_count() -> int:
+	_prune_smoke_volumes()
+	return _smoke_volumes.size()
+
+static func _prune_smoke_volumes() -> void:
+	var now := Time.get_ticks_msec()
+	for i in range(_smoke_volumes.size() - 1, -1, -1):
+		if now >= int(_smoke_volumes[i]["until_msec"]):
+			_smoke_volumes.remove_at(i)
+
+## Does an active smoke cloud block sight along segment a-b?
+## The segment must pass through the cloud's core (0.85 radius),
+## so grazing the edge does not blind anyone.
+static func smoke_blocks_segment(a: Vector3, b: Vector3) -> bool:
+	if _smoke_volumes.is_empty():
+		return false
+	_prune_smoke_volumes()
+	for vol in _smoke_volumes:
+		var near := PlayerCombat.segment_point_closest(a, b, vol["pos"])
+		if float(near["dist"]) < float(vol["radius"]) * 0.85:
+			return true
+	return false
 ## Nodes ever allocated by this manager (pool builds only). The §4
 ## pool test asserts this stays flat during sustained fire.
 var allocated_nodes := 0
@@ -156,6 +206,8 @@ func set_graphics_level(level: int) -> void:
 		p.amount = int(profile["particle_death"])
 	for p in _smoke_pool:
 		p.amount = int(profile["particle_smoke"])
+	for p in _cloud_pool:
+		p.amount = mini(SMOKE_CLOUD_PARTICLES, int(profile["particle_smoke"]) * 2)
 
 func graphics_level() -> int:
 	return _graphics_level
@@ -176,6 +228,9 @@ func _ready() -> void:
 	_build_blood_pool()
 	_build_casing_pool()
 	_build_projectile_pool()
+	_build_cloud_pool()
+	_build_burst_pool()
+	_build_arc_pool()
 	_build_kill_confirm()
 	allocated_nodes = find_children("*", "", true, false).size()
 	set_process(false) # idle pool: zero callbacks until the first spawn
@@ -217,7 +272,8 @@ func _any_live() -> bool:
 	if _kill_t > 0.0:
 		return true
 	for timers in [_flash_timers, _spark_timers, _tracer_timers,
-			_death_timers, _smoke_timers, _decal_timers, _casing_timers]:
+			_death_timers, _smoke_timers, _decal_timers, _casing_timers,
+			_cloud_timers, _burst_timers]:
 		for t in timers:
 			if t > 0.0:
 				return true
@@ -290,6 +346,18 @@ func _process(delta: float) -> void:
 				_casing_vel[i].z *= 0.6
 			if _casing_timers[i] <= 0.0:
 				_deactivate(casing)
+	for i in _cloud_pool.size():
+		if _cloud_timers[i] > 0.0:
+			_cloud_timers[i] -= delta
+			if _cloud_timers[i] <= 0.0:
+				_cloud_pool[i].emitting = false
+				_deactivate(_cloud_pool[i])
+	for i in _burst_pool.size():
+		if _burst_timers[i] > 0.0:
+			_burst_timers[i] -= delta
+			if _burst_timers[i] <= 0.0:
+				_burst_pool[i].emitting = false
+				_deactivate(_burst_pool[i])
 	_update_projectiles(delta)
 	if _kill_t > 0.0:
 		_kill_t -= delta
@@ -456,6 +524,75 @@ func smoke_puff(at: Vector3) -> void:
 	_wake()
 
 
+## --- 6b. Smoke cloud (Phase 6): the tactical smoke visual.
+## Big soft grey billboards, slow rise, ~12 s life matching the
+## registered LOS volume. Pooled, amount scales with graphics.
+func smoke_cloud(at: Vector3) -> void:
+	if _cloud_pool.is_empty():
+		return
+	var idx: int = _cloud_next
+	_cloud_next = (_cloud_next + 1) % SMOKE_CLOUD_POOL_SIZE
+	var p: CPUParticles3D = _cloud_pool[idx]
+	p.global_position = at + Vector3.UP * 0.4
+	_activate(p)
+	p.restart()
+	_cloud_timers[idx] = Grenade.SMOKE_SECS + 0.5
+	_wake()
+
+func active_smoke_clouds() -> int:
+	var n := 0
+	for t in _cloud_timers:
+		if t > 0.0:
+			n += 1
+	return n
+
+## --- 6c. Flash burst (Phase 6): white pop at the detonation.
+func flash_burst(at: Vector3) -> void:
+	if _burst_pool.is_empty():
+		return
+	var idx: int = _burst_next
+	_burst_next = (_burst_next + 1) % FLASH_BURST_POOL_SIZE
+	var p: CPUParticles3D = _burst_pool[idx]
+	p.global_position = at
+	_activate(p)
+	p.restart()
+	_burst_timers[idx] = p.lifetime + 0.1
+	_wake()
+
+## --- 6d. Throw arc preview (Phase 6): dotted trajectory while
+## cooking. White-cyan dots, bounce points orange and larger.
+## Combat recomputes points each tick; hide on throw/overcook.
+func show_arc_preview(points: Array, bounce_indices: Array = []) -> void:
+	_arc_visible = true
+	for i in _arc_dots.size():
+		var dot := _arc_dots[i]
+		if i < points.size():
+			dot.global_position = points[i]
+			var is_bounce := bounce_indices.has(i)
+			dot.scale = Vector3.ONE * (2.0 if is_bounce else 1.0)
+			var mat := dot.material_override as StandardMaterial3D
+			if mat != null:
+				mat.albedo_color = Color(1.0, 0.45, 0.10) if is_bounce \
+					else Color(0.55, 0.95, 1.0)
+			_activate(dot)
+		else:
+			_deactivate(dot)
+
+func hide_arc_preview() -> void:
+	_arc_visible = false
+	for dot in _arc_dots:
+		_deactivate(dot)
+
+func arc_preview_visible() -> bool:
+	return _arc_visible
+
+func arc_dots_shown() -> int:
+	var n := 0
+	for dot in _arc_dots:
+		if dot.visible:
+			n += 1
+	return n
+
 ## --- 7. Impact decal: pooled quad on the hit surface (§4) ---
 ## Compatibility renderer has no Decal node support path we trust,
 ## so a pooled oriented quad with a procedural radial scorch
@@ -603,7 +740,8 @@ func pool_sizes() -> Dictionary:
 		"tracer": _tracers.size(), "death": _death_pool.size(),
 		"smoke": _smoke_pool.size(), "decal": _decal_pool.size(),
 		"casing": _casing_pool.size(), "projectile": _projectile_pool.size(),
-		"blood": _blood_pool.size(),
+		"blood": _blood_pool.size(), "smoke_cloud": _cloud_pool.size(),
+		"flash_burst": _burst_pool.size(), "arc": _arc_dots.size(),
 	}
 
 ## --- Introspection (tests + probes; also the no-GPU-particles proof) ---
@@ -626,6 +764,12 @@ func active_effect_count() -> int:
 	for p in _smoke_pool:
 		if p.visible:
 			n += 1
+	for p in _cloud_pool:
+		if p.visible:
+			n += 1
+	for p in _burst_pool:
+		if p.visible:
+			n += 1
 	if is_kill_confirm_visible():
 		n += 1
 	return n
@@ -639,6 +783,10 @@ func max_total_particles() -> int:
 	for p in _death_pool:
 		total += p.amount
 	for p in _smoke_pool:
+		total += p.amount
+	for p in _cloud_pool:
+		total += p.amount
+	for p in _burst_pool:
 		total += p.amount
 	return total
 
@@ -903,6 +1051,97 @@ func _build_smoke_pool() -> void:
 		_smoke_pool.append(p)
 		_smoke_timers.append(0.0)
 
+
+func _build_cloud_pool() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.62, 0.64, 0.66, 0.58)
+	mat.albedo_texture = soft_texture()
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var quad := QuadMesh.new()
+	quad.size = Vector2(3.6, 3.6)
+	quad.material = mat
+	for i in SMOKE_CLOUD_POOL_SIZE:
+		var p := CPUParticles3D.new()
+		p.name = "SmokeCloud%d" % i
+		p.amount = SMOKE_CLOUD_PARTICLES
+		p.lifetime = Grenade.SMOKE_SECS
+		p.one_shot = true
+		p.explosiveness = 0.9 # billows out at once, lingers full life
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 1.5
+		p.direction = Vector3(0, 1, 0)
+		p.spread = 70.0
+		p.initial_velocity_min = 0.7
+		p.initial_velocity_max = 1.6
+		p.gravity = Vector3(0, 0.25, 0)
+		p.damping_min = 0.6
+		p.damping_max = 1.1
+		p.scale_amount_min = 1.0
+		p.scale_amount_max = 1.9
+		p.mesh = quad
+		p.emitting = false
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(p)
+		_deactivate(p)
+		_cloud_pool.append(p)
+		_cloud_timers.append(0.0)
+
+func _build_burst_pool() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.95)
+	mat.albedo_texture = soft_texture()
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.9, 0.9)
+	quad.material = mat
+	for i in FLASH_BURST_POOL_SIZE:
+		var p := CPUParticles3D.new()
+		p.name = "FlashBurst%d" % i
+		p.amount = FLASH_BURST_PARTICLES
+		p.lifetime = 0.35
+		p.one_shot = true
+		p.explosiveness = 0.95
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.2
+		p.direction = Vector3(0, 1, 0)
+		p.spread = 180.0
+		p.initial_velocity_min = 3.0
+		p.initial_velocity_max = 7.0
+		p.gravity = Vector3.ZERO
+		p.damping_min = 2.0
+		p.damping_max = 3.0
+		p.mesh = quad
+		p.emitting = false
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(p)
+		_deactivate(p)
+		_burst_pool.append(p)
+		_burst_timers.append(0.0)
+
+func _build_arc_pool() -> void:
+	for i in ARC_DOT_POOL_SIZE:
+		var dot := MeshInstance3D.new()
+		dot.name = "ArcDot%d" % i
+		var ball := SphereMesh.new()
+		ball.radius = 0.045
+		ball.height = 0.09
+		ball.radial_segments = 8
+		ball.rings = 4
+		dot.mesh = ball
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(0.55, 0.95, 1.0)
+		dot.material_override = mat
+		dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(dot)
+		_deactivate(dot)
+		_arc_dots.append(dot)
 
 func _build_kill_confirm() -> void:
 	_kill_layer = CanvasLayer.new()

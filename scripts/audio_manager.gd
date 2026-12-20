@@ -177,6 +177,11 @@ var _impact_next := 0
 var last_impact: Dictionary = {} # tests/diagnostics
 var last_action: String = "" # tests/diagnostics
 var near_miss_crack_count := 0 # tests/diagnostics (Phase 5)
+var _muffle_amount := 0.0 # Phase 6 flash muffle 0..1
+var _muffle_filter: AudioEffectLowPassFilter = null
+var cook_tick_count := 0 # tests/diagnostics (Phase 6)
+var _cook_tick_stream: AudioStreamWAV = null
+var _equip_streams: Dictionary = {} # kind -> synth stream
 var _crack_stream: AudioStreamWAV = null
 var _crack_last_msec := -100000
 var last_hit_variant: String = ""
@@ -188,6 +193,101 @@ func _ready() -> void:
 		or DisplayServer.get_name() == "headless"
 	_load_streams()
 	_build_players()
+	_ensure_muffle_filter()
+
+## Flash muffle (Phase 6): a low-pass on the Master bus, cutoff
+## swept 20500 Hz (clear) down to 500 Hz (fully flashed). Combat
+## drives the amount from flash time remaining; 0 restores clear.
+func _ensure_muffle_filter() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus < 0:
+		return
+	for i in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, i) is AudioEffectLowPassFilter:
+			_muffle_filter = AudioServer.get_bus_effect(bus, i)
+			return
+	_muffle_filter = AudioEffectLowPassFilter.new()
+	_muffle_filter.cutoff_hz = CLEAR_CUTOFF_HZ
+	AudioServer.add_bus_effect(bus, _muffle_filter)
+
+func set_muffle(amount: float) -> void:
+	_muffle_amount = clampf(amount, 0.0, 1.0)
+	if _muffle_filter == null:
+		_ensure_muffle_filter()
+	if _muffle_filter != null:
+		_muffle_filter.cutoff_hz = lerpf(CLEAR_CUTOFF_HZ, 500.0,
+			pow(_muffle_amount, 1.5))
+
+func muffle_amount() -> float:
+	return _muffle_amount
+
+func muffle_cutoff_hz() -> float:
+	return _muffle_filter.cutoff_hz if _muffle_filter != null else CLEAR_CUTOFF_HZ
+
+## Cook fuse tick (Phase 6): short click, pitch rises with
+## urgency (0 = just pulled, 1 = about to burst in the hand).
+func play_cook_tick(urgency: float = 0.0) -> void:
+	last_action = "cook_tick"
+	cook_tick_count += 1
+	if _audio_disabled or _action_players.is_empty():
+		return
+	if _cook_tick_stream == null:
+		_cook_tick_stream = _make_dry_fire_stream()
+	var p := _action_players[_action_next]
+	_action_next = (_action_next + 1) % _action_players.size()
+	p.stream = _cook_tick_stream
+	p.volume_db = lerpf(-16.0, -7.0, clampf(urgency, 0.0, 1.0))
+	p.pitch_scale = lerpf(0.9, 1.5, clampf(urgency, 0.0, 1.0))
+	p.play()
+
+## Equipment detonation (Phase 6): flash pop / smoke hiss /
+## stun thump, synthesised, volume by distance to the listener.
+func play_equipment_detonation(kind: int, pos: Vector3) -> void:
+	last_action = "equipment_" + Grenade.name_for_kind(kind).to_lower()
+	if _audio_disabled or _action_players.is_empty():
+		return
+	if not _equip_streams.has(kind):
+		_equip_streams[kind] = _make_equipment_stream(kind)
+	var dist := 0.0
+	if listener_node != null:
+		dist = listener_node.global_position.distance_to(pos)
+	var p := _action_players[_action_next]
+	_action_next = (_action_next + 1) % _action_players.size()
+	p.stream = _equip_streams[kind]
+	p.volume_db = clampf(-3.0 - dist * 0.7, -26.0, -3.0)
+	p.pitch_scale = randf_range(0.96, 1.04)
+	p.play()
+
+static func _make_equipment_stream(kind: int) -> AudioStreamWAV:
+	var rate := 22050
+	var secs := 0.5 if kind == Grenade.Kind.SMOKE else 0.35
+	var frames := int(rate * secs)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9000 + kind
+	var lp := 0.0
+	for i in frames:
+		var t := float(i) / rate
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp = lp * 0.7 + noise * 0.3
+		var v := 0.0
+		match kind:
+			Grenade.Kind.FLASH:
+				v = (noise * 0.7 + sin(TAU * 2600.0 * t) * 0.4) * exp(-t * 60.0)
+			Grenade.Kind.SMOKE:
+				v = lp * 0.8 * sin(PI * clampf(t / secs, 0.0, 1.0))
+			Grenade.Kind.STUN:
+				v = (sin(TAU * 70.0 * t) * 0.9 + lp * 0.5) * exp(-t * 18.0)
+			_:
+				v = lp * exp(-t * 30.0)
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	return stream
 
 
 ## True on the dev machine / CI (editor, headless, dedicated server):

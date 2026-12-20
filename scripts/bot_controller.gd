@@ -528,6 +528,17 @@ func _perceive(delta: float) -> void:
 	_perception_timer -= delta
 	if _perception_timer > 0.0:
 		return
+	# Flashed (Phase 6): blind - no new recognition, sight memory
+	# decays, brain falls back to last-known investigation.
+	if combat != null and combat.is_flashed():
+		_perception_timer = _perception_interval
+		for entry in _opponents:
+			entry["visible"] = false
+			entry["chest_visible"] = false
+			entry["progress"] = maxf(0.0,
+				float(entry["progress"]) - _perception_interval)
+		_los_cached = false
+		return
 	# Add, never reset: the pinned phase survives float drift and
 	# a long frame cannot re-align two bots onto the same tick.
 	_perception_timer += _perception_interval
@@ -575,6 +586,11 @@ func _perceive(delta: float) -> void:
 				var los := _los_to(body, eye, space)
 				visible = bool(los["any"])
 				entry["chest_visible"] = bool(los["chest"])
+				# Smoke blocks perception (Phase 6).
+				if visible and EffectsManager.smoke_blocks_segment(
+						eye, body.global_position + Vector3.UP * 1.2):
+					visible = false
+					entry["chest_visible"] = false
 		entry["visible"] = visible
 		if visible:
 			var target_speed := 0.0
@@ -660,6 +676,9 @@ func _chest_now(body: Node3D) -> bool:
 func _chest_ray(body: Node3D) -> bool:
 	var space := get_world_3d().direct_space_state
 	var eye := eye_position()
+	if EffectsManager.smoke_blocks_segment(eye,
+			body.global_position + Vector3.UP * 1.2):
+		return false # smoke blocks the fire gate too (Phase 6)
 	var model := body.get_node_or_null("WorldModel") as WorldModel
 	if model != null:
 		var exclude: Array = [get_rid()]
@@ -1093,13 +1112,18 @@ func _think(delta: float) -> InputFrame:
 		move_world = _detour_dir
 		move_mag = maxf(move_mag, 0.9)
 
+	if combat != null and combat.is_flashed():
+		move_mag *= 0.5 # blind shuffle, not a sprint
 	# Convert world move to the frame's body-local stick.
 	var move := Vector2.ZERO
 	if move_mag > 0.0 and move_world.length_squared() > 0.0001:
 		var local := Basis(Vector3.UP, -aim_yaw()) * move_world.normalized()
 		move = Vector2(local.x, -local.z) * move_mag
-	# Rate-limited look (human-like turn).
+	# Rate-limited look (human-like turn). Flashed bots turn
+	# slowly too - they are guessing where to face.
 	var turn := deg_to_rad(float(difficulty["turn_rate_deg"])) * delta
+	if combat != null and combat.is_flashed():
+		turn *= 0.35
 	var yaw_err := wrapf(desired_yaw - aim_yaw(), -PI, PI)
 	var pitch_now := view_rig.rotation.x if view_rig != null else 0.0
 	var pitch_err := clampf(desired_pitch, -1.2, 1.2) - pitch_now
@@ -1133,9 +1157,10 @@ func _start_maneuver(kind: String, dir: Vector3) -> void:
 func _maneuver_decide(target_body: Node3D, target_dist: float) -> void:
 	if _maneuver_kind != "" or combat.is_dead:
 		return
-	# Knife: point-blank only, own long cooldown, never chained.
+	# Knife: point-blank + lunge range (Phase 6), own long
+	# cooldown, never chained. Combat lunges the gap itself.
 	if brain_state == BrainState.ENGAGE and target_body != null \
-			and _los_cached and target_dist <= GameConfig.KNIFE_REACH + 0.1 \
+			and _los_cached and target_dist <= 2.8 \
 			and _knife_cooldown <= 0.0:
 		_knife_cooldown = float(difficulty.get("knife_cooldown_secs", 8.0))
 		_mv_pressed |= InputFrame.Btn.KNIFE
@@ -1387,6 +1412,9 @@ func _aim_point(body: Node3D, dist: float) -> Vector3:
 ## fresh press edge per shot. Aim error resamples per burst.
 func _fire_buttons(target_dist: float, desired_yaw: float,
 		desired_pitch: float, _delta: float) -> int:
+	if combat != null and combat.is_flashed():
+		_burst_left = 0
+		return 0 # blind: no firing at what it cannot see
 	if target_dist > float(difficulty["fire_range_m"]):
 		_burst_left = 0
 		return 0
