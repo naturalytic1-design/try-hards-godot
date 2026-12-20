@@ -42,6 +42,21 @@ func test_every_gun_has_own_tps_model_and_switch_changes_it() -> void:
 				visible_count += 1
 		assert_eq(visible_count, 1, gun + ": one TPS gun visible")
 	assert_eq(seen.values().size(), 4, "four distinct gun models")
+	# Merged gun mesh must actually carry geometry: the packed-
+	# array bucket appends once wrote to Dictionary copies, so
+	# every TPS gun merged to 0 tris and only the live magazine
+	# rendered (2026-12-20 grip IK validation).
+	for gun in GUNS:
+		anim.set_tps_weapon(gun)
+		var merged := anim.tps_weapon_model().get_node_or_null("MergedGun") as MeshInstance3D
+		assert_not_null(merged, gun + " merged gun node")
+		assert_gt(merged.mesh.get_surface_count(), 0, gun + " merged surfaces")
+		var tris := 0
+		for surf in merged.mesh.get_surface_count():
+			tris += (merged.mesh.surface_get_arrays(surf)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		assert_gt(tris, 100, gun + " merged tris (%d)" % tris)
+		assert_gt(merged.mesh.get_aabb().size.length(), 0.1,
+			gun + " merged aabb sane " + str(merged.mesh.get_aabb().size))
 	assert_false(anim.set_tps_weapon("railgun"), "unknown gun rejected, no placeholder")
 	assert_eq(anim.tps_weapon_id(), "colt1911", "unknown gun keeps current model")
 

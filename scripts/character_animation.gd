@@ -1729,29 +1729,45 @@ func _merge_tps_gun(root: Node3D, model: Node, prof: Dictionary) -> void:
 						"uv": PackedVector2Array(), "c": PackedColorArray(),
 						"i": PackedInt32Array()}
 					by_mat[mat] = bucket
-				var base: int = (bucket["v"] as PackedVector3Array).size()
+				# Packed arrays retrieved from a Dictionary are
+				# copies: append to locals and write back, or the
+				# bucket stays empty and the merged gun is 0 tris
+				# (only the live magazine rendered, 2026-12-20).
+				var bv: PackedVector3Array = bucket["v"]
+				var bn: PackedVector3Array = bucket["n"]
+				var buv: PackedVector2Array = bucket["uv"]
+				var bc: PackedColorArray = bucket["c"]
+				var bi: PackedInt32Array = bucket["i"]
+				var base: int = bv.size()
 				var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 				var normals: Variant = arrays[Mesh.ARRAY_NORMAL]
 				var uvs: Variant = arrays[Mesh.ARRAY_TEX_UV]
 				var cols: Variant = arrays[Mesh.ARRAY_COLOR]
 				for i in verts.size():
-					(bucket["v"] as PackedVector3Array).append(xf * verts[i])
-					(bucket["n"] as PackedVector3Array).append(
+					bv.append(xf * verts[i])
+					bn.append(
 						(xf.basis * (normals[i] if normals != null else Vector3.UP)).normalized())
-					(bucket["uv"] as PackedVector2Array).append(uvs[i] if uvs != null else Vector2.ZERO)
-					(bucket["c"] as PackedColorArray).append(cols[i] if cols != null else Color.WHITE)
+					buv.append(uvs[i] if uvs != null else Vector2.ZERO)
+					bc.append(cols[i] if cols != null else Color.WHITE)
 				var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 				if idx.is_empty():
 					for i in verts.size():
-						(bucket["i"] as PackedInt32Array).append(base + i)
+						bi.append(base + i)
 				else:
 					for i in idx:
-						(bucket["i"] as PackedInt32Array).append(base + i)
+						bi.append(base + i)
+				bucket["v"] = bv
+				bucket["n"] = bn
+				bucket["uv"] = buv
+				bucket["c"] = bc
+				bucket["i"] = bi
 		if by_mat.is_empty():
 			return
 		mesh = ArrayMesh.new()
 		for mat in by_mat:
 			var bucket: Dictionary = _decimate_bucket(by_mat[mat], 0.01)
+			if (bucket["i"] as PackedInt32Array).is_empty():
+				continue # decimation ate every tri (tiny detail bucket)
 			var out: Array = []
 			out.resize(Mesh.ARRAY_MAX)
 			out[Mesh.ARRAY_VERTEX] = bucket["v"]

@@ -30,7 +30,7 @@ const GRIP_HAND := Vector3(0.0, -0.054, -0.001)
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.tres") as AnimationLibrary
+	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
 	assert_not_null(extra, "the extra library loads")
 	# No weapon library on UAL — pass null; fire/ADS skip gracefully.
 	var anim := CharacterAnimation.new()
