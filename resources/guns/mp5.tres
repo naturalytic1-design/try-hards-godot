@@ -6,6 +6,10 @@
 [ext_resource type="AudioStream" path="res://audio/reload_mp5.ogg" id="2_guojc"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_j16ar"]
 
+[ext_resource type="Curve" path="res://resources/recoil/mp5_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/mp5_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/mp5_recovery.tres" id="rc_recovery"]
+
 [resource]
 script = ExtResource("3_j16ar")
 viewmodel_id = "mp5a5"
@@ -25,6 +29,9 @@ headshot_mult = 2.0
 penetration_depth_m = 0.05
 recoil_pattern_pitch_deg = PackedFloat32Array(0.26, 0.3, 0.32, 0.3, 0.28, 0.26, 0.24, 0.23)
 recoil_pattern_yaw_deg = PackedFloat32Array(0.01, 0.03, 0.04, 0.03, 0.01, -0.02, -0.03, -0.02)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
 viewmodel_kick_rot = Vector3(0.035, 0.015, 0)
 hip_spread_deg = 0.45
 ads_spread_deg = 0.135

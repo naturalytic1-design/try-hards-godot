@@ -6,6 +6,10 @@
 [ext_resource type="AudioStream" path="res://audio/reload_glock.ogg" id="2_nxln6"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_aj3i6"]
 
+[ext_resource type="Curve" path="res://resources/recoil/glock_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/glock_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/glock_recovery.tres" id="rc_recovery"]
+
 [resource]
 script = ExtResource("3_aj3i6")
 viewmodel_id = "madson_d9"
@@ -26,6 +30,9 @@ headshot_mult = 2.0
 penetration_depth_m = 0.05
 recoil_pattern_pitch_deg = PackedFloat32Array(0.3, 0.32)
 recoil_pattern_yaw_deg = PackedFloat32Array(0.02, -0.02)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
 viewmodel_kick_rot = Vector3(0.025, 0.01, 0)
 hip_spread_deg = 0.45
 ads_spread_deg = 0.135

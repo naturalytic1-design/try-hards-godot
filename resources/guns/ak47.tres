@@ -6,6 +6,10 @@
 [ext_resource type="AudioStream" path="res://audio/reload_ak47.ogg" id="2_5lu8a"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_my7ir"]
 
+[ext_resource type="Curve" path="res://resources/recoil/ak47_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/ak47_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/ak47_recovery.tres" id="rc_recovery"]
+
 [resource]
 script = ExtResource("3_my7ir")
 viewmodel_id = "mega_ak"
@@ -23,6 +27,9 @@ falloff_table = PackedVector2Array(0, 1, 10, 0.98, 20, 0.9604, 30, 0.941192, 45,
 penetration_depth_m = 0.2
 recoil_pattern_pitch_deg = PackedFloat32Array(0.42, 0.48, 0.52, 0.5, 0.46, 0.42, 0.4, 0.38, 0.36, 0.35)
 recoil_pattern_yaw_deg = PackedFloat32Array(0.02, 0.05, 0.08, 0.1, 0.08, 0.04, -0.02, -0.06, -0.08, -0.06)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
 fire_near = ExtResource("1_xbgo5")
 fire_far = ExtResource("4_ak47far")
 fire_pitch = 1.0

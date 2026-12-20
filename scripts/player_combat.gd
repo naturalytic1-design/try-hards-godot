@@ -688,6 +688,9 @@ var _stock_guns: Dictionary = {}
 # Spray state: deterministic pattern index + accumulated offset/bloom.
 var _shot_index := 0
 var _recoil_offset := Vector2.ZERO # degrees (pitch, yaw), ray-only remainder
+# Seconds spent recovering in the current spray: the x input to the
+# gun's recovery curve (constant on shipped guns = the old flat rate).
+var _recoil_recovery_elapsed := 0.0
 # Share of each pattern step that kicks the CAMERA instead of the
 # ray (local player only; bots keep the full ray offset). Total
 # climb = camera share + ray remainder = the pattern, unchanged.
@@ -776,11 +779,13 @@ func _process(delta: float) -> void:
 	# spray index resets once recovered.
 	var gun := current_gun()
 	if _recoil_offset.length() > 0.0 and _since_last_shot > gun.interval_secs():
-		var decay: float = gun.recoil_recovery_deg_per_sec * delta
-		_recoil_offset = _recoil_offset.move_toward(Vector2.ZERO, decay)
+		var rate: float = gun.recoil_recovery_rate_at(_recoil_recovery_elapsed)
+		_recoil_offset = RecoilCurves.recovery_step(_recoil_offset, rate, delta)
+		_recoil_recovery_elapsed += delta
 		if _recoil_offset.length() <= 0.001:
 			_recoil_offset = Vector2.ZERO
 			_shot_index = 0
+			_recoil_recovery_elapsed = 0.0
 	if _bloom_deg > 0.0 and _since_last_shot > gun.interval_secs():
 		_bloom_deg = maxf(0.0, _bloom_deg - gun.bloom_recovery_deg_per_sec * delta)
 	# Burst continuation: burst shots fire on cadence even if the
@@ -1007,6 +1012,7 @@ func _fire_one_shot() -> void:
 	# frame-quantised (0.1 s at 60 Hz otherwise drifts to 7 frames).
 	_fire_timer = gun.interval_secs() + clampf(_fire_timer, -gun.interval_secs(), 0.0)
 	_since_last_shot = 0.0
+	_recoil_recovery_elapsed = 0.0
 	ammo_in_mag -= 1
 	ammo_changed.emit(ammo_in_mag, gun.mag_size)
 	if _burst_remaining > 0:
@@ -1418,6 +1424,7 @@ func swap_weapon() -> void:
 	fire_mode = int(fire_mode_by_weapon.get(current_weapon, gun.default_fire_mode()))
 	_shot_index = 0
 	_recoil_offset = Vector2.ZERO
+	_recoil_recovery_elapsed = 0.0
 	_bloom_deg = 0.0
 	# Fire locked for the whole back-swing (Patrick 2026-12-13):
 	# visual swing is 0.5-0.65s, lock matches it exactly.
