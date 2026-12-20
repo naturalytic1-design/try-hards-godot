@@ -548,6 +548,7 @@ var _has_fresh_tac := false
 var _has_fresh_crouch := false
 var _has_fresh_sustain := false
 var _has_fresh_recover := false
+var _has_fresh_idle := false
 var _sustain_blend := 0.0 # sustain loop gate (slide extended)
 var _slide_elapsed := 0.0 # s since fresh slide entry (lean/sustain)
 var _slide_exit_t := -1.0 # s since slide exit began (-1 sliding)
@@ -1089,6 +1090,7 @@ func _derive_tree_flags() -> void:
 	_has_fresh_recover = alive.has_node("FreshRecoverShot")
 	_has_fresh_sprint = alive.has_node("SprintBlend")
 	_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
+	_has_fresh_idle = anim_library_has("fresh/Idle_Fresh")
 	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
 	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
@@ -3031,6 +3033,15 @@ func _build_tree() -> void:
 			match anim_name:
 				"extra/Idle":
 					anim_name = "kevin/kevin_military_idle"
+		# Fresh idle (Blender-keyed standing ready, subtle weight
+		# shift; breathing stays additive/procedural) replaces the
+		# BlendSpace centre when present — same swap pattern as the
+		# fresh crouch forward point. Gun/hold layer owns the upper
+		# body over it exactly as over the Kevin/UAL idle.
+		if anim_name in ["extra/Idle", "kevin/kevin_military_idle"] \
+				and anim_library_has("fresh/Idle_Fresh"):
+			anim_name = "fresh/Idle_Fresh"
+			_has_fresh_idle = true
 		var pos: Vector2 = point[1]
 		if anim_library_has(anim_name):
 			# Review F4: pass the name as the 4th argument, or the
