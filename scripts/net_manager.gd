@@ -183,6 +183,28 @@ signal equipment_effect(kind: int, pos: Vector3, duration: float)
 ## Another peer's smoke detonated (Phase 6): spawn cloud +
 ## register the LOS volume locally. Thrower already has it.
 signal smoke_cloud(pos: Vector3)
+## Another peer fired (suppression shot relay): segment + weapon
+## for tracer/muzzle/sound/minimap in main. near_miss_dist >= 0
+## means it passed that close to the LOCAL eye (server-computed
+## from validated positions); suppression is already applied to
+## the local combat before this fires. Never fires for own shots.
+signal remote_shot(shooter_peer_id: int, origin: Vector3,
+	end: Vector3, weapon_kind: int, near_miss_dist: float)
+## Server death event (params only, before the health mirror):
+## who died, who killed them, attacker pos, headshot, weapon,
+## chest-velocity impulse. Main feeds killcam attribution.
+signal player_death_event(victim_peer_id: int, killer_peer_id: int,
+	from_pos: Vector3, headshot: bool, weapon_kind: int,
+	impulse: Vector3)
+## Replicated state sample for a remote peer (20 Hz relay, host
+## and clients alike): killcam remote tracking in main. Body
+## origin pos + yaw/pitch/weapon params only.
+signal remote_player_sample(peer_id: int, pos: Vector3, yaw: float,
+	pitch: float, weapon_kind: int, alive: bool)
+## A remote throw's visual replica spawned locally (diagnostics/
+## main hooks). The replica node itself is managed here.
+signal grenade_replica_spawned(grenade_id: int,
+	thrower_peer_id: int, kind: int)
 
 var state: int = NetState.OFFLINE
 var player_name := "Player"
@@ -224,6 +246,10 @@ var _next_grenade_id := 1
 var _pending_grenade_callbacks: Array = []
 ## Phase 9: server-side hitbox history for lag-comp rewind.
 var _lag := LagCompensation.new()
+## Live grenade visual replicas by server grenade id (other
+## peers' throws on this phone). Self-free at fuse expiry.
+var _grenade_replicas: Dictionary = {}
+var _grenade_script: Script = load("res://scripts/grenade.gd")
 var _last_reject_log_msec := -100000 # telemetry throttle
 
 func _ready() -> void:
@@ -470,6 +496,158 @@ func report_hit(target_peer_id: int, damage: float, headshot: bool,
 		_local_sync.rpc_id(1, "_rpc_damage_request", target_peer_id, damage,
 			headshot, local_peer_id(), claim)
 
+## Local player fired a shot along origin->end (PlayerCombat, hit
+## or miss). Relayed so every other phone sees/hears it and the
+## player it nearly hit gets suppression. hit_peer_id: the peer
+## actually hit (excluded from near-miss), -1 = hit a bot, 0 =
+## world/miss. Params only; the server validates + recomputes.
+func report_shot(origin: Vector3, end: Vector3, weapon_kind: int,
+		hit_peer_id: int = 0) -> void:
+	if not is_in_match():
+		return
+	if is_server():
+		_handle_shot_event(local_peer_id(), origin, end,
+			weapon_kind, hit_peer_id)
+	elif _local_sync != null and _peer != null \
+			and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_local_sync.rpc_id(1, "_rpc_shot_to_server", origin, end,
+			weapon_kind, hit_peer_id)
+
+## Server-only: validate one shot event and relay it. The claimed
+## segment is never trusted for suppression: near-miss distances
+## are recomputed HERE from each peer's validated position, the
+## weapon/rate come from the server-tracked equipped gun, and a
+## wall between muzzle and closest point kills the near-miss.
+## Returns {ok, reason, weapon_kind, near: {peer_id: dist}}.
+func _handle_shot_event(shooter_peer_id: int, origin: Vector3,
+		end: Vector3, _claimed_weapon_kind: int, hit_peer_id: int,
+		now_msec: int = -1) -> Dictionary:
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+	var reject := func(reason: String) -> Dictionary:
+		return {"ok": false, "reason": reason, "weapon_kind": -1,
+			"near": {}}
+	if not _players.has(shooter_peer_id):
+		return reject.call("unknown_shooter")
+	var shooter_entry: Dictionary = _players[shooter_peer_id]
+	if float(shooter_entry["health"]) <= 0.0 \
+			or bool(shooter_entry.get("downed", false)):
+		return reject.call("shooter_dead")
+	if not origin.is_finite() or not end.is_finite():
+		return reject.call("non_finite_segment")
+	var segment_len := origin.distance_to(end)
+	if segment_len < 0.1 \
+			or segment_len > GameConfig.SHOT_RANGE + DAMAGE_RANGE_TOLERANCE_M:
+		return reject.call("segment_out_of_range")
+	var shooter_eye := _server_position_of(shooter_peer_id) \
+		+ Vector3.UP * DAMAGE_EYE_HEIGHT_M
+	if origin.distance_to(shooter_eye) > DAMAGE_ORIGIN_TOLERANCE_M:
+		return reject.call("origin_too_far_from_shooter")
+	# Weapon + fire interval as the SERVER knows them (state/swap
+	# tracked), never the claimed kind: claiming a faster gun
+	# cannot raise the suppression/tracer rate.
+	var gun := _equipped_gun_for(shooter_peer_id)
+	var weapon_kind: int = int(shooter_entry.get("weapon_kind",
+		WeaponDefs.WeaponKind.AK))
+	if not GunData.GUN_PATHS.has(weapon_kind):
+		weapon_kind = WeaponDefs.WeaponKind.AK
+	var interval_msec := int(round(gun.interval_secs() * 1000.0))
+	var rate_key := "%d:shot" % shooter_peer_id
+	if not _damage_rate_ok(rate_key, interval_msec, now):
+		return reject.call("rate_limited")
+	_damage_rate_consume(rate_key, interval_msec, now)
+	# Near-miss per peer from validated positions (eye 1.55 m,
+	# same geometry as PlayerCombat._notify_near_misses).
+	var near: Dictionary = {}
+	for peer_id in _players.keys():
+		if peer_id == shooter_peer_id or peer_id == hit_peer_id:
+			continue
+		var entry: Dictionary = _players[peer_id]
+		if float(entry["health"]) <= 0.0 \
+				or bool(entry.get("downed", false)):
+			continue
+		var eye := _server_position_of(peer_id) + Vector3.UP * 1.55
+		if origin.distance_to(eye) < 2.0:
+			continue # point-blank muzzle, not a passing bullet
+		var closest := PlayerCombat.segment_point_closest(origin, end, eye)
+		if float(closest["t"]) <= 0.01:
+			continue # behind the shooter
+		if float(closest["dist"]) > PlayerCombat.SUPPRESSION_RADIUS_M:
+			continue
+		if _world_occluded(origin, closest["point"], shooter_peer_id):
+			continue # no suppression through cover
+		near[peer_id] = float(closest["dist"])
+	# Bots live on the host: a CLIENT's shot suppresses host bots
+	# here (the host's own shots already did it locally in combat;
+	# hit_peer_id -1 means a bot took the hit, not a near-miss).
+	if shooter_peer_id != local_peer_id() and hit_peer_id != -1 \
+			and is_inside_tree():
+		for node in get_tree().get_nodes_in_group("combatants"):
+			var c := node as PlayerCombat
+			if c == null or c == _combat or c.is_local_player \
+					or c.is_dead or c.is_downed:
+				continue
+			var eye := c.eye_position()
+			if origin.distance_to(eye) < 2.0:
+				continue
+			var closest := PlayerCombat.segment_point_closest(
+				origin, end, eye)
+			if float(closest["t"]) > 0.01 \
+					and float(closest["dist"]) \
+						<= PlayerCombat.SUPPRESSION_RADIUS_M \
+					and not _world_occluded(origin, closest["point"],
+						shooter_peer_id):
+				c.register_near_miss(float(closest["dist"]), origin,
+					weapon_kind)
+	# Relay to everyone but the shooter (they have local effects).
+	for peer_id in _players.keys():
+		if peer_id == shooter_peer_id:
+			continue
+		var dist := float(near.get(peer_id, -1.0))
+		if peer_id == local_peer_id():
+			_on_remote_shot(shooter_peer_id, origin, end,
+				weapon_kind, dist)
+		elif _peer_connected(peer_id):
+			var node: Node = _players_root.get_node_or_null(
+				str(shooter_peer_id))
+			if node != null:
+				(node as PlayerSync).rpc_id(peer_id,
+					"_rpc_remote_shot", shooter_peer_id, origin, end,
+					weapon_kind, dist)
+	return {"ok": true, "reason": "relayed",
+		"weapon_kind": weapon_kind, "near": near}
+
+## A relayed remote shot reached this phone: apply suppression
+## when the server says it passed close to our eye, reveal the
+## shooter on the minimap, and hand the segment to main for
+## tracer/muzzle/sound. Own shots never land here.
+func _on_remote_shot(shooter_peer_id: int, origin: Vector3,
+		end: Vector3, weapon_kind: int, near_miss_dist: float) -> void:
+	if shooter_peer_id == local_peer_id():
+		return
+	if near_miss_dist >= 0.0 and _combat != null:
+		_combat.register_near_miss(near_miss_dist, origin, weapon_kind)
+	var node: Node = _players_root.get_node_or_null(str(shooter_peer_id)) \
+		if _players_root != null else null
+	if node is PlayerSync:
+		(node as PlayerSync).fired.emit()
+	remote_shot.emit(shooter_peer_id, origin, end, weapon_kind,
+		near_miss_dist)
+
+## Killcam feed: one replicated sample for a remote peer. Called
+## from the state relay paths (host: validated client state;
+## client: server relay). Own echo never feeds.
+func _feed_remote_sample(peer_id: int, pos: Vector3, yaw: float,
+		pitch: float, weapon_kind: int) -> void:
+	if peer_id == local_peer_id() or not pos.is_finite():
+		return
+	var alive := true
+	if _players.has(peer_id):
+		var entry: Dictionary = _players[peer_id]
+		alive = float(entry.get("health", 100.0)) > 0.0 \
+			or bool(entry.get("downed", false))
+	remote_player_sample.emit(peer_id, pos, yaw, pitch,
+		weapon_kind, alive)
+
 # ---------------------------------------------------------------- codec
 # Discovery packet layout (all Godot-side, encode/decode are paired):
 #   request: MAGIC(8) + version(u8) + type(u8=1)
@@ -625,6 +803,11 @@ func _clear_match_state() -> void:
 	_damage_next_allowed_msec.clear()
 	_grenades.clear()
 	_pending_grenade_callbacks.clear()
+	for grenade_id in _grenade_replicas.keys():
+		var replica: Node = _grenade_replicas[grenade_id]
+		if is_instance_valid(replica):
+			replica.queue_free()
+	_grenade_replicas.clear()
 	_discovered.clear()
 	if _local_sync != null:
 		_local_sync.queue_free()
@@ -1202,7 +1385,62 @@ func register_grenade_throw(thrower_peer_id: int, origin: Vector3,
 	}
 	entry["equipment_count"] = int(entry["equipment_count"]) - 1
 	entry["grenade_available"] = int(entry["equipment_count"]) > 0
+	# Visual replica relay: every OTHER phone spawns the flying
+	# body from these params (origin/velocity/kind/fuse). The
+	# thrower already has the real grenade; damage/effects stay
+	# on the tracked-grenade claim path, replicas never damage.
+	_broadcast_grenade_replica(grenade_id, thrower_peer_id, kind,
+		origin, velocity, fuse)
 	return grenade_id
+
+## Server: relay a tracked throw's visual replica to all peers
+## but the thrower (host applies locally when a client threw).
+func _broadcast_grenade_replica(grenade_id: int,
+		thrower_peer_id: int, kind: int, origin: Vector3,
+		velocity: Vector3, fuse_secs: float) -> void:
+	if thrower_peer_id != local_peer_id():
+		_spawn_grenade_replica(grenade_id, thrower_peer_id, kind,
+			origin, velocity, fuse_secs)
+	var node: Node = _players_root.get_node_or_null(str(thrower_peer_id)) \
+		if _players_root != null else null
+	if node != null:
+		# Broadcast includes the thrower; their handler ignores
+		# their own replica (they hold the real body).
+		(node as PlayerSync).rpc("_rpc_grenade_replica", grenade_id,
+			thrower_peer_id, kind, origin, velocity, fuse_secs)
+
+## Spawn the visual-only replica of another peer's throw on this
+## phone. Idempotent per grenade id; own throws never replicate.
+func _spawn_grenade_replica(grenade_id: int, thrower_peer_id: int,
+		kind: int, origin: Vector3, velocity: Vector3,
+		fuse_secs: float) -> Grenade:
+	if thrower_peer_id == local_peer_id() \
+			or not Grenade.is_valid_kind(kind) \
+			or not origin.is_finite() or not velocity.is_finite():
+		return null
+	if _grenade_replicas.has(grenade_id) \
+			and is_instance_valid(_grenade_replicas[grenade_id]):
+		return _grenade_replicas[grenade_id]
+	var replica: Grenade = _grenade_script.new()
+	replica.name = "GrenadeReplica%d" % grenade_id
+	add_child(replica)
+	replica.global_position = origin
+	replica.init_replica(velocity.limit_length(
+		GRENADE_MAX_THROW_SPEED_MPS), kind, fuse_secs,
+		grenade_id, thrower_peer_id)
+	_grenade_replicas[grenade_id] = replica
+	replica.tree_exited.connect(func() -> void:
+		_grenade_replicas.erase(grenade_id))
+	grenade_replica_spawned.emit(grenade_id, thrower_peer_id, kind)
+	return replica
+
+## Live replica count (diagnostics/tests).
+func grenade_replica_count() -> int:
+	var count := 0
+	for grenade_id in _grenade_replicas.keys():
+		if is_instance_valid(_grenade_replicas[grenade_id]):
+			count += 1
+	return count
 
 func _prune_grenades(now: int) -> void:
 	for grenade_id in _grenades.keys():
@@ -1253,8 +1491,24 @@ func _handle_damage_request(target_peer_id: int, claimed_damage: float,
 	if grenade_id > 0 and _grenades.has(grenade_id):
 		((_grenades[grenade_id] as Dictionary)["hit_targets"] \
 			as Dictionary)[target_peer_id] = true
+	# Death-event params from the validated claim: attacker/blast
+	# position + weapon, so every peer's corpse impulse and the
+	# victim's killcam name the same killer the server credited.
+	var claim_kind := String(claim.get("kind", ""))
+	var from_pos := _server_position_of(shooter_peer_id)
+	var weapon_kind := int((_players.get(shooter_peer_id, {}) as Dictionary).get(
+		"weapon_kind", WeaponDefs.WeaponKind.AK))
+	if claim_kind == "gun" and claim.get("origin") is Vector3:
+		from_pos = claim["origin"]
+	elif claim_kind == "melee":
+		weapon_kind = WeaponDefs.WeaponKind.KNIFE
+	elif claim_kind == "other":
+		weapon_kind = WeaponDefs.WeaponKind.GRENADE
+		if claim.get("blast_position") is Vector3:
+			from_pos = claim["blast_position"]
 	return _apply_damage_authoritative(target_peer_id,
-		float(verdict["damage"]), bool(verdict["headshot"]), shooter_peer_id)
+		float(verdict["damage"]), bool(verdict["headshot"]), shooter_peer_id,
+		from_pos, weapon_kind)
 
 ## Pure validation (no state mutated; rate limit is checked, not
 ## consumed — _handle_damage_request consumes on accept, so a
@@ -1641,8 +1895,11 @@ func _tick_server_health(delta: float) -> void:
 				if float(entry["bleed_left"]) <= 0.0:
 					entry["downed"] = false
 					entry["bleed_left"] = 0.0
-					_credit_kill(int(entry.get("last_attacker", 0)), peer_id)
-					_broadcast_health_state(peer_id, true, int(entry.get("last_attacker", 0)))
+					var bleed_killer := int(entry.get("last_attacker", 0))
+					_credit_kill(bleed_killer, peer_id)
+					_broadcast_death_event(peer_id, bleed_killer,
+						_server_position_of(bleed_killer), false, -1)
+					_broadcast_health_state(peer_id, true, bleed_killer)
 					continue
 			if periodic:
 				_broadcast_health_state(peer_id)
@@ -1714,7 +1971,7 @@ func _handle_plate_used(peer_id: int) -> bool:
 ## take no damage at all (the server enforces what the victim's local
 ## combat also enforces — without this the server could kill a player
 ## during their 3 s protection and the feed would credit WORLD).
-func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: bool, shooter_peer_id: int) -> bool:
+func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: bool, shooter_peer_id: int, from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
 	if not _players.has(target_peer_id):
 		return false
 	# The controller rosters the host as "local", never as "1" — map
@@ -1762,6 +2019,13 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 		TelemetryLog.log_event("NET", "kill shooter=%d victim=%d" \
 			% [shooter_peer_id, target_peer_id])
 		_credit_kill(shooter_peer_id, target_peer_id)
+		# Death event BEFORE the health mirror: params only
+		# (killer/from/headshot/weapon/impulse), so the victim's
+		# ragdoll + killcam and every remote corpse agree.
+		_broadcast_death_event(target_peer_id, shooter_peer_id,
+			from_pos if from_pos != Vector3.ZERO \
+				else _server_position_of(shooter_peer_id),
+			headshot, weapon_kind)
 	_broadcast_health_state(target_peer_id, killed, shooter_peer_id)
 	# Hit confirmation goes to the shooter only (hitmarker + score feed).
 	# The confirmation names the victim (0 when the shot did not kill)
@@ -1782,6 +2046,29 @@ func _broadcast_score(peer_id: int, kills: int) -> void:
 		(node as PlayerSync).rpc("_rpc_score", peer_id, kills)
 	elif peer_id == local_peer_id() and _local_sync != null:
 		_local_sync.rpc("_rpc_score", peer_id, kills)
+
+## Server: broadcast one death as params only — killer, attacker
+## position, headshot, weapon, and the chest-velocity impulse
+## computed HERE from the victim's validated position. No bone
+## transforms ever cross the wire; each peer's local ragdoll
+## (victim's own body + every remote puppet) applies the same
+## impulse to its own skeleton. Applied locally on the host and
+## RPC'd to clients via the victim's PlayerSync node.
+func _broadcast_death_event(victim_peer_id: int, killer_peer_id: int,
+		from_pos: Vector3, headshot: bool, weapon_kind: int) -> void:
+	var victim_pos := _server_position_of(victim_peer_id)
+	var impulse := RagdollDeath.impulse_for(victim_pos, from_pos,
+		headshot, weapon_kind)
+	var node: Node = _players_root.get_node_or_null(str(victim_peer_id)) \
+		if _players_root != null else null
+	if node != null:
+		(node as PlayerSync).rpc("_rpc_death_event", killer_peer_id,
+			from_pos, headshot, weapon_kind, impulse)
+		(node as PlayerSync).apply_death_event(killer_peer_id,
+			from_pos, headshot, weapon_kind, impulse)
+	else:
+		player_death_event.emit(victim_peer_id, killer_peer_id,
+			from_pos, headshot, weapon_kind, impulse)
 
 ## Server-only: a client reports its OWN health dropped (grenade
 ## self-damage). Bounded trust: health may only decrease, by at most
@@ -1846,16 +2133,27 @@ func _handle_respawned(peer_id: int, now_msec: int = -1) -> bool:
 	return true
 
 ## Server-only: set a player's health and tell everyone (respawn / self-damage).
+## A drop to 0 (own-grenade death) is a real death: death event
+## first (impulse away from own position = plain drop, killer =
+## self), then the health mirror with killed=true so the victim
+## force-dies and remote puppets corpse instead of vanishing.
 func _server_set_health(peer_id: int, hp: float) -> void:
 	if not _players.has(peer_id):
 		return
 	var entry: Dictionary = _players[peer_id]
+	var was_alive := float(entry["health"]) > 0.0
 	if hp >= GameConfig.MAX_HEALTH:
 		_reset_entry_health(entry)
 	else:
 		entry["health"] = hp
 		entry["last_damage_msec"] = Time.get_ticks_msec()
-	_broadcast_health_state(peer_id)
+	if hp <= 0.0 and was_alive:
+		_broadcast_death_event(peer_id, peer_id,
+			_server_position_of(peer_id), false,
+			WeaponDefs.WeaponKind.GRENADE)
+		_broadcast_health_state(peer_id, true, peer_id)
+	else:
+		_broadcast_health_state(peer_id)
 
 # --- local combat watchers (grenade self-damage, respawn) ---
 

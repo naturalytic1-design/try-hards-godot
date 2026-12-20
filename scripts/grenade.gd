@@ -9,7 +9,13 @@
 ## one bursts in the hand (combat spawns it at the hand).
 ## LAN: the throw registers with the server (kind + remaining
 ## fuse); frag/stun damage claims and flash/smoke/stun
-## detonations are validated against that tracked grenade.
+## detonations are validated against that tracked grenade. The
+## server also relays a visual REPLICA event (origin/velocity/
+## kind/fuse params only) to every other peer, so a thrown
+## grenade is seen flying and bouncing on every phone — the
+## replica is visual-only: it never registers, never damages,
+## and its frag expiry only puffs + shakes/suppresses the LOCAL
+## player (health stays server-authoritative).
 class_name Grenade
 extends RigidBody3D
 
@@ -41,6 +47,10 @@ var _exploded := false
 var _net_grenade_id := 0
 var _in_match := false
 var _net: Node = null
+## Visual-only LAN replica of another peer's throw (see header).
+var is_replica := false
+var replica_grenade_id := 0 # server grenade id it mirrors
+var replica_thrower_peer_id := 0
 var _visual_kind := -1
 var _visual_root: Node3D = null
 
@@ -187,6 +197,24 @@ func init(throw_velocity: Vector3, thrower: Node3D,
 func _on_net_grenade_registered(grenade_id: int) -> void:
 	_net_grenade_id = grenade_id
 
+## Spawn as the visual replica of a remote throw. Same body,
+## same bounce material, same fuse — but on collision layer 0
+## (bounces off the world, nothing collides with it, shots pass
+## through) and with no registration/damage path at all.
+func init_replica(throw_velocity: Vector3, p_kind: int,
+		fuse_secs: float, grenade_id: int = 0,
+		thrower_peer_id: int = 0) -> void:
+	is_replica = true
+	replica_grenade_id = grenade_id
+	replica_thrower_peer_id = thrower_peer_id
+	kind = clampi(p_kind, Kind.FRAG, Kind.STUN)
+	if is_inside_tree() and _visual_kind != kind:
+		_build_visual()
+	_fuse = clampf(fuse_secs, 0.03, fuse_for_kind(kind))
+	linear_velocity = throw_velocity
+	collision_layer = 0
+	collision_mask = 1 # world only: bounce, never block a body/shot
+
 func _physics_process(delta: float) -> void:
 	_fuse -= delta
 	if _fuse <= 0.0 and not _exploded:
@@ -197,7 +225,13 @@ func explode_now() -> void:
 	_explode()
 
 func _explode() -> void:
+	if _exploded:
+		return
 	_exploded = true
+	if is_replica:
+		_explode_replica()
+		queue_free()
+		return
 	match kind:
 		Kind.FLASH:
 			_explode_flash()
@@ -215,6 +249,31 @@ func _explode() -> void:
 			and _net.has_method("report_equipment_detonation"):
 		_net.report_equipment_detonation(_net_grenade_id, kind, global_position)
 	queue_free()
+
+## Replica fuse expiry: visual + local feel only. Frag puffs and
+## shakes/suppresses the LOCAL player by distance (the same
+## numbers as _explode_frag; health itself arrives via the
+## server damage claim, never from here). Flash/smoke/stun
+## visuals come from the server-validated detonation broadcast,
+## so the replica just disappears — no double effect.
+func _explode_replica() -> void:
+	if kind != Kind.FRAG:
+		return
+	var fx = _effects()
+	if fx != null:
+		fx.smoke_puff(global_position)
+	AudioManager.play_equipment_detonation(kind, global_position)
+	if not is_inside_tree():
+		return
+	for node in get_tree().get_nodes_in_group("combatants"):
+		var c := node as PlayerCombat
+		if c == null or not c.is_local_player or c.is_dead:
+			continue
+		var dist := global_position.distance_to(c.eye_position())
+		if dist < 16.0:
+			c.add_screen_shake(clampf(0.75 * (1.0 - dist / 16.0), 0.0, 0.75))
+		if dist < GameConfig.GRENADE_RADIUS + 4.0:
+			c.add_suppression(0.55 * (1.0 - dist / (GameConfig.GRENADE_RADIUS + 4.0)))
 
 func _effects() -> Node:
 	return get_tree().get_first_node_in_group("effects") \

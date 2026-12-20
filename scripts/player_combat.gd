@@ -292,9 +292,10 @@ static func segment_point_closest(a: Vector3, b: Vector3, p: Vector3) -> Diction
 
 ## After a shot resolves: every other combatant whose eye the
 ## bullet passed close to (but did not hit) is suppressed.
-## LAN remote puppets are not combatants and misses are never
-## claimed to the server, so LAN near-miss is a known gap (the
-## hit itself still flinches via server health broadcast).
+## LAN remote puppets are not combatants: their near-miss runs
+## through the shot event relay (_report_shot_event -> server
+## recomputes from validated positions -> targeted suppression
+## event), never from a client-claimed distance.
 func _notify_near_misses(origin: Vector3, end: Vector3, hit_collider: Object) -> void:
 	if not is_inside_tree():
 		return
@@ -1099,6 +1100,7 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 		if not wall_hit.is_empty():
 			nm_end = wall_hit["position"]
 		_notify_near_misses(origin, nm_end, null)
+		_report_shot_event(origin, nm_end, 0)
 		if effects != null:
 			effects.fire_projectile(origin, dir, gun.projectile_speed_mps,
 				gun.projectile_gravity, GameConfig.SHOT_RANGE, exclude,
@@ -1120,7 +1122,30 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 	_play_shot_effects(origin, result["direction"], result["position"], result)
 	_notify_near_misses(origin, result["position"],
 		result.get("collider") if bool(result.get("hit", false)) else null)
+	# LAN shot event: the server relays tracer/sound to everyone
+	# else and recomputes near-miss suppression from validated
+	# positions. hit_peer_id names the peer actually hit (excluded
+	# from suppression — they take damage instead); -1 = hit a
+	# non-peer combatant (bot), 0 = hit world / missed.
+	var hit_peer_id := 0
+	if bool(result.get("hit", false)):
+		var hit_sync := _sync_for(result.get("collider"))
+		if hit_sync != null:
+			hit_peer_id = hit_sync.peer_id
+		elif _combat_for_collider(result.get("collider")) != null:
+			hit_peer_id = -1
+	_report_shot_event(origin, result["position"], hit_peer_id)
 	_apply_shot_result(result)
+
+## Relay one fired shot to the LAN server (local player only;
+## bots/offline no-op). Params only: segment + weapon + hit peer.
+func _report_shot_event(origin: Vector3, end: Vector3,
+		hit_peer_id: int) -> void:
+	if not is_local_player or not is_inside_tree():
+		return
+	var net := get_tree().get_first_node_in_group("tryhards_net_manager")
+	if net != null and net.has_method("report_shot"):
+		net.report_shot(origin, end, current_weapon, hit_peer_id)
 
 func _simulate_projectile(gun: GunData, origin: Vector3, dir: Vector3, exclude: Array) -> void:
 	var points := ShotPipeline.projectile_points(origin, dir,
@@ -1781,6 +1806,24 @@ func _tick_health(delta: float) -> void:
 
 var _last_hit_from := Vector3.ZERO
 var _last_hit_headshot := false
+## LAN death event params (server-computed chest-velocity impulse
+## + attacker pos), stashed before the health mirror force-dies
+## us so the local ragdoll falls away from the real killer.
+## Vector3.ZERO = none pending (offline/bot deaths derive their
+## own from _last_hit_from exactly as before).
+var _pending_death_impulse := Vector3.ZERO
+
+## Record the killing hit's origin/headshot/impulse (LAN death
+## event). Called BEFORE force_die, never after.
+func set_pending_death(from_pos: Vector3, headshot: bool,
+		impulse: Vector3) -> void:
+	_last_hit_from = from_pos
+	_last_hit_headshot = headshot
+	_pending_death_impulse = impulse.limit_length(6.0) \
+		if impulse.is_finite() else Vector3.ZERO
+
+func pending_death_impulse() -> Vector3:
+	return _pending_death_impulse
 # Phase 7: live ragdoll for this body (null = procedural death:
 # cap full or rig unresolved). Stopped on respawn.
 var _ragdoll: RagdollDeath = null
@@ -1943,9 +1986,11 @@ func _die() -> void:
 	if character_anim != null and character_anim.has_method("play_death"):
 		character_anim.play_death(_last_hit_from, _last_hit_headshot)
 	# Phase 7 ragdoll over the procedural death; null (cap/rig)
-	# keeps the clip+tilt exactly as before.
+	# keeps the clip+tilt exactly as before. A LAN death event's
+	# impulse (params only) overrides the locally derived one.
 	_ragdoll = RagdollDeath.start_for(character_anim, _last_hit_from,
-		_last_hit_headshot)
+		_last_hit_headshot, _pending_death_impulse)
+	_pending_death_impulse = Vector3.ZERO
 	ragdoll_active = _ragdoll != null
 	if movement != null:
 		movement.begin_death_cam(_last_hit_from)
@@ -1958,6 +2003,7 @@ func _respawn() -> void:
 		_ragdoll.stop()
 	_ragdoll = null
 	ragdoll_active = false
+	_pending_death_impulse = Vector3.ZERO
 	is_dead = false
 	is_downed = false
 	bleed_left = 0.0

@@ -448,6 +448,13 @@ func _wire_net() -> void:
 	# for the local player + smoke clouds from other peers.
 	_net_manager.equipment_effect.connect(_on_equipment_effect)
 	_net_manager.smoke_cloud.connect(_on_smoke_cloud)
+	# LAN replication events (params only): remote shots render
+	# tracer/muzzle/sound (suppression already applied by net),
+	# state samples feed killcam remote tracking, death events
+	# name the killer for the killcam before the health mirror.
+	_net_manager.remote_shot.connect(_on_remote_shot)
+	_net_manager.remote_player_sample.connect(_on_remote_player_sample)
+	_net_manager.player_death_event.connect(_on_player_death_event)
 	_net_manager.pvp_kill.connect(_on_pvp_kill)
 	_net_manager.match_ended.connect(_on_net_match_ended)
 
@@ -465,6 +472,56 @@ func _on_net_peer_joined(peer_id: int, player_name: String) -> void:
 
 func _on_net_peer_left(peer_id: int) -> void:
 	_match_controller.on_human_left(str(peer_id))
+	if _killcam != null:
+		_killcam.unregister(str(peer_id))
+
+## Relayed remote shot: tracer + muzzle flash + world gunshot.
+## Suppression (near-miss) was already applied by NetManager
+## from the server-computed distance; this is presentation only.
+func _on_remote_shot(_shooter_peer_id: int, origin: Vector3,
+		end: Vector3, weapon_kind: int, _near_miss_dist: float) -> void:
+	if _tracer_pool != null:
+		_tracer_pool.fire(origin, end)
+	var dir := (end - origin).normalized() \
+		if end.distance_squared_to(origin) > 0.01 else Vector3.FORWARD
+	if _effects != null:
+		_effects.muzzle_flash(origin, dir, 1.0)
+	var gun := GunData.load_for_kind(weapon_kind)
+	if gun != null:
+		AudioManager.play_world_event("gunshot_" + gun.gun_id, origin)
+
+## Replicated state sample -> killcam ring for that remote peer,
+## so a LAN killer's run-up replays from their real aim path.
+## Registers on first sample (puppet node as the hide-body).
+func _on_remote_player_sample(peer_id: int, pos: Vector3,
+		yaw: float, pitch: float, weapon_kind: int,
+		alive: bool) -> void:
+	if _killcam == null or _net_manager == null:
+		return
+	var id := str(peer_id)
+	# Register/refresh every sample: the registry name arrives
+	# after the placeholder, and the puppet node is recreated
+	# per match — register_remote updates both in place.
+	var info := _net_manager.get_player_info(peer_id)
+	var body: Node3D = null
+	if _net_manager._players_root != null:
+		body = _net_manager._players_root.get_node_or_null(id) \
+			as Node3D
+	_killcam.register_remote(id,
+		String(info.get("name", "Player %d" % peer_id)), body)
+	_killcam.ingest_remote_sample(id, pos, yaw, pitch,
+		weapon_kind, alive)
+
+## Server death event: if WE died, name the killer (+weapon) for
+## the killcam replay that _on_local_died starts right after.
+func _on_player_death_event(victim_peer_id: int,
+		killer_peer_id: int, _from_pos: Vector3, _headshot: bool,
+		weapon_kind: int, _impulse: Vector3) -> void:
+	if _killcam == null or _net_manager == null:
+		return
+	if victim_peer_id == _net_manager.local_peer_id() \
+			and killer_peer_id != victim_peer_id:
+		_killcam.note_attacker(str(killer_peer_id), weapon_kind)
 
 func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer_id: int) -> void:
 	# CLIENT ONLY. The host's kills come via kill_attributed, and the
@@ -530,6 +587,10 @@ func _on_local_killed_by(shooter_peer_id: int) -> void:
 		return
 	var shooter_id := "local" if shooter_peer_id == _net_manager.local_peer_id() else str(shooter_peer_id)
 	_match_controller.record_damage("local", shooter_id, 0.0, WeaponDefs.WeaponKind.AK)
+	# Killcam attribution fallback (death event normally notes
+	# first, with the weapon; this keeps it if that was missed).
+	if _killcam != null and shooter_id != "local":
+		_killcam.note_attacker(shooter_id)
 
 func _on_net_match_ended(_reason: String) -> void:
 	# The server left (or we left): stop the local match too. The menu
