@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Patrick 2026-12-17 balance proof captures: hitbox capsules on the
 ## mesh (stand/crouch/prone, zone colours), then muzzle flash +
 ## thin tracer scale. Run:
@@ -34,7 +36,7 @@ func _ready() -> void:
 	anim = CharacterAnimation.new()
 	body.add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	(anim.get_child(0) as Node3D).rotation.y = PI
 	anim.set_tps_weapon("ak47")
 	wm = WorldModel.new()

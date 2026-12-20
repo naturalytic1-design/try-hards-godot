@@ -61,8 +61,7 @@ func test_non_validated_cases_rejected() -> void:
 			"within tolerance (2.9 deg, 1.11 m): warp")
 
 func test_fresh_mantle_clip_and_wiring() -> void:
-	var lib: AnimationLibrary = load(
-			"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
+	var lib: AnimationLibrary = SharedAnimLibraries.shared_library("fresh")
 	assert_true(lib.has_animation("Mantle_Fresh"), "Mantle_Fresh in fresh library")
 	var clip := lib.get_animation("Mantle_Fresh")
 	gut.p("Mantle_Fresh len %.3f s tracks %d" % [clip.length, clip.get_track_count()])
@@ -76,7 +75,7 @@ func test_fresh_mantle_clip_and_wiring() -> void:
 				"res://assets/characters/character-ual-standard.glb", state), OK)
 		rig_scene = PackedScene.new()
 		assert_eq(rig_scene.pack(doc.generate_scene(state)), OK)
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)

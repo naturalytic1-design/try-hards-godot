@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Strafe leg-speed proof (Patrick 2026-12-19 "the legs are too
 ## fast"): BEFORE step-match rate vs AFTER BlendEngine.STRAFE_RATE_MAX
 ## cap, side by side at real game strafe speeds. Characters step in
@@ -16,7 +18,7 @@ func _ready() -> void:
 	get_window().size = Vector2i(960, 540)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out_dir + "frames"))
 	_build_set()
-	var lib: AnimationLibrary = load("res://assets/characters/basic_shooter_library_ual.res")
+	var lib: AnimationLibrary = SharedAnimLibraries.shared_library("shooter")
 	for x in [-1.1, 1.1]:
 		var rig: Node = load("res://assets/characters/character-ual-standard.glb").instantiate()
 		(rig as Node3D).position = Vector3(x, 0, 0)

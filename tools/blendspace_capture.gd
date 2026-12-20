@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## BlendSpace proof capture (Worker 8/10, 2026-12-20): one
 ## CharacterAnimation driven through the wired blend positions —
 ## walk diagonal, sprint diagonal, sprint strafe, crouch diagonal,
@@ -20,7 +22,7 @@ func _ready() -> void:
 	anim = CharacterAnimation.new()
 	add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	tag = Label.new()

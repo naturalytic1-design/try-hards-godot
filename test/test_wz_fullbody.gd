@@ -1,4 +1,6 @@
 extends GutTest
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## WZ full-body expansion (Patrick 2026-12-16): bank library
 ## inventory, wired subset (run diagonals, sprint-forward
 ## diagonals, slide cancel), tac forward-only, slide-cancel
@@ -11,7 +13,7 @@ const WIRED := ["WZ_Run_Diagonal_Fwd_Left", "WZ_Run_Diagonal_Fwd_Right",
 
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)

@@ -1,4 +1,6 @@
 extends SceneTree
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Skeleton validation report: required bones/parents, rest
 ## orientations, segment-length symmetry, finger chains, clip
 ## library inventory (omnimovement families) and dive-clip
@@ -17,7 +19,7 @@ func _init() -> void:
 	var anim := CharacterAnimation.new()
 	body.add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	var sk: Skeleton3D = anim.skeleton
 	check(sk.get_bone_count() == 65, "bone_count", str(sk.get_bone_count()))
 	var required := ["root", "pelvis", "spine_01", "spine_02", "spine_03",

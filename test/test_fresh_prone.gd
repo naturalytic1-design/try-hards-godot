@@ -6,15 +6,14 @@ extends GutTest
 
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)
 	return anim
 
 func test_fresh_prone_clips_in_library() -> void:
-	var lib: AnimationLibrary = load(
-		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
+	var lib: AnimationLibrary = SharedAnimLibraries.shared_library("fresh")
 	assert_not_null(lib, "fresh library loads")
 	for n in ["Prone_Idle_Fresh", "Prone_Crawl_Fresh"]:
 		assert_true(lib.has_animation(n), "%s in fresh library" % n)

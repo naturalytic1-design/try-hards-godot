@@ -14,6 +14,7 @@
 extends Node3D
 const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 const PerfProbeScript := preload("res://scripts/perf_probe.gd")
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 
 signal boot_progress(frac: float, label: String)
 signal boot_complete
@@ -23,12 +24,11 @@ signal boot_complete
 ## (87 clips) is the "extra" library. weapon_library.tres is
 ## Cinevva-skeleton and still cannot play on UAL — but Step 2
 ## retargeted its clips (plus climb/dive) onto UAL as
-## assets/characters/rifle_library_ual.res, which CharacterAnimation
+## the shared container's "rifle" library, which CharacterAnimation
 ## loads itself as the "rifle" library (Layer B rifle ADS/fire/
 ## reload/swap/knife/grenade + tac-sprint/ladder/dive). So
 ## WEAPON_LIBRARY_PATH stays "" and _weapon_library() stays null.
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 const WEAPON_LIBRARY_PATH := ""
 const FEEL_PATH := "res://resources/feel_arcade.tres"
 const VIEWMODEL_SCRIPT_PATH := "res://scripts/cod_vm_variant.gd" # CoD VM variant
@@ -1032,10 +1032,10 @@ func _build_environment() -> void:
 	add_child(GraphicsAAA.make_world_environment())
 
 func _extra_library() -> AnimationLibrary:
-	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
-		return load(EXTRA_LIBRARY_PATH) as AnimationLibrary
-	push_warning("[TryHards] No UAL animation library yet (build_ual_library tool has not run) — rig clips only.")
-	return null
+	var lib := SharedAnimLibraries.shared_library("extra")
+	if lib == null:
+		push_warning("[TryHards] No shared UAL animation library yet (build_shared_anim_libraries tool has not run) — rig clips only.")
+	return lib
 
 func _weapon_library() -> AnimationLibrary:
 	# Cinevva-skeleton weapon clips cannot play on UAL; the retargeted

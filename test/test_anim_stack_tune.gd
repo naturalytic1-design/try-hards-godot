@@ -4,6 +4,8 @@
 ## only: feet plant, left hand releases — existing suites cover it).
 extends GutTest
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 var _floor: StaticBody3D
 
 func before_each() -> void:
@@ -20,7 +22,7 @@ func _make_anim() -> CharacterAnimation:
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	anim.anim_tree.process_callback = AnimationTree.ANIMATION_PROCESS_PHYSICS
 	return anim
 

@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Before/after weapon-placement stability reel (Patrick 2026-12-17):
 ## walk -> jog -> aim/ADS walk -> weapon swap, same deterministic
 ## drive_remote sequence on both sides of the hand_*_wep change.
@@ -28,7 +30,7 @@ func _ready() -> void:
 	anim = CharacterAnimation.new()
 	body.add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	(anim.get_child(0) as Node3D).rotation.y = PI # character faces -Z
 	anim.set_manual_advance_step(STEP)
 	anim.anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL

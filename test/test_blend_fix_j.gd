@@ -12,6 +12,8 @@
 ##     -gexit   (with this file symlinked into .gut-batch-j)
 extends GutTest
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 const BONES := ["pelvis", "thigh_l", "thigh_r",
 	"upperarm_l", "upperarm_r", "spine_02"]
 
@@ -33,7 +35,7 @@ func after_each() -> void:
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	assert_not_null(extra, "the extra library loads")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)

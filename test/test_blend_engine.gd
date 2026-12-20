@@ -53,6 +53,8 @@
 ##     -gexit   (with this file symlinked into .gut-batch)
 extends GutTest
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 const BONES := ["pelvis", "thigh_l", "thigh_r",
 	"upperarm_l", "upperarm_r", "spine_02"]
 const LEG_BONES := ["thigh_l", "thigh_r"]
@@ -75,7 +77,7 @@ func after_each() -> void:
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	assert_not_null(extra, "the extra library loads")
 	# No weapon library on UAL (Cinevva-skeleton clips cannot play on
 	# the UAL rig) — pass null; fire/reload/ADS are skipped gracefully.
@@ -1032,7 +1034,7 @@ func test_smooth_damp_reversal_slower_than_turn() -> void:
 		"reversal blends through idle slowly (pivot), no triangulation flip pop")
 
 func test_basic_shooter_library_clips() -> void:
-	var lib: AnimationLibrary = ResourceLoader.load("res://assets/characters/basic_shooter_library_ual.res") as AnimationLibrary
+	var lib: AnimationLibrary = SharedAnimLibraries.shared_library("shooter")
 	assert_not_null(lib, "basic shooter library loads")
 	for clip in ["bs_rifle_run", "bs_strafe_left", "bs_strafe_right", "bs_aim_idle",
 			"bs_walk", "bs_walk_back", "bs_run_back", "bs_fire", "bs_toss_grenade", "bs_hit_reaction", "bs_strafe_run_left", "bs_strafe_run_right"]:

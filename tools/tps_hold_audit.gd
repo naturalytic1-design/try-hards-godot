@@ -1,4 +1,6 @@
 extends SceneTree
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## TPS human rig audit: skeleton/bone orientations, arm segment
 ## lengths, palm geometry (wrist -> finger bases), finger chains.
 ## Run: godot --headless --path . -s tools/tps_hold_audit.gd
@@ -8,7 +10,7 @@ func _init() -> void:
 	var anim := CharacterAnimation.new()
 	body.add_child(anim)
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	anim.setup(rig_scene, load("res://assets/characters/ual_library.res"), null)
+	anim.setup(rig_scene, SharedAnimLibraries.shared_library("extra"), null)
 	var sk: Skeleton3D = anim.skeleton
 	print("[AUDIT] bones=", sk.get_bone_count())
 	for i in sk.get_bone_count():

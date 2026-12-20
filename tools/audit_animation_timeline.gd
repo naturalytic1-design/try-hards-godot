@@ -1,4 +1,6 @@
 extends SceneTree
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## audit_animation_timeline — rig-overhaul timeline audit (Patrick
 ## 2026-12-15). Drives a real CharacterAnimation through the
 ## omnimovement sequences via drive_remote (the remote/bot path)
@@ -55,7 +57,7 @@ func _seq(label: String, secs: float, speed: float, state: int,
 func _run() -> void:
 	await process_frame
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	anim = CharacterAnimation.new()
 	root.add_child(anim)
 	anim.setup(rig_scene, extra, null)

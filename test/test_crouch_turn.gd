@@ -1,4 +1,6 @@
 extends GutTest
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Crouch transitions + procedural turn-in-place (Patrick 2026-12-20).
 ## Findings fixed: crouch height double-driven (OneShot + CrouchBlend
 ## ramp at once), slide->crouch on the generic transient crossfade
@@ -12,7 +14,7 @@ extends GutTest
 
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)

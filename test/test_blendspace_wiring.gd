@@ -1,4 +1,6 @@
 extends GutTest
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## BlendSpace wiring (Worker 8/10, 2026-12-20): harvested WZ 8-dir
 ## samples + fresh gaits in one shared consolidated library,
 ## BlendSpace2D speed x direction for walk/run/sprint/crouch/slide,
@@ -8,8 +10,7 @@ extends GutTest
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load(
 		"res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load(
-		"res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)

@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## WZ full-body expansion QA showcase (Patrick 2026-12-16): every
 ## generated clip from wz_fullbody_library_ual.res played in-game on
 ## the real rig + rifle prop, grip-fixed arms (wzfix pattern), body
@@ -111,7 +113,7 @@ func _build_character() -> void:
 	anim.name = "CharacterAnimation"
 	body.add_child(anim)
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	anim.setup(rig_scene, extra, null)
 	var rig: Node = anim.get_child(0)
 	if rig is Node3D:

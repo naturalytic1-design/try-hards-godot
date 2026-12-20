@@ -4,6 +4,8 @@
 ## are deterministic headless.
 extends GutTest
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
 const STEP := 1.0 / 30.0
 const GUNS := ["mp5", "ak47", "glock", "colt1911"]
@@ -13,7 +15,7 @@ func _make_anim() -> CharacterAnimation:
 	add_child_autofree(body)
 	var anim := CharacterAnimation.new()
 	body.add_child(anim)
-	anim.setup(load(RIG_PATH), load("res://assets/characters/ual_library.res"), null)
+	anim.setup(load(RIG_PATH), SharedAnimLibraries.shared_library("extra"), null)
 	(anim.get_child(0) as Node3D).rotation.y = PI
 	anim.set_manual_advance_step(STEP)
 	anim.anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -136,7 +138,7 @@ func test_world_model_swap_changes_tps_model() -> void:
 	add_child_autofree(body)
 	var anim := CharacterAnimation.new()
 	body.add_child(anim)
-	anim.setup(load(RIG_PATH), load("res://assets/characters/ual_library.res"), null)
+	anim.setup(load(RIG_PATH), SharedAnimLibraries.shared_library("extra"), null)
 	var wm := WorldModel.new()
 	body.add_child(wm)
 	wm.setup(anim, body, body, false)

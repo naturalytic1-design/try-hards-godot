@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Movement-feel continuous showcase: real PlayerMovement + real UAL
 ## rig on a flat range with a 2.0 m container. One unbroken take:
 ## sprint -> tac -> pivot reverse -> sprint -> slide+steer ->
@@ -77,7 +79,7 @@ func _ready() -> void:
 	anim.name = "CharacterAnimation"
 	_player.add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	(anim.get_child(0) as Node3D).rotation.y = PI
 	_player.character_anim = anim
 	_player.global_position = Vector3(0, 0.05, 6)

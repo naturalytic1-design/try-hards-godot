@@ -38,26 +38,13 @@ const PACKS := {
 		"essential": true,
 		"paths": [
 			"res://assets/characters/character-ual-standard.glb",
-			"res://assets/characters/ual_library.res",
-			"res://assets/characters/rifle_library_ual.res",
-			"res://assets/characters/kevin_library_ual.res",
-			"res://assets/characters/basic_shooter_library_ual.res",
-			"res://assets/characters/cinevva_library_ual.res",
-			"res://assets/characters/authored_library_ual.res",
-			"res://assets/characters/wz_library_ual.res",
-			"res://assets/characters/wz_authored_library_ual.res",
-			"res://assets/characters/wz_fullbody_wired_ual.res",
+			"res://assets/characters/shared_ual_libraries.res",
 		],
 	},
 	"derived_anims": {
 		"essential": false, # baked fix-up libs: lazy on low RAM
 		"paths": [
-			"res://assets/characters/derived/wzfix_1.res",
-			"res://assets/characters/derived/wzfullfix_1.res",
-			"res://assets/characters/derived/slidefix_1_extra_Slide_Start_extra_Slide_extra_Slide_Exit.res",
-			"res://assets/characters/derived/rigfix_1.res",
-			"res://assets/characters/derived/jumpfix_1.res",
-			"res://assets/characters/derived/aimfix.res",
+			"res://assets/characters/derived/derived_shared_libraries.res",
 		],
 	},
 	"viewmodel": {

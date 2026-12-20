@@ -4,6 +4,8 @@
 ## measured: tick counts, ray counts, polygon/path checks.
 extends GutTest
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 const DT := 1.0 / 60.0
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
 
@@ -22,7 +24,7 @@ func _make_body(is_owner: bool = false) -> Dictionary:
 	var anim := CharacterAnimation.new()
 	body.add_child(anim)
 	anim.setup(load(RIG_PATH),
-		load("res://assets/characters/ual_library.res") as AnimationLibrary, null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	var wm := WorldModel.new()
 	wm.name = "WorldModel"
 	body.add_child(wm)

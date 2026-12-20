@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Glitch probe: drive CharacterAnimation through abrupt transitions at
 ## 60 Hz, measure per-frame max joint angular step (deg) + pelvis jump.
 ## Spikes = pops/glitches Patrick feels in game.
@@ -53,7 +55,7 @@ func _ready() -> void:
 	anim = CharacterAnimation.new()
 	body.add_child(anim)
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	anim.setup(rig_scene, extra, null)
 	anim.set_manual_advance_step(STEP)
 	anim.anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL

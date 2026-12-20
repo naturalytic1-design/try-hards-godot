@@ -8,6 +8,7 @@ extends Node3D
 ## pose target is self-referential when pose data is wrong/stale).
 ## Close stills rendered for contact judgement. No baked pose is
 ## deleted or altered by this check.
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## xvfb-run -a godot --path . --resolution 960x720 res://tools/grip_ik_validate.tscn
 const STEP := 1.0 / 30.0
 const OUT := "res://out/grip-ik/"
@@ -50,7 +51,7 @@ func _ready() -> void:
 	layer.add_child(tag)
 	anim = CharacterAnimation.new(); add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	(anim.get_child(0) as Node3D).rotation.y = PI
 	anim.set_manual_advance_step(STEP)
 	anim.anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL

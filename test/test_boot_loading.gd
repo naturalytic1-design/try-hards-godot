@@ -4,6 +4,7 @@
 extends GutTest
 
 const BootLoader := preload("res://scripts/boot_loader.gd")
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 
 func test_boot_is_main_scene() -> void:
 	assert_eq(ProjectSettings.get_setting("application/run/main_scene"),
@@ -17,10 +18,10 @@ func test_preload_paths_exist() -> void:
 		assert_true(ResourceLoader.exists(path), "preload path exists: %s" % path)
 
 func test_derived_libs_baked() -> void:
+	assert_true(ResourceLoader.exists(SharedAnimLibraries.DERIVED_PATH),
+		"derived shared container exists")
 	for key in ["wzfix|1", "wzfullfix|1", "rigfix|1", "jumpfix|1", "aimfix",
 			"slidefix|1|extra/Slide_Start|extra/Slide|extra/Slide_Exit"]:
-		var path := CharacterAnimation.derived_lib_path(key)
-		assert_true(ResourceLoader.exists(path), "baked derived lib: %s" % path)
-		var lib := ResourceLoader.load(path) as AnimationLibrary
-		assert_not_null(lib, "baked lib loads: %s" % path)
-		assert_false(lib.get_animation_list().is_empty(), "baked lib has clips: %s" % path)
+		var lib := SharedAnimLibraries.derived_library(key)
+		assert_not_null(lib, "baked derived lib: %s" % key)
+		assert_false(lib.get_animation_list().is_empty(), "baked lib has clips: %s" % key)

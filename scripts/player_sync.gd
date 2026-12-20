@@ -116,7 +116,7 @@ const SNAP_DISTANCE := 6.0
 ## UAL (BUILD 11): no weapon library (Cinevva-skeleton clips cannot play
 ## on the UAL rig; rifle ADS/reload is a Stage 2 retarget).
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 const WEAPON_LIBRARY_PATH := ""
 
 ## Shared rig assets, loaded ONCE and reused by every remote player:
@@ -139,8 +139,7 @@ static func _load_shared_assets() -> void:
 	# ResourceLoader.exists — NEVER FileAccess.file_exists() on .tres
 	# paths in an export (BUILD 7: it returns FALSE in an APK and the
 	# load silently never happens).
-	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
-		_extra_library = load(EXTRA_LIBRARY_PATH) as AnimationLibrary
+	_extra_library = SharedAnimLibraries.shared_library("extra")
 	if ResourceLoader.exists(WEAPON_LIBRARY_PATH):
 		_weapon_library = load(WEAPON_LIBRARY_PATH) as AnimationLibrary
 

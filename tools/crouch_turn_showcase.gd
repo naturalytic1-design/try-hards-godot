@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Crouch-transition + turn-in-place showcase / probe (Patrick 2026-12-20).
 ## Probe mode (no rendering): prints pelvis heights of the clips involved.
 ##   godot --headless --path . res://tools/crouch_turn_showcase.tscn -- probe
@@ -25,7 +27,7 @@ var desired_yaw := 0.0 # turn-in-place: parent (camera/replicated) yaw
 
 func _ready() -> void:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	body = Node3D.new()
 	add_child(body)
 	anim = CharacterAnimation.new()
