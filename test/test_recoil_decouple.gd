@@ -53,12 +53,12 @@ func test_visual_kick_separate_from_camera_and_ray() -> void:
 	add_child_autofree(vm)
 	# Gun kick alone: big visual motion, zero camera/ray motion.
 	vm.add_shot_recoil(1.25) # AK scale
-	var peak_pitch := 0.0
-	var peak_back := 0.0
+	# Visual kick state is peak+Curve decay (WeaponPoseSystem);
+	# peak captured at the shot, curve shapes recovery.
+	var peak_pitch: float = vm._recoil_peak_rot.x
+	var peak_back: float = vm._recoil_peak_pos.z
 	for i in 30:
 		vm.update_viewmodel(STEP, Vector2.ZERO, Vector2.ZERO, false, true)
-		peak_pitch = maxf(peak_pitch, vm._rot_spring.x)
-		peak_back = maxf(peak_back, vm._pos_spring.z)
 	print("[DECOUPLE] visual AK peak pitch=%.3fdeg back=%.1fmm camera=%.4f ray=%s" % [
 		peak_pitch, peak_back * 1000.0, rad_to_deg(m._look_target.y), c._recoil_offset])
 	assert_gt(peak_pitch, 2.0, "visual kick pitches gun >2 deg")
@@ -67,11 +67,13 @@ func test_visual_kick_separate_from_camera_and_ray() -> void:
 		"visual kick does not move camera")
 	assert_eq(c._recoil_offset, Vector2.ZERO, "visual kick does not move ray")
 	# Camera/ray kick alone (combat fired, no VM hook): gun spring idle.
+	var peak_before: Vector3 = vm._recoil_peak_rot
 	c.try_fire(true, true)
 	assert_almost_eq(rad_to_deg(m._look_target.y), AK_STEP.x * 0.7, 0.001)
 	for i in 120:
 		vm.update_viewmodel(STEP, Vector2.ZERO, Vector2.ZERO, false, true)
-	assert_lt(absf(vm._rot_spring.x), 0.2, "camera kick does not drive gun spring")
+	assert_eq(vm._recoil_peak_rot, peak_before,
+		"camera kick does not drive visual kick state")
 
 func test_pitch_clamp_unapplied_camera_share_returns_to_ray() -> void:
 	# Looking almost straight up: only 0.1 deg of the 0.294 deg

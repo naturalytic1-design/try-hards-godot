@@ -87,7 +87,7 @@ const BLOCKED_BY := {
 	"reload": ["reload", "swap", "mantle", "ladder", "death", "tac_sprint"], # tac refuses start (mech-oneshot)
 	"swap": ["mantle", "ladder", "death"],
 	"melee": ["mantle", "ladder", "death"],
-	"grenade": ["mantle", "ladder", "death"],
+	"grenade": ["mantle", "ladder", "death", "grenade"], # instant throw refused while cooking (mech-oneshot)
 	"ads": ["swap", "tac_sprint", "mantle", "ladder", "death"],
 }
 
