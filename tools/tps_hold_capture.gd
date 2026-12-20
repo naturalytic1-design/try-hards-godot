@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## TPS weapon-hold visual test: every gun x state x view stills +
 ## a movement/action video frame sequence, with palm-contact
 ## measurements printed per state. Character faces -Z (rig yaw PI).
@@ -27,7 +29,7 @@ func _ready() -> void:
 	anim = CharacterAnimation.new()
 	body.add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	(anim.get_child(0) as Node3D).rotation.y = PI
 	anim.set_manual_advance_step(STEP)
 	anim.anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL

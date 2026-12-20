@@ -1,4 +1,6 @@
 extends GutTest
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Locomotion coverage audit (Patrick 2026-12-15, Animation Shopee
 ## locomotion-set article): blend points at measured clip natives,
 ## step-match rates plant feet at game speeds, banked run-back and
@@ -7,7 +9,7 @@ extends GutTest
 
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)

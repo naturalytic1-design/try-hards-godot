@@ -1,4 +1,6 @@
 extends GutTest
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## WZ authored pack (Patrick 2026-12-16): six keyframed clips merged
 ## into the "wz" library, sprint enter/stop preference at scale 1.0
 ## with 0.60/0.52 s timers, run pivots on direction-change/yaw
@@ -16,7 +18,7 @@ const CLIPS := {
 
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)

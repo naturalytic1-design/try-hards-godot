@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Sprint-tap + jump-mantle proof (Patrick 2026-12-17).
 ## Real PlayerMovement + CharacterAnimation, side camera.
 ## Sequence: tap SPRINT alone (auto-run) -> forward into container
@@ -57,7 +59,7 @@ func _ready() -> void:
 	var anim := CharacterAnimation.new()
 	_body.add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	_m.character_anim = anim
 	var cam := Camera3D.new()
 	cam.fov = 50

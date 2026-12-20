@@ -43,6 +43,8 @@
 ##   kiss the floor visually. Verify mode prints the measured minima.
 extends SceneTree
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 const OUT_PATH := "res://assets/characters/authored_library_ual.res"
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
 const SKEL_PATH := "Armature/Skeleton3D"
@@ -457,8 +459,8 @@ func _make_anim(samples: Array, length: float, loop: bool) -> Animation:
 	return anim
 
 func _author() -> void:
-	var ual: AnimationLibrary = load("res://assets/characters/ual_library.res")
-	var rifle: AnimationLibrary = load("res://assets/characters/rifle_library_ual.res")
+	var ual: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
+	var rifle: AnimationLibrary = SharedAnimLibraries.shared_library("rifle")
 	if ual == null or rifle == null:
 		_failures.append("source libraries failed to load")
 		return

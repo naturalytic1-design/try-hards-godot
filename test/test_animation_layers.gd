@@ -11,12 +11,14 @@
 ##   godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://.gut-batch -gexit
 extends GutTest
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 const STEP := 1.0 / 60.0
 
 func _make_anim() -> CharacterAnimation:
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
 	assert_not_null(rig_scene, "the rig GLB loads")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	var anim := CharacterAnimation.new()
 	add_child_autofree(anim)
 	anim.setup(rig_scene, extra, null)

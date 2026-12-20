@@ -1,4 +1,6 @@
 extends SceneTree
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Measure TPS gun-in-hands: hand bone origins vs rifle prop grip /
 ## handguard / muzzle world points per state. Run:
 ## godot --headless --path . -s tools/tps_grip_probe.gd
@@ -11,7 +13,7 @@ func _init() -> void:
 	anim = CharacterAnimation.new()
 	body.add_child(anim)
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	anim.setup(rig_scene, extra, null)
 	var rig: Node = anim.get_child(0)
 	if rig is Node3D:

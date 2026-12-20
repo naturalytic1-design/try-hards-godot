@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Verify (Patrick 2026-12-19): start/stop clips exist + move,
 ## crouch L/R contact speeds, ADS aim grip distances while
 ## strafing. Run:
@@ -10,7 +12,7 @@ func _ready() -> void:
 	anim = CharacterAnimation.new()
 	add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	anim.anim_tree.process_callback = AnimationTree.ANIMATION_PROCESS_PHYSICS
 	await get_tree().physics_frame
 	_inventory()

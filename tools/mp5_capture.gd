@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## MP5A5 quality judge + wired proof (Patrick 2026-12-17).
 ## Mode A (default): standalone gun renders, arms hidden.
 ## Mode B (args -- wired): FPV hip/ADS via CodVmVariant + TPS hold.
@@ -125,7 +127,7 @@ func _wired(cam: Camera3D) -> void:
 	var prev := CharacterAnimation.new()
 	body.add_child(prev)
 	prev.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	var rig: Node = prev.get_child(0)
 	if rig is Node3D:
 		(rig as Node3D).rotation.y = PI

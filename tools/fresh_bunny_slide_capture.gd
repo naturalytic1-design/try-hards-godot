@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Fresh jump TPS proof (Patrick 2026-12-20): in-place + running
 ## jump through the real CharacterAnimation tree, side + front.
 ## godot --path . --resolution 960x540 res://tools/fresh_jump_capture.tscn
@@ -19,7 +21,7 @@ func _ready() -> void:
 	body = Node3D.new(); add_child(body)
 	anim = CharacterAnimation.new(); body.add_child(anim)
 	anim.setup(load("res://assets/characters/character-ual-standard.glb"),
-		load("res://assets/characters/ual_library.res"), null)
+		SharedAnimLibraries.shared_library("extra"), null)
 	var rig: Node = anim.get_child(0)
 	if rig is Node3D: (rig as Node3D).rotation.y = PI
 	anim.set_manual_advance_step(STEP)

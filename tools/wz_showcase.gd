@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## WZ pack showcase (Patrick 2026-12-16): real CharacterAnimation
 ## driven via drive_remote (remote/bot path), manual tree advance
 ## 1/20 s per captured frame. Sequences: crouch 8-way, prone crawl
@@ -132,7 +134,7 @@ func _build_character() -> void:
 	anim.name = "CharacterAnimation"
 	body.add_child(anim)
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	anim.setup(rig_scene, extra, null)
 	var rig: Node = anim.get_child(0)
 	if rig is Node3D:

@@ -10,7 +10,7 @@ extends SceneTree
 ## import is NOT the import check; this loader check is.
 
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 const SOURCE_GLBS: Array[String] = [
 	"res://assets/characters/character-cinevva-wz-adjusted.glb",
 	"res://assets/characters/character-mixamo-full16.glb",
@@ -80,9 +80,9 @@ func _process(_delta: float) -> bool:
 			for a in (p as AnimationPlayer).get_animation_list():
 				available[a] = true
 		rig_inst.queue_free()
-	var lib: AnimationLibrary = load(EXTRA_LIBRARY_PATH) as AnimationLibrary
+	var lib := SharedAnimLibraries.shared_library("extra")
 	if lib == null:
-		push_error("[ImportCheck] FAILED to load extra library: %s" % EXTRA_LIBRARY_PATH)
+		push_error("[ImportCheck] FAILED to load shared extra library")
 		failures += 1
 	else:
 		for a in lib.get_animation_list():

@@ -7,7 +7,7 @@ class_name LobbyStage
 extends SubViewportContainer
 
 const RIG_PATH := "res://assets/characters/character-ual-standard.glb"
-const EXTRA_LIBRARY_PATH := "res://assets/characters/ual_library.res"
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 
 var _viewport: SubViewport
 var _body: Node3D
@@ -90,9 +90,7 @@ func _build() -> void:
 	_anim.name = "CharacterAnimation"
 	_body.add_child(_anim)
 	var rig_scene: PackedScene = load(RIG_PATH)
-	var extra: AnimationLibrary = null
-	if ResourceLoader.exists(EXTRA_LIBRARY_PATH):
-		extra = load(EXTRA_LIBRARY_PATH)
+	var extra := SharedAnimLibraries.shared_library("extra")
 	_anim.setup(rig_scene, extra, null)
 	var rig: Node = _anim.get_child(0)
 	if rig is Node3D:

@@ -1,4 +1,6 @@
 extends Node3D
+
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 ## Patrick 2026-12-13: render the third-person character animations.
 ## Real CharacterAnimation driver (cod-vm-modular) + UAL rig, driven
 ## via drive_remote() exactly like a remote player / bot, manual tree
@@ -110,7 +112,7 @@ func _build_character() -> void:
 	anim.name = "CharacterAnimation"
 	body.add_child(anim)
 	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
-	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res")
+	var extra: AnimationLibrary = SharedAnimLibraries.shared_library("extra")
 	anim.setup(rig_scene, extra, null)
 	var rig: Node = anim.get_child(0)
 	if rig is Node3D:

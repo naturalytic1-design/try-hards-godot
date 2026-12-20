@@ -122,7 +122,8 @@
 ##   43 clips, same 65-joint skeleton): Slide_Start/Loop/Exit,
 ##   ClimbUp_1m (mantle), LayToIdle (lying — a GET-UP clip: lying to
 ##   standing; prone entry plays it reversed, Stage 3), NinjaJump_*.
-## Combined library: assets/characters/ual_library.res (85 unique —
+## Combined library: the "extra" prefix of the shared container
+## (assets/characters/shared_ual_libraries.res; 85 unique —
 ## A_TPose is in both GLBs). The old Cinevva/Mixamo libraries
 ## (extra_library.tres, weapon_library.tres) are RETIRED as the base:
 ## their clips are on a different skeleton and cannot play on the UAL rig.
@@ -143,6 +144,8 @@
 class_name CharacterAnimation
 extends Node3D
 
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+
 signal animation_ready
 
 ## Derived-clip libraries (slidefix/pronefix/jumpfix/aimfix) are
@@ -159,27 +162,21 @@ static var perf_derived_lib_builds := 0
 static var perf_derived_lib_hits := 0
 
 ## Baked derived libraries (Patrick 2026-12-17 loading screen):
-## tools/bake_derived_libs.gd saves each grip-pose CCD result to
-## assets/characters/derived/<key>.res at build time, so startup
-## loads them instead of solving per-key CCD on the phone. Runtime
-## solve stays as fallback if a baked file is missing/stale-named.
-const DERIVED_LIB_DIR := "res://assets/characters/derived/"
-
-static func derived_lib_path(key: String) -> String:
-	return DERIVED_LIB_DIR + key.replace("|", "_").replace("/", "_") + ".res"
-
+## tools/bake_derived_libs.gd saves each grip-pose CCD result into
+## the derived shared container (mech-animlib consolidation) at
+## build time, so startup loads them instead of solving per-key
+## CCD on the phone. Runtime solve stays as fallback if a baked
+## key is missing/stale-named.
 func _derived_lib(key: String) -> AnimationLibrary:
 	var lib: AnimationLibrary = _derived_lib_cache.get(key, null)
 	if lib != null:
 		perf_derived_lib_hits += 1
 		return lib
-	var path := derived_lib_path(key)
-	if ResourceLoader.exists(path):
-		lib = ResourceLoader.load(path) as AnimationLibrary
-		if lib != null and not lib.get_animation_list().is_empty():
-			_derived_lib_cache[key] = lib
-			perf_derived_lib_hits += 1
-			return lib
+	lib = SharedAnimLibraries.derived_library(key)
+	if lib != null and not lib.get_animation_list().is_empty():
+		_derived_lib_cache[key] = lib
+		perf_derived_lib_hits += 1
+		return lib
 	return null
 
 func _store_derived_lib(key: String, lib: AnimationLibrary) -> void:
@@ -389,6 +386,9 @@ const RIFLE_PROP_SCALE := 0.5 # native mesh is 1.82 m long -> 0.91 m rifle
 # ahead. Previous offset (0, 0.17, 0.08) at scale 0.45 seated the
 # receiver on the hands instead.
 var _rifle_prop_offset := Vector3(0.0, 0.11, 0.125)
+# All UAL libraries below live as named prefixes in the shared
+# container (scripts/shared_anim_libraries.gd, mech-animlib):
+# extra/rifle/kevin/shooter/cinevva/authored/wz/wzfull/fresh.
 # UAL merged animation library (Stream B, tools/build_ual_library.gd):
 # 85 clips from UAL1 + UAL2 (A_TPose deduped). The driver adds it as
 # the "extra" library on the UAL rig — that is where the slide's grip
@@ -397,19 +397,16 @@ var _rifle_prop_offset := Vector3(0.0, 0.11, 0.125)
 # UAL2 slide clips under their imported names (Slide_Start / Slide /
 # Slide_Exit); the merged library keeps the raw GLTF names
 # (Slide_Loop), so the slide fix reads the plain names, not extra/.
-const UAL_LIBRARY_PATH := "res://assets/characters/ual_library.res"
 # Retargeted rifle/climb/dive clips on the UAL skeleton (Step 2,
 # tools/retarget_weapon_ual.gd from weapon_library + extra_library).
 # Loaded as the "rifle" library on the UAL rig; Layer B OneShots and
 # the ladder/dive/tac feeds read it. Provenance: SOURCES.md.
-const RIFLE_LIBRARY_PATH := "res://assets/characters/rifle_library_ual.res"
 # Kevin Iglesias Human Soldier Animations FREE (royalty-free commercial,
 # attribution appreciated — CREDITS.md), retargeted to UAL by
 # tools/retarget_kevin_ual.gd. Loaded as the "kevin" library: rifle
 # aim/shoot/reload OneShots + ADS hold, military idle, run/strafe legs,
 # and the upper-body weapon-hold layer (HoldBlend) that keeps both
 # hands on the gun in idle/tac/strafe where UAL clips swing arms free.
-const KEVIN_LIBRARY_PATH := "res://assets/characters/kevin_library_ual.res"
 var _has_kevin := false
 # Basic Shooter Pack (Mixamo, royalty-free commercial, no raw
 # redistribution — source FBXs stay local/gitignored), retargeted to
@@ -418,7 +415,6 @@ var _has_kevin := false
 # hand) replaces the UAL+Kevin mix whose pose/phase mismatch read
 # glitchy in game (Patrick 2026-12-13), plus aim idle, fire, grenade
 # toss and hit reaction. Turn/jump/reload clips banked in library.
-const SHOOTER_LIBRARY_PATH := "res://assets/characters/basic_shooter_library_ual.res"
 var _has_shooter := false
 # Rig overhaul (Patrick go-ahead 2026-12-15): Cinevva retargets
 # (tools/retarget_cinevva_ual.gd) + authored prone-crawl/sprint-stop
@@ -428,12 +424,9 @@ var _has_shooter := false
 # once into the cached "rigfix" library (also attached as
 # (prone clips live in rigfix; the old pronefix builder is the
 # missing-library fallback only).
-const CINEVVA_LIBRARY_PATH := "res://assets/characters/cinevva_library_ual.res"
-const AUTHORED_LIBRARY_PATH := "res://assets/characters/authored_library_ual.res"
 # WZ pack (Patrick 2026-12-16): authored gap clips
 # (tools/author_wz_clips.gd) loaded as "wz"; timings/fades/priority
 # from scripts/wz_animation_profile.gd via BlendEngine.
-const WZ_LIBRARY_PATH := "res://assets/characters/wz_library_ual.res"
 # WZ authored pack (Patrick 2026-12-16): six keyframed clips
 # (WZ_Sprint_Enter 0.60 s, WZ_Sprint_Stop[/Left/Right] 0.52 s,
 # WZ_Run_Pivot_Left/Right 0.44 s; 195 tracks = 65 bones x T/R/S)
@@ -442,7 +435,6 @@ const WZ_LIBRARY_PATH := "res://assets/characters/wz_library_ual.res"
 # alongside the gap clips above (never replacing them); the
 # sprint enter/stop OneShots prefer these at timescale 1.0 with
 # 0.60/0.52 s timers, falling back to cinevva/authored.
-const WZ_AUTHORED_LIBRARY_PATH := "res://assets/characters/wz_authored_library_ual.res"
 const WZ_AUTHORED_SPRINT_ENTER_SECS := 0.60
 const WZ_AUTHORED_SPRINT_STOP_SECS := 0.52
 const WZ_AUTHORED_RUN_PIVOT_SECS := 0.44
@@ -453,12 +445,10 @@ const WZ_AUTHORED_RUN_PIVOT_SECS := 0.44
 # tools/build_wz_fullbody_library.gd): run diagonals (manifest
 # gap), sprint-forward diagonals (omni-sprint; tactical sprint
 # stays forward-only on its own branch), slide cancel.
-const WZ_FULLBODY_WIRED_PATH := "res://assets/characters/wz_fullbody_wired_ual.res"
 # Fresh base set (Patrick 2026-12-20): Blender-keyed jump clips,
 # neutral low-ready, approved jump-in-place first. Loaded as
 # "fresh"; replaces the UAL jump chain when present. Upper-body
 # overrides (hip-fire/ADS/reload) stay separate layers.
-const FRESH_JUMP_LIBRARY_PATH := "res://assets/characters/fresh_jump_library_ual.res"
 const FRESH_JUMP_RUN_SPEED := 2.5 # m/s horizontal: running vs in-place
 # Fresh locomotion (Patrick 2026-12-20): Blender-keyed sprint /
 # tac-sprint / crouch-walk replace the old gaits. Torso mechanics
@@ -969,8 +959,8 @@ func _ready() -> void:
 			# clips and LayToIdle — without it the tree blends to 4.8
 			# but no clip plays and the thigh never moves (BUILD 13
 			# probe: player libs were [""] only). Same wiring as setup().
-			if _rig_profile == RigProfile.UAL and ResourceLoader.exists(UAL_LIBRARY_PATH):
-				var ual_lib: AnimationLibrary = ResourceLoader.load(UAL_LIBRARY_PATH) as AnimationLibrary
+			if _rig_profile == RigProfile.UAL:
+				var ual_lib := SharedAnimLibraries.shared_library("extra")
 				if ual_lib != null:
 					if anim_player.has_animation_library("extra"):
 						anim_player.remove_animation_library("extra")
@@ -1097,9 +1087,7 @@ func _derive_tree_flags() -> void:
 func _attach_fresh_jump_library() -> void:
 	if anim_player == null or _rig_profile != RigProfile.UAL:
 		return
-	if not ResourceLoader.exists(FRESH_JUMP_LIBRARY_PATH):
-		return
-	var lib: AnimationLibrary = ResourceLoader.load(FRESH_JUMP_LIBRARY_PATH) as AnimationLibrary
+	var lib := SharedAnimLibraries.shared_library("fresh")
 	if lib == null:
 		return
 	if anim_player.has_animation_library("fresh"):
@@ -1112,33 +1100,28 @@ func _attach_fresh_jump_library() -> void:
 func _attach_rifle_library() -> void:
 	if anim_player == null or _rig_profile != RigProfile.UAL:
 		return
-	if not ResourceLoader.exists(RIFLE_LIBRARY_PATH):
-		push_warning("[TryHards] CharacterAnimation: rifle library missing — Layer B stays pistol-only")
-		return
-	var rifle_lib: AnimationLibrary = ResourceLoader.load(RIFLE_LIBRARY_PATH) as AnimationLibrary
+	var rifle_lib := SharedAnimLibraries.shared_library("rifle")
 	if rifle_lib == null:
-		push_warning("[TryHards] CharacterAnimation: rifle library failed to load")
+		push_warning("[TryHards] CharacterAnimation: rifle library missing — Layer B stays pistol-only")
 		return
 	if anim_player.has_animation_library("rifle"):
 		anim_player.remove_animation_library("rifle")
 	anim_player.add_animation_library("rifle", rifle_lib)
 	_has_tac = rifle_lib.has_animation("tac_sprint")
-	if ResourceLoader.exists(KEVIN_LIBRARY_PATH):
-		var kevin_lib: AnimationLibrary = ResourceLoader.load(KEVIN_LIBRARY_PATH) as AnimationLibrary
-		if kevin_lib != null:
-			if anim_player.has_animation_library("kevin"):
-				anim_player.remove_animation_library("kevin")
-			anim_player.add_animation_library("kevin", kevin_lib)
-			_has_kevin = kevin_lib.has_animation("kevin_rifle_aim")
-			_has_tac = _has_tac or kevin_lib.has_animation("kevin_run_forward")
-	if ResourceLoader.exists(SHOOTER_LIBRARY_PATH):
-		var shooter_lib: AnimationLibrary = ResourceLoader.load(SHOOTER_LIBRARY_PATH) as AnimationLibrary
-		if shooter_lib != null:
-			if anim_player.has_animation_library("shooter"):
-				anim_player.remove_animation_library("shooter")
-			anim_player.add_animation_library("shooter", shooter_lib)
-			_has_shooter = shooter_lib.has_animation("bs_rifle_run")
-			_has_tac = _has_tac or _has_shooter
+	var kevin_lib := SharedAnimLibraries.shared_library("kevin")
+	if kevin_lib != null:
+		if anim_player.has_animation_library("kevin"):
+			anim_player.remove_animation_library("kevin")
+		anim_player.add_animation_library("kevin", kevin_lib)
+		_has_kevin = kevin_lib.has_animation("kevin_rifle_aim")
+		_has_tac = _has_tac or kevin_lib.has_animation("kevin_run_forward")
+	var shooter_lib := SharedAnimLibraries.shared_library("shooter")
+	if shooter_lib != null:
+		if anim_player.has_animation_library("shooter"):
+			anim_player.remove_animation_library("shooter")
+		anim_player.add_animation_library("shooter", shooter_lib)
+		_has_shooter = shooter_lib.has_animation("bs_rifle_run")
+		_has_tac = _has_tac or _has_shooter
 
 ## Load the rig-overhaul libraries as "cinevva" / "authored" (UAL
 ## rig only; both are UAL-skeleton tracks). ResourceLoader caches
@@ -1147,54 +1130,42 @@ func _attach_rifle_library() -> void:
 func _attach_overhaul_libs() -> void:
 	if anim_player == null or _rig_profile != RigProfile.UAL:
 		return
-	if ResourceLoader.exists(CINEVVA_LIBRARY_PATH):
-		var lib: AnimationLibrary = ResourceLoader.load(CINEVVA_LIBRARY_PATH) as AnimationLibrary
-		if lib != null:
-			if anim_player.has_animation_library("cinevva"):
-				anim_player.remove_animation_library("cinevva")
-			anim_player.add_animation_library("cinevva", lib)
-			_has_cinevva = lib.has_animation("crouch_fwd") and lib.has_animation("sprint_enter")
-	if ResourceLoader.exists(AUTHORED_LIBRARY_PATH):
-		var lib2: AnimationLibrary = ResourceLoader.load(AUTHORED_LIBRARY_PATH) as AnimationLibrary
-		if lib2 != null:
-			if anim_player.has_animation_library("authored"):
-				anim_player.remove_animation_library("authored")
-			anim_player.add_animation_library("authored", lib2)
-			_has_authored = lib2.has_animation("prone_crawl_forward") and lib2.has_animation("sprint_stop")
+	var lib := SharedAnimLibraries.shared_library("cinevva")
+	if lib != null:
+		if anim_player.has_animation_library("cinevva"):
+			anim_player.remove_animation_library("cinevva")
+		anim_player.add_animation_library("cinevva", lib)
+		_has_cinevva = lib.has_animation("crouch_fwd") and lib.has_animation("sprint_enter")
+	var lib2 := SharedAnimLibraries.shared_library("authored")
+	if lib2 != null:
+		if anim_player.has_animation_library("authored"):
+			anim_player.remove_animation_library("authored")
+		anim_player.add_animation_library("authored", lib2)
+		_has_authored = lib2.has_animation("prone_crawl_forward") and lib2.has_animation("sprint_stop")
 
 ## Load the WZ pack library as "wz" (UAL rig only, shared/cached
 ## like cinevva/authored; packed-bot path re-attaches through here).
 func _attach_wz_library() -> void:
 	if anim_player == null or _rig_profile != RigProfile.UAL:
 		return
-	var merged: AnimationLibrary = null
-	if ResourceLoader.exists(WZ_LIBRARY_PATH):
-		var lib: AnimationLibrary = ResourceLoader.load(WZ_LIBRARY_PATH) as AnimationLibrary
-		if lib != null:
-			# Duplicate before merging: the loaded library is a
-			# shared cached resource and must not accumulate the
-			# authored clips (or be mutated) across spawns.
-			merged = lib.duplicate() as AnimationLibrary
-			_has_wz = lib.has_animation("walk_to_sprint") and lib.has_animation("pivot_left_90")
-	if ResourceLoader.exists(WZ_AUTHORED_LIBRARY_PATH):
-		var authored: AnimationLibrary = ResourceLoader.load(WZ_AUTHORED_LIBRARY_PATH) as AnimationLibrary
-		if authored != null:
-			if merged == null:
-				merged = AnimationLibrary.new()
-			_has_wz_authored = true
-			for clip_name in ["WZ_Sprint_Enter", "WZ_Sprint_Stop",
-					"WZ_Sprint_Stop_Left", "WZ_Sprint_Stop_Right",
-					"WZ_Run_Pivot_Left", "WZ_Run_Pivot_Right"]:
-				if not authored.has_animation(clip_name):
-					_has_wz_authored = false
-					continue
-				if merged.has_animation(clip_name):
-					merged.remove_animation(clip_name)
-				merged.add_animation(clip_name, authored.get_animation(clip_name))
-	if merged != null:
-		if anim_player.has_animation_library("wz"):
-			anim_player.remove_animation_library("wz")
-		anim_player.add_animation_library("wz", merged)
+	# The shared "wz" library already carries the six authored
+	# clips (pre-merged by tools/build_shared_anim_libraries.gd,
+	# the merge this function used to redo per spawn). It is
+	# attached as-is and never mutated — wzfix duplicates clips
+	# before grip-fixing them.
+	var lib := SharedAnimLibraries.shared_library("wz")
+	if lib == null:
+		return
+	_has_wz = lib.has_animation("walk_to_sprint") and lib.has_animation("pivot_left_90")
+	_has_wz_authored = true
+	for clip_name in ["WZ_Sprint_Enter", "WZ_Sprint_Stop",
+			"WZ_Sprint_Stop_Left", "WZ_Sprint_Stop_Right",
+			"WZ_Run_Pivot_Left", "WZ_Run_Pivot_Right"]:
+		if not lib.has_animation(clip_name):
+			_has_wz_authored = false
+	if anim_player.has_animation_library("wz"):
+		anim_player.remove_animation_library("wz")
+	anim_player.add_animation_library("wz", lib)
 
 ## Authored clips play at their authored durations (scale 1.0);
 ## the cinevva/authored fallbacks keep the profile scales.
@@ -1276,16 +1247,15 @@ func _build_wz_authored_fix_clips() -> void:
 func _attach_wz_fullbody() -> void:
 	if anim_player == null or _rig_profile != RigProfile.UAL:
 		return
-	if ResourceLoader.exists(WZ_FULLBODY_WIRED_PATH):
-		var lib: AnimationLibrary = ResourceLoader.load(WZ_FULLBODY_WIRED_PATH) as AnimationLibrary
-		if lib != null:
-			if anim_player.has_animation_library("wzfull"):
-				anim_player.remove_animation_library("wzfull")
-			anim_player.add_animation_library("wzfull", lib)
-			_has_wz_fullbody = true
-			for clip_name in WZ_FULLBODY_CLIPS:
-				if not lib.has_animation(clip_name):
-					_has_wz_fullbody = false
+	var lib := SharedAnimLibraries.shared_library("wzfull")
+	if lib != null:
+		if anim_player.has_animation_library("wzfull"):
+			anim_player.remove_animation_library("wzfull")
+		anim_player.add_animation_library("wzfull", lib)
+		_has_wz_fullbody = true
+		for clip_name in WZ_FULLBODY_CLIPS:
+			if not lib.has_animation(clip_name):
+				_has_wz_fullbody = false
 	_build_wz_fullbody_fix_clips()
 
 func _build_wz_fullbody_fix_clips() -> void:
@@ -1667,20 +1637,17 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	if _rig_profile == RigProfile.UAL:
 		if extra_library != null:
 			push_warning("[TryHards] CharacterAnimation: UAL rig — passed extra_library replaced by the merged UAL library")
-		if ResourceLoader.exists(UAL_LIBRARY_PATH):
-			var ual_lib: AnimationLibrary = ResourceLoader.load(UAL_LIBRARY_PATH) as AnimationLibrary
-			if ual_lib != null:
-				# The passed extra_library was already added as
-				# "extra" above — remove it first, or the add errors
-				# ("Can't add animation library twice with name:
-				# extra") and the UAL library never lands.
-				if anim_player.has_animation_library("extra"):
-					anim_player.remove_animation_library("extra")
-				anim_player.add_animation_library("extra", ual_lib)
-			else:
-				push_warning("[TryHards] CharacterAnimation: UAL library failed to load — grip source and UAL locomotion unavailable")
+		var ual_lib := SharedAnimLibraries.shared_library("extra")
+		if ual_lib != null:
+			# The passed extra_library was already added as
+			# "extra" above — remove it first, or the add errors
+			# ("Can't add animation library twice with name:
+			# extra") and the UAL library never lands.
+			if anim_player.has_animation_library("extra"):
+				anim_player.remove_animation_library("extra")
+			anim_player.add_animation_library("extra", ual_lib)
 		else:
-			push_warning("[TryHards] CharacterAnimation: UAL library missing at %s — grip source and UAL locomotion unavailable" % UAL_LIBRARY_PATH)
+			push_warning("[TryHards] CharacterAnimation: shared UAL library missing — grip source and UAL locomotion unavailable")
 	# Rifle library (Step 2): retargeted Layer B clips on UAL.
 	_attach_rifle_library()
 	_attach_overhaul_libs()
