@@ -229,6 +229,64 @@ static func validate_server_ray(space: PhysicsDirectSpaceState3D,
 ## Returns {ok, zone, penetrated, reason} like validate_server_ray.
 const REWIND_POSE_SLACK_M := 0.10
 
+## Stance axis profiles for the no-capsule fallback + the hit-point
+## gate (lag-comp slide audit G2/G3): stance ->
+## Vector4(axis_low_y, axis_high_y, head_center_y, axis_tolerance_m),
+## heights relative to the sample position (feet). The fallback used
+## to be standing-height (0.25..1.65, head 1.62) for every stance, so
+## a prone/sliding target behind ~0.9 m low cover could be falsely
+## accepted by a ray at y=1.3 clearing the cover — segments are
+## empty exactly when the puppet is >3 m from validation or its
+## stance mismatched (G4), i.e. most likely mid slide/dive. Axis
+## tops follow the pose heights (slide capsule 0.9 m, prone collider
+## 0.68 m / view 0.5 m, crouch view 1.2 m); low-stance tolerance is
+## chest-capsule radius x stance scale + pose slack (~0.32), NOT the
+## standing 0.55 — at 0.55 a y=1.3 ray still passes within tolerance
+## of the slide axis top (0.9) and the false accept survives.
+const STANCE_AXIS_PROFILES := {
+	PlayerSnapshot.Stance.STAND: Vector4(0.25, 1.65, 1.62, 0.55),
+	PlayerSnapshot.Stance.CROUCH: Vector4(0.25, 1.25, 1.15, 0.45),
+	PlayerSnapshot.Stance.SLIDE: Vector4(0.20, 0.90, 0.65, 0.32),
+	PlayerSnapshot.Stance.PRONE: Vector4(0.15, 0.55, 0.45, 0.32),
+}
+## Head-sphere radius per stance for the fallback zone call; low
+## stances shrink with their capsules (see Hitboxes.STANCE_SCALE).
+const STANCE_HEAD_RADIUS_M := {
+	PlayerSnapshot.Stance.STAND: 0.30,
+	PlayerSnapshot.Stance.CROUCH: 0.25,
+	PlayerSnapshot.Stance.SLIDE: 0.20,
+	PlayerSnapshot.Stance.PRONE: 0.18,
+}
+## Slack above the stance axis top for NetManager's hit-point gate:
+## capsule caps + interp drift. Standing cap = 1.65+0.5 = 2.15 m
+## (was a flat 2.3 for every stance — a prone head is ~0.45 m).
+const STANCE_HIT_CAP_SLACK_M := 0.5
+
+## Axis profile for a recorded sample. Keyed off stance AND
+## movement_state: a DIVE sample recorded before dive had a stance
+## (or by a legacy peer) still gets the prone profile.
+static func stance_axis_profile(stance: int,
+		movement_state: int = -1) -> Vector4:
+	if movement_state == CharacterAnimation.RemoteState.DIVE:
+		return STANCE_AXIS_PROFILES[PlayerSnapshot.Stance.PRONE]
+	return STANCE_AXIS_PROFILES.get(stance,
+		STANCE_AXIS_PROFILES[PlayerSnapshot.Stance.STAND])
+
+## Effective stance for profile lookups (DIVE folds to PRONE).
+static func effective_stance(stance: int,
+		movement_state: int = -1) -> int:
+	if movement_state == CharacterAnimation.RemoteState.DIVE:
+		return PlayerSnapshot.Stance.PRONE
+	return stance if STANCE_AXIS_PROFILES.has(stance) \
+		else PlayerSnapshot.Stance.STAND
+
+## Highest claimed hit-point height (relative to target position)
+## the gate accepts for this stance.
+static func stance_hit_cap_y(stance: int,
+		movement_state: int = -1) -> float:
+	return stance_axis_profile(stance, movement_state).y \
+		+ STANCE_HIT_CAP_SLACK_M
+
 static func validate_rewound_ray(space: PhysicsDirectSpaceState3D,
 		origin: Vector3, hit_pos: Vector3, sample: Dictionary,
 		exclude: Array, gun: GunData) -> Dictionary:
@@ -273,23 +331,40 @@ static func validate_rewound_ray(space: PhysicsDirectSpaceState3D,
 		reject["reason"] = "rewound_ray_misses_target"
 		return reject
 	if best_zone.is_empty():
-		# No recorded capsules: fall back to the capsule-axis
-		# geometry around the rewound position, the same tolerance
-		# the live geometric fallback uses.
+		# No recorded capsules: fall back to capsule-axis geometry
+		# around the rewound position, sized by the sample's STANCE
+		# (audit G2) — a prone/slide/dive axis, head centre and
+		# tolerance, never the standing column. A ray over low
+		# cover at standing height misses a low axis by more than
+		# the low-stance tolerance and rejects.
 		var target_pos: Vector3 = sample.get("position", Vector3.ZERO)
-		var axis_a: Vector3 = target_pos + Vector3(0.0, 0.25, 0.0)
-		var axis_b: Vector3 = target_pos + Vector3(0.0, 1.65, 0.0)
+		var stance := int(sample.get("stance",
+			PlayerSnapshot.Stance.STAND))
+		var move_state := int(sample.get("movement_state", -1))
+		var profile := stance_axis_profile(stance, move_state)
+		var eff_stance := effective_stance(stance, move_state)
+		var axis_a: Vector3 = target_pos + Vector3(0.0, profile.x, 0.0)
+		var axis_b: Vector3 = target_pos + Vector3(0.0, profile.y, 0.0)
 		var on_ray2: Vector3 = _closest_point_on_segment_to_segment(
 			origin, ray_end, axis_a, axis_b)
 		var on_axis2: Vector3 = _closest_point_on_segment(
 			on_ray2, axis_a, axis_b)
-		if on_ray2.distance_to(on_axis2) > SERVER_RAY_AXIS_TOLERANCE_M:
+		if on_ray2.distance_to(on_axis2) > profile.w:
 			reject["reason"] = "rewound_ray_misses_target"
 			return reject
 		var head_center: Vector3 = target_pos \
-			+ Vector3(0.0, SERVER_HEAD_CENTER_Y, 0.0)
-		best_zone = "head" if hit_pos.distance_to(head_center) \
-			<= SERVER_HEAD_RADIUS_M else "torso"
+			+ Vector3(0.0, profile.z, 0.0)
+		var head_radius: float = STANCE_HEAD_RADIUS_M.get(
+			eff_stance, SERVER_HEAD_RADIUS_M)
+		# Low stances: head and chest centres sit closer vertically
+		# than the head radius (prone 0.45 vs chest ~0.35), so the
+		# sphere alone would call every chest ray a headshot. A
+		# low-stance head call also needs the claimed point at or
+		# above head-centre height.
+		var head_ok := hit_pos.distance_to(head_center) <= head_radius \
+			and (eff_stance == PlayerSnapshot.Stance.STAND \
+				or hit_pos.y >= head_center.y - 0.02)
+		best_zone = "head" if head_ok else "torso"
 		best_point = on_axis2
 	# World/body occlusion between shooter and the rewound capsule:
 	# first thing struck along the segment (target's current body

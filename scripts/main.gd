@@ -877,6 +877,11 @@ func _process(delta: float) -> void:
 				stance = PlayerSnapshot.Stance.SLIDE
 			PlayerMovement.State.PRONE, PlayerMovement.State.DOWNED, PlayerMovement.State.DEAD:
 				stance = PlayerSnapshot.Stance.PRONE
+		# Dive is AIR state with Pose.DIVE: prone stance, matching
+		# PlayerSync.stance_for_state, so the host's own recorded
+		# lag-comp capsules shrink like a remote diver's (audit G1).
+		if pose == PlayerMovement.Pose.DIVE:
+			stance = PlayerSnapshot.Stance.PRONE
 		if _movement.world_model.stance() != stance:
 			_movement.world_model.set_stance(stance)
 		if _movement.world_model.hitboxes != null:
