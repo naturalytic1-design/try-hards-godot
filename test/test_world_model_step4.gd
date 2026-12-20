@@ -193,8 +193,10 @@ func test_hitbox_zones_through_pipeline() -> void:
 	var wm: WorldModel = rig["wm"]
 	await _drive(rig["anim"], 30)
 	wm.hitboxes.update_now()
-	assert_eq(wm.hitboxes.boxes().size(), 11, "11 bone hitboxes built")
-	for zone in ["head", "chest", "abdomen", "limb"]:
+	assert_eq(wm.hitboxes.boxes().size(), 14, "14 bone hitboxes built (9 zones)")
+	assert_true(wm.hitboxes.is_complete(), "full 14-capsule set on the UAL rig")
+	for zone in ["head", "neck", "chest", "abdomen", "upper_arm",
+			"lower_arm", "hand", "thigh", "calf"]:
 		assert_true(wm.hitboxes.zones().has(zone), "zone %s present" % zone)
 	for box in wm.hitboxes.boxes():
 		assert_eq(box.collision_layer, Hitbox.LAYER_BIT, "%s on hitbox layer 6" % box.bone_name)
@@ -214,11 +216,11 @@ func test_hitbox_zones_through_pipeline() -> void:
 	assert_almost_eq(float(chest["damage"]), 10.0, 2.0, "chest takes base damage")
 	var abdomen := _shoot_at(wm.hitboxes.box_for_bone("spine_01"), Vector3(0, 0, -5))
 	assert_eq(abdomen["zone"], "abdomen")
-	assert_almost_eq(float(abdomen["damage"]), 10.0, 2.0, "abdomen takes torso damage")
+	assert_almost_eq(float(abdomen["damage"]), 9.5, 2.0, "abdomen takes torso x0.95 damage")
 	# Limb: thigh from the front.
 	var thigh := _shoot_at(wm.hitboxes.box_for_bone("thigh_l"), Vector3(0, 0, -5))
 	print("[STEP4] thigh shot zone=%s dmg=%.1f" % [thigh["zone"], thigh["damage"]])
-	assert_eq(thigh["zone"], "limb", "thigh resolves as limb")
+	assert_eq(thigh["zone"], "thigh", "thigh resolves as its own zone")
 	# Shooter exclusion: own hitboxes excluded = the ray passes through.
 	var excluded := _shoot_at(wm.hitboxes.box_for_bone("Head"), Vector3(0, 0, -5),
 		wm.hitboxes.rids())

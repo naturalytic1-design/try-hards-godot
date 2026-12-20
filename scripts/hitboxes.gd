@@ -18,11 +18,18 @@
 ## a smaller target than the same pose standing.
 ##
 ## Perf: capsule shapes are SHARED per (bone, stance) across every
-## character (11 bones x 4 stances = 44 resources total, not 11 per
+## character (14 bones x 4 stances = 56 resources total, not 14 per
 ## bot) and set_stance()/set_active() are guarded — callers invoke
 ## them every physics tick (bot brain, main, snapshot drive), and a
-## same-stance call must not rewrite 22 shape properties + 22
+## same-stance call must not rewrite 28 shape properties + 28
 ## monitorable/disabled flags into the physics server per tick.
+##
+## Separate from the visual mesh by construction: these are
+## Area3D + CollisionShape3D(CapsuleShape3D) volumes on layer 6
+## only — no MeshInstance3D, no skinned geometry, no movement
+## capsule (layer 1/2). Hiding, LOD-decimating or swapping the
+## body mesh cannot move, shrink or delete a capsule; only the
+## skeleton pose, stance scale and set_active() affect them.
 class_name Hitboxes
 extends Node3D
 
@@ -39,11 +46,16 @@ extends Node3D
 ## Nine hit zones (Patrick 2026-12-19): head / neck / chest /
 ## abdomen / upper_arm / lower_arm / hand / thigh / calf.
 ## 14 capsules (limb zones x2 sides). Was 4 zones / 11 capsules.
+## Invariant: height >= 2*radius for every def. CapsuleShape3D
+## clamps radius to height/2, so chest 0.20/0.36 silently built
+## as r=0.18 and abdomen 0.18/0.34 as r=0.17 (probed 2026-12-20);
+## torso heights are now exactly 2*radius so the authored radius
+## is the radius shots and lag-comp history actually use.
 const DEFS := {
 	"Head": ["head", 0.12, 0.32, 0.14],
 	"neck_01": ["neck", 0.07, 0.16, 0.04],
-	"spine_03": ["chest", 0.20, 0.36, 0.07],
-	"spine_01": ["abdomen", 0.18, 0.34, 0.07],
+	"spine_03": ["chest", 0.20, 0.40, 0.07],
+	"spine_01": ["abdomen", 0.18, 0.36, 0.07],
 	"upperarm_l": ["upper_arm", 0.06, 0.30, 0.13],
 	"upperarm_r": ["upper_arm", 0.06, 0.30, 0.13],
 	"lowerarm_l": ["lower_arm", 0.055, 0.34, 0.15],
@@ -100,12 +112,14 @@ static func _shared_shape(bone_name: String, stance: int) -> CapsuleShape3D:
 	var def: Array = DEFS[bone_name]
 	var scale_factor: float = STANCE_SCALE.get(stance, 1.0)
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = float(def[1]) * scale_factor
+	# Height first: setting radius first lets a too-short height
+	# clamp the radius down (see DEFS invariant).
 	capsule.height = float(def[2]) * scale_factor
+	capsule.radius = float(def[1]) * scale_factor
 	_shape_cache[key] = capsule
 	return capsule
 
-## Distinct shared capsule resources created so far (<= 44).
+## Distinct shared capsule resources created so far (<= 56).
 static func shared_shape_count() -> int:
 	return _shape_cache.size()
 
@@ -117,7 +131,11 @@ func _ready() -> void:
 
 ## Build the set from a skeleton. Bones that do not resolve are
 ## skipped loudly (a missing head hitbox must never be silent).
+## Idempotent: a second setup() must not stack a duplicate set
+## (28 capsules, double lag-comp segments) on the same character.
 func setup(skeleton: Skeleton3D, owner_body: Node, damage_target: Node) -> void:
+	if not _boxes.is_empty():
+		return
 	_skeleton = skeleton
 	if skeleton == null:
 		push_error("[TryHards] Hitboxes: no skeleton — no hitboxes")
@@ -166,7 +184,7 @@ func update_now() -> void:
 
 ## Guarded: same stance = zero physics writes (the per-tick call
 ## sites are the hot path). A real change swaps each capsule for
-## the shared (bone, stance) resource — 11 reference writes, and
+## the shared (bone, stance) resource — 14 reference writes, and
 ## the shape itself is already built.
 func set_stance(stance: int) -> void:
 	if stance == _stance:
@@ -211,6 +229,13 @@ func box_for_bone(bone_name: String) -> Hitbox:
 			return box
 	return null
 
+## True when every DEFS bone resolved: the full 14-capsule /
+## 9-zone set. A partial set (missing bone on a rig variant) is
+## still hittable, but callers/tests can tell it is not complete
+## instead of assuming 14.
+func is_complete() -> bool:
+	return _boxes.size() == DEFS.size()
+
 func zones() -> Array[String]:
 	var out: Array[String] = []
 	for box in _boxes:
@@ -223,7 +248,14 @@ func zones() -> Array[String]:
 ## (centre +/- basis-Y * (height/2 - radius)). The server records
 ## these per sample so a rewound shot validates against the hitbox
 ## pose the shooter actually saw, not today's pose.
+## Freshness: re-snap to the skeleton first. LOD tiers gate
+## _process (WorldModel.set_process(false) + throttled tick), so
+## without this the recorded history could carry a pose up to a
+## LOD tick stale while the validated position beside it is
+## current — position and capsules would describe different
+## moments. Record-rate only (20 Hz/peer), never per frame.
 func capsule_segments() -> Array:
+	update_now()
 	var out: Array = []
 	for i in _boxes.size():
 		var xf := _boxes[i].global_transform
