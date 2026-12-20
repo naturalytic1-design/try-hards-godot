@@ -413,6 +413,7 @@ const POSE_DATA_PATH := "res://resources/fpv_hand_poses.json"
 ## wrist bases, contacts and reload timelines. No shared JSON.
 const POSE_DATA_PATHS := {
 	"car15": "res://resources/fpv_hand_poses_car15.json",
+	"mega_ak": "res://resources/fpv_hand_poses_mega_ak.json",
 	"mp5a5": "res://resources/fpv_hand_poses_mp5a5.json",
 	"madson_d9": "res://resources/fpv_hand_poses_madson_d9.json",
 	"colt_1911": "res://resources/fpv_hand_poses_colt_1911.json",

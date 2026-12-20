@@ -3,7 +3,7 @@
 ## weapons loads that gun's curl/contacts/timelines.
 extends GutTest
 
-const IDS := ["car15", "mp5a5", "madson_d9", "colt_1911"]
+const IDS := ["car15", "mega_ak", "mp5a5", "madson_d9", "colt_1911"]
 
 func _pose(id: String) -> Dictionary:
 	var path: String = TryHardsFpvBsRig.POSE_DATA_PATHS[id]
@@ -47,3 +47,30 @@ func test_switching_weapon_loads_its_grip() -> void:
 		var got: Vector3 = rig._contact("left_support", Vector3.ZERO)
 		assert_almost_eq(got.x, float(want[0]), 0.0001, id)
 		assert_almost_eq(got.z, float(want[2]), 0.0001, id)
+
+func test_ak74u_after_pistol_does_not_keep_pistol_grip() -> void:
+	# Regression (2026-12-20 grip IK validation): mega_ak had no
+	# pose JSON / POSE_DATA_PATHS entry, so set_weapon_viewmodel
+	# skipped the pose load and the AK kept the previous gun's
+	# contacts + finger library (after the 1911 the left palm sat
+	# 0.258 m from the measured handguard contact, both hands
+	# clustered at the grip). AK support must be on its wood
+	# handguard, right palm on its measured grip contact.
+	var rig := TryHardsFpvBsRig.new()
+	add_child_autofree(rig)
+	await wait_frames(3)
+	assert_true(rig.set_weapon_viewmodel("colt_1911"))
+	assert_true(rig.set_weapon_viewmodel("mega_ak"))
+	var sup: Vector3 = rig._contact("left_support", Vector3.ZERO)
+	assert_lt(sup.z, -0.2, "AK support on handguard, not pistol grip")
+	assert_almost_eq(sup.y, 0.116, 0.0001, "AK support at measured height")
+	var grip: Vector3 = rig._contact("right_grip", Vector3.ZERO)
+	assert_almost_eq(grip.z, -0.082, 0.0001, "AK right grip measured contact")
+	rig.force_clip("idle")
+	for i in 60:
+		rig.advance(1.0 / 60.0)
+	var gun_xf := Transform3D(Basis.from_euler(rig.clip_rot), rig.clip_pos)
+	assert_lt(rig.palm_rig_pos("R").distance_to(gun_xf * rig.contact_right_grip),
+		0.01, "AK right palm on measured grip")
+	assert_lt(rig.palm_rig_pos("L").distance_to(gun_xf * rig.contact_left_support),
+		0.01, "AK left palm on measured handguard")
