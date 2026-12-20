@@ -148,6 +148,18 @@ const SLIDE_CANT_YAW := 0.12
 const SLIDE_CANT_DIP := 0.03
 const CANT_SPRING_STIFFNESS := 90.0
 const CANT_SPRING_DAMPING := 12.0
+## SWAY spring (Patrick 2026-12-20): look/move sway was the last
+## exponential lerp (rate 10/s); now the same semi-implicit
+## _spring_step as tac/cant/ADS. Stiffness 324 / damping 36 is
+## EXACTLY critically damped (omega 18 rad/s, zeta =
+## 36/(2*sqrt(324)) = 1.0): no overshoot, no ringing. Tuned so
+## the step response keeps the old lerp's arrival (90% at
+## ~0.23 s both) while gaining inertia at the start (gun lags
+## into the sway instead of jumping at max speed frame one)
+## and a cleaner settle (2% band ~0.35 s vs lerp ~0.39 s).
+## Targets/clamps/scales unchanged.
+const SWAY_SPRING_STIFFNESS := 324.0
+const SWAY_SPRING_DAMPING := 36.0
 ## SNAPPY ADS: spring stiffness 500, damping 31 (zeta ~0.69, ~4.6%
 ## overshoot, settles ~0.26 s; 90% in ~0.10 s).
 const ADS_SPRING_STIFFNESS := 500.0
@@ -493,6 +505,7 @@ var _gun_kick := 0.0
 var _bob_phase := 0.0
 var _bob_offset := Vector3.ZERO
 var _sway_rot := Vector3.ZERO
+var _sway_vel := Vector3.ZERO # sway spring velocity (per axis)
 ## AIM OFFSETS (MoCap §6, 2026-12-11): a small additive pitch on
 ## _gun_root driven by the view rig's look pitch, so the gun follows
 ## the aim while locomotion plays underneath. Gain 0.12, clamped to
@@ -1979,11 +1992,19 @@ func _update_sway(delta: float) -> void:
 		clampf(-_look_vel.x * 0.02, -0.05, 0.05) * sway_scale,
 		0.0
 	) + _move_sway
-	_sway_rot = _sway_rot.lerp(target, 1.0 - exp(-10.0 * delta))
+	# Spring-damper per axis (was lerp rate 10/s). Axis clamp is
+	# a safety bound past every target the clamps/scales above
+	# can produce (look 0.05 x scale + move-sway roll ~0.19).
+	for axis in 3:
+		var stepped := _spring_step(_sway_rot[axis], _sway_vel[axis],
+			target[axis], SWAY_SPRING_STIFFNESS, SWAY_SPRING_DAMPING, delta)
+		_sway_rot[axis] = clampf(stepped.x, -0.25, 0.25)
+		_sway_vel[axis] = stepped.y
 	# Snap-back to EXACTLY 0 at rest (same Jeh3no rule as the bob):
 	# when nothing drives the sway, pin it once it is sub-milliradian.
 	if target == Vector3.ZERO and _sway_rot.length() < 0.001:
 		_sway_rot = Vector3.ZERO
+		_sway_vel = Vector3.ZERO
 	# AIM OFFSETS (MoCap §6): additive look-pitch on the gun, scaled
 	# to ~0 at full ADS. See the _aim_offset declaration for why yaw
 	# is not applied. At neutral look this is exactly 0.

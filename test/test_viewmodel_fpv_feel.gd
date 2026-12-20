@@ -228,6 +228,46 @@ func test_sway_and_bob_snap_back_to_zero_at_rest() -> void:
 		"sway rotation is exactly 0 at rest")
 
 
+# --- 2c. Sway is a spring-damper, not a lerp (Patrick 2026-12-20) ---
+
+func test_sway_spring_converges_without_overshoot_blowup() -> void:
+	# Drive a constant move-sway target through _update_sway:
+	# the spring must arrive (~0.3 s), stay bounded near the
+	# target (critically damped zeta=1, no overshoot/ringing),
+	# and settle back to exactly 0 when the target clears.
+	_vm._sway_rot = Vector3.ZERO
+	_vm._sway_vel = Vector3.ZERO
+	_vm._move_sway = Vector3(0.0, 0.04, -0.08)
+	var peak := 0.0
+	for i in range(60):
+		_vm._update_sway(STEP)
+		peak = maxf(peak, absf(_vm._sway_rot.z))
+	assert_almost_eq(_vm._sway_rot.z, -0.08, 0.005, "sway spring arrives at target")
+	assert_almost_eq(_vm._sway_rot.y, 0.04, 0.005, "sway spring arrives on yaw axis")
+	assert_lt(peak, 0.0805, "critically damped: no overshoot (peak %.4f vs target 0.08)" % peak)
+	var zeta: float = TryHardsViewmodel.SWAY_SPRING_DAMPING / \
+		(2.0 * sqrt(TryHardsViewmodel.SWAY_SPRING_STIFFNESS))
+	assert_almost_eq(zeta, 1.0, 0.001, "sway spring is critically damped (zeta %.3f)" % zeta)
+	# Frame-rate independence: 0.3 s of spring at 30 fps lands
+	# where 0.3 s at 120 fps lands (substepped integrator).
+	_vm._sway_rot = Vector3.ZERO
+	_vm._sway_vel = Vector3.ZERO
+	for i in range(9):
+		_vm._update_sway(1.0 / 30.0)
+	var at_30: float = _vm._sway_rot.z
+	_vm._sway_rot = Vector3.ZERO
+	_vm._sway_vel = Vector3.ZERO
+	for i in range(36):
+		_vm._update_sway(1.0 / 120.0)
+	assert_almost_eq(_vm._sway_rot.z, at_30, 0.004,
+		"sway spring frame-rate independent (30fps %.4f vs 120fps %.4f)" % [at_30, _vm._sway_rot.z])
+	_vm._move_sway = Vector3.ZERO
+	for i in range(120):
+		_vm._update_sway(STEP)
+	assert_eq(_vm._sway_rot, Vector3.ZERO, "sway spring settles to exactly 0")
+	assert_eq(_vm._sway_vel, Vector3.ZERO, "sway spring velocity pinned at rest")
+
+
 # --- 3. Framing: both hands project inside the viewport ---
 
 func _assert_hands_in_frame(state_name: String, frames: int) -> void:
