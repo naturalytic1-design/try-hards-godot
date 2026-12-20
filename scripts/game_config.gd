@@ -196,7 +196,7 @@ const SLIDE_VIEW_HEIGHT := 0.7
 const PRONE_VIEW_HEIGHT := 0.5
 const POSE_HEIGHT_LERP_SECS := 0.15
 const PRONE_SPEED := 2.0
-const PRONE_ADS_RECOIL_MULT := 0.6 # prone ADS is the steadiest pose (CODM); combat/viewmodel read it via PlayerMovement.prone_ads_recoil_mult — applying it lives in player_combat.gd / viewmodel.gd (lead)
+const PRONE_ADS_RECOIL_MULT := 0.6 # prone ADS is the steadiest pose (CODM); applied via PlayerMovement.recoil_pose_mult in player_combat.gd (camera+ray) and cod_vm_variant.gd (visual kick)
 const CROUCH_TO_PRONE_SECS := 0.25 # hold Crouch this long while crouched to drop to prone (so a slide-end tap does not instantly prone the player)
 
 # --- Dive ---

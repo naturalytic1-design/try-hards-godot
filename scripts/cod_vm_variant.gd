@@ -69,6 +69,14 @@ const AK_ADS_POS := Vector3(0.03, -0.145, -0.15) # front post raised onto centre
 func _recoil_scale() -> float:
 	return VmSpec.recoil_scale_for(_weapon_id)
 
+## Visual gun-kick scale for one shot: per-weapon scale, ADS
+## steadiness, and the same pose mult combat applies to the
+## camera/ray pattern (prone ADS) — visual, camera and ray all
+## shrink together, none of them drives the others.
+static func shot_visual_scale(weapon_scale: float, ads: bool,
+		pose_mult: float) -> float:
+	return weapon_scale * (0.55 if ads else 1.0) * pose_mult
+
 var muzzle: Node3D
 var eject_port: Marker3D
 var tuned_resources: Dictionary = {}
@@ -494,7 +502,9 @@ func _on_fired() -> void:
 		# Visible recoil (Iron Rift look): spring impulse big enough
 		# to read on screen, clamped in the controller so sustained
 		# auto fire cannot walk the gun off-frame.
-		_pivot.add_shot_recoil(_recoil_scale() * (0.55 if _ads else 1.0))
+		var pose_mult: float = _movement.recoil_pose_mult(_ads) \
+			if _movement != null else 1.0
+		_pivot.add_shot_recoil(shot_visual_scale(_recoil_scale(), _ads, pose_mult))
 
 func set_ads(on: bool) -> void:
 	_ads = on
