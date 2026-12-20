@@ -59,13 +59,21 @@ var frame_rate := 60 # 30, 45 or 60 (CODM: separate from graphics)
 
 # --- Feel stream fields (all new, additive) ---
 var damage_numbers := true # floating damage numbers on confirmed hits
+var damage_accumulated := true # Blood Strike-style: spray stacks into one growing number
+var haptics := true # vibration tick on hit / stronger on headshot+kill
+# Aim assist tiers (Patrick 2026-12-20, Blood Strike mechanism):
+# 0 OFF / 1 EXPERT (light) / 2 BEGINNER (heavy, = old defaults).
+const ASSIST_OFF := 0
+const ASSIST_EXPERT := 1
+const ASSIST_BEGINNER := 2
+var aim_assist_tier := ASSIST_BEGINNER
 var aim_assist := true # ADS-only aim assist (magnet + snap)
 var aim_assist_magnet_deg := 8.0 # tracking-slowdown window, degrees
 var aim_assist_slowdown := 0.5 # look gain inside the magnet window
 var aim_assist_snap_deg := 3.0 # snap window, degrees
 var scope_sens: Dictionary = DEFAULT_SCOPE_SENS.duplicate() # per-scope look multiplier
 var camera_sensitivity := 1.0 # 0.5–2.0, look gain (camera)
-var firing_sensitivity := 1.0 # 0.5–2.0, look gain while firing
+var firing_sensitivity := 0.85 # 0.5–2.0, look gain while firing
 var gyro_mode := GYRO_OFF # 0 off / 1 ADS-only / 2 all
 var gyro_sensitivity := 1.0 # 0.1–3.0, global gyro gain
 var gyro_scope_sens: Dictionary = DEFAULT_GYRO_SCOPE_SENS.duplicate()
@@ -84,6 +92,25 @@ var crouch_assist := true # slide/dive end crouched if crouch held
 var corner_slice := true # hip-only weapon yaw near corners
 var perf_overlay := true # on-device FPS/draw-call overlay (Patrick 2026-12-19, FPS 12-15 hunt)
 
+## Apply an assist tier preset to the magnet/slowdown/snap values.
+## BEGINNER keeps the pre-tier defaults exactly (no feel change for
+## existing players); EXPERT is the lighter tracking assist.
+func apply_assist_tier(tier: int) -> void:
+	aim_assist_tier = clampi(tier, ASSIST_OFF, ASSIST_BEGINNER)
+	match aim_assist_tier:
+		ASSIST_OFF:
+			aim_assist = false
+		ASSIST_EXPERT:
+			aim_assist = true
+			aim_assist_magnet_deg = 6.0
+			aim_assist_slowdown = 0.65
+			aim_assist_snap_deg = 2.0
+		_:
+			aim_assist = true
+			aim_assist_magnet_deg = 8.0
+			aim_assist_slowdown = 0.5
+			aim_assist_snap_deg = 3.0
+
 static func load_settings(path: String = PATH) -> TryHardsSettings:
 	var s := TryHardsSettings.new()
 	var cfg := ConfigFile.new()
@@ -98,13 +125,16 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	var fps_saved := int(cfg.get_value("graphics", "frame_rate", 60))
 	s.frame_rate = 60 if fps_saved >= 60 else (45 if fps_saved >= 45 else 30)
 	s.damage_numbers = bool(cfg.get_value("feel", "damage_numbers", true))
+	s.damage_accumulated = bool(cfg.get_value("feel", "damage_accumulated", true))
+	s.haptics = bool(cfg.get_value("feel", "haptics", true))
+	s.aim_assist_tier = clampi(int(cfg.get_value("feel", "aim_assist_tier", ASSIST_BEGINNER)), ASSIST_OFF, ASSIST_BEGINNER)
 	s.aim_assist = bool(cfg.get_value("feel", "aim_assist", true))
 	s.aim_assist_magnet_deg = clampf(float(cfg.get_value("feel", "aim_assist_magnet_deg", 8.0)), 2.0, 20.0)
 	s.aim_assist_slowdown = clampf(float(cfg.get_value("feel", "aim_assist_slowdown", 0.5)), 0.1, 1.0)
 	s.aim_assist_snap_deg = clampf(float(cfg.get_value("feel", "aim_assist_snap_deg", 3.0)), 0.0, 10.0)
 	s.scope_sens = _load_scope_dict(cfg, "sensitivity", DEFAULT_SCOPE_SENS)
 	s.camera_sensitivity = clampf(float(cfg.get_value("sensitivity", "camera", 1.0)), 0.5, 2.0)
-	s.firing_sensitivity = clampf(float(cfg.get_value("sensitivity", "firing", 1.0)), 0.5, 2.0)
+	s.firing_sensitivity = clampf(float(cfg.get_value("sensitivity", "firing", 0.85)), 0.5, 2.0)
 	s.gyro_mode = clampi(int(cfg.get_value("gyro", "mode", GYRO_OFF)), GYRO_OFF, GYRO_ALL)
 	s.gyro_sensitivity = clampf(float(cfg.get_value("gyro", "sensitivity", 1.0)), 0.1, 3.0)
 	s.gyro_scope_sens = _load_scope_dict(cfg, "gyro", DEFAULT_GYRO_SCOPE_SENS)
@@ -154,6 +184,9 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("graphics", "level", graphics)
 	cfg.set_value("graphics", "frame_rate", frame_rate)
 	cfg.set_value("feel", "damage_numbers", damage_numbers)
+	cfg.set_value("feel", "damage_accumulated", damage_accumulated)
+	cfg.set_value("feel", "haptics", haptics)
+	cfg.set_value("feel", "aim_assist_tier", aim_assist_tier)
 	cfg.set_value("feel", "aim_assist", aim_assist)
 	cfg.set_value("feel", "aim_assist_magnet_deg", aim_assist_magnet_deg)
 	cfg.set_value("feel", "aim_assist_slowdown", aim_assist_slowdown)

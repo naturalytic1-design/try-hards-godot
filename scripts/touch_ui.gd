@@ -184,9 +184,10 @@ var _crosshair: Hitmarker # same node as _hitmarker: "+" morphs to X/star on hit
 var _hitmarker: Hitmarker
 var _hitmarker_timer := 0.0
 var _hit_streak := 0 # consecutive hits <0.6s apart: pop escalates
-var _damage_dir: Label # §6 damage direction indicator (arc marker)
-var _damage_dir_timer := 0.0
-var _damage_dir_angle := 0.0 # screen angle, 0 = attacker ahead
+var _damage_dir: DamageDirectionIndicator # red arcs toward attackers (multi-arc)
+var _damage_dir_angle := 0.0 # latest screen angle, 0 = attacker ahead
+var last_haptic_ms := 0 # last vibration length fired (tests/diagnostics)
+var _haptic_cooldown := 0.0 # throttle: auto fire must not buzz solid
 var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MOVE..."), shown at match start and faded out after 4 s.
 var _match_hint_timer := 0.0
 var minimap: Minimap # radar top-left, HUD-editor movable (MINIMAP key); main feeds actors/reveals/pings.
@@ -322,14 +323,6 @@ func _process(delta: float) -> void:
 			# the crosshair; ADS hides it via cod_vm_variant).
 			_hitmarker.clear_hit()
 			_hitmarker.scale = Vector2.ONE
-	if _damage_dir_timer > 0.0:
-		_damage_dir_timer -= delta
-		if _damage_dir != null:
-			var dc := _damage_dir.modulate
-			dc.a = clampf(_damage_dir_timer / 0.8, 0.0, 1.0)
-			_damage_dir.modulate = dc
-		if _damage_dir_timer <= 0.0 and _damage_dir != null:
-			_damage_dir.visible = false
 	if _match_hint_timer > 0.0:
 		_match_hint_timer -= delta
 		if _match_hint_timer <= 0.0 and _match_hint != null:
@@ -338,6 +331,13 @@ func _process(delta: float) -> void:
 		var c := _damage_flash.color
 		c.a = maxf(0.0, c.a - delta / 0.35 * 0.28)
 		_damage_flash.color = c
+	if _haptic_cooldown > 0.0:
+		_haptic_cooldown -= delta
+	# Bloom crosshair: the "+" gap tracks live spread+bloom so hip
+	# spray accuracy is readable (Blood Strike/CODM mechanism).
+	# ADS hides the crosshair, so this only matters at hip.
+	if _crosshair != null and combat != null and not combat.is_ads:
+		_crosshair.set_bloom_px(combat.current_spread_deg() * 9.4 * _scale)
 	# Tac-sprint stamina bar (BUILD 11, Stream A): the fill tracks
 	# movement.stamina 0..1. Amber while tac sprint is available,
 	# red below the 0.5 lockout-release line — the pool must refill
@@ -554,16 +554,12 @@ func _build_hud() -> void:
 	_hud_root.add_child(_crosshair)
 	_hitmarker = _crosshair
 
-	# Damage direction indicator (§6): a red arc marker around the
-	# crosshair pointing toward the attacker, 0.8 s per hit.
-	_damage_dir = Label.new()
+	# Damage direction indicator: red arc(s) around the crosshair
+	# pointing at attackers, up to 4 at once, fading (Patrick
+	# 2026-12-20; was a single "^" label that overwrote itself).
+	_damage_dir = DamageDirectionIndicator.new()
 	_damage_dir.name = "DamageDirection"
-	_damage_dir.text = "^"
-	_damage_dir.add_theme_font_size_override("font_size", 40)
-	_damage_dir.add_theme_color_override("font_color", Color(1.0, 0.25, 0.2, 0.95))
-	_damage_dir.set_anchors_preset(Control.PRESET_CENTER)
-	_damage_dir.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_damage_dir.visible = false
+	_damage_dir.ui_scale = _scale
 	_hud_root.add_child(_damage_dir)
 
 	# Damage flash (Pass 3, moment): a full-screen red vignette that
@@ -963,16 +959,27 @@ func current_scope_key() -> String:
 ## The combat signal carries no hit position, so the number pops at
 ## the crosshair with a small sideways jitter — it is feedback on the
 ## shot just fired, not a world-space label.
-func show_hit_feedback(damage: float, headshot: bool, killed: bool) -> void:
+func show_hit_feedback(damage: float, headshot: bool, killed: bool,
+		target_key: String = "") -> void:
 	show_hitmarker(damage, headshot, killed)
+	_haptic(headshot, killed)
 	if damage_numbers == null or _crosshair == null:
 		return
 	if settings != null and not settings.damage_numbers:
 		return
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	var centre := vp / 2.0
-	var pos := centre + Vector2(randf_range(-36.0, 36.0), randf_range(-58.0, -24.0))
-	damage_numbers.show_damage_number(pos, damage, killed, headshot)
+	if settings == null or settings.damage_accumulated:
+		# One growing number pinned above the crosshair (no jitter:
+		# the stack must read as a single counter).
+		var key := target_key
+		if key == "" and combat != null:
+			key = combat.last_hit_victim_id
+		damage_numbers.show_accumulated(
+			centre + Vector2(0.0, -64.0 * _scale), damage, killed, headshot, key)
+	else:
+		var pos := centre + Vector2(randf_range(-36.0, 36.0), randf_range(-58.0, -24.0))
+		damage_numbers.show_damage_number(pos, damage, killed, headshot)
 	# No separate crosshair scale-pulse: the crosshair itself
 	# morphs + -> X/star and pulses (show_hitmarker -> hit_pulse).
 
@@ -983,8 +990,24 @@ func show_hit_feedback(damage: float, headshot: bool, killed: bool) -> void:
 ## INTEGRATE (main.gd _on_remote_hit_confirmed, after the
 ## show_hitmarker line): _touch_ui.show_remote_hit_confirmed(damage, headshot, killed)
 ## That line may replace the show_hitmarker call — this includes it.
-func show_remote_hit_confirmed(damage: float, headshot: bool, killed: bool) -> void:
-	show_hit_feedback(damage, headshot, killed)
+func show_remote_hit_confirmed(damage: float, headshot: bool, killed: bool,
+		target_key: String = "") -> void:
+	show_hit_feedback(damage, headshot, killed, target_key)
+
+## Haptic tick on a confirmed hit (Patrick 2026-12-20, Blood Strike
+## mechanism): short for body, stronger for headshot, strongest on
+## kill. Settings toggle; desktop/emulator safely no-op (only real
+## Android/iOS vibrates). Throttled so 800rpm does not buzz solid;
+## a kill always fires.
+func _haptic(headshot: bool, killed: bool) -> void:
+	if settings != null and not settings.haptics:
+		return
+	if _haptic_cooldown > 0.0 and not killed:
+		return
+	_haptic_cooldown = 0.05
+	last_haptic_ms = 45 if killed else (28 if headshot else 14)
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		Input.vibrate_handheld(last_haptic_ms)
 
 func _on_ammo_changed(ammo_in_mag: int, mag_size: int) -> void:
 	# Round-3 F11: just the mag count — there is no reserve, so the
@@ -1083,7 +1106,7 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 	if _hitmarker == null:
 		return
 	if killed and effects != null:
-		effects.kill_confirm()
+		effects.kill_confirm(combat.last_hit_victim_name if combat != null else "")
 	# Variants: kill red + dot, headshot orange-red, plain white.
 	# No yellow/gold. Sustained hits escalate the pop a touch so a
 	# mag-dump reads hotter than the first round (streak resets when
@@ -1110,29 +1133,28 @@ static func damage_direction_angle(player_pos: Vector3, player_yaw: float,
 	var bearing := atan2(to_attacker.x, -to_attacker.z)
 	return wrapf(bearing + player_yaw, -PI, PI)
 
-func _on_damage_taken(_amount: float, from_pos: Vector3) -> void:
+func _on_damage_taken(amount: float, from_pos: Vector3) -> void:
 	if movement == null or from_pos == Vector3.ZERO:
 		return
-	show_damage_direction(from_pos)
+	show_damage_direction(from_pos, amount)
+	# Vignette strength follows the hit: a 8-dmg MP5 tick is a
+	# flicker, a 22-dmg headshot is a proper red wash.
+	if _damage_flash != null:
+		var c := _damage_flash.color
+		c.a = clampf(0.16 + amount / 100.0 * 0.9, 0.16, 0.45)
+		_damage_flash.color = c
 
-## Point the direction indicator at an attacker for 0.8 s.
-func show_damage_direction(from_pos: Vector3) -> void:
+## Point a direction arc at an attacker (stacks with other arcs).
+func show_damage_direction(from_pos: Vector3, amount: float = 10.0) -> void:
 	if _damage_dir == null or movement == null:
 		return
 	_damage_dir_angle = damage_direction_angle(
 		movement.global_position, movement.rotation.y, from_pos)
-	var radius := 90.0 * _scale
-	_damage_dir.position = Vector2(
-		sin(_damage_dir_angle) * radius - 12.0 * _scale,
-		-cos(_damage_dir_angle) * radius - 24.0 * _scale)
-	_damage_dir.rotation = _damage_dir_angle
-	_damage_dir.pivot_offset = Vector2(12.0, 24.0) * _scale
-	_damage_dir.visible = true
-	_damage_dir.modulate = Color(1, 1, 1, 1)
-	_damage_dir_timer = 0.8
+	_damage_dir.ui_scale = _scale
+	_damage_dir.show_hit(_damage_dir_angle, amount)
 
 func damage_direction_visible() -> bool:
-	return _damage_dir != null and _damage_dir.visible
+	return _damage_dir != null and _damage_dir.is_showing()
 
 func damage_direction_angle_now() -> float:
 	return _damage_dir_angle

@@ -1270,9 +1270,9 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 	if shooter_peer_id != local_peer_id():
 		var shooter_node: Node = _players_root.get_node_or_null(str(shooter_peer_id))
 		if shooter_node != null and multiplayer.get_peers().has(shooter_peer_id):
-			(shooter_node as PlayerSync).rpc_id(shooter_peer_id, "_rpc_hit_confirmed", damage, headshot, killed, target_peer_id if killed else 0)
+			(shooter_node as PlayerSync).rpc_id(shooter_peer_id, "_rpc_hit_confirmed", damage, headshot, killed, target_peer_id)
 	else:
-		remote_hit_confirmed.emit(damage, headshot, killed, target_peer_id if killed else 0)
+		remote_hit_confirmed.emit(damage, headshot, killed, target_peer_id)
 	return killed
 
 func _broadcast_score(peer_id: int, kills: int) -> void:

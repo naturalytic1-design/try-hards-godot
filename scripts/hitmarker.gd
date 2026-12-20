@@ -28,6 +28,7 @@ var tick_len := 9.0 # X tick length at morph 1 (still small, readable at low fps
 var gap := 4.0 # X centre gap half-extent at morph 1
 var width := 2.6
 var show_dot := false # kill variant centre dot
+var bloom_px := 0.0 # extra idle-crosshair gap from live spread+bloom
 var morph := 0.0 # 0 = "+" crosshair, 1 = X/star hitmarker
 var _morph_target := 0.0
 var _pulse_t := -1.0 # -1 idle, else seconds into the pulse
@@ -74,6 +75,14 @@ func clear_hit() -> void:
 	set_process(true)
 	queue_redraw()
 
+## Hip-fire spread readout: idle "+" ticks spread apart with bloom.
+## Only redraws on a visible change (per-frame churn guard).
+func set_bloom_px(px: float) -> void:
+	var v := clampf(px, 0.0, 30.0)
+	if absf(v - bloom_px) > 0.5:
+		bloom_px = v
+		queue_redraw()
+
 func is_morphed() -> bool:
 	return morph > 0.5
 
@@ -110,7 +119,7 @@ func _draw() -> void:
 	# Morph interpolates angle (+ cardinal -> X diagonal), gap and
 	# length; colour blends white -> variant as it morphs.
 	var ang := lerpf(0.0, PI / 4.0, morph)
-	var g := lerpf(3.2, gap, morph) + pulse
+	var g := lerpf(3.2 + bloom_px, gap, morph) + pulse
 	var len := lerpf(6.0, tick_len, morph) + pulse * 0.4
 	var col := COL_BODY.lerp(color, morph)
 	_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75), width + 1.0, ang, g, len)

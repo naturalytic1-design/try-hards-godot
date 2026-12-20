@@ -37,6 +37,17 @@ var _pool_age: Array[float] = [] # -1 = free, else seconds alive
 var _pool_start: Array[Vector2] = []
 var _next := 0
 var _total_spawned := 0
+# Accumulated mode (Patrick 2026-12-20, Blood Strike "Classic
+# Accumulated" mechanism, clean-room): hits on the SAME target stack
+# into one growing number instead of flooding the reticle. Resets
+# after ACCUM_WINDOW_SECS with no hit, on target switch, and after
+# a kill (the kill shows the final total, then the stack clears).
+const ACCUM_WINDOW_SECS := 1.2
+var _accum_total := 0.0
+var _accum_target := ""
+var _accum_slot := -1
+var _accum_age := 0.0 # seconds since last stacked hit
+var _accum_head := false # any headshot in the current stack
 var _pulse_target: Control = null
 var _pulse_t := -1.0 # -1 = no pulse running
 const PULSE_SECS := 0.12
@@ -96,6 +107,42 @@ func show_damage_number(screen_pos: Vector2, amount: float, killed: bool = false
 	_total_spawned += 1
 	return l
 
+## Accumulated hit: stack onto the live number for this target.
+## Returns the label. Kill finalises (red, biggest) and clears.
+func show_accumulated(screen_pos: Vector2, amount: float, killed: bool = false,
+		headshot: bool = false, target_key: String = "") -> Label:
+	if target_key == "" or target_key != _accum_target or _accum_slot < 0 \
+			or _pool_age[_accum_slot] < 0.0:
+		_accum_total = 0.0
+		_accum_head = false
+		_accum_target = target_key
+		_accum_slot = _next
+	_accum_total += amount
+	_accum_head = _accum_head or headshot
+	_accum_age = 0.0
+	# Reuse the stack's own label in place: reposition to the latest
+	# hit point, refresh age so it holds while the spray lands.
+	var slot := _accum_slot
+	_next = slot # show_damage_number takes _next; point it at our slot
+	var l := show_damage_number(screen_pos, _accum_total, killed,
+		headshot or _accum_head)
+	# Size grows a little with the total: 100+ (a full-health kill
+	# stack) reads bigger than the first 10.
+	if not killed:
+		var grow := int(minf(_accum_total / 100.0, 1.0) * 10.0)
+		l.add_theme_font_size_override("font_size",
+			(HEADSHOT_SIZE if _accum_head else NORMAL_SIZE) + grow)
+	_pool_age[slot] = 0.0
+	if killed:
+		_accum_total = 0.0
+		_accum_target = ""
+		_accum_slot = -1
+		_accum_head = false
+	return l
+
+func accumulated_total() -> float:
+	return _accum_total
+
 ## Crosshair pulse: the HUD passes its own crosshair Control, this
 ## node scales it 1.0 -> 1.35 -> 1.0 over 0.12 s (the hitmarker
 ## duration). A second hit restarts the pulse from the peak.
@@ -119,6 +166,17 @@ func total_spawned() -> int:
 	return _total_spawned
 
 func _process(delta: float) -> void:
+	if _accum_slot >= 0:
+		_accum_age += delta
+		if _accum_age >= ACCUM_WINDOW_SECS:
+			_accum_total = 0.0
+			_accum_target = ""
+			_accum_slot = -1
+			_accum_head = false
+		elif _pool_age[_accum_slot] >= 0.0:
+			# Hold the stack readable while hits keep landing: pin
+			# its age just before fade until the window closes.
+			_pool_age[_accum_slot] = minf(_pool_age[_accum_slot], FADE_START - 0.01)
 	for i in POOL_SIZE:
 		if _pool_age[i] < 0.0:
 			continue

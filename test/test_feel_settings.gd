@@ -21,7 +21,7 @@ func test_defaults_preserve_old_behaviour() -> void:
 	assert_eq(s.shadow_distance, 80.0)
 	assert_eq(s.animation_rate, 0)
 	assert_eq(s.camera_sensitivity, 1.0)
-	assert_eq(s.firing_sensitivity, 1.0)
+	assert_eq(s.firing_sensitivity, 0.85, "firing sens defaults below camera (2026-12-20)")
 	assert_eq(s.aim_assist_magnet_deg, 8.0)
 	assert_eq(s.aim_assist_slowdown, 0.5)
 	assert_eq(s.aim_assist_snap_deg, 3.0)

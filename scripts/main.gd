@@ -441,7 +441,10 @@ func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victi
 	if _net_manager == null or _net_manager.is_server():
 		return
 	if _touch_ui != null:
-		_touch_ui.show_hitmarker(damage, headshot, killed)
+		# Full one-frame feedback (hitmarker + accumulated number +
+		# haptic), keyed by victim so the stack tracks the target.
+		_touch_ui.show_remote_hit_confirmed(damage, headshot, killed,
+			str(victim_peer_id) if victim_peer_id != 0 else "")
 	if killed and _combat != null:
 		# The server names the victim in the confirmation — record
 		# from that id. (The old code used the combat's remembered

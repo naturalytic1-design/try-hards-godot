@@ -304,7 +304,7 @@ static func _basis_along(dir: Vector3) -> Basis:
 ## Two crossed unshaded quads + a bright core sphere, so the flash
 ## reads from any angle (a single quad vanishes edge-on). Random roll
 ## per shot so repeated shots do not look stamped.
-func muzzle_flash(at: Vector3, direction: Vector3) -> void:
+func muzzle_flash(at: Vector3, direction: Vector3, scale_mult: float = 1.0) -> void:
 	if _flash_pool.is_empty():
 		return
 	var idx: int = _flash_next
@@ -315,7 +315,7 @@ func muzzle_flash(at: Vector3, direction: Vector3) -> void:
 		dir = Vector3.FORWARD
 	node.global_transform = Transform3D(_basis_along(dir), at)
 	node.rotation.z = randf() * TAU
-	var s: float = randf_range(0.7, 1.0)
+	var s: float = randf_range(0.7, 1.0) * scale_mult
 	node.scale = Vector3(s, s, s)
 	_activate(node)
 	_flash_timers[idx] = FLASH_VISIBLE_SECS
@@ -412,9 +412,11 @@ func death_burst(at: Vector3) -> void:
 
 
 ## --- 5. Kill confirm: white/red ELIMINATED banner, distinct from hitmarker ---
-func kill_confirm() -> void:
+func kill_confirm(victim_name: String = "") -> void:
 	if _kill_label == null:
 		return
+	_kill_label.text = "ELIMINATED" if victim_name == "" \
+		else "ELIMINATED  " + victim_name
 	_kill_t = KILL_CONFIRM_SECS
 	_activate(_kill_layer) # layer + label were process-disabled pooled
 	_kill_label.visible = true

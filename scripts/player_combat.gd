@@ -262,7 +262,11 @@ var _grenade_press_tick := -1
 var _stock_guns: Dictionary = {}
 # Spray state: deterministic pattern index + accumulated offset/bloom.
 var _shot_index := 0
-var _recoil_offset := Vector2.ZERO # degrees (pitch, yaw)
+var _recoil_offset := Vector2.ZERO # degrees (pitch, yaw), ray-only remainder
+# Share of each pattern step that kicks the CAMERA instead of the
+# ray (local player only; bots keep the full ray offset). Total
+# climb = camera share + ray remainder = the pattern, unchanged.
+const CAMERA_RECOIL_SHARE := 0.7
 var _bloom_deg := 0.0
 var _trigger_held := false
 var _burst_remaining := 0
@@ -559,8 +563,13 @@ func _fire_one_shot() -> void:
 	var ads_mult: float = gun.ads_recoil_mult if is_ads else 1.0
 	var pattern_step: Vector2 = gun.recoil_offset_for_shot(_shot_index) * ads_mult
 	var aim_offset := _recoil_offset
-	_recoil_offset += pattern_step
 	_shot_index += 1
+	# Camera kick AFTER this shot resolves (below, post-_shoot):
+	# the step aims the NEXT shot via camera + ray remainder.
+	var camera_step := Vector2.ZERO
+	if is_local_player and movement != null:
+		camera_step = pattern_step * CAMERA_RECOIL_SHARE
+	_recoil_offset += pattern_step - camera_step
 	var spread: float = gun.spread_deg(is_ads,
 		movement != null and movement.speed > 0.5,
 		movement != null and not movement.is_on_floor(),
@@ -568,6 +577,9 @@ func _fire_one_shot() -> void:
 		_bloom_deg)
 	_bloom_deg = minf(gun.bloom_max_deg, _bloom_deg + gun.bloom_per_shot_deg)
 	_shoot(gun, aim_offset, spread)
+	if camera_step != Vector2.ZERO and movement != null \
+			and not movement.add_recoil_kick(camera_step.x, camera_step.y):
+		_recoil_offset += camera_step # no view rig: ray keeps it all
 	if character_anim != null and character_anim.has_method("play_fire"):
 		character_anim.play_fire()
 	fired.emit()
@@ -589,6 +601,19 @@ func _fire_one_shot() -> void:
 ## One shot through the shared pipeline (§4). Hitscan resolves now;
 ## projectile guns spawn a pooled travelling shot (or stepped
 ## segment raycasts when no effects manager exists).
+## Live spread (base + movement/air/crouch + bloom) for the HUD
+## bloom crosshair. Same inputs _fire_one_shot feeds the pipeline.
+func current_spread_deg() -> float:
+	var gun := current_gun()
+	return gun.spread_deg(is_ads,
+		movement != null and movement.speed > 0.5,
+		movement != null and not movement.is_on_floor(),
+		movement != null and movement.current_pose == PlayerMovement.Pose.CROUCH,
+		_bloom_deg)
+
+func bloom_deg() -> float:
+	return _bloom_deg
+
 func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 	if fps_camera == null:
 		return
@@ -666,7 +691,8 @@ func _play_shot_effects(origin: Vector3, dir: Vector3, end: Vector3, result: Dic
 	if tracer_pool != null:
 		tracer_pool.fire(muzzle_pos, end)
 	if effects != null:
-		effects.muzzle_flash(muzzle_pos, dir)
+		effects.muzzle_flash(muzzle_pos, dir,
+			clampf(current_gun().viewmodel_kick_rot.x / 0.05, 0.6, 1.3))
 		# Shell casing from the EjectPort marker (§4).
 		if viewmodel != null and viewmodel.eject_port != null:
 			var cam_basis := fps_camera.global_transform.basis
@@ -757,6 +783,8 @@ func _victim_id_for(collider: Object) -> String:
 
 func _register_dummy_hit(dummy: Node) -> void:
 	hits += 1
+	last_hit_victim_id = "dummy"
+	last_hit_victim_name = "DUMMY"
 	hit_confirmed.emit(0.0, false, false)
 	var disc: Node3D = dummy.get_node_or_null("TargetDisc") as Node3D
 	if disc != null:
@@ -766,6 +794,9 @@ func _register_dummy_hit(dummy: Node) -> void:
 
 func register_grenade_hit(dmg: float, killed: bool, victim_id: String = "") -> void:
 	hits += 1
+	if victim_id != "":
+		last_hit_victim_id = victim_id
+		last_hit_victim_name = victim_id.to_upper()
 	if killed:
 		_on_kill()
 		if victim_id != "":

@@ -708,6 +708,13 @@ func _equip_weapon(res: Resource, with_draw := true) -> void:
 				if _ak_rig:
 					_ak_rig.visible = true
 	if _pivot:
+		# Per-gun ADS raise (gun-feel dig 2026-12-20): GunData
+		# ads_time_secs was data-only; the spring ran one speed for
+		# every gun. smooth_damp time = 2/ads_speed, so invert it:
+		# AK 0.28s raises slower than Glock 0.20s, as tuned.
+		var ads_raw: Variant = res.get("ads_time_secs") if res != null else null
+		if ads_raw != null and float(ads_raw) > 0.05:
+			_pivot.ads_speed = clampf(2.0 / float(ads_raw), 4.0, 16.0)
 		var prof: Dictionary = VmSpec.ACTIVE_PIVOT_PROFILES[
 			VmSpec.profile_key_for(vid)]
 		_pivot.hip_position = prof["hip_pos"]

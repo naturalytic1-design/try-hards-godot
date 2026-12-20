@@ -254,6 +254,51 @@ var crouch_assist := true
 var camera_offset := Vector3.ZERO
 var camera_offset_layer := Vector3.ZERO # sprint/tac/slide/dive layer only
 var camera_pitch_offset_deg := 0.0 # slide/dive pitch layer (consumer-applied)
+# Camera recoil (Patrick 2026-12-20 gun-feel dig): the pattern used
+# to move only the RAY — shots climbed above a still crosshair, so
+# spray felt like hits not registering. Now most of each pattern
+# step kicks the actual camera (combat keeps the rest as ray
+# offset, total climb unchanged) and RECOIL_RECOVERY_FRAC of it
+# eases back after firing stops, Blood Strike/CODM style. Pulling
+# down during the spray still counters the climb.
+const RECOIL_RECOVERY_FRAC := 0.6
+const RECOIL_RECOVERY_DELAY := 0.14 # s after last shot before recovery
+const RECOIL_RECOVERY_DEG_PER_SEC := 9.0
+var _recoil_recover := Vector2.ZERO # deg (pitch, yaw) still owed back
+var _since_recoil_kick := 99.0
+var recoil_kick_total_deg := 0.0 # diagnostics/tests: pitch kicked this life
+
+func add_recoil_kick(pitch_deg: float, yaw_deg: float) -> bool:
+	if view_rig == null:
+		return false
+	if not _look_init:
+		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
+		_look_init = true
+	_look_target.y = clampf(_look_target.y + deg_to_rad(pitch_deg),
+		deg_to_rad(-89.0), deg_to_rad(89.0))
+	_look_target.x -= deg_to_rad(yaw_deg)
+	if not smooth_look:
+		view_rig.rotation = Vector3(_look_target.y, _look_target.x,
+			view_rig.rotation.z)
+	_recoil_recover += Vector2(pitch_deg, yaw_deg) * RECOIL_RECOVERY_FRAC
+	_since_recoil_kick = 0.0
+	recoil_kick_total_deg += pitch_deg
+	return true
+
+func _update_recoil_recovery(delta: float) -> void:
+	_since_recoil_kick += delta
+	if _recoil_recover.length() < 0.001 or _since_recoil_kick < RECOIL_RECOVERY_DELAY:
+		return
+	var step := _recoil_recover.move_toward(Vector2.ZERO,
+		RECOIL_RECOVERY_DEG_PER_SEC * delta)
+	var give_back := _recoil_recover - step
+	_recoil_recover = step
+	_look_target.y = clampf(_look_target.y - deg_to_rad(give_back.x),
+		deg_to_rad(-89.0), deg_to_rad(89.0))
+	_look_target.x += deg_to_rad(give_back.y)
+	if not smooth_look and view_rig != null:
+		view_rig.rotation = Vector3(_look_target.y, _look_target.x,
+			view_rig.rotation.z)
 
 func set_reduced_motion(on: bool) -> void:
 	reduced_motion = on
@@ -1841,6 +1886,7 @@ func _update_pose_height(delta: float) -> void:
 			_eye_height + camera_offset.y, camera_offset.z)
 
 func _update_fov_and_roll(delta: float) -> void:
+	_update_recoil_recovery(delta)
 	# Layered camera: ADS zeroes every layer (stable aim),
 	# reduced_motion scales them, and every target is ZERO outside
 	# its state so offsets always ease back to nothing.

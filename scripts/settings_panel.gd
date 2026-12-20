@@ -175,19 +175,22 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	# quality — one row of three toggle buttons. The apply step lands
 	# after the prototype; the toggles only edit + persist the data.
 	_add_toggle(vp, scale, "damage_numbers", "DMG NUMBERS", Vector2(-360, 264))
-	_add_toggle(vp, scale, "aim_assist", "AIM ASSIST", Vector2(-120, 264))
+	_add_toggle(vp, scale, "aim_assist_tier", "ASSIST", Vector2(-120, 264))
 	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(120, 264))
 	_add_toggle(vp, scale, "perf_overlay", "PERF OVERLAY", Vector2(360, 264))
+	# Blood Strike hit-feel toggles (Patrick 2026-12-20).
+	_add_toggle(vp, scale, "damage_accumulated", "DMG STACK", Vector2(-120, 328))
+	_add_toggle(vp, scale, "haptics", "HAPTICS", Vector2(120, 328))
 	_refresh_toggles()
 
 	# Feel stream: HUD layout editing lives in TouchUI (drag to move,
 	# wheel to resize, DONE saves). This button closes the panel and
 	# hands the player to it; it does nothing in the menu, where the
 	# HUD is hidden. CLOSE moves down to make room.
-	var hud_btn := TryHardsUiKit.centred_button(_root, vp, scale, "EDIT HUD LAYOUT", Vector2(0, 320), Vector2(400, 56), 26, false)
+	var hud_btn := TryHardsUiKit.centred_button(_root, vp, scale, "EDIT HUD LAYOUT", Vector2(-230, 396), Vector2(400, 56), 26, false)
 	hud_btn.pressed.connect(_on_edit_hud_pressed)
 
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 396), Vector2(300, 80), 44)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(230, 396), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
 func _add_toggle(vp: Viewport, scale: float, key: String, text: String, ref_pos: Vector2) -> void:
@@ -199,8 +202,14 @@ func _on_toggle_pressed(key: String) -> void:
 	match key:
 		"damage_numbers":
 			settings.damage_numbers = not settings.damage_numbers
-		"aim_assist":
-			settings.aim_assist = not settings.aim_assist
+		"aim_assist_tier":
+			# Cycle BEGINNER -> EXPERT -> OFF (preset values apply).
+			settings.apply_assist_tier((settings.aim_assist_tier + 1) % 3)
+			_refresh_assist_labels()
+		"damage_accumulated":
+			settings.damage_accumulated = not settings.damage_accumulated
+		"haptics":
+			settings.haptics = not settings.haptics
 		"adaptive_quality":
 			settings.adaptive_quality = not settings.adaptive_quality
 		"sprint_assist":
@@ -278,8 +287,14 @@ func _refresh_toggles() -> void:
 		match key:
 			"damage_numbers":
 				on = settings.damage_numbers
-			"aim_assist":
-				on = settings.aim_assist
+			"aim_assist_tier":
+				on = settings.aim_assist_tier != TryHardsSettings.ASSIST_OFF
+				var names := ["ASSIST: OFF", "ASSIST: EXPERT", "ASSIST: BEGINNER"]
+				(_toggle_buttons[key] as Button).text = names[settings.aim_assist_tier]
+			"damage_accumulated":
+				on = settings.damage_accumulated
+			"haptics":
+				on = settings.haptics
 			"adaptive_quality":
 				on = settings.adaptive_quality
 			"sprint_assist":

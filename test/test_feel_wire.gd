@@ -119,9 +119,11 @@ func test_damage_number_hidden_when_toggle_off() -> void:
 func test_damage_number_fades_out() -> void:
 	_touch._on_hit_confirmed(34.0, false, false)
 	assert_eq(_touch.damage_numbers.active_count(), 1, "live right after the hit")
-	for i in range(60):
+	# Accumulated number holds through its 1.2 s stack window, then
+	# fades on the normal lifetime (2026-12-20).
+	for i in range(150):
 		_touch.damage_numbers._process(STEP)
-	assert_eq(_touch.damage_numbers.active_count(), 0, "gone after its 0.9 s lifetime")
+	assert_eq(_touch.damage_numbers.active_count(), 0, "gone after stack window + lifetime")
 
 
 func test_remote_hit_shows_damage_number() -> void:
