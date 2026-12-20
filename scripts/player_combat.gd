@@ -115,6 +115,121 @@ var _plate_channel := -1.0 # >=0 = seconds left plating up
 var _revive_target: PlayerCombat = null
 var revive_progress := 0.0 # 0..1 on the current revive channel (HUD)
 var _being_revived_by: PlayerCombat = null
+# --- Suppression (Patrick 2026-12-20 Phase 5) ---
+# Bullets passing within SUPPRESSION_RADIUS_M of the eye build
+# suppression 0..1: local player gets the grey vignette wash +
+# crack + shake (TouchUI/AudioManager), everyone (bots included)
+# takes a spread penalty while suppressed, so pinning fire is
+# real. Decays after a short hold. Intensity from settings
+# (0 = off); shared default mirrors the health-mode pattern.
+const SUPPRESSION_RADIUS_M := 1.25
+const SUPPRESSION_HOLD_SECS := 0.35
+const SUPPRESSION_DECAY_PER_SEC := 0.40
+const SUPPRESSION_SPREAD_DEG := 1.6 # at full suppression, hip
+var suppression := 0.0
+var suppression_intensity := 1.0
+static var shared_suppression_intensity := 1.0
+var _suppression_hold := 0.0
+var near_miss_count := 0 # diagnostics/tests
+var last_near_miss_dist := -1.0
+
+## Eye point for near-miss geometry (camera when wired).
+func eye_position() -> Vector3:
+	if fps_camera != null:
+		return fps_camera.global_position
+	if movement != null:
+		return movement.global_position + Vector3.UP * 1.55
+	return global_position + Vector3.UP * 1.55
+
+## A bullet passed `dist` metres from the eye. Returns the
+## suppression added (0 when off/dead/out of radius).
+func register_near_miss(dist: float, _from_pos: Vector3 = Vector3.ZERO,
+		_weapon_kind: int = -1) -> float:
+	if is_dead or is_downed or suppression_intensity <= 0.0:
+		return 0.0
+	if dist < 0.0 or dist > SUPPRESSION_RADIUS_M:
+		return 0.0
+	var closeness := clampf(1.0 - dist / SUPPRESSION_RADIUS_M, 0.0, 1.0)
+	var added := (0.18 + 0.50 * closeness) * suppression_intensity
+	suppression = clampf(suppression + added, 0.0, 1.0)
+	_suppression_hold = SUPPRESSION_HOLD_SECS
+	near_miss_count += 1
+	last_near_miss_dist = dist
+	add_screen_shake(0.05 + 0.13 * closeness)
+	if is_local_player:
+		AudioManager.play_near_miss_crack(closeness)
+	return added
+
+## Direct suppression (explosions): no crack, caller shakes.
+func add_suppression(amount: float) -> void:
+	if is_dead or suppression_intensity <= 0.0 or amount <= 0.0:
+		return
+	suppression = clampf(suppression + amount * suppression_intensity, 0.0, 1.0)
+	_suppression_hold = SUPPRESSION_HOLD_SECS
+
+func tick_suppression(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	_suppression_hold -= delta
+	if _suppression_hold <= 0.0 and suppression > 0.0:
+		suppression = maxf(0.0, suppression - SUPPRESSION_DECAY_PER_SEC * delta)
+
+## Screen-shake feed (explosion/near-miss/damage; landing is
+## movement's own). Trauma lives in PlayerMovement.
+func add_screen_shake(amount: float) -> void:
+	if movement != null:
+		movement.add_trauma(amount)
+
+## Closest distance from point p to segment a-b (+ segment t).
+static func segment_point_closest(a: Vector3, b: Vector3, p: Vector3) -> Dictionary:
+	var ab := b - a
+	var len2 := ab.length_squared()
+	var t := 0.0
+	if len2 > 0.000001:
+		t = clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+	var closest := a + ab * t
+	return {"dist": closest.distance_to(p), "t": t, "point": closest}
+
+## After a shot resolves: every other combatant whose eye the
+## bullet passed close to (but did not hit) is suppressed.
+## LAN remote puppets are not combatants and misses are never
+## claimed to the server, so LAN near-miss is a known gap (the
+## hit itself still flinches via server health broadcast).
+func _notify_near_misses(origin: Vector3, end: Vector3, hit_collider: Object) -> void:
+	if not is_inside_tree():
+		return
+	var victim := _combat_for_collider(hit_collider)
+	for node in get_tree().get_nodes_in_group("combatants"):
+		var c := node as PlayerCombat
+		if c == null or c == self or c == victim or c.is_dead or c.is_downed:
+			continue
+		var eye := c.eye_position()
+		if origin.distance_to(eye) < 2.0:
+			continue # point-blank muzzle, not a passing bullet
+		var near := segment_point_closest(origin, end, eye)
+		if float(near["t"]) <= 0.01:
+			continue # behind the shooter
+		if float(near["dist"]) <= SUPPRESSION_RADIUS_M:
+			c.register_near_miss(float(near["dist"]), origin, current_weapon)
+
+## The PlayerCombat a collider belongs to, or null.
+func _combat_for_collider(collider: Object) -> PlayerCombat:
+	if collider == null:
+		return null
+	if collider is Hitbox:
+		var target: Node = (collider as Hitbox).damage_target
+		if target is PlayerCombat:
+			return target as PlayerCombat
+		if target is BotController:
+			return (target as BotController).combat
+		collider = (collider as Hitbox).owner_body
+	if collider is BotController:
+		return (collider as BotController).combat
+	if collider is Node:
+		for child in (collider as Node).get_children():
+			if child is PlayerCombat:
+				return child as PlayerCombat
+	return null
 
 func regen_enabled() -> bool:
 	return health_mode == TryHardsSettings.HEALTH_REGEN \
@@ -483,6 +598,7 @@ var _since_last_shot := 99.0
 
 func _ready() -> void:
 	add_to_group("combatants")
+	suppression_intensity = shared_suppression_intensity
 	set_health_mode(shared_health_mode, true)
 	ammo_in_mag = current_gun().mag_size
 	reserve_ammo = current_gun().reserve_cap
@@ -587,6 +703,7 @@ func _process(delta: float) -> void:
 	if weapon_state == WeaponState.FIRING and not _trigger_held and _burst_remaining <= 0:
 		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
 	_update_sprint_lowered()
+	tick_suppression(delta)
 	_tick_health(delta)
 	if is_dead:
 		_respawn_timer -= delta
@@ -804,7 +921,7 @@ func _fire_one_shot() -> void:
 		movement != null and movement.speed > 0.5,
 		movement != null and not movement.is_on_floor(),
 		movement != null and movement.current_pose == PlayerMovement.Pose.CROUCH,
-		_bloom_deg)
+		_bloom_deg) + suppression_spread_deg()
 	_bloom_deg = minf(gun.bloom_max_deg, _bloom_deg + gun.bloom_per_shot_deg)
 	_shoot(gun, aim_offset, spread)
 	if camera_step != Vector2.ZERO and movement != null \
@@ -839,7 +956,11 @@ func current_spread_deg() -> float:
 		movement != null and movement.speed > 0.5,
 		movement != null and not movement.is_on_floor(),
 		movement != null and movement.current_pose == PlayerMovement.Pose.CROUCH,
-		_bloom_deg)
+		_bloom_deg) + suppression_spread_deg()
+
+## Spread added by suppression (ADS braces against it, half).
+func suppression_spread_deg() -> float:
+	return suppression * SUPPRESSION_SPREAD_DEG * (0.5 if is_ads else 1.0)
 
 func bloom_deg() -> float:
 	return _bloom_deg
@@ -857,6 +978,16 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 		dir = dir.rotated(basis.y, deg_to_rad(-recoil_offset.y)).normalized()
 		shot_fired.emit({"direction": dir, "projectile": true, "hit": false})
 		_play_shot_effects(origin, dir, origin + dir * GameConfig.SHOT_RANGE, {})
+		# Near-miss along the flight line, clamped at the first
+		# wall so a projectile never suppresses through cover.
+		var nm_end := origin + dir * GameConfig.SHOT_RANGE
+		var wall_q := PhysicsRayQueryParameters3D.create(origin, nm_end)
+		wall_q.collision_mask = 1 # world only
+		wall_q.collide_with_areas = false
+		var wall_hit := get_world_3d().direct_space_state.intersect_ray(wall_q)
+		if not wall_hit.is_empty():
+			nm_end = wall_hit["position"]
+		_notify_near_misses(origin, nm_end, null)
 		if effects != null:
 			effects.fire_projectile(origin, dir, gun.projectile_speed_mps,
 				gun.projectile_gravity, GameConfig.SHOT_RANGE, exclude,
@@ -876,6 +1007,8 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 	result["origin"] = origin
 	shot_fired.emit(result)
 	_play_shot_effects(origin, result["direction"], result["position"], result)
+	_notify_near_misses(origin, result["position"],
+		result.get("collider") if bool(result.get("hit", false)) else null)
 	_apply_shot_result(result)
 
 func _simulate_projectile(gun: GunData, origin: Vector3, dir: Vector3, exclude: Array) -> void:
@@ -983,7 +1116,7 @@ func _apply_shot_result(result: Dictionary) -> void:
 			killed = sync.report_gun_hit(dmg, head, origin,
 				result["position"], zone)
 		else:
-			killed = collider.apply_damage(dmg, head, global_position)
+			killed = collider.apply_damage(dmg, head, global_position, current_weapon)
 		if killed:
 			_on_kill()
 			if victim_id != "":
@@ -1249,7 +1382,8 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 		if sync != null:
 			killed = sync.report_melee_hit(dmg, hit["position"], stab)
 		else:
-			killed = collider.apply_damage(dmg, false, global_position)
+			killed = collider.apply_damage(dmg, false, global_position,
+				WeaponDefs.WeaponKind.KNIFE)
 		if killed:
 			_on_kill()
 			if victim_id != "":
@@ -1325,7 +1459,7 @@ func _tick_health(delta: float) -> void:
 
 var _last_hit_from := Vector3.ZERO
 var _last_hit_headshot := false
-func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
+func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
 	_last_hit_from = _from_pos
 	_last_hit_headshot = _headshot
 	if match_controller != null and match_controller.is_spawn_protected(roster_id):
@@ -1357,9 +1491,10 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 	health_changed.emit(health)
 	if amount > 0.0:
 		damage_taken.emit(amount, _from_pos)
+		add_screen_shake(clampf(amount / 90.0, 0.06, 0.40))
 		if is_local_player:
 			AudioManager.play_damage_taken(_from_pos, amount)
-			_camera_flinch(amount, _from_pos)
+		_camera_flinch(amount, _from_pos, weapon_kind, _headshot)
 	if character_anim != null and character_anim.has_method("play_flinch"):
 		character_anim.play_flinch(clampf(amount / 25.0, 0.3, 1.5))
 	if health <= 0.0:
@@ -1370,26 +1505,63 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 		return true
 	return false
 
-## Camera flinch when hit: small pitch/yaw kick away from the
-## attacker, scaled by damage, decays via viewmodel recoil recovery
-## path (movement look owns the rig; we nudge its rotation once).
-var flinch_kick_deg := 0.0 # last kick (tests/diagnostics)
-func _camera_flinch(amount: float, from_pos: Vector3) -> void:
-	if movement == null or movement.view_rig == null:
+## Aim punch when hit (Phase 5): directional kick scaled by
+## damage, weapon and headshot; ADS braces (0.55x) vs hip. Front
+## hit punches up, back hit punches down, side hit yaws away
+## from the attacker. Rides movement's kick queue so most of it
+## recovers instead of permanently offsetting the aim (the old
+## flinch wrote the rig rotation directly and never recovered).
+var flinch_kick_deg := 0.0 # last kick magnitude (tests/diagnostics)
+var last_aim_punch := Vector2.ZERO # (pitch, yaw) deg, +yaw = right
+
+## Per-weapon punch weight: heavy rifles/explosives punch hardest.
+static func weapon_punch_mult(weapon_kind: int) -> float:
+	match weapon_kind:
+		WeaponDefs.WeaponKind.AK:
+			return 1.0
+		WeaponDefs.WeaponKind.MP5:
+			return 0.8
+		WeaponDefs.WeaponKind.GLOCK:
+			return 0.65
+		WeaponDefs.WeaponKind.COLT1911:
+			return 0.85
+		WeaponDefs.WeaponKind.KNIFE:
+			return 0.5
+		WeaponDefs.WeaponKind.GRENADE:
+			return 1.3
+		_:
+			return 1.0
+
+## Pure punch math: front/side are dot products of the attacker
+## direction with camera forward/right (front 1 = dead ahead,
+## side +1 = attacker on the right).
+static func aim_punch_for(amount: float, weapon_kind: int, headshot: bool,
+		ads: bool, front: float, side: float) -> Vector2:
+	var base := clampf(amount * 0.055, 0.20, 1.60) \
+		* weapon_punch_mult(weapon_kind) \
+		* (1.25 if headshot else 1.0) \
+		* (0.55 if ads else 1.0)
+	var pitch := base * (0.90 * clampf(front, -1.0, 1.0) + 0.15)
+	var yaw := -base * 0.80 * clampf(side, -1.0, 1.0)
+	return Vector2(pitch, yaw)
+
+func _camera_flinch(amount: float, from_pos: Vector3,
+		weapon_kind: int = -1, headshot: bool = false) -> void:
+	if movement == null:
 		return
-	var kick := clampf(amount * 0.06, 0.25, 1.4)
-	flinch_kick_deg = kick
-	var rig: Node3D = movement.view_rig
-	var side := 1.0
+	var front := 1.0
+	var side := 0.0
 	if from_pos != Vector3.ZERO:
-		var to_atk := (from_pos - global_position)
+		var to_atk := from_pos - eye_position()
 		to_atk.y = 0.0
 		if to_atk.length() > 0.01:
-			side = signf(to_atk.normalized().dot(movement.camera_right()))
-			if side == 0.0:
-				side = 1.0
-	rig.rotation.x += deg_to_rad(kick * 0.7)
-	rig.rotation.y += deg_to_rad(kick * 0.45 * side)
+			var dir := to_atk.normalized()
+			front = dir.dot(movement.camera_forward())
+			side = dir.dot(movement.camera_right())
+	var punch := aim_punch_for(amount, weapon_kind, headshot, is_ads, front, side)
+	last_aim_punch = punch
+	flinch_kick_deg = punch.length()
+	movement.add_aim_punch(punch.x, punch.y)
 
 ## Death drops one carried plate as a world pickup (plates modes).
 func _drop_plate_pickup() -> void:
@@ -1428,6 +1600,8 @@ func _respawn() -> void:
 	is_dead = false
 	is_downed = false
 	bleed_left = 0.0
+	suppression = 0.0
+	_suppression_hold = 0.0
 	health = GameConfig.MAX_HEALTH
 	set_health_mode(health_mode, true)
 	grenades = 1

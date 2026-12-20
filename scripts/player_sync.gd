@@ -470,7 +470,7 @@ func report_grenade_hit(amount: float, blast_position: Vector3,
 ## landing here in a match is a bare "other" claim with no tracked
 ## grenade behind it, which the server now rejects. Standalone it
 ## applies here.
-func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
+func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO, _weapon_kind: int = -1) -> bool:
 	if net_manager != null and net_manager.is_in_match():
 		net_manager.report_hit(peer_id, amount, _headshot, {
 			"kind": "other", "blast_position": _from_pos})

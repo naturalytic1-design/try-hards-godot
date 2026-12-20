@@ -276,7 +276,59 @@ var _recoil_recover := Vector2.ZERO # deg (pitch, yaw) still owed back
 var _since_recoil_kick := 99.0
 var recoil_kick_total_deg := 0.0 # diagnostics/tests: pitch kicked this life
 
+# Screen shake (Patrick 2026-12-20 Phase 5): trauma 0..1 fed by
+# explosion / near-miss / damage / landing, amplitude = trauma^2
+# (small hits barely move the camera, stacked trauma hits hard),
+# decaying linearly. Offset + roll only - the look target itself
+# is never shaken, so aim returns exactly where the player left
+# it. shake_intensity is the settings slider (0 = off).
+var shake_intensity := 1.0
+var trauma := 0.0
+var shake_offset := Vector3.ZERO # metres, camera-local
+var shake_roll_deg := 0.0
+var _shake_t := 0.0
+var _shake_phase := 0.0
+const TRAUMA_DECAY_PER_SEC := 1.4
+const SHAKE_POS_AMP_M := 0.055
+const SHAKE_ROLL_AMP_DEG := 2.4
+
+func add_trauma(amount: float) -> float:
+	if amount > 0.0:
+		trauma = clampf(trauma + amount * shake_intensity, 0.0, 1.0)
+	return trauma
+
+## Advance the shake one tick (called from _update_fov_and_roll;
+## public so tests can step it without a full physics frame).
+func tick_shake(delta: float) -> void:
+	_shake_t += delta
+	trauma = maxf(0.0, trauma - TRAUMA_DECAY_PER_SEC * delta)
+	if trauma <= 0.001:
+		trauma = 0.0
+		shake_offset = Vector3.ZERO
+		shake_roll_deg = 0.0
+		return
+	var amp := trauma * trauma
+	var t := _shake_t
+	var ph := _shake_phase
+	shake_offset = Vector3(
+		(sin(t * 47.0 + ph) + 0.6 * sin(t * 71.0 + ph * 1.7)) / 1.6,
+		(sin(t * 53.0 + ph * 2.3) + 0.6 * sin(t * 83.0 + ph)) / 1.6,
+		0.0) * SHAKE_POS_AMP_M * amp
+	shake_roll_deg = (sin(t * 41.0 + ph * 3.1) 		+ 0.6 * sin(t * 67.0 + ph * 0.7)) / 1.6 * SHAKE_ROLL_AMP_DEG * amp
+
 func add_recoil_kick(pitch_deg: float, yaw_deg: float) -> bool:
+	if not _add_kick(pitch_deg, yaw_deg, RECOIL_RECOVERY_FRAC):
+		return false
+	recoil_kick_total_deg += pitch_deg
+	return true
+
+## Aim punch (Phase 5): being hit kicks the look target, then
+## most of it eases back through the recoil recovery queue (the
+## player keeps a small permanent offset to correct, like CODM).
+func add_aim_punch(pitch_deg: float, yaw_deg: float) -> bool:
+	return _add_kick(pitch_deg, yaw_deg, 0.85)
+
+func _add_kick(pitch_deg: float, yaw_deg: float, recovery_frac: float) -> bool:
 	if view_rig == null:
 		return false
 	if not _look_init:
@@ -288,9 +340,8 @@ func add_recoil_kick(pitch_deg: float, yaw_deg: float) -> bool:
 	if not smooth_look:
 		view_rig.rotation = Vector3(_look_target.y, _look_target.x,
 			view_rig.rotation.z)
-	_recoil_recover += Vector2(pitch_deg, yaw_deg) * RECOIL_RECOVERY_FRAC
+	_recoil_recover += Vector2(pitch_deg, yaw_deg) * recovery_frac
 	_since_recoil_kick = 0.0
-	recoil_kick_total_deg += pitch_deg
 	return true
 
 func _update_recoil_recovery(delta: float) -> void:
@@ -1223,6 +1274,12 @@ func _physics_process(delta: float) -> void:
 				action_sound.emit("land_hard")
 			elif fall_speed > 2.5:
 				action_sound.emit("land_soft")
+			# Landing shake (Phase 5): hard landings thump the
+			# camera on top of the dip; a dive landing thumps too.
+			if landing_tier == 2:
+				add_trauma(0.32)
+			elif landing_tier == 1 or _diving:
+				add_trauma(0.15)
 			if landing_tier == 2:
 				_landing_dip_depth_cur = GameConfig.LANDING_HARD_DIP_DEPTH
 				_landing_dip_secs_cur = GameConfig.LANDING_HARD_DIP_SECS
@@ -1430,10 +1487,10 @@ func _clamp_to_arena() -> void:
 ## Damage interface for area effects that hit the movement
 ## capsule (grenade shape query): forward to the combat child.
 ## Shots never land here — they resolve on §6 hitboxes.
-func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO) -> bool:
+func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
 	var combat := get_node_or_null("PlayerCombat") as PlayerCombat
 	if combat != null:
-		return combat.apply_damage(amount, headshot, from_pos)
+		return combat.apply_damage(amount, headshot, from_pos, weapon_kind)
 	return false
 
 func drop_shot() -> void:
@@ -1911,6 +1968,7 @@ func _update_pose_height(delta: float) -> void:
 
 func _update_fov_and_roll(delta: float) -> void:
 	_update_recoil_recovery(delta)
+	tick_shake(delta)
 	# Layered camera: ADS zeroes every layer (stable aim),
 	# reduced_motion scales them, and every target is ZERO outside
 	# its state so offsets always ease back to nothing.
@@ -1974,7 +2032,10 @@ func _update_fov_and_roll(delta: float) -> void:
 	_camera_roll = move_toward(_camera_roll, target_roll, GameConfig.CAMERA_ROLL_RATE * delta)
 	if view_rig != null:
 		var euler: Vector3 = view_rig.rotation
-		view_rig.rotation = Vector3(euler.x, euler.y, deg_to_rad(_camera_roll))
+		# Shake roll rides on top of the smoothed roll (ADS steadies
+		# it, never fully removes it - explosions still register).
+		view_rig.rotation = Vector3(euler.x, euler.y,
+			deg_to_rad(_camera_roll + shake_roll_deg * (0.6 if ads_active else 1.0)))
 
 	# State offset layer (sprint/tac/slide/dive) + pitch layer.
 	var target_offset := Vector3.ZERO
@@ -2010,7 +2071,8 @@ func _update_fov_and_roll(delta: float) -> void:
 	camera_offset = _camera_offset_cur + Vector3(0.0, -landing_dip * scale, 0.0) \
 		+ gait_bob * bob_scale \
 		+ Vector3(lean_amount * GameConfig.LEAN_OFFSET_M * motion_scale(), \
-			-0.03 * absf(lean_amount) * motion_scale(), 0.0) # peek shift, ADS-exempt
+			-0.03 * absf(lean_amount) * motion_scale(), 0.0) \
+		+ shake_offset * (0.6 if ads_active else 1.0) # peek shift, ADS-exempt
 	if view_rig != null:
 		view_rig.position = Vector3(camera_offset.x,
 			_eye_height + camera_offset.y, camera_offset.z)

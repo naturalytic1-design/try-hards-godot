@@ -176,6 +176,9 @@ var _impact_players: Array[AudioStreamPlayer3D] = []
 var _impact_next := 0
 var last_impact: Dictionary = {} # tests/diagnostics
 var last_action: String = "" # tests/diagnostics
+var near_miss_crack_count := 0 # tests/diagnostics (Phase 5)
+var _crack_stream: AudioStreamWAV = null
+var _crack_last_msec := -100000
 var last_hit_variant: String = ""
 
 
@@ -327,6 +330,59 @@ static func _make_heartbeat_stream() -> AudioStreamWAV:
 		var t2 := maxf(t - 0.16, 0.0)
 		var dub := sin(TAU * 49.0 * t2) * exp(-t2 * 26.0) * 0.75 if t >= 0.16 else 0.0
 		var v := clampf((lub + dub) * 0.9, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	return stream
+
+## Suppression near-miss crack (Phase 5): the supersonic snap of
+## a bullet passing close. Synthesised (original): a 70 ms noise
+## burst with a descending chirp, louder the closer the pass.
+## Throttled so full-auto suppression does not stack into noise.
+func play_near_miss_crack(closeness: float = 0.5) -> void:
+	last_action = "near_miss_crack"
+	near_miss_crack_count += 1
+	if _audio_disabled:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _crack_last_msec < 55:
+		return
+	_crack_last_msec = now
+	if _crack_stream == null:
+		_crack_stream = _make_crack_stream()
+	var p: AudioStreamPlayer = null
+	if not _transient_players.is_empty():
+		p = _transient_players[_transient_next]
+		_transient_next = (_transient_next + 1) % _transient_players.size()
+	elif not _shot_players.is_empty():
+		p = _shot_players[_shot_next]
+		_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
+	if p == null:
+		return
+	p.stream = _crack_stream
+	p.volume_db = lerpf(-15.0, -4.0, clampf(closeness, 0.0, 1.0))
+	p.pitch_scale = randf_range(0.94, 1.08)
+	p.play()
+
+static func _make_crack_stream() -> AudioStreamWAV:
+	var rate := 22050
+	var frames := int(rate * 0.07)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var phase := 0.0
+	var hp := 0.0
+	for i in frames:
+		var t := float(i) / rate
+		var freq := lerpf(3400.0, 900.0, clampf(t / 0.07, 0.0, 1.0))
+		phase += TAU * freq / rate
+		var noise := rng.randf_range(-1.0, 1.0)
+		hp = noise - hp * 0.35 # crude high-pass: snap, not thump
+		var v := clampf((hp * 0.8 + sin(phase) * 0.35) * exp(-t * 150.0), -1.0, 1.0)
 		data.encode_s16(i * 2, int(v * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS

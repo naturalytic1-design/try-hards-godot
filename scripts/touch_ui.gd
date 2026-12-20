@@ -266,6 +266,8 @@ var _armor_bar: ColorRect
 var _armor_label: Label
 var _downed_label: Label
 var _lowhp_vignette: TextureRect
+var _suppression_vignette: TextureRect # Phase 5 grey edge wash
+var _suppression_wash: ColorRect # Phase 5 blur-lite centre wash
 var _heartbeat_left := 0.0
 var _lowhp_t := 0.0
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
@@ -427,6 +429,7 @@ func _process(delta: float) -> void:
 	# red below the 0.5 lockout-release line — the pool must refill
 	# past half before tac sprint engages again.
 	_tick_low_hp(delta)
+	_tick_suppression_overlay()
 	if _stamina_bar != null and movement != null:
 		var frac: float = clampf(movement.stamina, 0.0, 1.0)
 		_stamina_bar.size.x = 220.0 * _scale * frac
@@ -490,6 +493,16 @@ func _tick_low_hp(delta: float) -> void:
 			_heartbeat_left = lerpf(1.05, 0.55, amount)
 	else:
 		_heartbeat_left = 0.0
+
+## Suppression overlay alpha from combat state (Phase 5).
+func _tick_suppression_overlay() -> void:
+	var amount := 0.0
+	if combat != null and not combat.is_dead:
+		amount = clampf(combat.suppression, 0.0, 1.0)
+	if _suppression_vignette != null:
+		_suppression_vignette.modulate = Color(0.30, 0.33, 0.38, amount * 0.85)
+	if _suppression_wash != null:
+		_suppression_wash.color = Color(0.45, 0.48, 0.52, amount * 0.10)
 
 func _scale_factor() -> float:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -759,6 +772,25 @@ func _build_hud() -> void:
 	_lowhp_vignette.modulate = Color(1, 1, 1, 0)
 	_lowhp_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_lowhp_vignette)
+	# Suppression overlay (Phase 5): grey vignette edges + a faint
+	# full-screen wash (blur-lite - a real screen blur is too
+	# expensive on the target phone; the wash + vignette + crack +
+	# shake reads as suppression without a shader pass). Alpha
+	# follows combat.suppression in _tick_suppression_overlay.
+	_suppression_wash = ColorRect.new()
+	_suppression_wash.name = "SuppressionWash"
+	_suppression_wash.color = Color(0.45, 0.48, 0.52, 0.0)
+	_suppression_wash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_suppression_wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_suppression_wash)
+	_suppression_vignette = TextureRect.new()
+	_suppression_vignette.name = "SuppressionVignette"
+	_suppression_vignette.texture = _make_vignette_texture()
+	_suppression_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_suppression_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+	_suppression_vignette.modulate = Color(0.30, 0.33, 0.38, 0.0)
+	_suppression_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_suppression_vignette)
 
 	# Match-start hint (round-3 F3): the opening was a shooting gallery
 	# — all four bots 5-12 m ahead, so nothing asked the player to move

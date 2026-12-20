@@ -101,9 +101,21 @@ func _explode() -> void:
 				killed = (root as PlayerSync).report_grenade_hit(
 					dmg, global_position, _net_grenade_id)
 			else:
-				killed = collider.apply_damage(dmg, false, global_position)
+				killed = collider.apply_damage(dmg, false, global_position,
+					WeaponDefs.WeaponKind.GRENADE)
 			if _thrower != null and _thrower.has_method("register_grenade_hit") and collider != _thrower and not is_thrower_body:
 				_thrower.register_grenade_hit(dmg, killed, _victim_id_for(collider))
+	# Explosion shake + suppression (Phase 5): everyone near the
+	# blast feels it, damage radius or not, fading with distance.
+	for node in get_tree().get_nodes_in_group("combatants"):
+		var c := node as PlayerCombat
+		if c == null or c.is_dead:
+			continue
+		var dist := global_position.distance_to(c.eye_position())
+		if dist < 16.0:
+			c.add_screen_shake(clampf(0.75 * (1.0 - dist / 16.0), 0.0, 0.75))
+		if dist < GameConfig.GRENADE_RADIUS + 4.0:
+			c.add_suppression(0.55 * (1.0 - dist / (GameConfig.GRENADE_RADIUS + 4.0)))
 	queue_free()
 
 ## Kill attribution, same rule as PlayerCombat._victim_id_for: a bot

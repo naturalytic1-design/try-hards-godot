@@ -603,6 +603,7 @@ func _build_ctrl(vp: Viewport, scale: float) -> void:
 		["auto_fire", "AUTO-FIRE"], ["quick_switch", "QUICK SWAP"],
 		["fast_throw", "FAST THROW"], ["split_throw", "SPLIT THROW"],
 		["sprint_sensitivity", "SPRINT SENS"], ["reload_interrupts_ads", "RLD CUTS ADS"],
+		["shake_intensity", "SCREEN SHAKE"], ["suppression_intensity", "SUPPRESSION"],
 	]
 	var y := -320.0
 	for i in rows.size():
@@ -613,6 +614,8 @@ func _build_ctrl(vp: Viewport, scale: float) -> void:
 			_ctrl_slider_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y), 0.02, 0.35, 0.01, settings.stick_deadzone)
 		elif rows[i][0] == "sprint_sensitivity":
 			_ctrl_slider_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y), 0.5, 2.0, 0.05, settings.sprint_sensitivity)
+		elif rows[i][0] in ["shake_intensity", "suppression_intensity"]:
+			_ctrl_slider_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y), 0.0, 1.5, 0.05, float(settings.get(rows[i][0])))
 		else:
 			_ctrl_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y))
 	_refresh_ctrl()
@@ -674,6 +677,10 @@ func _on_ctrl_slider(key: String, value: float) -> void:
 			settings.stick_deadzone = clampf(value, 0.02, 0.35)
 		"sprint_sensitivity":
 			settings.sprint_sensitivity = clampf(value, 0.5, 2.0)
+		"shake_intensity":
+			settings.shake_intensity = clampf(value, 0.0, 1.5)
+		"suppression_intensity":
+			settings.suppression_intensity = clampf(value, 0.0, 1.5)
 	_refresh_ctrl()
 	_emit_changed()
 
@@ -714,6 +721,10 @@ func _refresh_ctrl() -> void:
 		(_ctrl_labels["stick_deadzone"] as Label).text = "DEADZONE %.2f" % settings.stick_deadzone
 	if _ctrl_labels.has("sprint_sensitivity"):
 		(_ctrl_labels["sprint_sensitivity"] as Label).text = "SPRINT SENS %.2fx" % settings.sprint_sensitivity
+	if _ctrl_labels.has("shake_intensity"):
+		(_ctrl_labels["shake_intensity"] as Label).text = "SHAKE %s" % ("OFF" if settings.shake_intensity <= 0.0 else "%.2fx" % settings.shake_intensity)
+	if _ctrl_labels.has("suppression_intensity"):
+		(_ctrl_labels["suppression_intensity"] as Label).text = "SUPPRESS %s" % ("OFF" if settings.suppression_intensity <= 0.0 else "%.2fx" % settings.suppression_intensity)
 
 ## PROFILES page (Phase 3): 3 layout+sens save slots + share code
 ## export/import. COPY puts the code on the clipboard and in the

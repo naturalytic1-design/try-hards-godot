@@ -38,7 +38,7 @@ func setup(p_zone: String, p_bone_name: String, p_owner_body: Node,
 		add_to_group("head") # legacy group the pipeline also honours
 
 ## The hitscan interface (player_combat calls collider.apply_damage).
-func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO) -> bool:
+func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
 	if damage_target != null and damage_target.has_method("apply_damage"):
-		return bool(damage_target.apply_damage(amount, headshot, from_pos))
+		return bool(damage_target.apply_damage(amount, headshot, from_pos, weapon_kind))
 	return false

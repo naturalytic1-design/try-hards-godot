@@ -456,11 +456,11 @@ func set_outfit(p_outfit_id: String) -> void:
 ## Damage interface (hitboxes/grenade/player combat call this).
 ## Delegates to the shared combat: spawn protection, health,
 ## death, respawn are the player's rules exactly.
-func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO) -> bool:
+func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
 	if combat == null:
 		_health_fallback = maxf(0.0, _health_fallback - amount)
 		return _health_fallback <= 0.0
-	return combat.apply_damage(amount, headshot, from_pos)
+	return combat.apply_damage(amount, headshot, from_pos, weapon_kind)
 
 func make_snapshot(time: float) -> PlayerSnapshot:
 	if combat != null:

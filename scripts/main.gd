@@ -666,6 +666,15 @@ func _apply_settings() -> void:
 			for b in _spawner.spawned_bots:
 				if b != null and b.combat != null:
 					b.combat.set_health_mode(_settings.health_mode)
+		# Suppression + shake (Phase 5): slider values live-apply.
+		PlayerCombat.shared_suppression_intensity = _settings.suppression_intensity
+		_combat.suppression_intensity = _settings.suppression_intensity
+		if _spawner != null:
+			for b in _spawner.spawned_bots:
+				if b != null and b.combat != null:
+					b.combat.suppression_intensity = _settings.suppression_intensity
+		if _movement != null:
+			_movement.shake_intensity = _settings.shake_intensity
 		_combat.fast_throw = _settings.fast_throw
 		_combat.quick_switch = _settings.quick_switch
 		_combat.reload_interrupts_ads = _settings.reload_interrupts_ads
