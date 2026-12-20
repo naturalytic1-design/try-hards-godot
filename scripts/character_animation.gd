@@ -454,6 +454,12 @@ const WZ_AUTHORED_RUN_PIVOT_SECS := 0.44
 # gap), sprint-forward diagonals (omni-sprint; tactical sprint
 # stays forward-only on its own branch), slide cancel.
 const WZ_FULLBODY_WIRED_PATH := "res://assets/characters/wz_fullbody_wired_ual.res"
+# Fresh base set (Patrick 2026-12-20): Blender-keyed jump clips,
+# neutral low-ready, approved jump-in-place first. Loaded as
+# "fresh"; replaces the UAL jump chain when present. Upper-body
+# overrides (hip-fire/ADS/reload) stay separate layers.
+const FRESH_JUMP_LIBRARY_PATH := "res://assets/characters/fresh_jump_library_ual.res"
+const FRESH_JUMP_RUN_SPEED := 2.5 # m/s horizontal: running vs in-place
 const WZ_FULLBODY_CLIPS := ["WZ_Run_Diagonal_Fwd_Left", "WZ_Run_Diagonal_Fwd_Right",
 	"WZ_Run_Diagonal_Back_Left", "WZ_Run_Diagonal_Back_Right",
 	"WZ_Sprint_Diagonal_Fwd_Left", "WZ_Sprint_Diagonal_Fwd_Right",
@@ -488,6 +494,9 @@ var _has_sprint_stop := false
 var _has_crouch_trans := false
 var _has_jump_start := false
 var _has_jump_land := false
+var _has_fresh_jump_inplace := false
+var _has_fresh_jump_running := false
+var _last_fresh_jump := "" # "inplace"/"running" (tests)
 var _crouch_2d := false # CrouchLocomotion is the 8-way BlendSpace2D
 var _prone_2d := false # ProneLocomotion is the 4-dir crawl BlendSpace2D
 var _crouch_pos_vec := Vector2.ZERO
@@ -769,6 +778,8 @@ const P_TURN_LEFT_REQ := "parameters/Alive/TurnLeftShot/request"
 const P_TURN_RIGHT_REQ := "parameters/Alive/TurnRightShot/request"
 const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
 const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
+const P_FRESH_JUMP_INPLACE_REQ := "parameters/Alive/FreshJumpInPlaceShot/request"
+const P_FRESH_JUMP_RUNNING_REQ := "parameters/Alive/FreshJumpRunningShot/request"
 const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
 const P_SLIDE_START_REQ := "parameters/Alive/SlideStartShot/request"
 const P_SLIDE_EXIT_REQ := "parameters/Alive/SlideExitShot/request"
@@ -895,6 +906,7 @@ func _ready() -> void:
 			_attach_wz_library()
 			_build_wz_authored_fix_clips()
 			_attach_wz_fullbody()
+			_attach_fresh_jump_library()
 			_build_slide_fix_clips()
 			_build_rigfix_clips()
 			if not _has_prone:
@@ -992,9 +1004,24 @@ func _derive_tree_flags() -> void:
 	_has_run_pivot = alive.has_node("RunPivotLeftShot")
 	_has_dive_recover = alive.has_node("DiveRecoverShot")
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
+	_has_fresh_jump_inplace = alive.has_node("FreshJumpInPlaceShot")
+	_has_fresh_jump_running = alive.has_node("FreshJumpRunningShot")
 	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
 	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
+
+## Load fresh jump library as "fresh" (UAL rig only, shared).
+func _attach_fresh_jump_library() -> void:
+	if anim_player == null or _rig_profile != RigProfile.UAL:
+		return
+	if not ResourceLoader.exists(FRESH_JUMP_LIBRARY_PATH):
+		return
+	var lib: AnimationLibrary = ResourceLoader.load(FRESH_JUMP_LIBRARY_PATH) as AnimationLibrary
+	if lib == null:
+		return
+	if anim_player.has_animation_library("fresh"):
+		anim_player.remove_animation_library("fresh")
+	anim_player.add_animation_library("fresh", lib)
 
 ## Load the retargeted rifle library as "rifle" (UAL rig only; the
 ## clips are UAL-skeleton tracks). Idempotent: pack() drops runtime
@@ -1577,6 +1604,7 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	_attach_wz_library()
 	_build_wz_authored_fix_clips()
 	_attach_wz_fullbody()
+	_attach_fresh_jump_library()
 	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
@@ -3399,6 +3427,24 @@ func _build_tree() -> void:
 	_has_jump_start = alive.has_node("JumpStartShot")
 	_has_jump_land = alive.has_node("JumpLandShot")
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
+	# Fresh jump OneShots (Patrick-approved Blender clips) sit
+	# above the old UAL jump chain; play_jump fires exactly one
+	# by horizontal speed and skips the old chain. Slide/dive
+	# remain outside so they still mask a jump.
+	for spec in [["FreshJumpInPlace", "fresh/Jump_InPlace"],
+			["FreshJumpRunning", "fresh/Jump_Running"]]:
+		if not anim_library_has(String(spec[1])):
+			continue
+		alive.add_node(String(spec[0]), _anim_node(String(spec[1])))
+		var fshot := AnimationNodeOneShot.new()
+		fshot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		fshot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node(String(spec[0]) + "Shot", fshot)
+		alive.connect_node(String(spec[0]) + "Shot", 0, last_layer)
+		alive.connect_node(String(spec[0]) + "Shot", 1, String(spec[0]))
+		last_layer = String(spec[0]) + "Shot"
+	_has_fresh_jump_inplace = alive.has_node("FreshJumpInPlaceShot")
+	_has_fresh_jump_running = alive.has_node("FreshJumpRunningShot")
 	if anim_library_has(_slide_clip):
 		_has_slide = true
 		alive.add_node("Slide", _anim_node(_slide_clip))
@@ -4246,6 +4292,10 @@ func _cancel_transients() -> void:
 		anim_tree.set(P_CROUCH_EXIT_REQ, BlendEngine.exit_request())
 	if _has_jump_start:
 		anim_tree.set(P_JUMP_START_REQ, BlendEngine.exit_request())
+	if _has_fresh_jump_inplace:
+		anim_tree.set(P_FRESH_JUMP_INPLACE_REQ, BlendEngine.exit_request())
+	if _has_fresh_jump_running:
+		anim_tree.set(P_FRESH_JUMP_RUNNING_REQ, BlendEngine.exit_request())
 	if _has_jump_land:
 		anim_tree.set(P_JUMP_LAND_REQ, BlendEngine.exit_request())
 	if _has_jump_land_heavy:
@@ -4451,7 +4501,7 @@ func drive(movement: PlayerMovement) -> void:
 	else:
 		_air_time += get_physics_process_delta_time()
 		if not _airborne and movement.velocity.y > 0.5:
-			play_jump()
+			play_jump(Vector2(movement.velocity.x, movement.velocity.z).length())
 		_airborne = true
 
 	# Banking lean (WZ profile): turn bank capped at
@@ -4578,7 +4628,7 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	if state == RemoteState.MANTLE and _remote_state != RemoteState.MANTLE:
 		play_mantle(false)
 	if state == RemoteState.JUMP and _remote_state != RemoteState.JUMP:
-		play_jump()
+		play_jump(speed)
 	elif state == RemoteState.DIVE and _remote_state != RemoteState.DIVE:
 		play_dive()
 	if state == RemoteState.PRONE and _remote_state != RemoteState.PRONE:
@@ -5119,7 +5169,7 @@ func play_mantle(tall: bool) -> void:
 	if _has_mantle:
 		anim_tree.set(P_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
-func play_jump() -> void:
+func play_jump(horizontal_speed: float = 0.0) -> void:
 	# A jump fired during the slide exit (bunny hop out of a cancel)
 	# must not be masked by the exit clip — JumpShot sits below
 	# SlideExitShot in the chain. Fade the exit out first.
@@ -5127,6 +5177,18 @@ func play_jump() -> void:
 		_cancel_slide_exit()
 	_cancel_transients()
 	_jump_phase = JumpPhase.START
+	# Fresh approved clips replace the old UAL jump chain:
+	# in-place below run speed, running jump at/above it.
+	# Full clip (crouch->takeoff->peak->landing) matches
+	# airtime; landing fades it into the land recovery.
+	if horizontal_speed >= FRESH_JUMP_RUN_SPEED and _has_fresh_jump_running:
+		_last_fresh_jump = "running"
+		anim_tree.set(P_FRESH_JUMP_RUNNING_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		return
+	if _has_fresh_jump_inplace:
+		_last_fresh_jump = "inplace"
+		anim_tree.set(P_FRESH_JUMP_INPLACE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		return
 	if _has_jump:
 		anim_tree.set(P_JUMP_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 	# Takeoff clip above the airborne hold; it fades out on its
@@ -5374,6 +5436,10 @@ func _fadeout_mantle() -> void:
 func _fadeout_jump() -> void:
 	if _has_jump:
 		anim_tree.set(P_JUMP_REQ, BlendEngine.exit_request())
+	if _has_fresh_jump_inplace:
+		anim_tree.set(P_FRESH_JUMP_INPLACE_REQ, BlendEngine.exit_request())
+	if _has_fresh_jump_running:
+		anim_tree.set(P_FRESH_JUMP_RUNNING_REQ, BlendEngine.exit_request())
 
 func _fadeout_slide() -> void:
 	if _has_slide:

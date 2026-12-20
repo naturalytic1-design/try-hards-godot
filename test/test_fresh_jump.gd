@@ -1,0 +1,51 @@
+## Fresh jump clips (Patrick 2026-12-20): approved Blender
+## jump-in-place + running jump replace the UAL jump chain,
+## selected by horizontal speed; other locomotion untouched.
+extends GutTest
+
+func _make_anim() -> CharacterAnimation:
+	var rig_scene: PackedScene = load("res://assets/characters/character-ual-standard.glb")
+	var extra: AnimationLibrary = load("res://assets/characters/ual_library.res") as AnimationLibrary
+	var anim := CharacterAnimation.new()
+	add_child_autofree(anim)
+	anim.setup(rig_scene, extra, null)
+	return anim
+
+func test_fresh_library_has_only_fresh_clips() -> void:
+	var lib: AnimationLibrary = load(
+		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
+	assert_not_null(lib, "fresh jump library loads")
+	var names := lib.get_animation_list()
+	assert_eq(names.size(), 2, "only the two fresh clips")
+	assert_true(lib.has_animation("Jump_InPlace"))
+	assert_true(lib.has_animation("Jump_Running"))
+	for n in names:
+		var a := lib.get_animation(n)
+		assert_between(a.length, 0.6, 1.2, "%s game timing" % n)
+		assert_gt(a.get_track_count(), 30, "%s full-body tracks" % n)
+
+func test_fresh_jump_nodes_wired_and_selected_by_speed() -> void:
+	var anim := _make_anim()
+	assert_true(anim._has_fresh_jump_inplace, "in-place OneShot wired")
+	assert_true(anim._has_fresh_jump_running, "running OneShot wired")
+	assert_true(anim.anim_player.has_animation("fresh/Jump_InPlace"))
+	assert_true(anim.anim_player.has_animation("fresh/Jump_Running"))
+	anim.play_jump(0.0)
+	assert_eq(anim._last_fresh_jump, "inplace", "standing jump = in-place clip")
+	anim.play_jump(5.5)
+	assert_eq(anim._last_fresh_jump, "running", "sprint jump = running clip")
+	anim.play_jump(1.0)
+	assert_eq(anim._last_fresh_jump, "inplace", "walk jump = in-place clip")
+
+func test_fresh_jump_moves_pelvis() -> void:
+	var anim := _make_anim()
+	var hips: int = anim.skeleton.find_bone("pelvis")
+	assert_gt(hips, -1, "pelvis bone exists")
+	anim.play_jump(0.0)
+	var ys: Array[float] = []
+	for i in range(70):
+		await get_tree().physics_frame
+		ys.append(anim.skeleton.get_bone_global_pose(hips).origin.y)
+	var lo: float = ys.min()
+	var hi: float = ys.max()
+	assert_gt(hi - lo, 0.25, "pelvis travels crouch->peak (%.2f..%.2f)" % [lo, hi])
