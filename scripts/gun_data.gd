@@ -118,8 +118,19 @@ static func load_path(path: String) -> GunData:
 ## the last entry repeats. Pitch positive = muzzle climbs.
 @export var recoil_pattern_pitch_deg: PackedFloat32Array = PackedFloat32Array([0.35])
 @export var recoil_pattern_yaw_deg: PackedFloat32Array = PackedFloat32Array([0.0])
+## Designer-editable Curve form of the pattern (resources/recoil/):
+## x = shot index, y = degrees added by that shot. When set, the
+## curve is what combat samples (RecoilCurves); the arrays above
+## stay as fallback + equivalence oracle (test_recoil_curves).
+@export var recoil_vertical_curve: Curve
+@export var recoil_horizontal_curve: Curve
 ## Degrees/second the accumulated offset recovers toward zero.
 @export var recoil_recovery_deg_per_sec := 6.0
+## Recovery rate as a curve: x = seconds spent recovering in this
+## spray, y = deg/sec toward zero. Shipped guns carry a constant
+## curve at recoil_recovery_deg_per_sec (no feel change); bend it
+## to ease recovery in/out per gun.
+@export var recoil_recovery_curve: Curve
 @export var ads_recoil_mult := 0.7
 ## Viewmodel kick per shot (position m, rotation rad).
 @export var viewmodel_kick_pos := Vector3(0, 0, 0.02)
@@ -248,13 +259,16 @@ func damage_for(distance_m: float, zone: String, armored: bool) -> float:
 ## `shot_index` (0-based within a spray). Deterministic: same index,
 ## same offset, every run, every seed — the pattern is learnable.
 func recoil_offset_for_shot(shot_index: int) -> Vector2:
-	var p := 0.0
-	var y := 0.0
-	if not recoil_pattern_pitch_deg.is_empty():
-		p = recoil_pattern_pitch_deg[mini(shot_index, recoil_pattern_pitch_deg.size() - 1)]
-	if not recoil_pattern_yaw_deg.is_empty():
-		y = recoil_pattern_yaw_deg[mini(shot_index, recoil_pattern_yaw_deg.size() - 1)]
-	return Vector2(p, y)
+	return RecoilCurves.pattern_offset(recoil_vertical_curve,
+		recoil_horizontal_curve, recoil_pattern_pitch_deg,
+		recoil_pattern_yaw_deg, shot_index)
+
+## Recovery rate (deg/sec) after `elapsed_secs` spent recovering
+## in the current spray; flat recoil_recovery_deg_per_sec when the
+## gun has no recovery curve.
+func recoil_recovery_rate_at(elapsed_secs: float = 0.0) -> float:
+	return RecoilCurves.recovery_rate(recoil_recovery_curve,
+		recoil_recovery_deg_per_sec, elapsed_secs)
 
 ## Spread (degrees, cone half-angle) for a shot state. Bloom is the
 ## caller's accumulated per-shot bloom, passed in.
@@ -321,19 +335,31 @@ static func from_stats(base: GunData, stats: Dictionary) -> GunData:
 		float(stats.get("recoil_horizontal", base.viewmodel_kick_rot.y)),
 		base.viewmodel_kick_rot.z)
 	# Recoil pattern scales with the kick modifiers so attachments
-	# that tame kick also tame the spray shape.
+	# that tame kick also tame the spray shape. Curves scale with
+	# their axis the same way; scaled_curve always duplicates, so
+	# the tuned copy never shares (or mutates) the stock curve.
 	if base.viewmodel_kick_rot.x > 0.0:
 		var pm: float = g.viewmodel_kick_rot.x / base.viewmodel_kick_rot.x
 		var pitch := PackedFloat32Array()
 		for v in base.recoil_pattern_pitch_deg:
 			pitch.append(v * pm)
 		g.recoil_pattern_pitch_deg = pitch
+		g.recoil_vertical_curve = RecoilCurves.scaled_curve(
+			base.recoil_vertical_curve, pm)
+	elif base.recoil_vertical_curve != null:
+		g.recoil_vertical_curve = base.recoil_vertical_curve.duplicate()
 	if base.viewmodel_kick_rot.y > 0.0:
 		var ym: float = g.viewmodel_kick_rot.y / base.viewmodel_kick_rot.y
 		var yaw := PackedFloat32Array()
 		for v in base.recoil_pattern_yaw_deg:
 			yaw.append(v * ym)
 		g.recoil_pattern_yaw_deg = yaw
+		g.recoil_horizontal_curve = RecoilCurves.scaled_curve(
+			base.recoil_horizontal_curve, ym)
+	elif base.recoil_horizontal_curve != null:
+		g.recoil_horizontal_curve = base.recoil_horizontal_curve.duplicate()
+	if base.recoil_recovery_curve != null:
+		g.recoil_recovery_curve = base.recoil_recovery_curve.duplicate()
 	g.projectile_speed_mps = float(stats.get("bullet_velocity", base.projectile_speed_mps))
 	g.move_speed_mult = float(stats.get("move_speed", base.move_speed_mult))
 	return g
@@ -372,8 +398,16 @@ func validate() -> Array[String]:
 			if falloff_table[i].x <= falloff_table[i - 1].x:
 				errors.append("falloff table distances not increasing")
 				break
-	if recoil_pattern_pitch_deg.is_empty() or recoil_pattern_yaw_deg.is_empty():
+	if recoil_pattern_pitch_deg.is_empty() and recoil_vertical_curve == null:
 		errors.append("recoil pattern empty")
+	if recoil_pattern_yaw_deg.is_empty() and recoil_horizontal_curve == null:
+		errors.append("recoil pattern empty")
+	errors.append_array(RecoilCurves.validate_curve(
+		recoil_vertical_curve, "recoil vertical"))
+	errors.append_array(RecoilCurves.validate_curve(
+		recoil_horizontal_curve, "recoil horizontal"))
+	errors.append_array(RecoilCurves.validate_curve(
+		recoil_recovery_curve, "recoil recovery", true))
 	for slot in attachment_slots:
 		if not ATTACHMENT_SLOTS.has(slot):
 			errors.append("unknown attachment slot: " + slot)

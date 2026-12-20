@@ -6,6 +6,10 @@
 [ext_resource type="AudioStream" path="res://audio/reload_colt1911.ogg" id="2_1911b"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_1911c"]
 
+[ext_resource type="Curve" path="res://resources/recoil/colt1911_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/colt1911_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/colt1911_recovery.tres" id="rc_recovery"]
+
 [resource]
 script = ExtResource("3_1911c")
 viewmodel_id = "colt_1911"
@@ -26,6 +30,9 @@ headshot_mult = 1.5
 penetration_depth_m = 0.08
 recoil_pattern_pitch_deg = PackedFloat32Array(0.55, 0.58)
 recoil_pattern_yaw_deg = PackedFloat32Array(0.03, -0.03)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
 viewmodel_kick_rot = Vector3(0.045, 0.015, 0)
 hip_spread_deg = 0.4
 ads_spread_deg = 0.12
