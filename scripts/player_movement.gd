@@ -529,6 +529,12 @@ var dive_dir: Vector3:
 var pivot_amount := 0.0
 ## Last footstep surface tag ("concrete" default; meta/group override).
 var last_step_surface := "concrete"
+## Contact point/normal of the last footfall's downward surface ray
+## (FootstepSurface.detect) — particle spawn reads these; hit=false
+## when the ray found no world underfoot (skip the puff).
+var last_step_position := Vector3.ZERO
+var last_step_normal := Vector3.UP
+var last_step_hit := false
 
 ## Slide progress 0..1 for the viewmodel cant. 0 = not sliding.
 var slide_progress: float:
@@ -1461,16 +1467,25 @@ func _physics_process(delta: float) -> void:
 	_was_grounded = is_on_floor()
 
 	_garbaj_snap()
-	# --- Footsteps: gait stride (cadence follows speed; slide and
-	# prone are silent — no crawl clip, no fake steps). Surface tag
-	# from the floor collider's meta/group, default concrete.
+	# --- Footsteps: THE one footfall notify for every character
+	# (local + bots share this sim). Gait stride (cadence follows
+	# speed; slide and prone are silent — no crawl clip, no fake
+	# steps). At the notify, one downward ray from the landing foot
+	# detects the surface material; sound + particles pick from
+	# FootstepSurface.profile(surface) downstream, so every surface
+	# rides this single trigger — no per-surface notifies.
 	var stride: float = stride_for_state(state, speed)
 	if is_on_floor() and speed > 0.5 and stride > 0.0:
 		_step_accum += speed * delta
 		if _step_accum >= stride:
 			_step_accum = 0.0
 			_step_left = not _step_left
-			last_step_surface = _floor_surface()
+			var foot := camera_right() * (-0.14 if _step_left else 0.14)
+			var ground := FootstepSurface.detect(self, foot)
+			last_step_surface = String(ground["surface"])
+			last_step_position = ground["position"]
+			last_step_normal = ground["normal"]
+			last_step_hit = bool(ground["hit"])
 			stepped.emit()
 			stepped_detail.emit(_step_kind(), last_step_surface, _step_left)
 	else:
@@ -1491,25 +1506,10 @@ func _step_kind() -> String:
 		_:
 			return "footstep_sprint" if speed > 5.0 else "footstep_walk"
 
+## Surface under the capsule centre (compat wrapper; the footfall
+## notify above uses FootstepSurface.detect with a foot offset).
 func _floor_surface() -> String:
-	if not is_inside_tree():
-		return "concrete"
-	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(
-		global_position + Vector3.UP * 0.4, global_position + Vector3.DOWN * 0.6)
-	query.exclude = [get_rid()]
-	var hit: Dictionary = space.intersect_ray(query)
-	if hit.is_empty():
-		return "concrete"
-	var collider: Object = hit.get("collider")
-	if collider is Node:
-		var node := collider as Node
-		if node.has_meta("surface"):
-			return String(node.get_meta("surface"))
-		for group in node.get_groups():
-			if String(group).begins_with("surface_"):
-				return String(group).trim_prefix("surface_")
-	return "concrete"
+	return String(FootstepSurface.detect(self)["surface"])
 
 func _tick_timers(delta: float) -> void:
 	_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)

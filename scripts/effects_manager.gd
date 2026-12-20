@@ -82,6 +82,8 @@ const MAX_TOTAL_PARTICLES := 340  # worst case if every pool fires at once (Phas
 const SMOKE_CLOUD_POOL_SIZE := 3
 const SMOKE_CLOUD_PARTICLES := 24 # per cloud (per-burst cap), scaled by level
 const FLASH_BURST_POOL_SIZE := 2
+const FOOTSTEP_POOL_SIZE := 4 # dust puffs at footfalls (all surfaces)
+const FOOTSTEP_PARTICLES := [2, 3, 4] # per puff by level; High total 336 <= cap
 const FLASH_BURST_PARTICLES := 16
 const ARC_DOT_POOL_SIZE := 28
 const FLASH_POOL_SIZE := 4
@@ -146,6 +148,12 @@ var _cloud_next := 0
 var _burst_pool: Array[CPUParticles3D] = []
 var _burst_timers: Array[float] = []
 var _burst_next := 0
+var _footstep_pool: Array[CPUParticles3D] = []
+var _footstep_timers: Array[float] = []
+var _footstep_next := 0
+## Last footstep puff resolved (tests/diagnostics): surface, colour,
+## amount, position — recorded even if the pool is somehow empty.
+var last_footstep_puff: Dictionary = {}
 var _arc_dots: Array[MeshInstance3D] = []
 var _arc_visible := false
 
@@ -231,6 +239,8 @@ func _apply_particle_level() -> void:
 	for p in _burst_pool:
 		p.amount = int(round(FLASH_BURST_PARTICLES
 			* [0.5, 0.75, 1.0][level]))
+	for p in _footstep_pool:
+		p.amount = FOOTSTEP_PARTICLES[level]
 
 func graphics_level() -> int:
 	return _graphics_level
@@ -253,6 +263,7 @@ func _ready() -> void:
 	_build_projectile_pool()
 	_build_cloud_pool()
 	_build_burst_pool()
+	_build_footstep_pool()
 	_build_arc_pool()
 	_build_kill_confirm()
 	allocated_nodes = find_children("*", "", true, false).size()
@@ -296,7 +307,7 @@ func _any_live() -> bool:
 		return true
 	for timers in [_flash_timers, _spark_timers, _tracer_timers,
 			_death_timers, _smoke_timers, _decal_timers, _casing_timers,
-			_cloud_timers, _burst_timers]:
+			_cloud_timers, _burst_timers, _footstep_timers]:
 		for t in timers:
 			if t > 0.0:
 				return true
@@ -381,6 +392,12 @@ func _process(delta: float) -> void:
 			if _burst_timers[i] <= 0.0:
 				_burst_pool[i].emitting = false
 				_deactivate(_burst_pool[i])
+	for i in _footstep_pool.size():
+		if _footstep_timers[i] > 0.0:
+			_footstep_timers[i] -= delta
+			if _footstep_timers[i] <= 0.0:
+				_footstep_pool[i].emitting = false
+				_deactivate(_footstep_pool[i])
 	_update_projectiles(delta)
 	if _kill_t > 0.0:
 		_kill_t -= delta
@@ -582,7 +599,36 @@ func flash_burst(at: Vector3) -> void:
 	_burst_timers[idx] = p.lifetime + 0.1
 	_wake()
 
-## --- 6d. Throw arc preview (Phase 6): dotted trajectory while
+## --- 6d. Footstep dust: surface-tinted puff at the contact point.
+## One pooled CPUParticles3D set serves every surface; the look
+## (colour/speed/life/rise) comes from FootstepSurface.profile(),
+## the count from the graphics-level budget. `intensity` scales
+## speed/life by gait (crouch < walk < sprint) without new pools.
+func footstep_puff(at: Vector3, surface: String,
+		intensity: float = 1.0) -> Dictionary:
+	var prof := FootstepSurface.profile(surface)
+	var amount: int = FOOTSTEP_PARTICLES[particle_level()]
+	last_footstep_puff = {"surface": prof["surface"],
+		"color": prof["color"], "amount": amount, "position": at}
+	if _footstep_pool.is_empty():
+		return last_footstep_puff
+	var idx: int = _footstep_next
+	_footstep_next = (_footstep_next + 1) % FOOTSTEP_POOL_SIZE
+	var p: CPUParticles3D = _footstep_pool[idx]
+	p.global_position = at + Vector3.UP * 0.03
+	p.amount = amount
+	p.color = prof["color"]
+	p.lifetime = float(prof["lifetime"]) * clampf(intensity, 0.6, 1.4)
+	p.initial_velocity_min = float(prof["speed"]) * 0.5 * intensity
+	p.initial_velocity_max = float(prof["speed"]) * intensity
+	p.gravity = Vector3(0.0, float(prof["rise"]), 0.0)
+	_activate(p)
+	p.restart()
+	_footstep_timers[idx] = p.lifetime + 0.1
+	_wake()
+	return last_footstep_puff
+
+## --- 6e. Throw arc preview (Phase 6): dotted trajectory while
 ## cooking. White-cyan dots, bounce points orange and larger.
 ## Combat recomputes points each tick; hide on throw/overcook.
 func show_arc_preview(points: Array, bounce_indices: Array = []) -> void:
@@ -765,6 +811,7 @@ func pool_sizes() -> Dictionary:
 		"casing": _casing_pool.size(), "projectile": _projectile_pool.size(),
 		"blood": _blood_pool.size(), "smoke_cloud": _cloud_pool.size(),
 		"flash_burst": _burst_pool.size(), "arc": _arc_dots.size(),
+		"footstep": _footstep_pool.size(),
 	}
 
 ## --- Introspection (tests + probes; also the no-GPU-particles proof) ---
@@ -793,6 +840,9 @@ func active_effect_count() -> int:
 	for p in _burst_pool:
 		if p.visible:
 			n += 1
+	for p in _footstep_pool:
+		if p.visible:
+			n += 1
 	if is_kill_confirm_visible():
 		n += 1
 	return n
@@ -810,6 +860,8 @@ func max_total_particles() -> int:
 	for p in _cloud_pool:
 		total += p.amount
 	for p in _burst_pool:
+		total += p.amount
+	for p in _footstep_pool:
 		total += p.amount
 	return total
 
@@ -1146,6 +1198,45 @@ func _build_burst_pool() -> void:
 		_deactivate(p)
 		_burst_pool.append(p)
 		_burst_timers.append(0.0)
+
+func _build_footstep_pool() -> void:
+	# White soft sprite; per-spawn CPUParticles colour tints it to
+	# the surface (grey concrete, brown dirt, green grass...).
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.9)
+	mat.albedo_texture = soft_texture()
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.16, 0.16)
+	quad.material = mat
+	for i in FOOTSTEP_POOL_SIZE:
+		var p := CPUParticles3D.new()
+		p.name = "FootstepPuff%d" % i
+		p.amount = FOOTSTEP_PARTICLES[2]
+		p.lifetime = 0.45
+		p.one_shot = true
+		p.explosiveness = 0.85
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.09
+		p.direction = Vector3(0, 1, 0)
+		p.spread = 70.0
+		p.initial_velocity_min = 0.25
+		p.initial_velocity_max = 0.55
+		p.gravity = Vector3(0, 0.25, 0)
+		p.damping_min = 1.5
+		p.damping_max = 2.5
+		p.scale_amount_min = 0.7
+		p.scale_amount_max = 1.4
+		p.mesh = quad
+		p.emitting = false
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(p)
+		_deactivate(p)
+		_footstep_pool.append(p)
+		_footstep_timers.append(0.0)
 
 func _build_arc_pool() -> void:
 	for i in ARC_DOT_POOL_SIZE:

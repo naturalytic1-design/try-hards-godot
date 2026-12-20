@@ -43,8 +43,11 @@ enum BrainState { PATROL, INVESTIGATE, SEARCH, ENGAGE, COVER }
 signal died(bot: BotController)
 signal revived(bot: BotController)
 ## §6 footstep + gait kind (audio radius), forwarded from the
-## movement sim's stepped signal with this bot's position.
-signal bot_stepped(pos: Vector3, kind: String)
+## movement sim's stepped_detail notify with this bot's position,
+## the surface its downward foot ray detected, the foot that
+## landed, and the contact point (particle spawn).
+signal bot_stepped(pos: Vector3, kind: String, surface: String,
+		left_foot: bool, contact: Vector3)
 
 # §7 vision constants (spec numbers, same for every tier).
 const VIEW_FOV_DEG := 110.0
@@ -390,9 +393,11 @@ func _ready() -> void:
 	_nav_agent.target_desired_distance = 1.0
 	_nav_agent.avoidance_enabled = false
 	add_child(_nav_agent)
-	# Footsteps: sim signal -> world sound (other bots hear it)
-	# + bot_stepped for main's positional audio.
-	stepped.connect(_on_stepped)
+	# Footsteps: the shared sim notify -> world sound (other bots
+	# hear it) + bot_stepped for main's positional audio/particles.
+	# stepped_detail carries the raycast surface; the old stepped
+	# hook dropped it, so enemy steps always sounded concrete.
+	stepped_detail.connect(_on_stepped)
 	# Hearing (§7): the §6 sound-event seam.
 	if not AudioManager.sound_emitted.is_connected(_on_sound_emitted):
 		AudioManager.sound_emitted.connect(_on_sound_emitted)
@@ -402,9 +407,10 @@ func _ready() -> void:
 			patrol_points.append(Vector3(cos(a) * 18.0, 0.0, sin(a) * 18.0))
 	super._ready()
 
-func _on_stepped() -> void:
+func _on_stepped(_kind: String, surface: String, left_foot: bool) -> void:
 	var kind := TryHardsAudioManager.footstep_kind(state, speed)
-	bot_stepped.emit(global_position, kind)
+	var contact := last_step_position if last_step_hit else global_position
+	bot_stepped.emit(global_position, kind, surface, left_foot, contact)
 	AudioManager.emit_sound_event(kind, global_position)
 
 func _on_combat_died() -> void:
