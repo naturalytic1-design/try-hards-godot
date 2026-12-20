@@ -48,10 +48,9 @@ func _hips_y(anim: CharacterAnimation) -> float:
 func test_blendspace_has_fast_points_to_tac_sprint() -> void:
 	var anim := _make_anim()
 	var loco := _locomotion(anim)
-	# 9 points at measured clip natives (coverage audit 2026-12-15).
-	# The strafe clips are the Mixamo retargets (landed 2026-12-06),
-	# so all 7 points are present in the tree.
-	assert_eq(loco.get_blend_point_count(), 9, "idle/walk/run + 2 strafe + fast strafe L/R + back + run-back: 9 points (coverage audit)")
+	# 19 points since anim-blendspace (2026-12-20): harvested WZ
+	# 8-dir walk diagonals added to the 9 measured-native points.
+	assert_eq(loco.get_blend_point_count(), 19, "9 native points + 8-dir harvest diagonals + fresh anchors: 19 points")
 	# Forward axis keeps the measured natives (sorted by y).
 	var forward_y := []
 	for i in range(loco.get_blend_point_count()):
