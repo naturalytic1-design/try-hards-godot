@@ -218,6 +218,23 @@ func zones() -> Array[String]:
 			out.append(box.zone)
 	return out
 
+## World-space capsule segments for the Phase 9 lag-comp history:
+## one {zone, bone, a, b, radius} per box, a/b = capsule axis ends
+## (centre +/- basis-Y * (height/2 - radius)). The server records
+## these per sample so a rewound shot validates against the hitbox
+## pose the shooter actually saw, not today's pose.
+func capsule_segments() -> Array:
+	var out: Array = []
+	for i in _boxes.size():
+		var xf := _boxes[i].global_transform
+		var half_axis: float = maxf(
+			_shapes[i].height * 0.5 - _shapes[i].radius, 0.0)
+		var axis: Vector3 = xf.basis.y.normalized() * half_axis
+		out.append({"zone": _boxes[i].zone, "bone": _bone_names[i],
+			"a": xf.origin - axis, "b": xf.origin + axis,
+			"radius": _shapes[i].radius})
+	return out
+
 ## RIDs for shot-ray exclusion (the shooter never hits themselves).
 func rids() -> Array[RID]:
 	var out: Array[RID] = []

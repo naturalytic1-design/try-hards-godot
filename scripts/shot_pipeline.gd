@@ -215,6 +215,115 @@ static func validate_server_ray(space: PhysicsDirectSpaceState3D,
 		"reason": "geometric_fallback"}
 
 
+## Phase 9 lag-comp validation: the claimed segment against the
+## target's REWOUND hitbox capsules (LagCompensation sample: where
+## the target was when the shooter saw it), with the world checked
+## at today's geometry (cover does not move). The caller excludes
+## the target's CURRENT body/hitboxes from <exclude> — the body is
+## somewhere else now and must not block its own past pose — while
+## other bodies and walls still block. Zone priority matches the
+## live ray: the highest-rank capsule the segment passes through
+## wins (arm in front of chest resolves chest). Thin-cover
+## penetration is measured the same way as validate_server_ray.
+## Pose/interp slack: capsule radius + REWIND_POSE_SLACK_M.
+## Returns {ok, zone, penetrated, reason} like validate_server_ray.
+const REWIND_POSE_SLACK_M := 0.10
+
+static func validate_rewound_ray(space: PhysicsDirectSpaceState3D,
+		origin: Vector3, hit_pos: Vector3, sample: Dictionary,
+		exclude: Array, gun: GunData) -> Dictionary:
+	var reject := {"ok": false, "zone": "torso",
+		"penetrated": false, "reason": ""}
+	if sample.is_empty():
+		reject["reason"] = "no_history_sample"
+		return reject
+	var seg: Vector3 = hit_pos - origin
+	var seg_len: float = seg.length()
+	if seg_len <= 0.001:
+		reject["reason"] = "degenerate_ray"
+		return reject
+	var dir: Vector3 = seg / seg_len
+	var ray_end: Vector3 = hit_pos + dir * 0.35
+	# Capsule pass: closest approach of the ray segment to each
+	# rewound capsule axis.
+	var best_zone := ""
+	var best_rank := -1
+	var best_point := Vector3.ZERO
+	var best_dist := INF
+	for box in sample.get("hitboxes", []):
+		var a: Vector3 = box["a"]
+		var b: Vector3 = box["b"]
+		var radius: float = float(box["radius"]) + REWIND_POSE_SLACK_M
+		var on_ray: Vector3 = _closest_point_on_segment_to_segment(
+			origin, ray_end, a, b)
+		var on_axis: Vector3 = _closest_point_on_segment(on_ray, a, b)
+		var dist: float = on_ray.distance_to(on_axis)
+		if dist > radius:
+			continue
+		var zone := String(box["zone"])
+		var rank: int = ZONE_RANK.get(zone, 0)
+		if rank > best_rank or (rank == best_rank and dist < best_dist):
+			best_zone = zone
+			best_rank = rank
+			best_point = on_axis
+			best_dist = dist
+	if best_zone.is_empty() and not (sample.get("hitboxes", []) as Array).is_empty():
+		# Capsules were recorded and the segment struck none of
+		# them: a miss then is a miss, no axis-tolerance rescue.
+		reject["reason"] = "rewound_ray_misses_target"
+		return reject
+	if best_zone.is_empty():
+		# No recorded capsules: fall back to the capsule-axis
+		# geometry around the rewound position, the same tolerance
+		# the live geometric fallback uses.
+		var target_pos: Vector3 = sample.get("position", Vector3.ZERO)
+		var axis_a: Vector3 = target_pos + Vector3(0.0, 0.25, 0.0)
+		var axis_b: Vector3 = target_pos + Vector3(0.0, 1.65, 0.0)
+		var on_ray2: Vector3 = _closest_point_on_segment_to_segment(
+			origin, ray_end, axis_a, axis_b)
+		var on_axis2: Vector3 = _closest_point_on_segment(
+			on_ray2, axis_a, axis_b)
+		if on_ray2.distance_to(on_axis2) > SERVER_RAY_AXIS_TOLERANCE_M:
+			reject["reason"] = "rewound_ray_misses_target"
+			return reject
+		var head_center: Vector3 = target_pos \
+			+ Vector3(0.0, SERVER_HEAD_CENTER_Y, 0.0)
+		best_zone = "head" if hit_pos.distance_to(head_center) \
+			<= SERVER_HEAD_RADIUS_M else "torso"
+		best_point = on_axis2
+	# World/body occlusion between shooter and the rewound capsule:
+	# first thing struck along the segment (target's current body
+	# excluded by the caller) must not be cover or another body
+	# short of the capsule point, thin-cover penetration aside.
+	if space != null:
+		var hit := _ray(space, origin, ray_end, exclude)
+		if not hit.is_empty():
+			var hit_dist: float = origin.distance_to(hit["position"])
+			var capsule_dist: float = origin.distance_to(best_point)
+			if hit_dist < capsule_dist - SERVER_RAY_AXIS_TOLERANCE_M:
+				if _is_damageable(hit["collider"]) \
+						or hit["collider"] is Hitbox:
+					reject["reason"] = "blocked_by_other_body"
+					return reject
+				if gun == null or gun.penetration_depth_m <= 0.0:
+					reject["reason"] = "occluded"
+					return reject
+				var back := _ray_world_only(space, best_point,
+					origin, exclude)
+				if back.is_empty():
+					reject["reason"] = "occluded"
+					return reject
+				var thickness: float = capsule_dist - hit_dist \
+					- best_point.distance_to(back["position"])
+				if thickness > gun.penetration_depth_m + 0.05:
+					reject["reason"] = "occluded_thick_cover"
+					return reject
+				return {"ok": true, "zone": best_zone,
+					"penetrated": true,
+					"reason": "rewound_ray_penetrated"}
+	return {"ok": true, "zone": best_zone, "penetrated": false,
+		"reason": "rewound_ray_target"}
+
 ## Zone priority (Patrick 2026-12-17, Blood Strike-style mechanism,
 ## clean-room): arms holding a rifle sit in front of the chest, so
 ## a centre-mass ray used to resolve "limb". If the first hit is a

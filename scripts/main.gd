@@ -88,6 +88,9 @@ func _ready() -> void:
 	# OS reported false on desktop), so nothing measurable is lost.
 	# project.godot now says false; this pins it at runtime too.
 	OS.low_processor_usage_mode = false
+	# Phase 9: local telemetry/crash log session (user:// only,
+	# never uploaded; Settings -> LOG reads/clears it).
+	TelemetryLog.start_session()
 	# Physics spiral guard (Patrick 2026-12-19, 12-15 fps): at
 	# 83 ms frames the default 8 catch-up steps/frame makes a
 	# CPU-bound phone slower every frame. Cap at 3: worst case
@@ -362,9 +365,11 @@ func _on_match_time_changed(secs_left: float) -> void:
 
 func _on_match_started() -> void:
 	AudioManager.play_match_start()
+	TelemetryLog.log_event("MATCH", "started")
 
 func _on_match_ended(_winner_id: String, winner_name: String, _reason: String) -> void:
 	AudioManager.play_match_end()
+	TelemetryLog.log_event("MATCH", "ended winner=%s" % winner_name)
 	# Host only: the clients' matches end from this broadcast, not
 	# from their own timers/kills — send the full snapshot (state
 	# ENDED + winner + standings) so every peer ends together and
@@ -764,8 +769,15 @@ func _build_equipment_pickups() -> void:
 		add_child(pickup)
 		pickup.global_position = spots[kind]
 
+func _notification(what: int) -> void:
+	# Phase 9: clean-shutdown marker so the next launch can tell a
+	# quit from a crash (TelemetryLog running flag).
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		TelemetryLog.end_session("window_close")
+
 func _process(delta: float) -> void:
 	_elapsed += delta
+	TelemetryLog.feed_frame(delta) # Phase 9: 5 s FPS log lines
 	if _combat != null:
 		# Downed only when someone can revive: bots present (medic)
 		# or a LAN match (teammate). Solo with 0 bots = instant

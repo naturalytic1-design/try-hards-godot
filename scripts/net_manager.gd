@@ -69,6 +69,17 @@ const DAMAGE_RANGE_TOLERANCE_M := 5.0 # beyond GameConfig.SHOT_RANGE
 const DAMAGE_EYE_HEIGHT_M := 1.6
 const DAMAGE_OTHER_MIN_INTERVAL_MSEC := 2000 # legacy; grenade claims are bound per tracked grenade+target instead
 
+## Phase 9 lag compensation: the server records every player's
+## validated position/facing/stance/hitbox capsules into a 1 s ring
+## buffer (LagCompensation) and validates gun claims against the
+## target's pose at (now - rewind), rewind = interp delay + shooter
+## RTT + shot age clamped to 200 ms. Ping is server-measured from
+## ENet when available; a claimed ping can only lower the rewind.
+## Respawn/spawn/match-start/teleport break the history, so no
+## shot validates against a previous life. Claims with no ping
+## information (old clients, direct test calls) validate against
+## the present exactly as before Phase 9.
+
 ## Server movement validation (anti-teleport/speed): a client's state
 ## packet is a CLAIM, checked against its last VALIDATED position with
 ## a leaky-bucket distance credit (credit refills at the speed cap, so
@@ -211,6 +222,9 @@ var _grenades: Dictionary = {}
 var _next_grenade_id := 1
 ## Client-only: FIFO of Callables awaiting a grenade registration ack.
 var _pending_grenade_callbacks: Array = []
+## Phase 9: server-side hitbox history for lag-comp rewind.
+var _lag := LagCompensation.new()
+var _last_reject_log_msec := -100000 # telemetry throttle
 
 func _ready() -> void:
 	# Grenade (spawned by PlayerCombat, which has no net reference)
@@ -260,6 +274,7 @@ func host_match(p_name: String = "Player") -> Error:
 	_ensure_local_sync()
 	_start_discovery_responder()
 	print("[Net] Hosting on port %d as '%s' (peer %d)" % [GAME_PORT, player_name, local_peer_id()])
+	TelemetryLog.log_event("NET", "hosting port=%d" % GAME_PORT)
 	match_started.emit()
 	return OK
 
@@ -282,6 +297,7 @@ func join_match(address: String, p_name: String = "Player", port: int = GAME_POR
 	_register_self()
 	_ensure_local_sync()
 	print("[Net] Joining %s:%d as '%s'" % [address, port, player_name])
+	TelemetryLog.log_event("NET", "joining %s:%d" % [address, port])
 	return OK
 
 ## Leave the match cleanly (host or client). Safe to call when offline.
@@ -297,6 +313,7 @@ func stop_match() -> void:
 	state = NetState.OFFLINE
 	_clear_match_state()
 	print("[Net] Match stopped")
+	TelemetryLog.log_event("NET", "match stopped")
 	match_ended.emit("Left the match")
 
 ## Host only: tell EVERYONE the match starts now (lobby START / PLAY
@@ -315,7 +332,12 @@ func start_match_for_all() -> void:
 		entry["grenade_available"] = true
 		entry["equipment_kind"] = -1
 		entry["equipment_count"] = 0
+		# Phase 9: everyone teleports to spawn — no rewind across it.
+		_lag.break_history(peer_id, Time.get_ticks_msec(),
+			"match_start")
 	_grenades.clear()
+	TelemetryLog.log_event("NET", "match start broadcast players=%d" \
+		% _players.size())
 	rpc("_rpc_match_started")
 	match_start_broadcast.emit()
 
@@ -428,6 +450,17 @@ func report_hit(target_peer_id: int, damage: float, headshot: bool,
 		claim: Dictionary = {}) -> void:
 	if not is_in_match():
 		return
+	# Phase 9: stamp gun claims with our measured RTT to the server
+	# (0 on the host) + shot age, so the server can rewind the
+	# target to the pose we saw. Advisory only — the server bounds
+	# it by its own measurement and the 200 ms cap.
+	if String(claim.get("kind", "")) == "gun" \
+			and not claim.has("ping_msec"):
+		claim = claim.duplicate()
+		claim["ping_msec"] = measured_ping_msec(
+			1 if not is_server() else local_peer_id())
+		if not claim.has("shot_age_msec"):
+			claim["shot_age_msec"] = 0.0
 	if is_server():
 		_handle_damage_request(target_peer_id, damage, headshot,
 			local_peer_id(), claim)
@@ -578,6 +611,7 @@ func _add_remote_player(peer_id: int, p_name: String) -> PlayerSync:
 
 func _remove_remote_player(peer_id: int) -> void:
 	_players.erase(peer_id)
+	_lag.forget(peer_id)
 	for grenade_id in _grenades.keys():
 		if int((_grenades[grenade_id] as Dictionary)["thrower"]) == peer_id:
 			_grenades.erase(grenade_id)
@@ -587,6 +621,7 @@ func _remove_remote_player(peer_id: int) -> void:
 
 func _clear_match_state() -> void:
 	_players.clear()
+	_lag.clear()
 	_damage_next_allowed_msec.clear()
 	_grenades.clear()
 	_pending_grenade_callbacks.clear()
@@ -619,6 +654,12 @@ func _broadcast_local_state() -> void:
 		own["movement_state"] = omni["movement_state"]
 		own["move_dir"] = omni["move_dir"]
 		own["speed"] = omni["speed"]
+		# Phase 9: host history at the same 20 Hz as state sends,
+		# so client shots at the host rewind like any other target.
+		_lag.record(local_peer_id(), Time.get_ticks_msec(), pos,
+			yaw, pitch, int(omni["movement_state"]),
+			PlayerSync.stance_for_state(int(omni["movement_state"])),
+			_hitbox_segments_of(local_peer_id(), pos))
 	# Health/kills are NOT in the state packet: the server owns them
 	# (see _rpc_health / _rpc_score); a stale state packet must never
 	# overwrite a reliable health update.
@@ -702,7 +743,8 @@ static func sanitize_omni(movement_state: int, move_dir: Vector2,
 ## _server_accept_state below, never straight here.
 func _update_registry_state(peer_id: int, pos: Vector3, yaw: float,
 		pitch: float, weapon_kind: int = -1, movement_state: int = -1,
-		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0,
+		now_msec: int = -1) -> void:
 	if not _players.has(peer_id):
 		return
 	var entry: Dictionary = _players[peer_id]
@@ -711,7 +753,8 @@ func _update_registry_state(peer_id: int, pos: Vector3, yaw: float,
 	entry["pitch"] = pitch
 	entry["has_validated_position"] = true
 	entry["position_reset"] = false
-	entry["validated_msec"] = Time.get_ticks_msec()
+	entry["validated_msec"] = now_msec if now_msec >= 0 \
+		else Time.get_ticks_msec()
 	entry["move_credit_m"] = _move_credit_cap()
 	entry["rise_credit_m"] = _rise_credit_cap()
 	entry["fall_credit_m"] = _fall_credit_cap()
@@ -721,6 +764,70 @@ func _update_registry_state(peer_id: int, pos: Vector3, yaw: float,
 	entry["speed"] = omni["speed"]
 	if GunData.GUN_PATHS.has(weapon_kind):
 		entry["weapon_kind"] = weapon_kind
+	if is_server():
+		_record_history(peer_id, int(entry["validated_msec"]))
+
+## Phase 9: record the peer's current validated registry state +
+## hitbox capsules into the lag-comp ring buffer (server only).
+func _record_history(peer_id: int, now_msec: int) -> void:
+	if not _players.has(peer_id):
+		return
+	var entry: Dictionary = _players[peer_id]
+	var pos: Vector3 = entry.get("position", Vector3.ZERO)
+	var movement_state := int(entry.get("movement_state", -1))
+	_lag.record(peer_id, now_msec, pos,
+		float(entry.get("yaw", 0.0)), float(entry.get("pitch", 0.0)),
+		movement_state, PlayerSync.stance_for_state(movement_state),
+		_hitbox_segments_of(peer_id, pos))
+
+## Hitbox capsules for a peer, aligned to its validated position:
+## the puppet's pose shape, shifted from the puppet's interpolated
+## spot to the validated spot (the puppet trails validation by the
+## interp buffer). A puppet more than 3 m from validation is not
+## describing this body right now — return no capsules and the
+## rewound ray uses axis geometry instead of a stranger's pose.
+func _hitbox_segments_of(peer_id: int, validated_pos: Vector3) -> Array:
+	var boxes: Hitboxes = null
+	var body_pos := validated_pos
+	if peer_id == local_peer_id() and _movement != null:
+		body_pos = _movement.global_position
+		if _movement.world_model != null:
+			boxes = _movement.world_model.hitboxes
+	else:
+		var node: Node = _players_root.get_node_or_null(str(peer_id)) \
+			if _players_root != null else null
+		if node is PlayerSync:
+			var sync := node as PlayerSync
+			body_pos = sync.global_position
+			if sync.world_model != null:
+				boxes = sync.world_model.hitboxes
+	if boxes == null:
+		return []
+	var shift: Vector3 = validated_pos - body_pos
+	if shift.length() > 3.0:
+		return []
+	var segments := boxes.capsule_segments()
+	if shift.length() > 0.001:
+		for segment in segments:
+			segment["a"] = (segment["a"] as Vector3) + shift
+			segment["b"] = (segment["b"] as Vector3) + shift
+	return segments
+
+## Server-measured RTT to a peer in msec (ENet statistic), 0 for
+## the host itself, -1 when unavailable (offline / not connected /
+## unit test). This is the ping the lag-comp bound trusts; a
+## client's claimed ping can only lower the rewind.
+func measured_ping_msec(peer_id: int) -> float:
+	if peer_id == local_peer_id():
+		return 0.0
+	if _peer == null or not multiplayer.get_peers().has(peer_id):
+		return -1.0 # get_peer() on an unknown id errors out loud
+	var packet_peer := _peer.get_peer(peer_id)
+	if packet_peer == null:
+		return -1.0
+	var rtt := packet_peer.get_statistic(
+		ENetPacketPeer.PEER_ROUND_TRIP_TIME)
+	return float(rtt) if rtt > 0 else -1.0
 
 static func _move_credit_cap() -> float:
 	return MOVE_MAX_SPEED_MPS * MOVE_CREDIT_WINDOW_SECS + MOVE_SLACK_M
@@ -814,6 +921,10 @@ func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 		_store_validated_state(entry, pos, yaw, pitch, weapon_kind, now,
 			int(omni["movement_state"]), omni["move_dir"],
 			float(omni["speed"]))
+		# Phase 9: spawn/respawn teleport — history breaks here,
+		# the new life's first sample is the spawn position.
+		_lag.break_history(peer_id, now, "spawn_reset")
+		_record_history(peer_id, now)
 		return {"ok": true, "position": pos, "reason": "spawn_reset",
 			"movement_state": omni["movement_state"],
 			"move_dir": omni["move_dir"], "speed": omni["speed"]}
@@ -866,6 +977,7 @@ func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 	entry["speed"] = omni["speed"]
 	if GunData.GUN_PATHS.has(weapon_kind):
 		entry["weapon_kind"] = weapon_kind
+	_record_history(peer_id, now)
 	return {"ok": true, "position": accepted, "reason": reason,
 		"movement_state": omni["movement_state"],
 		"move_dir": omni["move_dir"], "speed": omni["speed"]}
@@ -1121,6 +1233,16 @@ func _handle_damage_request(target_peer_id: int, claimed_damage: float,
 	var verdict := validate_damage_request(target_peer_id, claimed_damage,
 		claimed_headshot, shooter_peer_id, claim, now_msec)
 	if not bool(verdict.get("ok", false)):
+		# Phase 9 telemetry: rejected claims are the anti-cheat /
+		# lag-comp signal, throttled so a spammer cannot flood the log.
+		var now := now_msec if now_msec >= 0 else Time.get_ticks_msec()
+		if now - _last_reject_log_msec >= 2000:
+			_last_reject_log_msec = now
+			TelemetryLog.log_event("NET",
+				"damage claim rejected shooter=%d target=%d kind=%s reason=%s" \
+				% [shooter_peer_id, target_peer_id,
+					String(claim.get("kind", "?")),
+					String(verdict.get("reason", "?"))])
 		return false
 	_damage_rate_consume(String(verdict["rate_key"]),
 		int(verdict["interval_msec"]),
@@ -1184,25 +1306,75 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 			var hit_pos: Vector3 = hit_v
 			if not origin.is_finite() or not hit_pos.is_finite():
 				return reject.call("bad_geometry")
-			var eye: Vector3 = shooter_pos + Vector3(0.0, DAMAGE_EYE_HEIGHT_M, 0.0)
+			# Phase 9 lag compensation: bound the rewind by the
+			# shooter's ping (server-measured when available, claim
+			# can only lower it), hard-capped at 200 ms, with
+			# timestamp/age sanity. No ping claim = no rewind.
+			var ping_v: Variant = claim.get("ping_msec", -1.0)
+			var age_v: Variant = claim.get("shot_age_msec", -1.0)
+			var shot_v: Variant = claim.get("shot_msec", -1)
+			if not (ping_v is int or ping_v is float) \
+					or not (age_v is int or age_v is float) \
+					or not (shot_v is int or shot_v is float):
+				return reject.call("bad_ping_claim")
+			var plan := LagCompensation.plan_rewind(now,
+				float(ping_v), measured_ping_msec(shooter_peer_id),
+				float(age_v), int(shot_v))
+			if not bool(plan.get("ok", false)):
+				return reject.call(String(plan.get("reason",
+					"rewind_rejected")))
+			var rewind_msec := int(plan.get("rewind_msec", 0))
+			var sample: Dictionary = {}
+			var eff_shooter_pos := shooter_pos
+			var eff_target_pos := target_pos
+			if rewind_msec > 0:
+				sample = _lag.sample_at(target_peer_id,
+					int(plan["target_msec"]))
+				if sample.is_empty():
+					# History does not cover that moment (just
+					# spawned/respawned, or older than the ring):
+					# never reach across the barrier — validate
+					# live instead, which is strictly harder.
+					rewind_msec = 0
+				else:
+					eff_target_pos = sample["position"]
+					var shooter_sample := _lag.sample_at(
+						shooter_peer_id, int(plan["target_msec"]))
+					if not shooter_sample.is_empty():
+						eff_shooter_pos = shooter_sample["position"]
+			var eye: Vector3 = eff_shooter_pos \
+				+ Vector3(0.0, DAMAGE_EYE_HEIGHT_M, 0.0)
 			if origin.distance_to(eye) > DAMAGE_ORIGIN_TOLERANCE_M:
 				return reject.call("origin_too_far_from_shooter")
-			var hit_xz := Vector2(hit_pos.x - target_pos.x, hit_pos.z - target_pos.z)
+			var hit_xz := Vector2(hit_pos.x - eff_target_pos.x,
+				hit_pos.z - eff_target_pos.z)
 			if hit_xz.length() > DAMAGE_HIT_TOLERANCE_M \
-					or hit_pos.y < target_pos.y - 0.5 \
-					or hit_pos.y > target_pos.y + 2.3:
+					or hit_pos.y < eff_target_pos.y - 0.5 \
+					or hit_pos.y > eff_target_pos.y + 2.3:
 				return reject.call("hit_point_not_on_target")
 			var dist: float = origin.distance_to(hit_pos)
 			if dist > GameConfig.SHOT_RANGE + DAMAGE_RANGE_TOLERANCE_M:
 				return reject.call("out_of_range")
 			# Re-raycast on the server: LOS, wall, body-block and the
 			# hit zone (headshot only if the SERVER ray finds head).
+			# Rewound claims ray against the recorded hitbox capsules
+			# (target's current body excluded — it is elsewhere now);
+			# live claims ray against today's hitboxes as before.
 			var space: PhysicsDirectSpaceState3D = null
 			if is_inside_tree() and _players_root != null:
 				space = _players_root.get_world_3d().direct_space_state
-			var ray := ShotPipeline.validate_server_ray(space, origin, hit_pos,
-				_server_body_of(target_peer_id), target_pos,
-				_shooter_exclude_rids(shooter_peer_id), gun)
+			var ray: Dictionary
+			if rewind_msec > 0:
+				var exclude := _shooter_exclude_rids(shooter_peer_id)
+				exclude.append_array(
+					_shooter_exclude_rids(target_peer_id))
+				ray = ShotPipeline.validate_rewound_ray(space, origin,
+					hit_pos, sample, exclude, gun)
+			else:
+				ray = ShotPipeline.validate_server_ray(space, origin,
+					hit_pos, _server_body_of(target_peer_id),
+					target_pos,
+					_shooter_exclude_rids(shooter_peer_id), gun)
 			if not bool(ray.get("ok", false)):
 				return reject.call(String(ray.get("reason", "ray_rejected")))
 			var zone := String(ray.get("zone", "torso"))
@@ -1215,7 +1387,8 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 				return reject.call("rate_limited")
 			return {"ok": true, "damage": damage, "headshot": zone == "head",
 				"zone": zone, "reason": String(ray.get("reason", "")),
-				"rate_key": rate_key, "interval_msec": interval_msec}
+				"rate_key": rate_key, "interval_msec": interval_msec,
+				"rewind_msec": rewind_msec}
 		"melee":
 			if shooter_peer_id == target_peer_id:
 				return reject.call("self_melee")
@@ -1583,6 +1756,11 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 			else:
 				killed = true
 	if killed:
+		# Phase 9: death breaks history; respawn starts a new epoch.
+		_lag.break_history(target_peer_id, Time.get_ticks_msec(),
+			"death")
+		TelemetryLog.log_event("NET", "kill shooter=%d victim=%d" \
+			% [shooter_peer_id, target_peer_id])
 		_credit_kill(shooter_peer_id, target_peer_id)
 	_broadcast_health_state(target_peer_id, killed, shooter_peer_id)
 	# Hit confirmation goes to the shooter only (hitmarker + score feed).
@@ -1660,6 +1838,10 @@ func _handle_respawned(peer_id: int, now_msec: int = -1) -> bool:
 		entry["pending_respawn_position"] = null
 	else:
 		entry["position_reset"] = true
+	# Phase 9: new life, new history — no rewind into the old one.
+	_lag.break_history(peer_id, now, "respawn")
+	if pending is Vector3:
+		_record_history(peer_id, now)
 	_server_set_health(peer_id, GameConfig.MAX_HEALTH)
 	return true
 

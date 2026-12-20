@@ -38,7 +38,8 @@ const PAGE_CTRL := 4
 const PAGE_PROFILE := 5
 const PAGE_HUD := 6 # Phase 8 crosshair/hitmarker/damage numbers
 const PAGE_AUDIO := 7 # Phase 8 music/SFX/voice/footstep split
-const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX", "CTRL", "PROFILES", "HUD", "AUDIO"]
+const PAGE_LOG := 8 # Phase 9 local telemetry/crash log view + clear
+const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX", "CTRL", "PROFILES", "HUD", "AUDIO", "LOG"]
 
 var settings: TryHardsSettings
 var on_changed: Callable
@@ -90,6 +91,8 @@ var _curve_strength_label: Label
 var _ads_sync_button: Button
 var _gyro_dz_label: Label
 var _calibrate_button: Button
+var _log_label: Label # LOG page tail view
+var _log_status: Label
 
 func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
 	settings = p_settings
@@ -133,6 +136,8 @@ func _build() -> void:
 		_slot_labels.clear()
 		_share_field = null
 		_profile_status = null
+		_log_label = null
+		_log_status = null
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_root = Control.new()
@@ -161,13 +166,17 @@ func _build() -> void:
 			_build_hud(vp, scale)
 		PAGE_AUDIO:
 			_build_audio(vp, scale)
+		PAGE_LOG:
+			_build_log(vp, scale)
 
 ## Page tabs (top): MAIN / SENS / GYRO / GFX. The tab row is on every
 ## page, so the player can always switch without closing the panel.
 func _build_tabs(vp: Viewport, scale: float) -> void:
 	for i in PAGE_NAMES.size():
 		var page := i
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-542 + i * 155, -460), Vector2(148, 56), 22, false)
+		# 9 tabs (Phase 9 LOG): narrower than the old 8-tab row so
+		# the row still fits the 1920 reference width.
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-552 + i * 138, -460), Vector2(132, 56), 20, false)
 		b.pressed.connect(func() -> void: _set_page(page))
 		_tab_buttons.append(b)
 		_set_selected(b, _page == i)
@@ -1024,6 +1033,46 @@ func _refresh_hud() -> void:
 			settings.crosshair_dot, settings.crosshair_outline,
 			settings.hitmarker_style)
 
+
+## LOG page (Phase 9): local telemetry/crash log — tail view,
+## size, refresh + clear. The log never leaves the device (no
+## upload anywhere in TelemetryLog); this page is how Patrick
+## reads it after a bad session or a crash.
+func _build_log(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale,
+		"TELEMETRY LOG (LOCAL ONLY, NEVER UPLOADED)",
+		Vector2(0, -405), Vector2(1200, 48), 36)
+	_log_status = TryHardsUiKit.centred_label(_root, vp, scale, "",
+		Vector2(0, -352), Vector2(1200, 36), 24)
+	_log_label = TryHardsUiKit.centred_label(_root, vp, scale, "",
+		Vector2(0, -40), Vector2(1560, 560), 20)
+	_log_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_log_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_log_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_log_label.clip_text = true
+	var refresh := TryHardsUiKit.centred_button(_root, vp, scale,
+		"REFRESH", Vector2(-330, 320), Vector2(300, 72), 30, false)
+	refresh.pressed.connect(_refresh_log)
+	var clear := TryHardsUiKit.centred_button(_root, vp, scale,
+		"CLEAR LOG", Vector2(0, 320), Vector2(300, 72), 30, false)
+	clear.pressed.connect(_on_clear_log)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale,
+		"CLOSE", Vector2(330, 320), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+	_refresh_log()
+
+func _refresh_log() -> void:
+	if _log_label != null:
+		_log_label.text = TelemetryLog.read_tail(17)
+	if _log_status != null:
+		_log_status.text = "%s   %d KB   SESSION %s" % [
+			TelemetryLog.log_path(),
+			TelemetryLog.size_bytes() / 1024,
+			"RUNNING" if TelemetryLog.session_active() else "OFF"]
+
+func _on_clear_log() -> void:
+	TelemetryLog.clear()
+	_refresh_log()
 
 func _refresh_labels() -> void:
 	_sens_label.text = "LOOK SENSITIVITY  %.1fx" % settings.look_sensitivity
