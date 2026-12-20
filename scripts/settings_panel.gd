@@ -605,12 +605,13 @@ func _build_ctrl(vp: Viewport, scale: float) -> void:
 		["sprint_sensitivity", "SPRINT SENS"], ["reload_interrupts_ads", "RLD CUTS ADS"],
 		["shake_intensity", "SCREEN SHAKE"], ["suppression_intensity", "SUPPRESSION"],
 		["equipment_type", "EQUIPMENT"], ["arc_preview", "ARC PREVIEW"],
+		["killcam_enabled", "KILLCAM"],
 	]
-	var y := -320.0
+	var y := -340.0
 	for i in rows.size():
 		var col_x := -460.0 if i % 2 == 0 else 460.0
 		if i % 2 == 0 and i > 0:
-			y += 72.0
+			y += 64.0
 		if rows[i][0] == "stick_deadzone":
 			_ctrl_slider_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y), 0.02, 0.35, 0.01, settings.stick_deadzone)
 		elif rows[i][0] == "sprint_sensitivity":
@@ -673,6 +674,8 @@ func _on_ctrl_cycle(key: String) -> void:
 			settings.equipment_type = (settings.equipment_type + 1) % 4
 		"arc_preview":
 			settings.arc_preview = not settings.arc_preview
+		"killcam_enabled":
+			settings.killcam_enabled = not settings.killcam_enabled
 	_refresh_ctrl()
 	_emit_changed()
 
@@ -725,6 +728,8 @@ func _refresh_ctrl() -> void:
 				b.text = Grenade.name_for_kind(settings.equipment_type)
 			"arc_preview":
 				b.text = "ON" if settings.arc_preview else "OFF"
+			"killcam_enabled":
+				b.text = "ON" if settings.killcam_enabled else "OFF"
 		_set_selected(b, b.text in ["ON", "TAP", "ADS", "FOLLOW", "HYBRID"])
 	if _ctrl_labels.has("stick_deadzone"):
 		(_ctrl_labels["stick_deadzone"] as Label).text = "DEADZONE %.2f" % settings.stick_deadzone

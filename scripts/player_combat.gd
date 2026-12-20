@@ -1781,6 +1781,14 @@ func _tick_health(delta: float) -> void:
 
 var _last_hit_from := Vector3.ZERO
 var _last_hit_headshot := false
+# Phase 7: live ragdoll for this body (null = procedural death:
+# cap full or rig unresolved). Stopped on respawn.
+var _ragdoll: RagdollDeath = null
+var ragdoll_active := false # diagnostics/tests
+
+## Attacker position of the killing/last hit (death cam/killcam).
+func last_hit_from() -> Vector3:
+	return _last_hit_from
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
 	_last_hit_from = _from_pos
 	_last_hit_headshot = _headshot
@@ -1934,11 +1942,22 @@ func _die() -> void:
 	_respawn_timer = respawn_delay_secs
 	if character_anim != null and character_anim.has_method("play_death"):
 		character_anim.play_death(_last_hit_from, _last_hit_headshot)
+	# Phase 7 ragdoll over the procedural death; null (cap/rig)
+	# keeps the clip+tilt exactly as before.
+	_ragdoll = RagdollDeath.start_for(character_anim, _last_hit_from,
+		_last_hit_headshot)
+	ragdoll_active = _ragdoll != null
+	if movement != null:
+		movement.begin_death_cam(_last_hit_from)
 	if effects != null:
 		effects.death_burst(global_position + Vector3.UP)
 	died.emit()
 
 func _respawn() -> void:
+	if _ragdoll != null and is_instance_valid(_ragdoll):
+		_ragdoll.stop()
+	_ragdoll = null
+	ragdoll_active = false
 	is_dead = false
 	is_downed = false
 	bleed_left = 0.0

@@ -172,6 +172,10 @@ var suppression_intensity := 1.0 # 0.0-1.5, 0 = off
 # arc preview is the dotted throw trajectory while cooking.
 var equipment_type := 0 # Grenade.Kind, FRAG default
 var arc_preview := true
+# Killcam (Patrick 2026-12-20 Phase 7): killer-POV replay during
+# the respawn wait. Default ON (the feature); respawn timing is
+# never delayed by it, SKIP returns to the death cam.
+var killcam_enabled := true
 
 ## Apply an assist tier preset to the magnet/slowdown/snap values.
 ## BEGINNER keeps the pre-tier defaults exactly (no feel change for
@@ -258,6 +262,7 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.suppression_intensity = clampf(float(cfg.get_value("feel", "suppression_intensity", 1.0)), 0.0, 1.5)
 	s.equipment_type = clampi(int(cfg.get_value("equipment", "type", 0)), 0, 3)
 	s.arc_preview = bool(cfg.get_value("equipment", "arc_preview", true))
+	s.killcam_enabled = bool(cfg.get_value("feel", "killcam_enabled", true))
 	for i in 3:
 		var slot: Variant = cfg.get_value("profiles", "slot_%d" % i, {})
 		s.profile_slots[i] = slot.duplicate(true) if slot is Dictionary else {}
@@ -350,6 +355,7 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("feel", "suppression_intensity", suppression_intensity)
 	cfg.set_value("equipment", "type", equipment_type)
 	cfg.set_value("equipment", "arc_preview", arc_preview)
+	cfg.set_value("feel", "killcam_enabled", killcam_enabled)
 	for i in 3:
 		cfg.set_value("profiles", "slot_%d" % i, profile_slots[i] if i < profile_slots.size() else {})
 	cfg.save(path)
@@ -389,6 +395,7 @@ func snapshot_dict() -> Dictionary:
 		"shake_intensity": shake_intensity,
 		"suppression_intensity": suppression_intensity,
 		"equipment_type": equipment_type, "arc_preview": arc_preview,
+		"killcam_enabled": killcam_enabled,
 		"sprint_assist": sprint_assist, "mantle_assist": mantle_assist,
 		"crouch_assist": crouch_assist, "corner_slice": corner_slice,
 	}
@@ -423,7 +430,7 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"aim_assist", "peek_ads", "left_fire", "hide_prone", "auto_fire",
 		"quick_switch", "fast_throw", "split_throw", "reload_interrupts_ads",
 		"ads_fov_sync", "sprint_assist", "mantle_assist", "crouch_assist",
-		"corner_slice", "arc_preview"]
+		"corner_slice", "arc_preview", "killcam_enabled"]
 	for key in bool_keys:
 		if d.has(key) and typeof(d[key]) != TYPE_BOOL:
 			return false
@@ -490,6 +497,7 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 	if d.has("suppression_intensity"): suppression_intensity = clampf(float(d["suppression_intensity"]), 0.0, 1.5)
 	if d.has("equipment_type"): equipment_type = clampi(int(d["equipment_type"]), 0, 3)
 	if d.has("arc_preview"): arc_preview = bool(d["arc_preview"])
+	if d.has("killcam_enabled"): killcam_enabled = bool(d["killcam_enabled"])
 	if d.has("sprint_assist"): sprint_assist = bool(d["sprint_assist"])
 	if d.has("mantle_assist"): mantle_assist = bool(d["mantle_assist"])
 	if d.has("crouch_assist"): crouch_assist = bool(d["crouch_assist"])

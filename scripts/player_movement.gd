@@ -297,6 +297,74 @@ const TRAUMA_DECAY_PER_SEC := 1.4
 const SHAKE_POS_AMP_M := 0.055
 const SHAKE_ROLL_AMP_DEG := 2.4
 
+# Death cam (Patrick 2026-12-20 Phase 7): local player only
+# (main sets death_cam_enabled; bots never run it — their rig yaw
+# is their aim). On death the eye falls to the ground over
+# DEATH_CAM_FALL_SECS with a body roll, and the look eases onto
+# the killer's direction so the shot reads before the killcam /
+# respawn. Unknown killer (fall/suicide): fall + roll in place.
+# Respawn clears it; look input is suppressed while it runs.
+var death_cam_enabled := false
+var death_cam_active := false
+const DEATH_CAM_EYE_M := 0.35
+const DEATH_CAM_FALL_SECS := 0.85
+const DEATH_CAM_ROLL_DEG := 32.0
+var _death_cam_t := 0.0
+var _death_killer_pos := Vector3.ZERO
+var _death_roll_sign := 1.0
+
+func begin_death_cam(from_pos: Vector3) -> void:
+	if not death_cam_enabled:
+		return
+	death_cam_active = true
+	_death_cam_t = 0.0
+	_death_killer_pos = from_pos
+	_death_roll_sign = 1.0
+	if from_pos != Vector3.ZERO:
+		var to_killer := from_pos - global_position
+		to_killer.y = 0.0
+		if to_killer.length() > 0.05:
+			# Fall away from the shot side.
+			_death_roll_sign = -1.0 if to_killer.normalized() \
+				.dot(camera_right()) > 0.0 else 1.0
+
+func end_death_cam() -> void:
+	death_cam_active = false
+	_death_cam_t = 0.0
+
+## 0..1 fall progress, smoothstepped (tests/HUD).
+func death_cam_fall() -> float:
+	if not death_cam_active:
+		return 0.0
+	var p := clampf(_death_cam_t / DEATH_CAM_FALL_SECS, 0.0, 1.0)
+	return p * p * (3.0 - 2.0 * p)
+
+func death_cam_eye_height() -> float:
+	return _eye_height
+
+## Advance the death cam one tick (DEAD branch + tests).
+func tick_death_cam(delta: float) -> void:
+	if not death_cam_active or delta <= 0.0:
+		return
+	_death_cam_t += delta
+	if _death_killer_pos == Vector3.ZERO or view_rig == null:
+		return
+	if not _look_init:
+		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
+		_look_init = true
+	var to := _death_killer_pos - view_rig.global_position
+	if Vector2(to.x, to.z).length() < 0.05:
+		return
+	var desired_yaw := atan2(-to.x, -to.z)
+	var desired_pitch := clampf(
+		atan2(to.y, Vector2(to.x, to.z).length()), -0.10, 0.45)
+	var blend := 1.0 - exp(-3.2 * delta)
+	_look_target.x += wrapf(desired_yaw - _look_target.x, -PI, PI) * blend
+	_look_target.y = lerpf(_look_target.y, desired_pitch, blend)
+	if not smooth_look:
+		view_rig.rotation = Vector3(_look_target.y, _look_target.x,
+			view_rig.rotation.z)
+
 func add_trauma(amount: float) -> float:
 	if amount > 0.0:
 		trauma = clampf(trauma + amount * shake_intensity, 0.0, 1.0)
@@ -641,6 +709,7 @@ func on_combat_died() -> void:
 	velocity.z = 0.0
 
 func on_combat_respawned() -> void:
+	end_death_cam()
 	# Respawn is the one legal exit from DEAD (and a revive from
 	# DOWNED). From any other state this is a no-op reset of the
 	# transient timers so a fresh life never inherits a slide.
@@ -909,7 +978,8 @@ func camera_right() -> Vector3:
 
 func _physics_process(delta: float) -> void:
 	var frame := _consume_input()
-	_apply_look(frame)
+	if not death_cam_active: # death cam owns the look (Phase 7)
+		_apply_look(frame)
 	# Sprint rising edge, sampled FIRST (before the MANTLE early
 	# return): the slide-cancel fires on a fresh press only.
 	lean_target = (1.0 if frame.is_held(InputFrame.Btn.LEAN_RIGHT) else 0.0) \
@@ -1024,6 +1094,7 @@ func _physics_process(delta: float) -> void:
 		_vertical_speed = velocity.y
 		speed = 0.0
 		_tick_timers(delta)
+		tick_death_cam(delta)
 		_update_pose_height(delta)
 		_drive_anim()
 		_update_fov_and_roll(delta)
@@ -2000,6 +2071,10 @@ func _update_pose_height(delta: float) -> void:
 			if _diving:
 				target = GameConfig.PRONE_VIEW_HEIGHT
 	var rate: float = (GameConfig.STAND_VIEW_HEIGHT - GameConfig.PRONE_VIEW_HEIGHT) / GameConfig.POSE_HEIGHT_LERP_SECS
+	if state == State.DEAD and death_cam_active:
+		target = DEATH_CAM_EYE_M
+		rate = (GameConfig.STAND_VIEW_HEIGHT - DEATH_CAM_EYE_M) \
+			/ DEATH_CAM_FALL_SECS
 	_eye_height = move_toward(_eye_height, target, delta * rate)
 	var collider_height: float = 1.8
 	match state:
@@ -2081,6 +2156,8 @@ func _update_fov_and_roll(delta: float) -> void:
 	# Lean roll rides on top and is NOT zeroed by ADS (peek+ADS);
 	# reduced-motion still scales it via motion_scale().
 	target_roll = target_roll * scale + lean_amount * GameConfig.LEAN_ROLL_DEG * motion_scale()
+	if death_cam_active:
+		target_roll = _death_roll_sign * DEATH_CAM_ROLL_DEG * death_cam_fall()
 	_camera_roll = move_toward(_camera_roll, target_roll, GameConfig.CAMERA_ROLL_RATE * delta)
 	if view_rig != null:
 		var euler: Vector3 = view_rig.rotation

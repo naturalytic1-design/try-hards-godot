@@ -56,6 +56,7 @@ var _net_adapter: TryHardsNetAdapter # NetUI stream: translates the NetManager A
 var _killed_by_sync: PlayerSync = null # the local sync whose killed_by is connected (re-created on every host/join, so track the instance, not a bool).
 var _bot_footsteps_connected: Dictionary = {}
 var _minimap_fired_connected: Dictionary = {} # instance id -> true; bot/remote fired -> minimap reveal, connect once # instance id -> true; bots spawn dynamically, each connects once.
+var _killcam: Killcam # Phase 7: InputFrame recorder + killer-POV replay
 var _settings: TryHardsSettings
 var _settings_panel: SettingsPanel
 var _adaptive := FeelAdaptiveQuality.new() # frame-time p95/p99 scaler
@@ -163,6 +164,14 @@ func _stage_match() -> void:
 	# Phase 4 health: local team 1; downed only while a reviver
 	# exists (bots in match / LAN), synced in _process.
 	_combat.team_id = 1
+	# Phase 7: death cam on the local body only; killcam recorder
+	# tracks the local player now, bots as they spawn.
+	_movement.death_cam_enabled = true
+	_killcam = Killcam.new()
+	_killcam.name = "Killcam"
+	add_child(_killcam)
+	_killcam.register("local", _movement, _combat, "YOU")
+	_killcam.replay_finished.connect(_on_killcam_finished)
 	_build_plate_pickups()
 	_build_equipment_pickups()
 
@@ -316,8 +325,20 @@ func _on_local_kill_attributed(victim_id: String, weapon_kind: int) -> void:
 
 func _on_local_died() -> void:
 	_match_controller.record_death("local", WeaponDefs.WeaponKind.AK)
+	# Phase 7: killer-POV replay inside the respawn wait (skip
+	# returns to the death cam; respawn is never delayed).
+	if _killcam != null and (_settings == null or _settings.killcam_enabled):
+		_killcam.start_replay()
+
+## Killcam ended (skip/end/respawn): the local camera (death cam
+## or live) is current again.
+func _on_killcam_finished() -> void:
+	if _combat != null and _combat.fps_camera != null:
+		_combat.fps_camera.current = true
 
 func _on_local_respawned() -> void:
+	if _killcam != null:
+		_killcam.stop_replay()
 	# Spread-out respawn: the controller picks the point farthest from
 	# live enemies. The combat's own _respawn already teleported to a
 	# random PvP spawn — this overrides it with the spread-out pick,
@@ -601,6 +622,9 @@ func _connect_bot_footsteps() -> void:
 		if _bot_footsteps_connected.has(id):
 			continue
 		_bot_footsteps_connected[id] = true
+		if _killcam != null and b.roster_id != "":
+			_killcam.register(b.roster_id, b, b.combat,
+				b.roster_id.to_upper())
 		b.bot_stepped.connect(func(pos: Vector3, kind: String) -> void:
 			AudioManager.play_footstep_kind(pos, kind))
 		b.action_sound.connect(func(kind: String) -> void:
@@ -821,7 +845,9 @@ func _process(delta: float) -> void:
 	# node only stops rendering — its _process (ADS FOV) keeps running.
 	if _viewmodel != null:
 		var playing := _menu != null and _menu.state == MenuController.GameState.PLAYING
-		_viewmodel.visible = playing
+		# Phase 7: no gun in the death cam / killcam.
+		var dead := _combat != null and _combat.is_dead
+		_viewmodel.visible = playing and not dead
 		# Transparent full-screen VM viewport must not render
 		# behind the menu/lobby (second full-screen pass).
 		if _vm_viewport != null:
