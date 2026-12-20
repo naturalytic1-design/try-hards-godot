@@ -395,11 +395,39 @@ func tick_shake(delta: float) -> void:
 		0.0) * SHAKE_POS_AMP_M * amp
 	shake_roll_deg = (sin(t * 41.0 + ph * 3.1) 		+ 0.6 * sin(t * 67.0 + ph * 0.7)) / 1.6 * SHAKE_ROLL_AMP_DEG * amp
 
+## Pose recoil multiplier, single source for combat (camera+ray
+## pattern) and the viewmodel (visual kick): prone ADS is the
+## steadiest pose; every other pose/ADS combo is x1. Applying the
+## same mult on both sides keeps the 70/30 split and the visual
+## kick in proportion (decouple audit 2026-12-20: the mult was
+## exposed but applied nowhere).
+func recoil_pose_mult(is_ads: bool) -> float:
+	if is_ads and state == State.PRONE:
+		return prone_ads_recoil_mult
+	return 1.0
+
 func add_recoil_kick(pitch_deg: float, yaw_deg: float) -> bool:
-	if not _add_kick(pitch_deg, yaw_deg, RECOIL_RECOVERY_FRAC):
+	if view_rig == null:
 		return false
-	recoil_kick_total_deg += pitch_deg
+	add_recoil_kick_applied(pitch_deg, yaw_deg)
 	return true
+
+## Kick the camera and report what ACTUALLY applied (deg pitch,
+## yaw). At the +-89 deg pitch clamp part of the kick cannot
+## apply; combat routes that unapplied share back to the ray so
+## camera + ray still equals the pattern step. No view rig =
+## Vector2.ZERO applied, ray keeps it all.
+func add_recoil_kick_applied(pitch_deg: float, yaw_deg: float) -> Vector2:
+	var applied := _add_kick_applied(pitch_deg, yaw_deg, RECOIL_RECOVERY_FRAC)
+	recoil_kick_total_deg += applied.x
+	return applied
+
+## Drop any owed camera recovery. Respawn / external look snap:
+## the recovery queue belongs to the look target it kicked, so a
+## teleported look must not inherit a pull from the last life.
+func clear_recoil_recovery() -> void:
+	_recoil_recover = Vector2.ZERO
+	_since_recoil_kick = 99.0
 
 ## Aim punch (Phase 5): being hit kicks the look target, then
 ## most of it eases back through the recoil recovery queue (the
@@ -449,18 +477,30 @@ func face_toward(point: Vector3, frac: float = 0.55) -> bool:
 func _add_kick(pitch_deg: float, yaw_deg: float, recovery_frac: float) -> bool:
 	if view_rig == null:
 		return false
+	_add_kick_applied(pitch_deg, yaw_deg, recovery_frac)
+	return true
+
+## Applied-kick core: recovery is owed only on the part of the
+## kick that survived the pitch clamp — owing recovery on the
+## clamped-away part pulled the camera below its pre-shot pitch.
+func _add_kick_applied(pitch_deg: float, yaw_deg: float,
+		recovery_frac: float) -> Vector2:
+	if view_rig == null:
+		return Vector2.ZERO
 	if not _look_init:
 		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
 		_look_init = true
+	var pitch_before := _look_target.y
 	_look_target.y = clampf(_look_target.y + deg_to_rad(pitch_deg),
 		deg_to_rad(-89.0), deg_to_rad(89.0))
 	_look_target.x -= deg_to_rad(yaw_deg)
 	if not smooth_look:
 		view_rig.rotation = Vector3(_look_target.y, _look_target.x,
 			view_rig.rotation.z)
-	_recoil_recover += Vector2(pitch_deg, yaw_deg) * recovery_frac
+	var applied := Vector2(rad_to_deg(_look_target.y - pitch_before), yaw_deg)
+	_recoil_recover += applied * recovery_frac
 	_since_recoil_kick = 0.0
-	return true
+	return applied
 
 func _update_recoil_recovery(delta: float) -> void:
 	_since_recoil_kick += delta
@@ -469,10 +509,13 @@ func _update_recoil_recovery(delta: float) -> void:
 	var step := _recoil_recover.move_toward(Vector2.ZERO,
 		RECOIL_RECOVERY_DEG_PER_SEC * delta)
 	var give_back := _recoil_recover - step
-	_recoil_recover = step
+	var pitch_before := _look_target.y
 	_look_target.y = clampf(_look_target.y - deg_to_rad(give_back.x),
 		deg_to_rad(-89.0), deg_to_rad(89.0))
 	_look_target.x += deg_to_rad(give_back.y)
+	# Only drain what the clamp let through; the rest stays owed.
+	var given := rad_to_deg(pitch_before - _look_target.y)
+	_recoil_recover = step + Vector2(give_back.x - given, 0.0)
 	if not smooth_look and view_rig != null:
 		view_rig.rotation = Vector3(_look_target.y, _look_target.x,
 			view_rig.rotation.z)
@@ -732,6 +775,7 @@ func on_combat_respawned() -> void:
 	_coyote_timer = 0.0
 	_vertical_speed = 0.0
 	velocity = Vector3.ZERO
+	clear_recoil_recovery() # fresh life inherits no camera pull
 
 func set_ads_active(on: bool) -> void:
 	ads_active = on
@@ -1576,12 +1620,15 @@ func add_look_preview(d: Vector2) -> void:
 	_previewed_look += d
 
 ## External rotation set (respawn/demo): snap spring to rig.
+## The teleported look also drops owed recoil recovery — it was
+## owed against the pre-snap pitch, not this one.
 func snap_look() -> void:
 	if view_rig != null:
 		_look_target = Vector2(view_rig.rotation.y, view_rig.rotation.x)
 		_look_vel = Vector2.ZERO
 		_previewed_look = Vector2.ZERO
 		_look_init = true
+		clear_recoil_recovery()
 
 func _process(delta: float) -> void:
 	if not smooth_look or view_rig == null or delta <= 0.0:

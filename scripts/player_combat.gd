@@ -1083,7 +1083,13 @@ func _fire_one_shot() -> void:
 	# ADS scales it. The accumulated offset aims this shot, then
 	# this shot's pattern step is added for the next.
 	var ads_mult: float = gun.ads_recoil_mult if is_ads else 1.0
-	var pattern_step: Vector2 = gun.recoil_offset_for_shot(_shot_index) * ads_mult
+	# Prone ADS steadiness scales the whole step before the
+	# camera/ray split, so both shares (and the visual kick,
+	# which reads the same helper) shrink in proportion.
+	var pose_mult: float = movement.recoil_pose_mult(is_ads) \
+		if movement != null else 1.0
+	var pattern_step: Vector2 = gun.recoil_offset_for_shot(_shot_index) \
+		* ads_mult * pose_mult
 	var aim_offset := _recoil_offset
 	_shot_index += 1
 	# Camera kick AFTER this shot resolves (below, post-_shoot):
@@ -1099,9 +1105,13 @@ func _fire_one_shot() -> void:
 		_bloom_deg) + suppression_spread_deg()
 	_bloom_deg = minf(gun.bloom_max_deg, _bloom_deg + gun.bloom_per_shot_deg)
 	_shoot(gun, aim_offset, spread)
-	if camera_step != Vector2.ZERO and movement != null \
-			and not movement.add_recoil_kick(camera_step.x, camera_step.y):
-		_recoil_offset += camera_step # no view rig: ray keeps it all
+	if camera_step != Vector2.ZERO and movement != null:
+		# Whatever the camera could not take (no view rig, or the
+		# pitch clamp ate part of it) returns to the ray, so
+		# camera + ray always equals the pattern step.
+		var applied: Vector2 = movement.add_recoil_kick_applied(
+			camera_step.x, camera_step.y)
+		_recoil_offset += camera_step - applied
 	if character_anim != null and character_anim.has_method("play_fire"):
 		character_anim.play_fire()
 	fired.emit()
@@ -2096,6 +2106,15 @@ func _respawn() -> void:
 	flash_total = 0.0
 	stun_left = 0.0
 	stun_total = 0.0
+	# Spray state dies with the life: ray remainder, pattern index
+	# and bloom reset, and the camera recovery queue clears (the
+	# respawned signal also clears it; explicit = order-proof).
+	_shot_index = 0
+	_recoil_offset = Vector2.ZERO
+	_bloom_deg = 0.0
+	_since_last_shot = 99.0
+	if movement != null:
+		movement.clear_recoil_recovery()
 	cancel_cook()
 	is_ads = false
 	ads_changed.emit(false)
