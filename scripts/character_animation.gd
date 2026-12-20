@@ -222,6 +222,8 @@ var _has_swap := false
 var _has_knife := false
 var _has_grenade := false
 var _has_mantle := false
+var _has_fresh_mantle := false
+var _last_mantle_clip := "" # "fresh"/"climbup" (tests)
 var _has_crouch := false
 var _has_jump := false
 var _has_slide := false
@@ -835,6 +837,7 @@ const P_HIT_REQ := "parameters/Alive/HitShot/request"
 const P_TURN_LEFT_REQ := "parameters/Alive/TurnLeftShot/request"
 const P_TURN_RIGHT_REQ := "parameters/Alive/TurnRightShot/request"
 const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
+const P_FRESH_MANTLE_REQ := "parameters/Alive/FreshMantleShot/request"
 const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
 const P_FRESH_JUMP_INPLACE_REQ := "parameters/Alive/FreshJumpInPlaceShot/request"
 const P_FRESH_JUMP_RUNNING_REQ := "parameters/Alive/FreshJumpRunningShot/request"
@@ -1061,6 +1064,7 @@ func _derive_tree_flags() -> void:
 	_has_hit = alive.has_node("HitShot")
 	_has_turn = alive.has_node("TurnLeftShot")
 	_has_mantle = alive.has_node("MantleShot")
+	_has_fresh_mantle = alive.has_node("FreshMantleShot")
 	_has_jump = alive.has_node("JumpShot")
 	_has_slide = alive.has_node("SlideShot")
 	_has_slide_start = alive.has_node("SlideStartShot")
@@ -3463,6 +3467,20 @@ func _build_tree() -> void:
 		last_layer = "MantleShot"
 	else:
 		push_warning("[TryHards] CharacterAnimation: no mantle clip on the rig — Mantle OneShot skipped")
+	# Fresh mantle (Patrick 2026-12-20): Blender-keyed Mantle_Fresh,
+	# ONLY for the one motion-warp-validated case (1.10 m ledge,
+	# head-on — MantleMotionWarp); every other mantle keeps
+	# ClimbUp_1m above. Sits outside MantleShot, inside jump/slide.
+	if anim_library_has("fresh/Mantle_Fresh"):
+		_has_fresh_mantle = true
+		alive.add_node("FreshMantle", _anim_node("fresh/Mantle_Fresh"))
+		var fresh_mantle_shot := AnimationNodeOneShot.new()
+		fresh_mantle_shot.fadein_time = BlendEngine.FADE_IN_MANTLE
+		fresh_mantle_shot.fadeout_time = BlendEngine.FADE_OUT_MANTLE
+		alive.add_node("FreshMantleShot", fresh_mantle_shot)
+		alive.connect_node("FreshMantleShot", 0, last_layer)
+		alive.connect_node("FreshMantleShot", 1, "FreshMantle")
+		last_layer = "FreshMantleShot"
 
 	# Jump / Slide / Dive OneShots — FULL body, OUTERMOST in the chain
 	# (added last, after MantleShot) so a jump/slide/dive overrides
@@ -5335,14 +5353,18 @@ func play_respawn() -> void:
 	# to Alive on rigs without the get-up clip.
 	_travel("Respawn" if _has_respawn else "Alive")
 
-func play_mantle(tall: bool) -> void:
+func play_mantle(tall: bool, warped: bool = false) -> void:
 	_cancel_transients()
 	# MantleShot sits below SlideExitShot in the chain: a mantle
 	# started during the slide exit would be masked for 0.5 s.
 	# Fade the exit out first so the climb reads at once.
 	if _slide_phase == SlidePhase.EXIT:
 		_cancel_slide_exit()
-	if _has_mantle:
+	if warped and _has_fresh_mantle:
+		_last_mantle_clip = "fresh"
+		anim_tree.set(P_FRESH_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	elif _has_mantle:
+		_last_mantle_clip = "climbup"
 		anim_tree.set(P_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_jump(horizontal_speed: float = 0.0, lateral_speed: float = 0.0, forward_speed: float = 0.0) -> void:
@@ -5649,6 +5671,8 @@ func _reset_slide_phase() -> void:
 func _fadeout_mantle() -> void:
 	if _has_mantle:
 		anim_tree.set(P_MANTLE_REQ, BlendEngine.exit_request())
+	if _has_fresh_mantle:
+		anim_tree.set(P_FRESH_MANTLE_REQ, BlendEngine.exit_request())
 
 func _fadeout_jump() -> void:
 	if _has_jump:

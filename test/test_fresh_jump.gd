@@ -16,7 +16,7 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
 	assert_not_null(lib, "fresh jump library loads")
 	var names := lib.get_animation_list()
-	assert_eq(names.size(), 9, "only the nine fresh clips")
+	assert_eq(names.size(), 10, "only the ten fresh clips")
 	assert_true(lib.has_animation("Jump_InPlace"))
 	assert_true(lib.has_animation("Jump_Running"))
 	assert_true(lib.has_animation("BunnyHop_Sideways"))
@@ -26,6 +26,7 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 	assert_true(lib.has_animation("Crouch_Fresh"))
 	assert_true(lib.has_animation("Slide_Sustain_Fresh"))
 	assert_true(lib.has_animation("Slide_Recover_Fresh"))
+	assert_true(lib.has_animation("Mantle_Fresh"))
 	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh"]:
 		assert_eq(lib.get_animation(n).loop_mode, Animation.LOOP_LINEAR, "%s loops" % n)
 	assert_between(lib.get_animation("Slide_Fresh").length, 0.55, 0.7, "slide 18f@30fps")

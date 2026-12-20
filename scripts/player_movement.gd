@@ -761,6 +761,8 @@ var _mantle_duration := GameConfig.MANTLE_CLIMB_SECS
 var _mantle_high := false # ledge > MANTLE_MED_HEIGHT: high climb, else low vault (FPV anim split)
 var _mantle_from := Vector3.ZERO
 var _mantle_to := Vector3.ZERO
+var _mantle_warp: Dictionary = {} # MantleMotionWarp, validated case only
+var _mantle_warp_active := false # tests / FPV feed
 var _ladder: LadderVolume = null
 var _ladder_regrab_timer := 0.0 # after top-exit/jump-off, don't instantly re-grab
 var _eye_height := GameConfig.STAND_VIEW_HEIGHT
@@ -1770,17 +1772,27 @@ func _try_mantle(dir: Vector3 = Vector3.ZERO) -> bool:
 				continue
 			_mantle_from = global_position
 			_mantle_to = landing
+			# Motion warp: ONE validated case (1.10 m, head-on).
+			# Plant target = palm centre 0.18 m inset from the face
+			# on the ledge top. {} = default climb, no warp.
+			var plant_target := Vector3(face.x, ledge_pos.y + 0.04, face.z) \
+					+ forward * 0.18
+			_mantle_warp = MantleMotionWarp.try_build(global_position,
+					landing, forward, wall["normal"], ledge_height,
+					plant_target)
+			_mantle_warp_active = not _mantle_warp.is_empty()
 			_mantle_timer = 0.0
 			var tall: bool = ledge_height > GameConfig.MANTLE_MED_HEIGHT
 			_mantle_high = tall
-			_mantle_duration = GameConfig.MANTLE_CLIMB_SECS_CONTAINER if ledge_height > 1.8 \
-				else (GameConfig.MANTLE_CLIMB_SECS_TALL if tall else GameConfig.MANTLE_CLIMB_SECS)
+			_mantle_duration = MantleMotionWarp.CLIP_SECS if _mantle_warp_active \
+				else (GameConfig.MANTLE_CLIMB_SECS_CONTAINER if ledge_height > 1.8 \
+				else (GameConfig.MANTLE_CLIMB_SECS_TALL if tall else GameConfig.MANTLE_CLIMB_SECS))
 			if not request_state(State.MANTLE):
 				return false
 			velocity = Vector3.ZERO
 			_vertical_speed = 0.0
 			if character_anim != null and character_anim.has_method("play_mantle"):
-				character_anim.play_mantle(tall)
+				character_anim.play_mantle(tall, _mantle_warp_active)
 			return true
 	return false
 
@@ -1838,17 +1850,23 @@ func mantle_progress() -> float:
 func _update_mantle(delta: float) -> void:
 	_mantle_timer += delta
 	var s: float = clampf(_mantle_timer / _mantle_duration, 0.0, 1.0)
-	var rise: float = smoothstep(0.0, 0.5, s)
-	var over: float = smoothstep(0.5, 1.0, s)
-	var pos: Vector3 = _mantle_from
-	pos.y = lerpf(_mantle_from.y, _mantle_to.y, rise)
-	pos.x = lerpf(_mantle_from.x, _mantle_to.x, over)
-	pos.z = lerpf(_mantle_from.z, _mantle_to.z, over)
+	var pos: Vector3
+	if _mantle_warp_active:
+		pos = MantleMotionWarp.sample(_mantle_warp, s)
+	else:
+		var rise: float = smoothstep(0.0, 0.5, s)
+		var over: float = smoothstep(0.5, 1.0, s)
+		pos = _mantle_from
+		pos.y = lerpf(_mantle_from.y, _mantle_to.y, rise)
+		pos.x = lerpf(_mantle_from.x, _mantle_to.x, over)
+		pos.z = lerpf(_mantle_from.z, _mantle_to.z, over)
 	global_position = pos
 	velocity = Vector3.ZERO
 	_vertical_speed = 0.0
 	if s >= 1.0:
 		global_position = _mantle_to
+		_mantle_warp = {}
+		_mantle_warp_active = false
 		_mantle_cooldown = 0.4
 		request_state(State.IDLE)
 
