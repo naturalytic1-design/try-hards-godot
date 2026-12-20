@@ -254,6 +254,12 @@ static func profile_for(level: int) -> Dictionary:
 		"casings": CASINGS_ON[l],
 	}
 
+## Effective world render scale: player override wins over tier.
+static func render_scale_for(level: int, override: float = 0.0) -> float:
+	if override > 0.0:
+		return clampf(override, 0.4, 1.0)
+	return RENDER_SCALES[clampi(level, 0, 2)]
+
 ## Apply one graphics level to the live scene, all runtime-safe:
 ## world viewport MSAA + 3D scale + positional atlas, sun shadow
 ## on/off + cascades + distance, atlas + soft-filter quality, and
@@ -263,7 +269,8 @@ static func profile_for(level: int) -> Dictionary:
 ## lets the level rule. Returns the animation-rate label.
 static func apply_level(level: int, sun: DirectionalLight3D,
 		viewport: Viewport = null, shadow_distance_override: float = -1.0,
-		vm_viewport: Viewport = null, effects: Node = null) -> int:
+		vm_viewport: Viewport = null, effects: Node = null,
+		render_scale_override: float = 0.0) -> int:
 	var l := clampi(level, 0, 2)
 	current_level = l
 	GraphicsAAA.apply_level(l) # post stack tiers with the profile
@@ -275,7 +282,11 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		viewport.use_occlusion_culling = l >= 2
 		viewport.msaa_3d = profile["msaa"]
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		viewport.scaling_3d_scale = profile["render_scale"]
+		# Phase 8 render-res slider: a player override (0.4-1.0)
+		# beats the tier scale and survives adaptive tier steps;
+		# 0 = AUTO, the tier rules exactly as before.
+		viewport.scaling_3d_scale = clampf(render_scale_override, 0.4, 1.0) \
+			if render_scale_override > 0.0 else profile["render_scale"]
 		viewport.positional_shadow_atlas_size = profile["positional_atlas"]
 	if vm_viewport != null:
 		vm_viewport.msaa_3d = profile["vm_msaa"]

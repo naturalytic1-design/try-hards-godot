@@ -187,10 +187,41 @@ var _crack_last_msec := -100000
 var last_hit_variant: String = ""
 
 
+# Audio split (Patrick 2026-12-20 Phase 8): Music (ambient loop),
+# SFX (gameplay), Voice (UI + announcer stingers — no spoken lines
+# exist yet, the bus is routed and live), Footsteps (enemy steps,
+# sends to SFX; its bus gain is the footstep-boost slider).
+const BUS_MUSIC := "Music"
+const BUS_SFX := "SFX"
+const BUS_VOICE := "Voice"
+const BUS_FOOTSTEPS := "Footsteps"
+var footstep_boost := 0.0 # 0..1 mirror of the settings slider
+
+## Create the split buses if missing (idempotent; settings calls
+## this before writing volumes, _ready before building players).
+static func ensure_buses() -> void:
+	for pair in [[BUS_MUSIC, "Master"], [BUS_SFX, "Master"],
+			[BUS_VOICE, "Master"], [BUS_FOOTSTEPS, BUS_SFX]]:
+		if AudioServer.get_bus_index(pair[0]) < 0:
+			var idx := AudioServer.bus_count
+			AudioServer.add_bus(idx)
+			AudioServer.set_bus_name(idx, pair[0])
+			AudioServer.set_bus_send(idx, pair[1])
+
+## Footstep boost: bus gain (+12 dB max) + longer audible range
+## for enemy steps. Own steps stay put (they are not intel).
+func set_footstep_boost(value: float) -> void:
+	footstep_boost = clampf(value, 0.0, 1.0)
+	ensure_buses()
+	var bus := AudioServer.get_bus_index(BUS_FOOTSTEPS)
+	if bus >= 0:
+		AudioServer.set_bus_volume_db(bus, footstep_boost * 12.0)
+
 func _ready() -> void:
 	_audio_disabled = OS.has_feature("editor") \
 		or OS.has_feature("dedicated_server") \
 		or DisplayServer.get_name() == "headless"
+	ensure_buses()
 	_load_streams()
 	_build_players()
 	_ensure_muffle_filter()
@@ -532,6 +563,7 @@ func play_footstep(world_pos: Vector3) -> void:
 	var p := _footstep_players[_footstep_next]
 	_footstep_next = (_footstep_next + 1) % FOOTSTEP_POOL_SIZE
 	p.global_position = world_pos
+	p.max_distance = FOOTSTEP_MAX_DISTANCE * (1.0 + footstep_boost)
 	p.stream = _footstep_streams[randi() % _footstep_streams.size()]
 	p.pitch_scale = randf_range(0.95, 1.08)
 	p.play()
@@ -611,6 +643,7 @@ func play_action(kind: String, volume_db: float = -6.0, pitch: float = 1.0) -> v
 		return
 	var p := _action_players[_action_next]
 	_action_next = (_action_next + 1) % _action_players.size()
+	p.bus = BUS_VOICE if kind.begins_with("ui_") else BUS_SFX
 	p.stream = _action_streams[kind]
 	p.volume_db = volume_db
 	p.pitch_scale = pitch * randf_range(0.97, 1.03)
@@ -856,19 +889,19 @@ func _load_one(path: String) -> AudioStream:
 func _build_players() -> void:
 	for i in SHOT_POOL_SIZE:
 		var p := AudioStreamPlayer.new()
-		p.bus = "Master"
+		p.bus = BUS_SFX
 		p.volume_db = -2.0
 		add_child(p)
 		_shot_players.append(p)
 	for i in SHOT_POOL_SIZE:
 		var tp := AudioStreamPlayer.new()
-		tp.bus = "Master"
+		tp.bus = BUS_SFX
 		tp.volume_db = -11.0
 		add_child(tp)
 		_transient_players.append(tp)
 	for i in FOOTSTEP_POOL_SIZE:
 		var p3 := AudioStreamPlayer3D.new()
-		p3.bus = "Master"
+		p3.bus = BUS_FOOTSTEPS
 		p3.volume_db = -4.0
 		p3.unit_size = 3.0
 		p3.max_distance = FOOTSTEP_MAX_DISTANCE
@@ -877,7 +910,7 @@ func _build_players() -> void:
 		_footstep_players.append(p3)
 	for i in WORLD_POOL_SIZE:
 		var wp := AudioStreamPlayer3D.new()
-		wp.bus = "Master"
+		wp.bus = BUS_SFX # per-kind at play time (steps -> Footsteps)
 		wp.volume_db = -4.0
 		wp.unit_size = 3.0
 		wp.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE
@@ -885,23 +918,23 @@ func _build_players() -> void:
 		_world_players.append(wp)
 	_reload_player = _make_2d_player(-4.0)
 	_hit_player = _make_2d_player(-6.0)
-	_ui_click_player = _make_2d_player(-8.0)
-	_match_start_player = _make_2d_player(-2.0)
-	_match_end_player = _make_2d_player(-2.0)
-	_ambient_player = _make_2d_player(-18.0)
-	_local_step_player = _make_2d_player(-12.0)
+	_ui_click_player = _make_2d_player(-8.0, BUS_VOICE)
+	_match_start_player = _make_2d_player(-2.0, BUS_VOICE)
+	_match_end_player = _make_2d_player(-2.0, BUS_VOICE)
+	_ambient_player = _make_2d_player(-18.0, BUS_MUSIC)
+	_local_step_player = _make_2d_player(-12.0, BUS_FOOTSTEPS)
 	for i in 6:
 		_action_players.append(_make_2d_player(-6.0))
 	for i in IMPACT_POOL_SIZE:
 		var ip := AudioStreamPlayer3D.new()
-		ip.bus = "Master"
+		ip.bus = BUS_SFX
 		ip.unit_size = 2.5
 		ip.max_distance = 90.0
 		ip.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE
 		add_child(ip)
 		_impact_players.append(ip)
 	_damage_player3d = AudioStreamPlayer3D.new()
-	_damage_player3d.bus = "Master"
+	_damage_player3d.bus = BUS_SFX
 	_damage_player3d.volume_db = -4.0
 	_damage_player3d.unit_size = 2.0
 	_damage_player3d.max_distance = 25.0
@@ -985,7 +1018,9 @@ func play_world_event(kind: String, pos: Vector3) -> Dictionary:
 	_world_next = (_world_next + 1) % WORLD_POOL_SIZE
 	p.global_position = pos
 	p.stream = stream
-	p.max_distance = float(result["radius_m"])
+	p.bus = BUS_FOOTSTEPS if kind.begins_with("footstep") else BUS_SFX
+	p.max_distance = float(result["radius_m"]) \
+		* (1.0 + footstep_boost if kind.begins_with("footstep") else 1.0)
 	p.attenuation_filter_cutoff_hz = float(result["cutoff_hz"])
 	p.pitch_scale = randf_range(0.97, 1.03)
 	p.play()
@@ -1020,9 +1055,9 @@ func _stream_for_kind(kind: String) -> AudioStream:
 func play_footstep_kind(pos: Vector3, kind: String) -> Dictionary:
 	return play_world_event(kind, pos)
 
-func _make_2d_player(volume_db: float) -> AudioStreamPlayer:
+func _make_2d_player(volume_db: float, bus: String = BUS_SFX) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
-	p.bus = "Master"
+	p.bus = bus
 	p.volume_db = volume_db
 	add_child(p)
 	return p

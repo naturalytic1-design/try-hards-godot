@@ -28,6 +28,30 @@ var tick_len := 9.0 # X tick length at morph 1 (still small, readable at low fps
 var gap := 4.0 # X centre gap half-extent at morph 1
 var width := 2.6
 var show_dot := false # kill variant centre dot
+# Customisation (Patrick 2026-12-20 Phase 8). Defaults are the
+# exact pre-Phase-8 mark. Style: 0 classic (+ -> X/star morph),
+# 1 X only (no star), 2 plus (no morph, colour flash), 3 off
+# (idle crosshair only, hits do not mark).
+var idle_color: Color = COL_BODY # player-picked crosshair colour
+var size_scale := 1.0 # 0.5-2.0 tick length
+var gap_extra := 0.0 # 0-12 extra px of centre gap
+var dot_enabled := true
+var outline_enabled := true
+var style := 0
+
+## Apply the player's crosshair choices (settings -> TouchUI).
+func apply_customisation(p_color: Color, p_size: float, p_gap: float,
+		p_dot: bool, p_outline: bool, p_style: int) -> void:
+	idle_color = p_color
+	size_scale = clampf(p_size, 0.5, 2.0)
+	gap_extra = clampf(p_gap, 0.0, 12.0)
+	dot_enabled = p_dot
+	outline_enabled = p_outline
+	style = clampi(p_style, 0, 3)
+	if style >= 2:
+		morph = 0.0
+		_morph_target = 0.0
+	queue_redraw()
 var bloom_px := 0.0 # extra idle-crosshair gap from live spread+bloom
 var morph := 0.0 # 0 = "+" crosshair, 1 = X/star hitmarker
 var _morph_target := 0.0
@@ -60,7 +84,9 @@ func set_variant(headshot: bool, killed: bool) -> void:
 ## hits restart the pulse (sustained fire keeps it alive, like
 ## Warzone). `snap` jumps straight to X (captures/tests).
 func hit_pulse(snap := false) -> void:
-	_morph_target = 1.0
+	if style == 3:
+		return # hitmarker off: the crosshair stays idle
+	_morph_target = 0.0 if style == 2 else 1.0
 	_pulse_t = 0.0
 	if snap:
 		morph = 1.0
@@ -119,23 +145,32 @@ func _draw() -> void:
 	# Morph interpolates angle (+ cardinal -> X diagonal), gap and
 	# length; colour blends white -> variant as it morphs.
 	var ang := lerpf(0.0, PI / 4.0, morph)
-	var g := lerpf(3.2 + bloom_px, gap, morph) + pulse
-	var len := lerpf(6.0, tick_len, morph) + pulse * 0.4
-	var col := COL_BODY.lerp(color, morph)
-	_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75), width + 1.0, ang, g, len)
+	var g := lerpf(3.2 + bloom_px, gap, morph) + pulse + gap_extra
+	var len := (lerpf(6.0, tick_len, morph) + pulse * 0.4) * size_scale
+	# Idle colour is the player's pick; a hit blends to the variant
+	# colour (plus style flashes colour without morphing).
+	var flash := morph
+	if style == 2 and _pulse_t >= 0.0:
+		flash = 1.0 - clampf(_pulse_t / HOLD_SECS, 0.0, 1.0)
+	var col := idle_color.lerp(color, flash)
+	if outline_enabled:
+		_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75), width + 1.0, ang, g, len)
 	_draw_ticks(c, col, width, ang, g, len)
 	# Star ticks: shorter, between the X arms, fade in with morph —
-	# the "*" read at the pulse peak.
-	if morph > 0.05:
+	# the "*" read at the pulse peak. Classic style only.
+	if morph > 0.05 and style == 0:
 		var star_col := col
 		star_col.a *= morph * 0.55
 		var shadow := Color(0, 0, 0, 0.4 * morph)
 		_draw_ticks(c + Vector2(0.7, 0.7), shadow, 1.1, ang + PI / 4.0, g + 2.0, len * 0.45, true)
 		_draw_ticks(c, star_col, 0.9, ang + PI / 4.0, g + 2.0, len * 0.45, true)
-	# Centre dot: idle crosshair dot; kill variant dot in variant red.
-	var dot_col := COL_BODY.lerp(color, morph) if show_dot else COL_BODY
-	draw_circle(c + Vector2(0.7, 0.7), 1.5, Color(0, 0, 0, 0.75))
-	draw_circle(c, 1.1 if not show_dot else 1.6, dot_col)
+	# Centre dot: idle crosshair dot (player toggle); the kill
+	# variant dot always shows in variant red.
+	if dot_enabled or show_dot:
+		var dot_col := idle_color.lerp(color, flash) if show_dot else idle_color
+		if outline_enabled:
+			draw_circle(c + Vector2(0.7, 0.7), 1.5, Color(0, 0, 0, 0.75))
+		draw_circle(c, 1.1 if not show_dot else 1.6, dot_col)
 
 func _draw_ticks(c: Vector2, col: Color, w: float, base_ang: float,
 		g: float, len: float, bob := false) -> void:

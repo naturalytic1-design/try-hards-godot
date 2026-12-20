@@ -47,15 +47,29 @@ const DEFAULT_GYRO_SCOPE_SENS := {
 }
 
 var look_sensitivity := 1.0 # 0.5–2.0, multiplies the aim gain
-var volume := 1.0 # 0.0–1.0, Master bus volume (UI stream: no sound is
-# played yet — no AudioStreamPlayers exist — but the slider persists
-# and drives the Master bus now, so sound lands at the right level
-# when the Gun/Play streams add it).
+var volume := 1.0 # 0.0-1.0, Master bus volume
+# Audio split (Patrick 2026-12-20 Phase 8): Music = ambient loop,
+# SFX = gameplay (shots/steps/impacts), Voice = UI + announcer
+# stingers (no spoken voice lines exist yet — the bus is real and
+# routed, the slider moves those sounds today). Footstep boost
+# lifts enemy steps on their own bus (0 = off, preserves levels).
+var music_volume := 1.0
+var sfx_volume := 1.0
+var voice_volume := 1.0
+var footstep_boost := 0.0 # 0.0-1.0, up to +12 dB on enemy steps
 const HIP_FOV_MIN := 65.0
 const HIP_FOV_MAX := 120.0 # Patrick 2026-12-13: slider must reach 120 (was capped 90 = default, felt locked)
 var hip_fov := 90.0 # 65-120 world hip FOV; viewmodel SubViewport camera keeps its own 56, does not lock this
 var graphics := GRAPHICS_MEDIUM
-var frame_rate := 60 # 30, 45 or 60 (CODM: separate from graphics)
+var frame_rate := 60 # 30/45/60/90/120 (90/120 need a 90/120 Hz screen)
+const FRAME_RATES := [30, 45, 60, 90, 120]
+# Render-res override (Phase 8): 0 = AUTO (graphics tier scale),
+# else 0.4-1.0 world 3D scale overriding the tier, persisted.
+var render_scale_override := 0.0
+# Effects quality (Phase 8): -1 = AUTO (follow graphics tier),
+# else 0/1/2 particle budget independent of the tier.
+const EFFECTS_AUTO := -1
+var effects_quality := EFFECTS_AUTO
 
 # --- Feel stream fields (all new, additive) ---
 var damage_numbers := true # floating damage numbers on confirmed hits
@@ -176,6 +190,49 @@ var arc_preview := true
 # the respawn wait. Default ON (the feature); respawn timing is
 # never delayed by it, SKIP returns to the death cam.
 var killcam_enabled := true
+# Crosshair / hitmarker / damage numbers (Phase 8). Defaults are
+# the exact pre-Phase-8 look: white, size 1, no extra gap, dot +
+# outline on, classic morph hitmarker, accumulated numbers size 1.
+# No yellow in the palette (Patrick: banned colour).
+const CROSSHAIR_COLOR_NAMES := ["WHITE", "CYAN", "GREEN", "ORANGE", "RED", "MAGENTA"]
+const CROSSHAIR_COLORS := [
+	Color(1, 1, 1), Color(0.0, 0.9, 1.0), Color(0.3, 1.0, 0.4),
+	Color(1.0, 0.55, 0.1), Color(1.0, 0.2, 0.2), Color(1.0, 0.35, 0.9),
+]
+var crosshair_color_idx := 0
+var crosshair_size := 1.0 # 0.5-2.0 tick length scale
+var crosshair_gap := 0.0 # 0-12 extra px of centre gap
+var crosshair_dot := true
+var crosshair_outline := true
+const HITMARKER_CLASSIC := 0 # + morphs to X/star (current)
+const HITMARKER_X := 1 # X only, no star ticks
+const HITMARKER_PLUS := 2 # stays +, colour flash only
+const HITMARKER_OFF := 3 # no hitmarker (crosshair still shows)
+var hitmarker_style := HITMARKER_CLASSIC
+const DMG_ACCUMULATED := 0 # Blood Strike stack (current default)
+const DMG_CLASSIC := 1 # one number per hit
+const DMG_OFF := 2
+var damage_number_style := DMG_ACCUMULATED
+var damage_number_size := 1.0 # 0.6-1.6 font scale
+
+func crosshair_color() -> Color:
+	return CROSSHAIR_COLORS[clampi(crosshair_color_idx, 0,
+		CROSSHAIR_COLORS.size() - 1)]
+
+## Style is the source of truth; the legacy bools mirror it for
+## existing readers (panel toggles, TouchUI).
+func set_damage_number_style(style: int) -> void:
+	damage_number_style = clampi(style, DMG_ACCUMULATED, DMG_OFF)
+	damage_numbers = damage_number_style != DMG_OFF
+	damage_accumulated = damage_number_style == DMG_ACCUMULATED
+
+## Older code/tests write the legacy bools directly; if they
+## disagree with the style, the bools were written last and win.
+func _sync_damage_style_from_bools() -> void:
+	var desired := DMG_OFF if not damage_numbers else \
+		(DMG_ACCUMULATED if damage_accumulated else DMG_CLASSIC)
+	if desired != damage_number_style:
+		damage_number_style = desired
 
 ## Apply an assist tier preset to the magnet/slowdown/snap values.
 ## BEGINNER keeps the pre-tier defaults exactly (no feel change for
@@ -205,10 +262,20 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 		return s
 	s.look_sensitivity = clampf(float(cfg.get_value("controls", "look_sensitivity", 1.0)), 0.5, 2.0)
 	s.volume = clampf(float(cfg.get_value("audio", "volume", 1.0)), 0.0, 1.0)
+	s.music_volume = clampf(float(cfg.get_value("audio", "music_volume", 1.0)), 0.0, 1.0)
+	s.sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 1.0)), 0.0, 1.0)
+	s.voice_volume = clampf(float(cfg.get_value("audio", "voice_volume", 1.0)), 0.0, 1.0)
+	s.footstep_boost = clampf(float(cfg.get_value("audio", "footstep_boost", 0.0)), 0.0, 1.0)
 	s.hip_fov = clampf(float(cfg.get_value("controls", "hip_fov", 90.0)), HIP_FOV_MIN, HIP_FOV_MAX)
 	s.graphics = clampi(int(cfg.get_value("graphics", "level", GRAPHICS_MEDIUM)), GRAPHICS_LOW, GRAPHICS_HIGH)
 	var fps_saved := int(cfg.get_value("graphics", "frame_rate", 60))
-	s.frame_rate = 60 if fps_saved >= 60 else (45 if fps_saved >= 45 else 30)
+	s.frame_rate = 30
+	for fps in FRAME_RATES:
+		if fps_saved >= fps:
+			s.frame_rate = fps
+	var rs_saved := float(cfg.get_value("graphics", "render_scale_override", 0.0))
+	s.render_scale_override = 0.0 if rs_saved <= 0.0 else clampf(rs_saved, 0.4, 1.0)
+	s.effects_quality = clampi(int(cfg.get_value("graphics", "effects_quality", EFFECTS_AUTO)), EFFECTS_AUTO, 2)
 	s.damage_numbers = bool(cfg.get_value("feel", "damage_numbers", true))
 	s.damage_accumulated = bool(cfg.get_value("feel", "damage_accumulated", true))
 	s.haptics = bool(cfg.get_value("feel", "haptics", true))
@@ -263,6 +330,19 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.equipment_type = clampi(int(cfg.get_value("equipment", "type", 0)), 0, 3)
 	s.arc_preview = bool(cfg.get_value("equipment", "arc_preview", true))
 	s.killcam_enabled = bool(cfg.get_value("feel", "killcam_enabled", true))
+	s.crosshair_color_idx = clampi(int(cfg.get_value("hud", "crosshair_color_idx", 0)), 0, CROSSHAIR_COLORS.size() - 1)
+	s.crosshair_size = clampf(float(cfg.get_value("hud", "crosshair_size", 1.0)), 0.5, 2.0)
+	s.crosshair_gap = clampf(float(cfg.get_value("hud", "crosshair_gap", 0.0)), 0.0, 12.0)
+	s.crosshair_dot = bool(cfg.get_value("hud", "crosshair_dot", true))
+	s.crosshair_outline = bool(cfg.get_value("hud", "crosshair_outline", true))
+	s.hitmarker_style = clampi(int(cfg.get_value("hud", "hitmarker_style", HITMARKER_CLASSIC)), HITMARKER_CLASSIC, HITMARKER_OFF)
+	s.damage_number_size = clampf(float(cfg.get_value("hud", "damage_number_size", 1.0)), 0.6, 1.6)
+	if cfg.has_section_key("hud", "damage_number_style"):
+		s.set_damage_number_style(int(cfg.get_value("hud", "damage_number_style", DMG_ACCUMULATED)))
+	else:
+		# Migrate the pre-Phase-8 bools.
+		s.set_damage_number_style(DMG_OFF if not s.damage_numbers
+			else (DMG_ACCUMULATED if s.damage_accumulated else DMG_CLASSIC))
 	for i in 3:
 		var slot: Variant = cfg.get_value("profiles", "slot_%d" % i, {})
 		s.profile_slots[i] = slot.duplicate(true) if slot is Dictionary else {}
@@ -290,17 +370,36 @@ static func _load_hud_layout(cfg: ConfigFile) -> Dictionary:
 ## Kept here, not in main._apply_settings, so the UI stream owns it
 ## end to end and main.gd needs no change.
 func apply_volume() -> void:
-	var bus := AudioServer.get_bus_index("Master")
+	TryHardsAudioManager.ensure_buses()
+	_set_bus("Master", volume)
+	_set_bus("Music", music_volume)
+	_set_bus("SFX", sfx_volume)
+	_set_bus("Voice", voice_volume)
+	# Footsteps bus sends to SFX; its gain IS the boost (+12 dB max).
+	var foot := AudioServer.get_bus_index("Footsteps")
+	if foot >= 0:
+		AudioServer.set_bus_volume_db(foot, footstep_boost * 12.0)
+
+static func _set_bus(bus_name: String, value: float) -> void:
+	var bus := AudioServer.get_bus_index(bus_name)
 	if bus >= 0:
-		AudioServer.set_bus_volume_db(bus, -80.0 if volume <= 0.001 else linear_to_db(volume))
+		AudioServer.set_bus_volume_db(bus,
+			-80.0 if value <= 0.001 else linear_to_db(value))
 
 func save(path: String = PATH) -> void:
+	_sync_damage_style_from_bools()
 	var cfg := ConfigFile.new()
 	cfg.set_value("controls", "look_sensitivity", look_sensitivity)
 	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("audio", "music_volume", music_volume)
+	cfg.set_value("audio", "sfx_volume", sfx_volume)
+	cfg.set_value("audio", "voice_volume", voice_volume)
+	cfg.set_value("audio", "footstep_boost", footstep_boost)
 	cfg.set_value("controls", "hip_fov", hip_fov)
 	cfg.set_value("graphics", "level", graphics)
 	cfg.set_value("graphics", "frame_rate", frame_rate)
+	cfg.set_value("graphics", "render_scale_override", render_scale_override)
+	cfg.set_value("graphics", "effects_quality", effects_quality)
 	cfg.set_value("feel", "damage_numbers", damage_numbers)
 	cfg.set_value("feel", "damage_accumulated", damage_accumulated)
 	cfg.set_value("feel", "haptics", haptics)
@@ -356,6 +455,14 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("equipment", "type", equipment_type)
 	cfg.set_value("equipment", "arc_preview", arc_preview)
 	cfg.set_value("feel", "killcam_enabled", killcam_enabled)
+	cfg.set_value("hud", "crosshair_color_idx", crosshair_color_idx)
+	cfg.set_value("hud", "crosshair_size", crosshair_size)
+	cfg.set_value("hud", "crosshair_gap", crosshair_gap)
+	cfg.set_value("hud", "crosshair_dot", crosshair_dot)
+	cfg.set_value("hud", "crosshair_outline", crosshair_outline)
+	cfg.set_value("hud", "hitmarker_style", hitmarker_style)
+	cfg.set_value("hud", "damage_number_style", damage_number_style)
+	cfg.set_value("hud", "damage_number_size", damage_number_size)
 	for i in 3:
 		cfg.set_value("profiles", "slot_%d" % i, profile_slots[i] if i < profile_slots.size() else {})
 	cfg.save(path)
@@ -370,6 +477,7 @@ const SNAPSHOT_VERSION := 1
 const SHARE_PREFIX := "TH1."
 
 func snapshot_dict() -> Dictionary:
+	_sync_damage_style_from_bools()
 	return {
 		"v": SNAPSHOT_VERSION,
 		"look_sensitivity": look_sensitivity, "hip_fov": hip_fov,
@@ -396,6 +504,13 @@ func snapshot_dict() -> Dictionary:
 		"suppression_intensity": suppression_intensity,
 		"equipment_type": equipment_type, "arc_preview": arc_preview,
 		"killcam_enabled": killcam_enabled,
+		"crosshair_color_idx": crosshair_color_idx,
+		"crosshair_size": crosshair_size, "crosshair_gap": crosshair_gap,
+		"crosshair_dot": crosshair_dot,
+		"crosshair_outline": crosshair_outline,
+		"hitmarker_style": hitmarker_style,
+		"damage_number_style": damage_number_style,
+		"damage_number_size": damage_number_size,
 		"sprint_assist": sprint_assist, "mantle_assist": mantle_assist,
 		"crouch_assist": crouch_assist, "corner_slice": corner_slice,
 	}
@@ -422,7 +537,9 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"ads_mode", "joystick_mode", "stick_deadzone", "crouch_mode",
 		"prone_mode", "sprint_sensitivity", "accel_curve", "accel_strength",
 		"health_mode", "shake_intensity", "suppression_intensity",
-		"equipment_type"]
+		"equipment_type", "crosshair_color_idx", "crosshair_size",
+		"crosshair_gap", "hitmarker_style", "damage_number_style",
+		"damage_number_size"]
 	for key in num_keys:
 		if d.has(key) and (not _is_num(d[key]) or is_nan(float(d[key])) or is_inf(float(d[key]))):
 			return false
@@ -430,7 +547,8 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"aim_assist", "peek_ads", "left_fire", "hide_prone", "auto_fire",
 		"quick_switch", "fast_throw", "split_throw", "reload_interrupts_ads",
 		"ads_fov_sync", "sprint_assist", "mantle_assist", "crouch_assist",
-		"corner_slice", "arc_preview", "killcam_enabled"]
+		"corner_slice", "arc_preview", "killcam_enabled",
+		"crosshair_dot", "crosshair_outline"]
 	for key in bool_keys:
 		if d.has(key) and typeof(d[key]) != TYPE_BOOL:
 			return false
@@ -498,6 +616,14 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 	if d.has("equipment_type"): equipment_type = clampi(int(d["equipment_type"]), 0, 3)
 	if d.has("arc_preview"): arc_preview = bool(d["arc_preview"])
 	if d.has("killcam_enabled"): killcam_enabled = bool(d["killcam_enabled"])
+	if d.has("crosshair_color_idx"): crosshair_color_idx = clampi(int(d["crosshair_color_idx"]), 0, CROSSHAIR_COLORS.size() - 1)
+	if d.has("crosshair_size"): crosshair_size = clampf(float(d["crosshair_size"]), 0.5, 2.0)
+	if d.has("crosshair_gap"): crosshair_gap = clampf(float(d["crosshair_gap"]), 0.0, 12.0)
+	if d.has("crosshair_dot"): crosshair_dot = bool(d["crosshair_dot"])
+	if d.has("crosshair_outline"): crosshair_outline = bool(d["crosshair_outline"])
+	if d.has("hitmarker_style"): hitmarker_style = clampi(int(d["hitmarker_style"]), HITMARKER_CLASSIC, HITMARKER_OFF)
+	if d.has("damage_number_style"): set_damage_number_style(int(d["damage_number_style"]))
+	if d.has("damage_number_size"): damage_number_size = clampf(float(d["damage_number_size"]), 0.6, 1.6)
 	if d.has("sprint_assist"): sprint_assist = bool(d["sprint_assist"])
 	if d.has("mantle_assist"): mantle_assist = bool(d["mantle_assist"])
 	if d.has("crouch_assist"): crouch_assist = bool(d["crouch_assist"])

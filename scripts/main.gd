@@ -659,7 +659,13 @@ func _apply_settings() -> void:
 			vm_viewport = vps[0] as Viewport
 			_vm_viewport = vps[0] as SubViewport
 	FeelAdaptiveQuality.apply_level(_settings.graphics, sun, get_viewport(),
-		shadow_override, vm_viewport, _effects)
+		shadow_override, vm_viewport, _effects,
+		_settings.render_scale_override)
+	# Phase 8: effects quality + audio split live-apply.
+	if _effects != null:
+		_effects.set_effects_quality(_settings.effects_quality)
+	_settings.apply_volume()
+	AudioManager.set_footstep_boost(_settings.footstep_boost)
 	# Per-tier costs (TPS IK quality, far shadow casting) follow
 	# the new level on bodies already in the world.
 	if _movement != null and _movement.world_model != null:
@@ -720,7 +726,8 @@ func _apply_settings() -> void:
 		var tier_names := ["LOW", "MED", "HIGH"]
 		_perf_probe.info_text = "tier %s  scale %.2f  target %d fps  bots %d  %s" % [
 			tier_names[clampi(_settings.graphics, 0, 2)],
-			FeelAdaptiveQuality.RENDER_SCALES[clampi(_settings.graphics, 0, 2)],
+			FeelAdaptiveQuality.render_scale_for(_settings.graphics,
+				_settings.render_scale_override),
 			_settings.frame_rate,
 			_spawner.spawned_bots.size() if _spawner != null else 0,
 			RenderingServer.get_video_adapter_name()]

@@ -36,7 +36,9 @@ const PAGE_GYRO := 2
 const PAGE_GFX := 3
 const PAGE_CTRL := 4
 const PAGE_PROFILE := 5
-const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX", "CTRL", "PROFILES"]
+const PAGE_HUD := 6 # Phase 8 crosshair/hitmarker/damage numbers
+const PAGE_AUDIO := 7 # Phase 8 music/SFX/voice/footstep split
+const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX", "CTRL", "PROFILES", "HUD", "AUDIO"]
 
 var settings: TryHardsSettings
 var on_changed: Callable
@@ -72,6 +74,14 @@ var _assist_sliders: Dictionary = {} # key -> HSlider
 var _ctrl_buttons: Dictionary = {} # CTRL page key -> cycle Button
 var _ctrl_sliders: Dictionary = {} # CTRL page key -> HSlider
 var _ctrl_labels: Dictionary = {} # CTRL page key -> Label
+var _audio_labels: Dictionary = {} # AUDIO page key -> Label
+var _hud_labels: Dictionary = {} # HUD page key -> Label
+var _hud_buttons: Dictionary = {} # HUD page key -> cycle Button
+var _hud_preview: Hitmarker # live crosshair preview on the HUD page
+var _render_label: Label
+var _render_slider: HSlider
+var _render_mode_button: Button
+var _effects_buttons: Array[Button] = []
 var _share_field: LineEdit
 var _profile_status: Label
 var _slot_labels: Array[Label] = []
@@ -115,6 +125,11 @@ func _build() -> void:
 		_ctrl_buttons.clear()
 		_ctrl_sliders.clear()
 		_ctrl_labels.clear()
+		_audio_labels.clear()
+		_hud_labels.clear()
+		_hud_buttons.clear()
+		_effects_buttons.clear()
+		_hud_preview = null
 		_slot_labels.clear()
 		_share_field = null
 		_profile_status = null
@@ -142,13 +157,17 @@ func _build() -> void:
 			_build_ctrl(vp, scale)
 		PAGE_PROFILE:
 			_build_profile(vp, scale)
+		PAGE_HUD:
+			_build_hud(vp, scale)
+		PAGE_AUDIO:
+			_build_audio(vp, scale)
 
 ## Page tabs (top): MAIN / SENS / GYRO / GFX. The tab row is on every
 ## page, so the player can always switch without closing the panel.
 func _build_tabs(vp: Viewport, scale: float) -> void:
 	for i in PAGE_NAMES.size():
 		var page := i
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-500 + i * 200, -460), Vector2(190, 56), 24, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-542 + i * 155, -460), Vector2(148, 56), 22, false)
 		b.pressed.connect(func() -> void: _set_page(page))
 		_tab_buttons.append(b)
 		_set_selected(b, _page == i)
@@ -185,10 +204,10 @@ func _build_main(vp: Viewport, scale: float) -> void:
 		var level := i
 		b.pressed.connect(func() -> void: _on_graphics_pressed(level))
 		_gfx_buttons.append(b)
-	TryHardsUiKit.centred_label(_root, vp, scale, "FRAME RATE", Vector2(0, 134), Vector2(800, 40), 32)
-	for i in 3:
-		var fps: int = [30, 45, 60][i]
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, "%d FPS" % fps, Vector2(-240 + i * 240, 194), Vector2(210, 70), 32, false)
+	TryHardsUiKit.centred_label(_root, vp, scale, "FRAME RATE (90/120 NEED A 90/120Hz SCREEN)", Vector2(0, 134), Vector2(1000, 40), 28)
+	for i in TryHardsSettings.FRAME_RATES.size():
+		var fps: int = TryHardsSettings.FRAME_RATES[i]
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, "%d FPS" % fps, Vector2(-380 + i * 190, 194), Vector2(175, 70), 28, false)
 		b.pressed.connect(func() -> void: _on_fps_pressed(fps))
 		_fps_buttons.append(b)
 	_refresh_buttons()
@@ -225,13 +244,17 @@ func _add_toggle(vp: Viewport, scale: float, key: String, text: String, ref_pos:
 func _on_toggle_pressed(key: String) -> void:
 	match key:
 		"damage_numbers":
-			settings.damage_numbers = not settings.damage_numbers
+			settings.set_damage_number_style(
+				TryHardsSettings.DMG_OFF if settings.damage_numbers
+				else TryHardsSettings.DMG_ACCUMULATED)
 		"aim_assist_tier":
 			# Cycle BEGINNER -> EXPERT -> OFF (preset values apply).
 			settings.apply_assist_tier((settings.aim_assist_tier + 1) % 3)
 			_refresh_assist_labels()
 		"damage_accumulated":
-			settings.damage_accumulated = not settings.damage_accumulated
+			settings.set_damage_number_style(
+				TryHardsSettings.DMG_CLASSIC if settings.damage_accumulated
+				else TryHardsSettings.DMG_ACCUMULATED)
 		"haptics":
 			settings.haptics = not settings.haptics
 		"adaptive_quality":
@@ -516,47 +539,93 @@ func _on_calibration_done(_offset: Vector3) -> void:
 ## Graphics level / frame rate stay on MAIN (they are separate
 ## controls there already); this page holds the per-level tunables.
 func _build_gfx(vp: Viewport, scale: float) -> void:
-	TryHardsUiKit.centred_label(_root, vp, scale, "GRAPHICS DETAIL", Vector2(0, -330), Vector2(800, 56), 44)
+	TryHardsUiKit.centred_label(_root, vp, scale, "GRAPHICS DETAIL", Vector2(0, -405), Vector2(800, 56), 44)
 	# Sun is baked (Patrick 2026-12-20): no dynamic shadow cost,
 	# so no shadow-distance slider — a dead control would lie.
-	_shadow_label = TryHardsUiKit.centred_label(_root, vp, scale, "SUN SHADOWS: BAKED", Vector2(0, -240), Vector2(800, 40), 32)
-	_anim_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -170), Vector2(800, 40), 32)
-	_anim_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), 0.0, 2.0, 1.0, float(settings.animation_rate))
+	_shadow_label = TryHardsUiKit.centred_label(_root, vp, scale, "SUN SHADOWS: BAKED", Vector2(0, -355), Vector2(800, 40), 30)
+	_anim_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -308), Vector2(800, 40), 30)
+	_anim_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -268), Vector2(800, 40), 0.0, 2.0, 1.0, float(settings.animation_rate))
 	_anim_slider.value_changed.connect(_on_anim_changed)
+	# Render-res override (Phase 8): AUTO follows the tier scale;
+	# CUSTOM pins 40-100% world resolution over any tier/adaptive step.
+	_render_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -218), Vector2(900, 40), 30)
+	var tier_scale: float = FeelAdaptiveQuality.RENDER_SCALES[clampi(settings.graphics, 0, 2)]
+	_render_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(-130, -176), Vector2(600, 40), 0.4, 1.0, 0.05,
+		settings.render_scale_override if settings.render_scale_override > 0.0 else tier_scale)
+	_render_slider.value_changed.connect(_on_render_scale_changed)
+	_render_mode_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(330, -176), Vector2(210, 56), 26, false)
+	_render_mode_button.pressed.connect(_on_render_mode_pressed)
+	# Effects quality (Phase 8): particle budget, AUTO = tier.
+	TryHardsUiKit.centred_label(_root, vp, scale, "EFFECTS QUALITY (PARTICLES)", Vector2(0, -122), Vector2(800, 40), 30)
+	var fx_names := ["AUTO", "LOW", "MED", "HIGH"]
+	for i in 4:
+		var q := i - 1
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, fx_names[i], Vector2(-315 + i * 210, -72), Vector2(195, 60), 28, false)
+		b.pressed.connect(func() -> void: _on_effects_pressed(q))
+		_effects_buttons.append(b)
+	TryHardsUiKit.centred_label(_root, vp, scale, "ADAPTIVE STEPS GRAPHICS DOWN WHEN FPS SAGS (SESSION ONLY)", Vector2(0, -18), Vector2(1100, 36), 24)
 	_refresh_gfx_labels()
-	TryHardsUiKit.centred_label(_root, vp, scale, "ADAPTIVE: STEPS GRAPHICS DOWN WHEN FPS SAGS,", Vector2(0, -40), Vector2(900, 40), 26)
-	TryHardsUiKit.centred_label(_root, vp, scale, "BACK UP ONLY AFTER SUSTAINED GOOD FPS. SESSION-ONLY —", Vector2(0, 0), Vector2(900, 40), 26)
-	TryHardsUiKit.centred_label(_root, vp, scale, "YOUR SAVED LEVEL IS NEVER CHANGED.", Vector2(0, 40), Vector2(900, 40), 26)
 	# Feel stream: aim-assist tunables (our own values — CODM
 	# publishes none). Magnet window + slowdown + snap window, all
 	# ADS-only; the on/off toggle lives on MAIN.
-	var mag := _compact_row(vp, scale, "", 96.0, 2.0, 20.0, 0.5, settings.aim_assist_magnet_deg)
+	var mag := _compact_row(vp, scale, "", 28.0, 2.0, 20.0, 0.5, settings.aim_assist_magnet_deg)
 	_assist_labels["magnet"] = mag["label"]
 	_assist_sliders["magnet"] = mag["slider"]
 	(mag["slider"] as HSlider).value_changed.connect(_on_assist_magnet_changed)
-	var slow := _compact_row(vp, scale, "", 144.0, 0.1, 1.0, 0.05, settings.aim_assist_slowdown)
+	var slow := _compact_row(vp, scale, "", 76.0, 0.1, 1.0, 0.05, settings.aim_assist_slowdown)
 	_assist_labels["slowdown"] = slow["label"]
 	_assist_sliders["slowdown"] = slow["slider"]
 	(slow["slider"] as HSlider).value_changed.connect(_on_assist_slowdown_changed)
-	var snap := _compact_row(vp, scale, "", 192.0, 0.0, 10.0, 0.5, settings.aim_assist_snap_deg)
+	var snap := _compact_row(vp, scale, "", 124.0, 0.0, 10.0, 0.5, settings.aim_assist_snap_deg)
 	_assist_labels["snap"] = snap["label"]
 	_assist_sliders["snap"] = snap["slider"]
 	(snap["slider"] as HSlider).value_changed.connect(_on_assist_snap_changed)
 	_refresh_assist_labels()
 	# Intelligent Movement assists + corner slice (Patrick
 	# 2026-12-19): one row of four toggles under the aim sliders.
-	_add_toggle(vp, scale, "sprint_assist", "SPRINT AST", Vector2(-360, 264))
-	_add_toggle(vp, scale, "mantle_assist", "MANTLE AST", Vector2(-120, 264))
-	_add_toggle(vp, scale, "crouch_assist", "CROUCH AST", Vector2(120, 264))
-	_add_toggle(vp, scale, "corner_slice", "CORNER SLICE", Vector2(360, 264))
+	_add_toggle(vp, scale, "sprint_assist", "SPRINT AST", Vector2(-360, 188))
+	_add_toggle(vp, scale, "mantle_assist", "MANTLE AST", Vector2(-120, 188))
+	_add_toggle(vp, scale, "crouch_assist", "CROUCH AST", Vector2(120, 188))
+	_add_toggle(vp, scale, "corner_slice", "CORNER SLICE", Vector2(360, 188))
 	_refresh_toggles()
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
+	TryHardsUiKit.centred_label(_root, vp, scale, "90/120 FPS ARE CAPS - THE SCREEN MUST REFRESH THAT FAST", Vector2(0, 252), Vector2(1100, 36), 24)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 330), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
 func _refresh_gfx_labels() -> void:
 	if _anim_label != null:
 		var names := ["FULL", "HALF", "QUARTER"]
 		_anim_label.text = "ANIMATION RATE  %s" % names[clampi(settings.animation_rate, 0, 2)]
+	if _render_label != null:
+		if settings.render_scale_override > 0.0:
+			_render_label.text = "RENDER RES  %d%% (CUSTOM)" % int(round(settings.render_scale_override * 100.0))
+		else:
+			var tier_pct := int(round(FeelAdaptiveQuality.RENDER_SCALES[clampi(settings.graphics, 0, 2)] * 100.0))
+			_render_label.text = "RENDER RES  AUTO (TIER %d%%)" % tier_pct
+	if _render_mode_button != null:
+		_render_mode_button.text = "CUSTOM" if settings.render_scale_override > 0.0 else "AUTO"
+		_set_selected(_render_mode_button, settings.render_scale_override > 0.0)
+	for i in _effects_buttons.size():
+		_set_selected(_effects_buttons[i], settings.effects_quality == i - 1)
+
+func _on_render_scale_changed(value: float) -> void:
+	# Dragging the slider is choosing CUSTOM at that resolution.
+	settings.render_scale_override = clampf(value, 0.4, 1.0)
+	_refresh_gfx_labels()
+	_emit_changed()
+
+func _on_render_mode_pressed() -> void:
+	if settings.render_scale_override > 0.0:
+		settings.render_scale_override = 0.0 # back to AUTO/tier
+	else:
+		settings.render_scale_override = clampf(_render_slider.value, 0.4, 1.0)
+	_refresh_gfx_labels()
+	_emit_changed()
+
+func _on_effects_pressed(quality: int) -> void:
+	settings.effects_quality = clampi(quality, -1, 2)
+	_refresh_gfx_labels()
+	_emit_changed()
 
 func _on_anim_changed(value: float) -> void:
 	settings.animation_rate = int(round(value))
@@ -818,6 +887,144 @@ func _on_share_import() -> void:
 		_profile_say("INVALID CODE - NOTHING CHANGED")
 
 
+## AUDIO page (Phase 8): master + music/SFX/voice split +
+## footstep boost. Every slider applies to its bus immediately.
+func _build_audio(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "AUDIO", Vector2(0, -405), Vector2(800, 56), 44)
+	var rows: Array = [
+		["volume", settings.volume],
+		["music_volume", settings.music_volume],
+		["sfx_volume", settings.sfx_volume],
+		["voice_volume", settings.voice_volume],
+		["footstep_boost", settings.footstep_boost],
+	]
+	var y := -320.0
+	for row in rows:
+		var key: String = row[0]
+		var r := _compact_row(vp, scale, "", y, 0.0, 1.0, 0.05, float(row[1]))
+		_audio_labels[key] = r["label"]
+		(r["slider"] as HSlider).value_changed.connect(
+			func(v: float) -> void: _on_audio_changed(key, v))
+		y += 78.0
+	TryHardsUiKit.centred_label(_root, vp, scale,
+		"MUSIC = AMBIENT LOOP   SFX = GUNFIRE + WORLD", Vector2(0, 92), Vector2(1100, 36), 24)
+	TryHardsUiKit.centred_label(_root, vp, scale,
+		"VOICE = UI + MATCH ANNOUNCER   BOOST = ENEMY STEPS LOUDER + FARTHER",
+		Vector2(0, 132), Vector2(1200, 36), 24)
+	_refresh_audio_labels()
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 240), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _on_audio_changed(key: String, value: float) -> void:
+	settings.set(key, clampf(value, 0.0, 1.0))
+	settings.apply_volume()
+	_refresh_audio_labels()
+	_emit_changed()
+
+func _refresh_audio_labels() -> void:
+	var names := {
+		"volume": "MASTER", "music_volume": "MUSIC",
+		"sfx_volume": "SFX", "voice_volume": "VOICE",
+		"footstep_boost": "FOOTSTEP BOOST",
+	}
+	for key in _audio_labels:
+		(_audio_labels[key] as Label).text = "%s  %d%%" % [
+			names[key], int(round(float(settings.get(key)) * 100.0))]
+
+## HUD page (Phase 8): crosshair colour/size/gap/dot/outline with
+## a live preview, hitmarker style, damage-number style + size.
+func _build_hud(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "CROSSHAIR + HIT FEEDBACK", Vector2(0, -405), Vector2(1000, 56), 40)
+	# Live preview: the real Hitmarker control, customisation applied.
+	_hud_preview = Hitmarker.new()
+	_hud_preview.set_anchors_preset(Control.PRESET_CENTER)
+	_hud_preview.size = Vector2(120, 120) * scale
+	_hud_preview.position = Vector2(-60, -372) * scale
+	_hud_preview.scale = Vector2.ONE * 2.2
+	_hud_preview.pivot_offset = _hud_preview.size / 2.0
+	_root.add_child(_hud_preview)
+	var cycle_rows: Array = [
+		["crosshair_color_idx", "COLOUR"], ["crosshair_dot", "CENTRE DOT"],
+		["crosshair_outline", "OUTLINE"], ["hitmarker_style", "HITMARKER"],
+		["damage_number_style", "DMG NUMBERS"],
+	]
+	var y := -252.0
+	for row in cycle_rows:
+		var key: String = row[0]
+		var label := TryHardsUiKit.centred_label(_root, vp, scale, row[1],
+			Vector2(-300, y), Vector2(380, 40), 28)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, "",
+			Vector2(200, y), Vector2(360, 56), 26, false)
+		b.pressed.connect(func() -> void: _on_hud_cycle(key))
+		_hud_buttons[key] = b
+		y += 68.0
+	var slider_rows: Array = [
+		["crosshair_size", 0.5, 2.0, 0.05, settings.crosshair_size],
+		["crosshair_gap", 0.0, 12.0, 0.5, settings.crosshair_gap],
+		["damage_number_size", 0.6, 1.6, 0.05, settings.damage_number_size],
+	]
+	for row in slider_rows:
+		var key2: String = row[0]
+		var r := _compact_row(vp, scale, "", y, float(row[1]),
+			float(row[2]), float(row[3]), float(row[4]))
+		_hud_labels[key2] = r["label"]
+		(r["slider"] as HSlider).value_changed.connect(
+			func(v: float) -> void: _on_hud_slider(key2, v))
+		y += 68.0
+	_refresh_hud()
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, y + 36.0), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _on_hud_cycle(key: String) -> void:
+	match key:
+		"crosshair_color_idx":
+			settings.crosshair_color_idx = (settings.crosshair_color_idx + 1) \
+				% TryHardsSettings.CROSSHAIR_COLORS.size()
+		"crosshair_dot":
+			settings.crosshair_dot = not settings.crosshair_dot
+		"crosshair_outline":
+			settings.crosshair_outline = not settings.crosshair_outline
+		"hitmarker_style":
+			settings.hitmarker_style = (settings.hitmarker_style + 1) % 4
+		"damage_number_style":
+			settings.set_damage_number_style(
+				(settings.damage_number_style + 1) % 3)
+	_refresh_hud()
+	_emit_changed()
+
+func _on_hud_slider(key: String, value: float) -> void:
+	settings.set(key, value)
+	_refresh_hud()
+	_emit_changed()
+
+func _refresh_hud() -> void:
+	for key in _hud_buttons:
+		var b: Button = _hud_buttons[key]
+		match key:
+			"crosshair_color_idx":
+				b.text = TryHardsSettings.CROSSHAIR_COLOR_NAMES[settings.crosshair_color_idx]
+			"crosshair_dot":
+				b.text = "ON" if settings.crosshair_dot else "OFF"
+			"crosshair_outline":
+				b.text = "ON" if settings.crosshair_outline else "OFF"
+			"hitmarker_style":
+				b.text = ["CLASSIC", "X ONLY", "PLUS", "OFF"][settings.hitmarker_style]
+			"damage_number_style":
+				b.text = ["ACCUMULATED", "CLASSIC", "OFF"][settings.damage_number_style]
+	if _hud_labels.has("crosshair_size"):
+		(_hud_labels["crosshair_size"] as Label).text = "SIZE  %.2fx" % settings.crosshair_size
+	if _hud_labels.has("crosshair_gap"):
+		(_hud_labels["crosshair_gap"] as Label).text = "GAP  %dpx" % int(round(settings.crosshair_gap))
+	if _hud_labels.has("damage_number_size"):
+		(_hud_labels["damage_number_size"] as Label).text = "DMG SIZE  %.2fx" % settings.damage_number_size
+	if _hud_preview != null:
+		_hud_preview.apply_customisation(settings.crosshair_color(),
+			settings.crosshair_size, settings.crosshair_gap,
+			settings.crosshair_dot, settings.crosshair_outline,
+			settings.hitmarker_style)
+
+
 func _refresh_labels() -> void:
 	_sens_label.text = "LOOK SENSITIVITY  %.1fx" % settings.look_sensitivity
 	_fov_label.text = "HIP FOV  %d" % int(settings.hip_fov)
@@ -827,7 +1034,8 @@ func _refresh_buttons() -> void:
 	for i in _gfx_buttons.size():
 		_set_selected(_gfx_buttons[i], settings.graphics == i)
 	for i in _fps_buttons.size():
-		_set_selected(_fps_buttons[i], settings.frame_rate == [30, 45, 60][i])
+		_set_selected(_fps_buttons[i],
+			settings.frame_rate == TryHardsSettings.FRAME_RATES[i])
 
 func _set_selected(b: Button, selected: bool) -> void:
 	var normal := StyleBoxFlat.new()

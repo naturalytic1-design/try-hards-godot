@@ -1368,6 +1368,13 @@ func apply_feel_settings(s: TryHardsSettings) -> void:
 	hud_layout = FeelHudLayout.from_dict(s.hud_layout)
 	if _hud_root != null:
 		rebuild_hud()
+	# Phase 8 crosshair/hitmarker/damage-number customisation.
+	if _crosshair != null:
+		_crosshair.apply_customisation(s.crosshair_color(),
+			s.crosshair_size, s.crosshair_gap, s.crosshair_dot,
+			s.crosshair_outline, s.hitmarker_style)
+	if damage_numbers != null:
+		damage_numbers.size_scale = s.damage_number_size
 
 ## Current scope key for the per-scope sensitivity / gyro resolvers.
 ## ADS wins (the "ads" slider); hipfire is "standard". The other
@@ -1393,11 +1400,13 @@ func show_hit_feedback(damage: float, headshot: bool, killed: bool,
 	_haptic(headshot, killed)
 	if damage_numbers == null or _crosshair == null:
 		return
-	if settings != null and not settings.damage_numbers:
+	if settings != null and settings.damage_number_style \
+			== TryHardsSettings.DMG_OFF:
 		return
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	var centre := vp / 2.0
-	if settings == null or settings.damage_accumulated:
+	if settings == null or settings.damage_number_style \
+			== TryHardsSettings.DMG_ACCUMULATED:
 		# One growing number pinned above the crosshair (no jitter:
 		# the stack must read as a single counter).
 		var key := target_key

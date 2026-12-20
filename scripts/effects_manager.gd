@@ -189,16 +189,36 @@ static func smoke_blocks_segment(a: Vector3, b: Vector3) -> bool:
 ## pool test asserts this stays flat during sustained fire.
 var allocated_nodes := 0
 var _graphics_level := 2 # High amounts until main applies settings
+# Effects quality (Patrick 2026-12-20 Phase 8): -1 = AUTO (follow
+# the graphics tier, the old behaviour), else 0/1/2 particle
+# budget chosen by the player regardless of tier.
+var _effects_quality := -1
+var _applied_particle_level := 2
 
-## Particle budget per graphics level (FeelAdaptiveQuality profile:
+## Particle budget per level (FeelAdaptiveQuality profile:
 ## Low 108 / Medium 168 / High 216 worst-case live). Amounts apply
 ## to the NEXT burst (a live burst keeps its count); guarded so a
 ## same-level settings re-apply writes nothing.
 func set_graphics_level(level: int) -> void:
-	level = clampi(level, 0, 2)
-	if level == _graphics_level:
+	_graphics_level = clampi(level, 0, 2)
+	_apply_particle_level()
+
+func set_effects_quality(quality: int) -> void:
+	_effects_quality = clampi(quality, -1, 2)
+	_apply_particle_level()
+
+func effects_quality() -> int:
+	return _effects_quality
+
+## The level whose particle counts are live right now.
+func particle_level() -> int:
+	return _effects_quality if _effects_quality >= 0 else _graphics_level
+
+func _apply_particle_level() -> void:
+	var level := particle_level()
+	if level == _applied_particle_level and not _spark_pool.is_empty():
 		return
-	_graphics_level = level
+	_applied_particle_level = level
 	var profile := FeelAdaptiveQuality.profile_for(level)
 	for p in _spark_pool:
 		p.amount = int(profile["particle_spark"])
@@ -208,6 +228,9 @@ func set_graphics_level(level: int) -> void:
 		p.amount = int(profile["particle_smoke"])
 	for p in _cloud_pool:
 		p.amount = mini(SMOKE_CLOUD_PARTICLES, int(profile["particle_smoke"]) * 2)
+	for p in _burst_pool:
+		p.amount = int(round(FLASH_BURST_PARTICLES
+			* [0.5, 0.75, 1.0][level]))
 
 func graphics_level() -> int:
 	return _graphics_level

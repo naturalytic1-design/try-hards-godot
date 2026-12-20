@@ -48,6 +48,7 @@ var _accum_target := ""
 var _accum_slot := -1
 var _accum_age := 0.0 # seconds since last stacked hit
 var _accum_head := false # any headshot in the current stack
+var size_scale := 1.0 # Phase 8 player size 0.6-1.6 (1 = old sizes)
 var _pulse_target: Control = null
 var _pulse_t := -1.0 # -1 = no pulse running
 const PULSE_SECS := 0.12
@@ -91,8 +92,9 @@ func show_damage_number(screen_pos: Vector2, amount: float, killed: bool = false
 	var slot := _next
 	_next = (_next + 1) % POOL_SIZE
 	l.text = "%d" % int(round(amount))
-	l.add_theme_font_size_override("font_size",
-		KILL_SIZE if killed else (HEADSHOT_SIZE if headshot else NORMAL_SIZE))
+	l.add_theme_font_size_override("font_size", int(round(
+		(KILL_SIZE if killed else (HEADSHOT_SIZE if headshot else NORMAL_SIZE))
+		* size_scale)))
 	l.add_theme_color_override("font_color", COL_KILL if killed else (COL_HEADSHOT if headshot else COL_NORMAL))
 	# Centre the label on the hit point (its size is set before positioning).
 	l.size = Vector2(120, 50)
@@ -130,8 +132,9 @@ func show_accumulated(screen_pos: Vector2, amount: float, killed: bool = false,
 	# stack) reads bigger than the first 10.
 	if not killed:
 		var grow := int(minf(_accum_total / 100.0, 1.0) * 10.0)
-		l.add_theme_font_size_override("font_size",
-			(HEADSHOT_SIZE if _accum_head else NORMAL_SIZE) + grow)
+		l.add_theme_font_size_override("font_size", int(round(
+			((HEADSHOT_SIZE if _accum_head else NORMAL_SIZE) + grow)
+			* size_scale)))
 	_pool_age[slot] = 0.0
 	if killed:
 		_accum_total = 0.0
