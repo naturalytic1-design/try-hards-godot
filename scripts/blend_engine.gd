@@ -159,13 +159,96 @@ const ADS_LERP_RATE := 8.0
 const TAC_BLEND_RATE := 6.0 # tac-sprint Blend2 ramp (Step 2; a BlendSpace
 	# point at 7.0 mixed gaits at sprint speed and slid feet 21 cm/step)
 const CROUCH_LERP_RATE := 10.0
-## Turn-in-place (coverage audit 2026-12-15): banked Basic Shooter
-## bs_turn_left / bs_turn_right45 stepping clips fire as full-body
-## OneShots when the body yaws fast while (nearly) stationary — the
-## idle-turn gap. Retarget stripped root yaw, so the clip steps in
-## place while the controller rotates the body: exactly the read.
-const TURN_IN_PLACE_MIN_RATE := 1.2 # rad/s yaw to trigger
+## Turn-in-place (Patrick 2026-12-20, procedural): the discrete
+## bs_turn_left/right45 OneShots are retired — a fixed 0.93/1.03 s
+## stepping clip cannot match a continuously rotating root, so the
+## feet skated while the body yawed underneath. Instead the driver
+## tracks a yaw RESIDUAL (desired facing - body facing): below
+## TURN_THRESHOLD_RAD the feet stay planted and the spine compensates
+## toward the aim (AdditiveDriver aim-yaw); past the threshold the
+## root corrects toward the desired facing at TURN_STEP_RATE while an
+## additive leg shuffle steps. One signal (turn_step) drives root,
+## spine and shuffle, so they can never disagree.
 const TURN_IN_PLACE_MAX_SPEED := 0.6 # m/s; above this locomotion covers turning
+const TURN_THRESHOLD_RAD := 0.61 # ~35 deg residual before the feet step
+const TURN_STEP_RATE := 3.4 # rad/s root correction while stepping
+const TURN_STEP_RATE_MAX := 6.0 # correction cap when residual is large
+const TURN_SPINE_MAX := 0.55 # rad spine compensation cap (~31 deg)
+const TURN_SHUFFLE_HZ := 2.4 # shuffle steps/s at base correction rate
+const TURN_SETTLE_RAD := 0.04 # residual under this = stepped home
+
+## One turn-in-place integration step. `residual` is desired-minus-body
+## yaw (rad, + = desired is to the left); `turn_rate` advances the
+## desired facing; when stepping, the root correction eats the
+## residual. Returns [residual, stepping, correction_rate] where
+## correction_rate is the signed rad/s the BODY yaw moves this frame
+## (root correction) — the shuffle amplitude/frequency read it.
+## Ineligible (moving / prone / slide / airborne...): residual decays
+## at facing-track rate and stepping stops — locomotion owns facing.
+static func turn_step(residual: float, stepping: bool, turn_rate: float,
+		eligible: bool, delta: float) -> Array:
+	if not eligible:
+		var decayed := move_toward(residual, 0.0, 12.0 * delta)
+		return [decayed, false, 0.0]
+	residual = wrapf(residual + turn_rate * delta, -PI, PI)
+	if not stepping and absf(residual) >= TURN_THRESHOLD_RAD:
+		stepping = true
+	var correction := 0.0
+	if stepping:
+		# Ease the correction near home so the root does not stop dead;
+		# scale up when the residual is large (fast flick) so lag is
+		# bounded instead of growing for the whole turn.
+		var rate := TURN_STEP_RATE + 2.0 * maxf(0.0, absf(residual) - TURN_THRESHOLD_RAD)
+		rate = minf(rate, TURN_STEP_RATE_MAX)
+		rate *= clampf(absf(residual) / 0.35, 0.35, 1.0)
+		correction = signf(residual) * rate
+		residual = move_toward(residual, 0.0, rate * delta)
+		if absf(residual) < TURN_SETTLE_RAD and absf(turn_rate) < 0.3:
+			residual = 0.0
+			stepping = false
+			correction = 0.0
+	return [residual, stepping, correction]
+
+## Spine compensation for a residual: the upper body twists toward
+## the desired facing while the feet are planted / catching up.
+static func turn_spine_comp(residual: float) -> float:
+	return clampf(residual, -TURN_SPINE_MAX, TURN_SPINE_MAX)
+
+## --- Crouch height ownership (Patrick 2026-12-20) ---
+## ONE channel owns pelvis height at a time. Before this, the
+## CrouchBlend ramped (smooth 0.14 s) WHILE the crouch enter/exit
+## OneShot played the same stand<->crouch height change on top of it:
+## two drivers, double dip on entry / double rise on exit, worst
+## during the OneShot fade-in when both were partially weighted.
+## Now the OneShot owns height through its fade-in; the blend holds
+## still until the shot is at full weight (masking the branch), then
+## ramps UNDERNEATH the masked branch so it has arrived before the
+## shot fades out onto it. Slide->crouch is the same family with its
+## own tuned crossfade: the fresh recover clip rises 0.30 -> 0.70 m
+## (measured world pelvis, tools/crouch_turn_showcase probe), which
+## suits slide->stand (0.88 m) but overshoots crouch (0.47 m) and
+## fell back down on the generic 0.25 s transient fade. Destination
+## crouch therefore fades the recover out at the crouch-height
+## crossing (~0.11 s into the 0.167 s clip; earlier/shorter popped
+## the thigh, blend-engine slide->crouch ratio 4.27 -> 1.91 tuned)
+## over a shorter crossfade,
+## with the blend ramped fast underneath the slide/recover shots so
+## it is home before the fade reveals it.
+## Plan fields: delay = blend hold (s, = shot fade-in), smooth =
+## blend smooth-damp time under the mask, recover_secs = when the
+## recover fade-out starts (slide family), fade_out = crossfade.
+const CROUCH_HEIGHT_PLANS := {
+	"enter": {"delay": 0.10, "smooth": 0.09, "fade_out": 0.12},
+	"exit": {"delay": 0.10, "smooth": 0.08, "fade_out": 0.12},
+	"slide_to_crouch": {"delay": 0.0, "smooth": 0.06,
+		"recover_secs": 0.11, "fade_out": 0.18},
+	"slide_to_stand": {"delay": 0.0, "smooth": 0.14,
+		"recover_secs": 0.167, "fade_out": 0.25},
+	"blend_only": {"delay": 0.0, "smooth": 0.14, "fade_out": 0.0},
+}
+
+static func crouch_height_plan(kind: String) -> Dictionary:
+	return CROUCH_HEIGHT_PLANS.get(kind, CROUCH_HEIGHT_PLANS["blend_only"])
 
 ## Damping rate for the locomotion blend vector (m/s per second).
 ## At 60 fps a frame moves the blend at most 12/60 = 0.2 m/s — a small
@@ -327,6 +410,8 @@ const TRANSITION_TIMES := {
 	"wz_jump_land_heavy_out": WZ_JUMP_LAND_HEAVY["fade_out"],
 	"wz_dive_in": WZ_DIVE["fade_in"],
 	"wz_dive_out": WZ_DIVE["fade_out"],
+	"slide_to_crouch_out": CROUCH_HEIGHT_PLANS["slide_to_crouch"]["fade_out"],
+	"slide_to_stand_out": CROUCH_HEIGHT_PLANS["slide_to_stand"]["fade_out"],
 }
 
 ## Ease a blend vector toward its target at the damping rate.
