@@ -118,6 +118,10 @@ var _ak_left_ik: SkeletonIK3D # one-hand draw release (see below)
 var _ak_skel: Skeleton3D
 ## Animation interruption state machine (Patrick guide):
 ## inspect/melee/reload/swap/draw interrupt each other cleanly.
+## Verdicts follow scripts/oneshot_priority.gd (combat is the
+## authority that decides whether a starter may run at all;
+## these play_* methods are the presentation half and, called
+## directly, force-interrupt — approved VM matrix test).
 ## Exactly one state at a time; starting any one-shot cancels
 ## the previous (clip back to idle, guard/melee offsets cleared,
 ## ADS dropped where the action owns the gun). Timers advance in
@@ -565,17 +569,17 @@ func cancel_inspect() -> void:
 
 ## Melee butt-strike: interrupts inspect/draw, cancels ADS,
 ## swings in the lower-right quadrant (controller offset),
-## returns to hip exactly. Combat §3: melee does NOT interrupt
-## a reload — it masks it (swing overlays, reload clip/state
-## keep running and end on their original schedule).
-## NOTE: player_combat does not call this yet (out of
-## viewmodel scope) — API is ready to wire.
+## returns to hip exactly. Table MELEE row: melee MASKS reload
+## (combat §3) and swap — swing overlays, the reload/draw
+## clip+state keep running and end on their original schedule.
+## (Was: melee during SWAP stomped AnimState.SWAP to MELEE, so
+## swap_finished could no longer settle the draw to IDLE.)
 func play_melee(duration: float = 0.6) -> void:
 	set_ads(false)
 	var dur := clampf(duration, 0.2, 1.2)
-	if is_reloading_anim():
+	if is_reloading_anim() or _anim_state == AnimState.SWAP:
 		if _pivot:
-			_pivot.start_melee(dur) # overlay only; reload owns state
+			_pivot.start_melee(dur) # overlay only; reload/swap owns state
 		return
 	_interrupt_to_idle()
 	_anim_state = AnimState.MELEE

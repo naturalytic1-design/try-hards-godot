@@ -825,10 +825,19 @@ func _update_sprint_lowered() -> void:
 	if movement == null or is_dead:
 		return
 	if _weapon_locked_by_movement():
-		_cancel_reload()
-		cancel_inspect()
+		# Mantle/ladder/downed row: cancels reload/inspect/cook/
+		# burst/pending melee (table), ADS drops with the lock.
+		_apply_oneshot_cancels(OneShotPriority.Action.MANTLE)
 		if is_ads:
 			toggle_ads(false)
+	elif weapon_state == WeaponState.INSPECTING and movement != null and (
+			movement.state in [PlayerMovement.State.SPRINT,
+				PlayerMovement.State.TAC_SPRINT,
+				PlayerMovement.State.SLIDE]
+			or movement.current_pose == PlayerMovement.Pose.DIVE):
+		# Sprint/tac/slide/dive rows cancel inspect (lowest
+		# priority); they only MASK a reload, so nothing else here.
+		cancel_inspect()
 	var sprinting: bool = movement.state == PlayerMovement.State.SPRINT \
 		or movement.state == PlayerMovement.State.TAC_SPRINT
 	if sprinting and weapon_state == WeaponState.RELOADING \
@@ -854,6 +863,69 @@ func _weapon_locked_by_movement() -> bool:
 	return movement != null and movement.state in [
 		PlayerMovement.State.MANTLE, PlayerMovement.State.LADDER,
 		PlayerMovement.State.DOWNED, PlayerMovement.State.DEAD]
+
+## --- OneShot cancel priority (scripts/oneshot_priority.gd) ---
+## Combat is the authority: every starter below consults the
+## explicit table instead of open-coding cancel_inspect() /
+## _cancel_reload() calls, so a rule change is one matrix cell.
+## Presentation layers (CodVmVariant, CharacterAnimation)
+## follow the same verdicts; their direct play_* calls remain
+## force-interrupt internal APIs (approved VM matrix test).
+func _active_oneshot_actions() -> Array:
+	var active: Array = []
+	if is_dead:
+		active.append(OneShotPriority.Action.DEATH)
+	match weapon_state:
+		WeaponState.INSPECTING:
+			active.append(OneShotPriority.Action.INSPECT)
+		WeaponState.RELOADING:
+			active.append(OneShotPriority.Action.RELOAD)
+		WeaponState.SWAPPING:
+			active.append(OneShotPriority.Action.SWAP)
+		WeaponState.FIRING:
+			# Inspect may start off a released trigger (§4);
+			# only a held trigger / live burst counts as FIRE.
+			if _trigger_held or _burst_remaining > 0:
+				active.append(OneShotPriority.Action.FIRE)
+	if _melee_timer > 0.0:
+		active.append(OneShotPriority.Action.MELEE)
+	if cooking:
+		active.append(OneShotPriority.Action.GRENADE)
+	if movement != null:
+		match movement.state:
+			PlayerMovement.State.SLIDE:
+				active.append(OneShotPriority.Action.SLIDE)
+			PlayerMovement.State.TAC_SPRINT:
+				active.append(OneShotPriority.Action.TAC_SPRINT)
+			PlayerMovement.State.MANTLE, PlayerMovement.State.LADDER, \
+			PlayerMovement.State.DOWNED:
+				active.append(OneShotPriority.Action.MANTLE)
+		if movement.current_pose == PlayerMovement.Pose.DIVE:
+			active.append(OneShotPriority.Action.DIVE)
+	return active
+
+
+func _oneshot_blocked(incoming: int) -> bool:
+	return OneShotPriority.is_blocked(incoming, _active_oneshot_actions())
+
+
+## Cancel every active action the table says `incoming` cancels.
+## Cooldowns are not refunded (melee timer keeps running; only
+## its presentation is cut by the VM/body starters).
+func _apply_oneshot_cancels(incoming: int) -> void:
+	for active in OneShotPriority.cancelled_by(
+			incoming, _active_oneshot_actions()):
+		match int(active):
+			OneShotPriority.Action.INSPECT:
+				cancel_inspect()
+			OneShotPriority.Action.RELOAD:
+				_cancel_reload()
+			OneShotPriority.Action.GRENADE:
+				cancel_cook()
+			OneShotPriority.Action.FIRE:
+				_burst_remaining = 0
+			OneShotPriority.Action.MELEE:
+				_pending_melee = {}
 
 func can_fire() -> bool:
 	if weapon_state != WeaponState.READY and weapon_state != WeaponState.FIRING:
@@ -928,6 +1000,13 @@ func _physics_process(_delta: float) -> void:
 
 func start_inspect() -> void:
 	if is_dead or is_ads or _weapon_locked_by_movement():
+		return
+	# Table: inspect is BLOCKED by every other active action
+	# (reload/swap/melee/cook/slide/dive/tac-sprint/fire-held).
+	# Normal sprint blocks too (sprint cancels inspect, below).
+	if _oneshot_blocked(OneShotPriority.Action.INSPECT):
+		return
+	if movement != null and movement.state == PlayerMovement.State.SPRINT:
 		return
 	if weapon_state != WeaponState.READY \
 			and not (weapon_state == WeaponState.FIRING and not _trigger_held and _burst_remaining <= 0):
@@ -1313,7 +1392,14 @@ func start_reload() -> void:
 			or weapon_state == WeaponState.RELOADING \
 			or weapon_state == WeaponState.SWAPPING:
 		return
-	cancel_inspect()
+	# Table: reload BLOCKED by tac-sprint (it sprint-cancels
+	# reload, §3 — refusing the start is the same outcome
+	# without a one-frame reload); cancels inspect/burst/
+	# pending-melee. Slide/dive/cook coexist, melee is masked
+	# presentation only (its cooldown is not refunded).
+	if _oneshot_blocked(OneShotPriority.Action.RELOAD):
+		return
+	_apply_oneshot_cancels(OneShotPriority.Action.RELOAD)
 	var gun := current_gun()
 	var target := gun.mag_size + (1 if gun.chambered_round and ammo_in_mag > 0 else 0)
 	if ammo_in_mag >= target or reserve_ammo == 0:
@@ -1396,12 +1482,13 @@ func _cancel_reload() -> void:
 func swap_weapon() -> void:
 	if is_dead or _weapon_locked_by_movement():
 		return
-	cancel_inspect()
 	var now: float = Time.get_ticks_msec() / 1000.0
 	var yy: bool = (now - _last_swap_time) * 1000.0 <= GameConfig.YY_WINDOW_MS \
 		and weapon_state == WeaponState.SWAPPING and _yy_cooldown <= 0.0
 	_last_swap_time = now
-	_cancel_reload()
+	# Table SWAP row: cancels inspect/reload/burst/pending
+	# melee/cook; YY re-swap RESTARTS instead of cancelling.
+	_apply_oneshot_cancels(OneShotPriority.Action.SWAP)
 	_burst_remaining = 0
 	if yy:
 		_yy_cooldown = GameConfig.YY_COOLDOWN_SECS
@@ -1461,7 +1548,9 @@ func knife_stab() -> void:
 func _start_melee(damage: float, secs: float, stab: bool) -> void:
 	if is_dead or is_downed or _melee_timer > 0.0 or _weapon_locked_by_movement():
 		return
-	cancel_inspect()
+	# Table MELEE row: cancels inspect; MASKS reload and swap
+	# (§3 — their timers keep their schedule under the swing).
+	_apply_oneshot_cancels(OneShotPriority.Action.MELEE)
 	_melee_timer = secs
 	if viewmodel != null and viewmodel.has_method("play_melee"):
 		viewmodel.play_melee(secs)
@@ -1596,7 +1685,12 @@ static func grenade_speed(hold_secs: float, fast: bool = false) -> float:
 func throw_grenade(hold_secs: float, instant: bool = false) -> void:
 	if is_dead or is_downed or grenades <= 0:
 		return
-	cancel_inspect()
+	# Table GRENADE row: BLOCKED by mantle lock/death and by a
+	# cook already in hand (release_cook clears cooking first);
+	# cancels inspect; MASKS reload/swap.
+	if _oneshot_blocked(OneShotPriority.Action.GRENADE):
+		return
+	_apply_oneshot_cancels(OneShotPriority.Action.GRENADE)
 	if fps_camera == null:
 		return
 	var fuse_total := Grenade.fuse_for_kind(equipment_kind)
@@ -1632,6 +1726,12 @@ func start_cook() -> bool:
 		return false
 	if _weapon_locked_by_movement():
 		return false
+	# Cook start IS the grenade action starting: it cancels
+	# inspect now, not only on release (was: inspect timer ran
+	# under the whole cook and cancelled at throw).
+	if _oneshot_blocked(OneShotPriority.Action.GRENADE):
+		return false
+	_apply_oneshot_cancels(OneShotPriority.Action.GRENADE)
 	cooking = true
 	cook_elapsed = 0.0
 	_cook_tick_left = 0.0
