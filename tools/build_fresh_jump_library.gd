@@ -22,6 +22,7 @@ const SOURCES := [
 	{"file": "fresh-dive.glb", "clip": "Dive_Fresh"},
 	{"file": "fresh-prone-idle.glb", "clip": "Prone_Idle_Fresh", "loop": true},
 	{"file": "fresh-prone-crawl.glb", "clip": "Prone_Crawl_Fresh", "loop": true},
+	{"file": "fresh-mantle.glb", "clip": "Mantle_Fresh"},
 ]
 
 var _exit := 0
