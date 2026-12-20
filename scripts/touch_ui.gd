@@ -189,6 +189,36 @@ var _prone_toggled := false
 var _sprint_toggled := false # dedicated SPRINT button: tap on / tap off
 var _pending_pressed := 0 # tap-button edges since the last tick (KNIFE/RLD/SWAP)
 var _pending_look := Vector2.ZERO # radians accumulated since the last tick
+# Phase 3 accel curve stroke tracking (touch/mouse look): distance
+# travelled in the current stroke + last event time for speed.
+var _look_stroke_px := 0.0
+var _look_last_msec := -100000
+const CURVE_SPEED_REF_PX_S := 900.0 # neutral thumb speed
+const CURVE_DISTANCE_REF_PX := 700.0 # reference stroke travel
+const CURVE_STROKE_GAP_MSEC := 250 # pause longer than this = new stroke
+
+## Accel-curve multiplier for one look delta (Phase 3). FIXED
+## (default) returns exactly 1.0 and touches no state that matters.
+## dt_secs is the time since the previous look event; tests pass it
+## explicitly, production measures it. Stroke distance accumulates
+## across events until reset_look_stroke() / a long pause.
+func accel_multiplier_for(delta_px: Vector2, dt_secs: float) -> float:
+	if settings == null or settings.accel_curve == TryHardsSettings.ACCEL_FIXED:
+		return 1.0
+	_look_stroke_px += delta_px.length()
+	var speed := delta_px.length() / maxf(dt_secs, 0.004)
+	return FeelSensitivity.curve_multiplier(settings.accel_curve,
+		speed / CURVE_SPEED_REF_PX_S,
+		_look_stroke_px / CURVE_DISTANCE_REF_PX,
+		settings.accel_strength)
+
+func reset_look_stroke() -> void:
+	_look_stroke_px = 0.0
+
+func _on_gyro_calibrated(offset: Vector3) -> void:
+	if settings != null:
+		settings.gyro_calibration = offset
+		settings.save(hud_settings_path)
 var _pending_previewed := Vector2.ZERO # part of _pending_look already shown to the camera at render rate
 var _prev_buttons := 0 # last tick's held mask, for edge derivation
 var _frame_tick := 0
@@ -508,6 +538,7 @@ func _release_touch(index: int) -> bool:
 		return true
 	if index != -1 and index == _aim_touch:
 		_aim_touch = -1
+		reset_look_stroke() # finger up: next swipe is a fresh stroke
 		return true
 	return false
 
@@ -1098,6 +1129,12 @@ func apply_feel_settings(s: TryHardsSettings) -> void:
 		gyro_aim.mode = s.gyro_mode
 		gyro_aim.sensitivity = s.gyro_sensitivity
 		gyro_aim.scope_sens = s.gyro_scope_sens.duplicate()
+		gyro_aim.deadzone = s.gyro_deadzone
+		gyro_aim.calibration_offset = s.gyro_calibration
+		gyro_aim.accel_curve = s.accel_curve
+		gyro_aim.accel_strength = s.accel_strength
+		if not gyro_aim.calibration_finished.is_connected(_on_gyro_calibrated):
+			gyro_aim.calibration_finished.connect(_on_gyro_calibrated)
 		gyro_aim.reset()
 	if aim_assist != null:
 		aim_assist.enabled = s.aim_assist
@@ -1568,6 +1605,13 @@ func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 	# Sprint sensitivity (Phase 2, default 1.0 = unchanged).
 	if settings != null and movement != null and movement.state in [PlayerMovement.State.SPRINT, PlayerMovement.State.TAC_SPRINT]:
 		gain *= settings.sprint_sensitivity
+	# Accel curve (Phase 3; FIXED default = exactly 1.0).
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - _look_last_msec > CURVE_STROKE_GAP_MSEC:
+		reset_look_stroke()
+	var look_dt := clampf(float(now_msec - _look_last_msec) / 1000.0, 0.004, 0.25)
+	_look_last_msec = now_msec
+	gain *= accel_multiplier_for(delta, look_dt)
 	if is_ads:
 		gain *= ADS_FOV_COMP
 	# Drag deltas are canvas px (1920x1080 reference, stretch

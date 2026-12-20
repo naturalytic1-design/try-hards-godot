@@ -642,6 +642,8 @@ func _apply_settings() -> void:
 		_touch_ui.apply_feel_settings(_settings)
 	if _viewmodel != null and "hip_fov_override" in _viewmodel:
 		_viewmodel.hip_fov_override = _settings.hip_fov
+	if _viewmodel != null and "ads_fov_sync" in _viewmodel:
+		_viewmodel.ads_fov_sync = _settings.ads_fov_sync
 	# Intelligent Movement assists + corner slice (Patrick 2026-12-19).
 	if _movement != null:
 		_movement.sprint_assist = _settings.sprint_assist

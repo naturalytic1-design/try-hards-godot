@@ -86,6 +86,13 @@ var hip_fov_override := -1.0:
 
 ## Corner slice toggle (settings, Patrick 2026-12-19): forwards
 ## to the pivot; applied on setup too (settings load first).
+## ADS FOV sync (Phase 3 settings): forwards to the pivot.
+var ads_fov_sync := false:
+	set(value):
+		ads_fov_sync = value
+		if _pivot != null:
+			_pivot.ads_fov_sync = value
+
 var corner_slice_enabled := true:
 	set(value):
 		corner_slice_enabled = value
@@ -223,6 +230,7 @@ func _build() -> void:
 	if hip_fov_override > 0.0:
 		_pivot.hip_world_fov = hip_fov_override
 	_pivot.corner_slice_enabled = corner_slice_enabled
+	_pivot.ads_fov_sync = ads_fov_sync
 	_pivot.main_camera = _camera
 	_pivot.player_body = _movement
 	_pivot.swap_midpoint.connect(_on_swap_midpoint)

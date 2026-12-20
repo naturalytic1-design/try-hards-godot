@@ -109,6 +109,16 @@ func _stance_target() -> Array:
 @export var hip_viewmodel_fov := 56.0 # Warzone natural perspective
 @export var hip_world_fov := 90.0
 @export var ads_world_fov := 55.0
+## ADS FOV sync (Phase 3, settings): OFF (default) ADS world FOV
+## is the fixed 55 above whatever the hip FOV. ON: ADS FOV scales
+## with the hip FOV slider at the tuned 55/90 ratio, so the zoom
+## amount feels identical at any hip FOV (at hip 90 both agree).
+var ads_fov_sync := false
+const ADS_FOV_RATIO := 55.0 / 90.0
+func effective_ads_world_fov() -> float:
+	if ads_fov_sync:
+		return clampf(hip_world_fov * ADS_FOV_RATIO, 30.0, 100.0)
+	return ads_world_fov
 
 @export_group("Spring Physics")
 @export var sway_pos_amount := 0.0015
@@ -453,7 +463,7 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	if main_camera:
 		# Single final FOV write: hip/ADS lerp + movement kick
 		# (kick fades out as ADS zooms in).
-		main_camera.fov = lerpf(hip_world_fov, ads_world_fov, ads_w) \
+		main_camera.fov = lerpf(hip_world_fov, effective_ads_world_fov(), ads_w) \
 			+ fov_kick * (1.0 - ads_w)
 	var target_pos := (Vector3(
 		-look_delta.x * sway_pos_amount,

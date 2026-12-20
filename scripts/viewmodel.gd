@@ -440,6 +440,7 @@ var _weapon: WeaponResource
 ## tuned resource for that weapon and falls back to the stock .tres.
 var tuned_resources: Dictionary = {}
 var hip_fov_override := -1.0 # Depth 2 settings: >= 0 wins over the feel preset's hip_fov
+var ads_fov_sync := false # Phase 3: ON scales ADS FOV with hip FOV (55/90 ratio)
 
 var _gun_root: Node3D
 var _receiver: MeshInstance3D
@@ -1804,6 +1805,8 @@ func _update_fov(delta: float) -> void:
 	var ads: float = _feel.ads_fov if _feel != null else 60.0
 	if _weapon != null:
 		ads = _weapon.ads_fov
+	if ads_fov_sync:
+		ads = clampf(hip * (55.0 / 90.0), 30.0, 100.0)
 	_camera.fov = lerpf(hip, ads, _ads_blend) + _fov_kick
 	# Shader uniform only when the value actually changed (ADS
 	# transition), never per-frame at rest.

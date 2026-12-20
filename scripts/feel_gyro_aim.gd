@@ -37,6 +37,58 @@ var invert_yaw := false # sign conventions are device-dependent; verify on the p
 var invert_pitch := false
 var smoothing := 12.0 # exponential smoothing rate (1/s); 0 = no smoothing
 var disabled_no_hardware := false # latched by the zero-read guard
+# Phase 3: player-tunable deadzone (default = old fixed value),
+# still-device calibration offset, and the shared accel curve.
+var deadzone := DEADZONE_RAD_S
+var calibration_offset := Vector3.ZERO
+var accel_curve := TryHardsSettings.ACCEL_FIXED
+var accel_strength := 1.0
+signal calibration_finished(offset: Vector3)
+var _calibrating := false
+var _cal_sum := Vector3.ZERO
+var _cal_time := 0.0
+var _cal_samples := 0
+var _turn_distance := 0.0 # accumulated turn this continuous motion (rad)
+const CALIBRATION_SECS := 1.0
+const CURVE_SPEED_REF := 1.2 # rad/s = neutral for SPEED curve
+const CURVE_DISTANCE_REF := 1.2 # rad of turn = reference for DISTANCE
+
+## Start capturing the still-device offset: hold the phone still
+## for CALIBRATION_SECS while _process samples the raw gyro, then
+## calibration_finished fires with the average offset. Works with
+## gyro mode OFF (calibrate before enabling). Tests drive
+## sample_calibration() directly with injected values.
+func begin_calibration() -> void:
+	_calibrating = true
+	_cal_sum = Vector3.ZERO
+	_cal_time = 0.0
+	_cal_samples = 0
+	set_process(true)
+
+func is_calibrating() -> bool:
+	return _calibrating
+
+## One calibration sample. Returns true when capture completed.
+func sample_calibration(raw: Vector3, delta: float) -> bool:
+	if not _calibrating:
+		return false
+	_cal_sum += raw
+	_cal_samples += 1
+	_cal_time += maxf(delta, 0.0)
+	if _cal_time >= CALIBRATION_SECS and _cal_samples > 0:
+		_calibrating = false
+		calibration_offset = _cal_sum / float(_cal_samples)
+		_smoothed = Vector2.ZERO
+		calibration_finished.emit(calibration_offset)
+		return true
+	return false
+
+func _process(delta: float) -> void:
+	if not _calibrating:
+		set_process(false)
+		return
+	var raw: Vector3 = (_simulated if _use_simulated else Input.get_gyroscope()) - calibration_offset
+	sample_calibration(raw, delta)
 
 var _smoothed := Vector2.ZERO
 var _zero_reads := 0
@@ -56,7 +108,10 @@ func clear_simulated() -> void:
 func reset() -> void:
 	_smoothed = Vector2.ZERO
 	_zero_reads = 0
+	_turn_distance = 0.0
 	disabled_no_hardware = false
+	# calibration_offset / deadzone / curve survive reset: they are
+	# settings, re-applied by TouchUI.apply_feel_settings.
 
 ## Is gyro aim live right now (mode on, hardware present, ADS state fits)?
 func is_active(is_ads: bool) -> bool:
@@ -78,7 +133,7 @@ func gyro_delta(delta: float, is_ads: bool, scope: String) -> Vector2:
 	if not is_active(is_ads) or delta <= 0.0:
 		_smoothed = _smoothed.lerp(Vector2.ZERO, 1.0 - exp(-smoothing * maxf(delta, 0.001)))
 		return Vector2.ZERO
-	var raw: Vector3 = _simulated if _use_simulated else Input.get_gyroscope()
+	var raw: Vector3 = (_simulated if _use_simulated else Input.get_gyroscope()) - calibration_offset
 	if raw == Vector3.ZERO:
 		_zero_reads += 1
 		if _zero_reads >= ZERO_READS_TO_DISABLE:
@@ -91,15 +146,24 @@ func gyro_delta(delta: float, is_ads: bool, scope: String) -> Vector2:
 	# first (sensor noise), then gain, then smoothing.
 	var yaw_rate: float = -raw.y
 	var pitch_rate: float = -raw.x
-	if absf(yaw_rate) < DEADZONE_RAD_S:
+	var dz := clampf(deadzone, 0.0, 0.20)
+	if absf(yaw_rate) < dz:
 		yaw_rate = 0.0
-	if absf(pitch_rate) < DEADZONE_RAD_S:
+	if absf(pitch_rate) < dz:
 		pitch_rate = 0.0
 	if invert_yaw:
 		yaw_rate = -yaw_rate
 	if invert_pitch:
 		pitch_rate = -pitch_rate
-	var gain: float = sensitivity * scope_multiplier(scope)
+	var rate := Vector2(yaw_rate, pitch_rate).length()
+	if rate <= 0.0:
+		_turn_distance = 0.0 # still: next turn is a fresh stroke
+	else:
+		_turn_distance += rate * delta
+	var curve := FeelSensitivity.curve_multiplier(accel_curve,
+		rate / CURVE_SPEED_REF, _turn_distance / CURVE_DISTANCE_REF,
+		accel_strength)
+	var gain: float = sensitivity * scope_multiplier(scope) * curve
 	var target := Vector2(yaw_rate, pitch_rate) * gain * delta
 	if smoothing > 0.0:
 		_smoothed = _smoothed.lerp(target, 1.0 - exp(-smoothing * delta))

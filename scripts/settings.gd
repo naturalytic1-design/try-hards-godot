@@ -134,6 +134,20 @@ var fast_throw := false # grenade tap throws at full power instantly
 var split_throw := false # separate THROW quick-throw button beside charge NADES
 var sprint_sensitivity := 1.0 # 0.5-2.0 look gain while sprinting/tac
 var reload_interrupts_ads := false # ON: starting a reload drops ADS (current: stays)
+# Sensitivity depth (Patrick 2026-12-20 Phase 3). FIXED (default)
+# is the exact pre-Phase-3 linear gain. SPEED scales gain with how
+# fast the thumb/gyro is moving; DISTANCE scales it with how far
+# the current stroke/turn has travelled. Strength 0 = fixed even
+# in SPEED/DISTANCE; 1.0 is the tuned curve, 2.0 is double effect.
+const ACCEL_FIXED := 0
+const ACCEL_SPEED := 1
+const ACCEL_DISTANCE := 2
+var accel_curve := ACCEL_FIXED
+var accel_strength := 1.0 # 0.0-2.0
+var gyro_deadzone := 0.02 # rad/s, = FeelGyroAim's old fixed deadzone
+var gyro_calibration := Vector3.ZERO # still-device offset captured by calibration, subtracted before deadzone
+var ads_fov_sync := false # OFF (current): ADS world FOV fixed 55. ON: ADS FOV scales with hip FOV at the 55/90 ratio
+var profile_slots: Array = [{}, {}, {}] # 3 layout+sens snapshots (snapshot_dict form); {} = empty
 
 ## Apply an assist tier preset to the magnet/slowdown/snap values.
 ## BEGINNER keeps the pre-tier defaults exactly (no feel change for
@@ -207,6 +221,17 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.split_throw = bool(cfg.get_value("controls", "split_throw", false))
 	s.sprint_sensitivity = clampf(float(cfg.get_value("controls", "sprint_sensitivity", 1.0)), 0.5, 2.0)
 	s.reload_interrupts_ads = bool(cfg.get_value("controls", "reload_interrupts_ads", false))
+	s.accel_curve = clampi(int(cfg.get_value("sensitivity", "accel_curve", ACCEL_FIXED)), ACCEL_FIXED, ACCEL_DISTANCE)
+	s.accel_strength = clampf(float(cfg.get_value("sensitivity", "accel_strength", 1.0)), 0.0, 2.0)
+	s.gyro_deadzone = clampf(float(cfg.get_value("gyro", "deadzone", 0.02)), 0.0, 0.20)
+	s.gyro_calibration = Vector3(
+		clampf(float(cfg.get_value("gyro", "cal_x", 0.0)), -1.0, 1.0),
+		clampf(float(cfg.get_value("gyro", "cal_y", 0.0)), -1.0, 1.0),
+		clampf(float(cfg.get_value("gyro", "cal_z", 0.0)), -1.0, 1.0))
+	s.ads_fov_sync = bool(cfg.get_value("controls", "ads_fov_sync", false))
+	for i in 3:
+		var slot: Variant = cfg.get_value("profiles", "slot_%d" % i, {})
+		s.profile_slots[i] = slot.duplicate(true) if slot is Dictionary else {}
 	s.apply_volume()
 	return s
 
@@ -284,4 +309,207 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("controls", "split_throw", split_throw)
 	cfg.set_value("controls", "sprint_sensitivity", sprint_sensitivity)
 	cfg.set_value("controls", "reload_interrupts_ads", reload_interrupts_ads)
+	cfg.set_value("sensitivity", "accel_curve", accel_curve)
+	cfg.set_value("sensitivity", "accel_strength", accel_strength)
+	cfg.set_value("gyro", "deadzone", gyro_deadzone)
+	cfg.set_value("gyro", "cal_x", gyro_calibration.x)
+	cfg.set_value("gyro", "cal_y", gyro_calibration.y)
+	cfg.set_value("gyro", "cal_z", gyro_calibration.z)
+	cfg.set_value("controls", "ads_fov_sync", ads_fov_sync)
+	for i in 3:
+		cfg.set_value("profiles", "slot_%d" % i, profile_slots[i] if i < profile_slots.size() else {})
 	cfg.save(path)
+
+# --- Profile slots + share codes (Phase 3) ---
+# A snapshot is every control/sensitivity/feel value + the HUD
+# layout: what a player copies between phones. Graphics level,
+# frame rate, volume and training bot count are device choices and
+# deliberately NOT in the snapshot (importing a code must not
+# tank a weaker phone's graphics).
+const SNAPSHOT_VERSION := 1
+const SHARE_PREFIX := "TH1."
+
+func snapshot_dict() -> Dictionary:
+	return {
+		"v": SNAPSHOT_VERSION,
+		"look_sensitivity": look_sensitivity, "hip_fov": hip_fov,
+		"damage_numbers": damage_numbers, "damage_accumulated": damage_accumulated,
+		"haptics": haptics, "aim_assist_tier": aim_assist_tier,
+		"aim_assist": aim_assist, "aim_assist_magnet_deg": aim_assist_magnet_deg,
+		"aim_assist_slowdown": aim_assist_slowdown, "aim_assist_snap_deg": aim_assist_snap_deg,
+		"scope_sens": scope_sens.duplicate(), "camera_sensitivity": camera_sensitivity,
+		"firing_sensitivity": firing_sensitivity, "gyro_mode": gyro_mode,
+		"gyro_sensitivity": gyro_sensitivity, "gyro_scope_sens": gyro_scope_sens.duplicate(),
+		"gyro_deadzone": gyro_deadzone,
+		"gyro_calibration": [gyro_calibration.x, gyro_calibration.y, gyro_calibration.z],
+		"hud_layout": hud_layout.duplicate(true),
+		"lean_mode": lean_mode, "peek_ads": peek_ads, "fire_mode": fire_mode,
+		"left_fire": left_fire, "ads_mode": ads_mode, "joystick_mode": joystick_mode,
+		"stick_deadzone": stick_deadzone, "crouch_mode": crouch_mode,
+		"prone_mode": prone_mode, "hide_prone": hide_prone, "auto_fire": auto_fire,
+		"quick_switch": quick_switch, "fast_throw": fast_throw, "split_throw": split_throw,
+		"sprint_sensitivity": sprint_sensitivity,
+		"reload_interrupts_ads": reload_interrupts_ads,
+		"accel_curve": accel_curve, "accel_strength": accel_strength,
+		"ads_fov_sync": ads_fov_sync,
+		"sprint_assist": sprint_assist, "mantle_assist": mantle_assist,
+		"crouch_assist": crouch_assist, "corner_slice": corner_slice,
+	}
+
+static func _is_num(v: Variant) -> bool:
+	return typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT
+
+## Validate + apply a snapshot. All-or-nothing: any malformed key
+## (wrong type, unknown key, bad version) rejects the whole import
+## and leaves current settings untouched. Numbers are clamped to
+## the same ranges load_settings uses, so a hand-edited code can
+## never push a value outside the sliders' ranges.
+func apply_snapshot_dict(d: Dictionary) -> bool:
+	if d.is_empty() or int(d.get("v", -1)) != SNAPSHOT_VERSION:
+		return false
+	var known := snapshot_dict().keys()
+	for key in d:
+		if not known.has(key):
+			return false
+	var num_keys := ["look_sensitivity", "hip_fov", "aim_assist_tier",
+		"aim_assist_magnet_deg", "aim_assist_slowdown", "aim_assist_snap_deg",
+		"camera_sensitivity", "firing_sensitivity", "gyro_mode",
+		"gyro_sensitivity", "gyro_deadzone", "lean_mode", "fire_mode",
+		"ads_mode", "joystick_mode", "stick_deadzone", "crouch_mode",
+		"prone_mode", "sprint_sensitivity", "accel_curve", "accel_strength"]
+	for key in num_keys:
+		if d.has(key) and (not _is_num(d[key]) or is_nan(float(d[key])) or is_inf(float(d[key]))):
+			return false
+	var bool_keys := ["damage_numbers", "damage_accumulated", "haptics",
+		"aim_assist", "peek_ads", "left_fire", "hide_prone", "auto_fire",
+		"quick_switch", "fast_throw", "split_throw", "reload_interrupts_ads",
+		"ads_fov_sync", "sprint_assist", "mantle_assist", "crouch_assist",
+		"corner_slice"]
+	for key in bool_keys:
+		if d.has(key) and typeof(d[key]) != TYPE_BOOL:
+			return false
+	for key in ["scope_sens", "gyro_scope_sens", "hud_layout"]:
+		if d.has(key) and not (d[key] is Dictionary):
+			return false
+	if d.has("gyro_calibration"):
+		var cal: Variant = d["gyro_calibration"]
+		if not (cal is Array) or (cal as Array).size() != 3:
+			return false
+		for c in cal:
+			if not _is_num(c):
+				return false
+	# Valid: apply with clamps (missing keys keep current values).
+	if d.has("look_sensitivity"): look_sensitivity = clampf(float(d["look_sensitivity"]), 0.5, 2.0)
+	if d.has("hip_fov"): hip_fov = clampf(float(d["hip_fov"]), HIP_FOV_MIN, HIP_FOV_MAX)
+	if d.has("damage_numbers"): damage_numbers = bool(d["damage_numbers"])
+	if d.has("damage_accumulated"): damage_accumulated = bool(d["damage_accumulated"])
+	if d.has("haptics"): haptics = bool(d["haptics"])
+	if d.has("aim_assist_tier"): apply_assist_tier(int(d["aim_assist_tier"]))
+	if d.has("aim_assist"): aim_assist = bool(d["aim_assist"])
+	if d.has("aim_assist_magnet_deg"): aim_assist_magnet_deg = clampf(float(d["aim_assist_magnet_deg"]), 2.0, 20.0)
+	if d.has("aim_assist_slowdown"): aim_assist_slowdown = clampf(float(d["aim_assist_slowdown"]), 0.1, 1.0)
+	if d.has("aim_assist_snap_deg"): aim_assist_snap_deg = clampf(float(d["aim_assist_snap_deg"]), 0.0, 10.0)
+	if d.has("scope_sens"):
+		for key in SCOPE_KEYS:
+			if (d["scope_sens"] as Dictionary).has(key) and _is_num(d["scope_sens"][key]):
+				scope_sens[key] = clampf(float(d["scope_sens"][key]), 0.1, 2.0)
+	if d.has("camera_sensitivity"): camera_sensitivity = clampf(float(d["camera_sensitivity"]), 0.5, 2.0)
+	if d.has("firing_sensitivity"): firing_sensitivity = clampf(float(d["firing_sensitivity"]), 0.5, 2.0)
+	if d.has("gyro_mode"): gyro_mode = clampi(int(d["gyro_mode"]), GYRO_OFF, GYRO_ALL)
+	if d.has("gyro_sensitivity"): gyro_sensitivity = clampf(float(d["gyro_sensitivity"]), 0.1, 3.0)
+	if d.has("gyro_scope_sens"):
+		for key in SCOPE_KEYS:
+			if (d["gyro_scope_sens"] as Dictionary).has(key) and _is_num(d["gyro_scope_sens"][key]):
+				gyro_scope_sens[key] = clampf(float(d["gyro_scope_sens"][key]), 0.1, 2.0)
+	if d.has("gyro_deadzone"): gyro_deadzone = clampf(float(d["gyro_deadzone"]), 0.0, 0.20)
+	if d.has("gyro_calibration"):
+		var cal2: Array = d["gyro_calibration"]
+		gyro_calibration = Vector3(clampf(float(cal2[0]), -1.0, 1.0),
+			clampf(float(cal2[1]), -1.0, 1.0), clampf(float(cal2[2]), -1.0, 1.0))
+	if d.has("hud_layout"): hud_layout = FeelHudLayout.from_dict(d["hud_layout"]).to_dict()
+	if d.has("lean_mode"): lean_mode = clampi(int(d["lean_mode"]), LEAN_HOLD, LEAN_TAP)
+	if d.has("peek_ads"): peek_ads = bool(d["peek_ads"])
+	if d.has("fire_mode"): fire_mode = clampi(int(d["fire_mode"]), FIRE_HIP, FIRE_HYBRID)
+	if d.has("left_fire"): left_fire = bool(d["left_fire"])
+	if d.has("ads_mode"): ads_mode = clampi(int(d["ads_mode"]), ADS_TAP, ADS_HYBRID)
+	if d.has("joystick_mode"): joystick_mode = clampi(int(d["joystick_mode"]), JOY_FIXED, JOY_FOLLOW)
+	if d.has("stick_deadzone"): stick_deadzone = clampf(float(d["stick_deadzone"]), 0.02, 0.35)
+	if d.has("crouch_mode"): crouch_mode = clampi(int(d["crouch_mode"]), BTN_TAP, BTN_HOLD)
+	if d.has("prone_mode"): prone_mode = clampi(int(d["prone_mode"]), BTN_TAP, BTN_HOLD)
+	if d.has("hide_prone"): hide_prone = bool(d["hide_prone"])
+	if d.has("auto_fire"): auto_fire = bool(d["auto_fire"])
+	if d.has("quick_switch"): quick_switch = bool(d["quick_switch"])
+	if d.has("fast_throw"): fast_throw = bool(d["fast_throw"])
+	if d.has("split_throw"): split_throw = bool(d["split_throw"])
+	if d.has("sprint_sensitivity"): sprint_sensitivity = clampf(float(d["sprint_sensitivity"]), 0.5, 2.0)
+	if d.has("reload_interrupts_ads"): reload_interrupts_ads = bool(d["reload_interrupts_ads"])
+	if d.has("accel_curve"): accel_curve = clampi(int(d["accel_curve"]), ACCEL_FIXED, ACCEL_DISTANCE)
+	if d.has("accel_strength"): accel_strength = clampf(float(d["accel_strength"]), 0.0, 2.0)
+	if d.has("ads_fov_sync"): ads_fov_sync = bool(d["ads_fov_sync"])
+	if d.has("sprint_assist"): sprint_assist = bool(d["sprint_assist"])
+	if d.has("mantle_assist"): mantle_assist = bool(d["mantle_assist"])
+	if d.has("crouch_assist"): crouch_assist = bool(d["crouch_assist"])
+	if d.has("corner_slice"): corner_slice = bool(d["corner_slice"])
+	return true
+
+func slot_occupied(i: int) -> bool:
+	return i >= 0 and i < profile_slots.size() \
+		and profile_slots[i] is Dictionary and not (profile_slots[i] as Dictionary).is_empty()
+
+func save_slot(i: int) -> bool:
+	if i < 0 or i >= 3:
+		return false
+	while profile_slots.size() < 3:
+		profile_slots.append({})
+	profile_slots[i] = snapshot_dict()
+	return true
+
+func load_slot(i: int) -> bool:
+	if not slot_occupied(i):
+		return false
+	return apply_snapshot_dict((profile_slots[i] as Dictionary).duplicate(true))
+
+## Share code: TH1.<base64 json>.<fnv1a hex>. The checksum catches
+## a truncated paste before JSON parsing; validation above catches
+## everything else. Clipboard-safe (no newlines).
+func export_share_code() -> String:
+	var json := JSON.stringify(snapshot_dict())
+	var body := Marshalls.raw_to_base64(json.to_utf8_buffer())
+	return SHARE_PREFIX + body + "." + _checksum(json)
+
+func import_share_code(code: String) -> bool:
+	var trimmed := code.strip_edges()
+	if not trimmed.begins_with(SHARE_PREFIX):
+		return false
+	var rest := trimmed.substr(SHARE_PREFIX.length())
+	var dot := rest.rfind(".")
+	if dot <= 0:
+		return false
+	var body := rest.substr(0, dot)
+	var sum := rest.substr(dot + 1)
+	# Charset/length gate first: base64_to_raw logs an engine ERROR
+	# on malformed input, and a pasted garbage code is expected
+	# user input, not an engine fault.
+	if body.length() % 4 != 0:
+		return false
+	for ch in body:
+		if not (ch >= "A" and ch <= "Z" or ch >= "a" and ch <= "z" \
+				or ch >= "0" and ch <= "9" or ch == "+" or ch == "/" or ch == "="):
+			return false
+	var raw := Marshalls.base64_to_raw(body)
+	if raw.is_empty():
+		return false
+	var json := raw.get_string_from_utf8()
+	if _checksum(json) != sum:
+		return false
+	var parsed: Variant = JSON.parse_string(json)
+	if not (parsed is Dictionary):
+		return false
+	return apply_snapshot_dict(parsed)
+
+static func _checksum(text: String) -> String:
+	var h := 2166136261
+	for b in text.to_utf8_buffer():
+		h = (h ^ int(b)) * 16777619 & 0xFFFFFFFF
+	return "%08x" % h
+

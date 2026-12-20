@@ -54,3 +54,28 @@ static func gyro_scope_value(settings: TryHardsSettings, scope: String) -> float
 	if not TryHardsSettings.SCOPE_KEYS.has(scope):
 		return 1.0
 	return clampf(float(settings.gyro_scope_sens.get(scope, 1.0)), MIN_SENS, MAX_SENS)
+
+## Acceleration curve multiplier (Phase 3). FIXED (default) = 1.0
+## exactly, the pre-Phase-3 linear gain. SPEED: gain follows input
+## speed (speed_norm 1.0 = neutral reference speed, slow = finer,
+## fast flick = hotter). DISTANCE: gain ramps over one stroke
+## (distance_norm 0 = stroke start, 1 = reference travel): gentle
+## at the start for micro-adjust, hotter as the swipe commits.
+## Strength 0 collapses both curves to 1.0; result is clamped so a
+## curve can never make aim unusable at either extreme.
+static func curve_multiplier(curve: int, speed_norm: float,
+		distance_norm: float, strength: float) -> float:
+	var k := clampf(strength, 0.0, 2.0)
+	if k <= 0.0:
+		return 1.0
+	match curve:
+		TryHardsSettings.ACCEL_SPEED:
+			var n := clampf(speed_norm, 0.05, 8.0)
+			return clampf(pow(n, 0.35 * k), 0.45, 2.2)
+		TryHardsSettings.ACCEL_DISTANCE:
+			var t := clampf(distance_norm, 0.0, 1.5)
+			var shape := -0.28 * exp(-2.2 * t) \
+				+ 0.45 * clampf(t - 0.6, 0.0, 0.9) / 0.9
+			return clampf(1.0 + k * shape, 0.45, 2.2)
+		_:
+			return 1.0

@@ -35,7 +35,8 @@ const PAGE_SENS := 1
 const PAGE_GYRO := 2
 const PAGE_GFX := 3
 const PAGE_CTRL := 4
-const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX", "CTRL"]
+const PAGE_PROFILE := 5
+const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX", "CTRL", "PROFILES"]
 
 var settings: TryHardsSettings
 var on_changed: Callable
@@ -71,6 +72,14 @@ var _assist_sliders: Dictionary = {} # key -> HSlider
 var _ctrl_buttons: Dictionary = {} # CTRL page key -> cycle Button
 var _ctrl_sliders: Dictionary = {} # CTRL page key -> HSlider
 var _ctrl_labels: Dictionary = {} # CTRL page key -> Label
+var _share_field: LineEdit
+var _profile_status: Label
+var _slot_labels: Array[Label] = []
+var _curve_button: Button
+var _curve_strength_label: Label
+var _ads_sync_button: Button
+var _gyro_dz_label: Label
+var _calibrate_button: Button
 
 func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
 	settings = p_settings
@@ -106,6 +115,9 @@ func _build() -> void:
 		_ctrl_buttons.clear()
 		_ctrl_sliders.clear()
 		_ctrl_labels.clear()
+		_slot_labels.clear()
+		_share_field = null
+		_profile_status = null
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_root = Control.new()
@@ -128,13 +140,15 @@ func _build() -> void:
 			_build_gfx(vp, scale)
 		PAGE_CTRL:
 			_build_ctrl(vp, scale)
+		PAGE_PROFILE:
+			_build_profile(vp, scale)
 
 ## Page tabs (top): MAIN / SENS / GYRO / GFX. The tab row is on every
 ## page, so the player can always switch without closing the panel.
 func _build_tabs(vp: Viewport, scale: float) -> void:
 	for i in PAGE_NAMES.size():
 		var page := i
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-440 + i * 220, -460), Vector2(200, 56), 28, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-500 + i * 200, -460), Vector2(190, 56), 24, false)
 		b.pressed.connect(func() -> void: _set_page(page))
 		_tab_buttons.append(b)
 		_set_selected(b, _page == i)
@@ -320,26 +334,39 @@ func _refresh_toggles() -> void:
 ## SENS page: per-scope sensitivity (9 scopes) + camera / firing.
 ## Compact rows, 48 ref px apart: 11 rows from -270 to +210.
 func _build_sens(vp: Viewport, scale: float) -> void:
-	TryHardsUiKit.centred_label(_root, vp, scale, "SCOPE SENSITIVITY", Vector2(0, -330), Vector2(800, 56), 44)
-	var y := -270.0
+	TryHardsUiKit.centred_label(_root, vp, scale, "SCOPE SENSITIVITY", Vector2(0, -368), Vector2(800, 56), 44)
+	var y := -312.0
 	for key in TryHardsSettings.SCOPE_KEYS:
 		var row := _compact_row(vp, scale, "", y, 0.1, 2.0, 0.05, FeelSensitivity.scope_value(settings, key))
 		_scope_labels[key] = row["label"]
 		_scope_sliders[key] = row["slider"]
 		var k := key
 		(row["slider"] as HSlider).value_changed.connect(func(v: float) -> void: _on_scope_sens_changed(k, v))
-		y += 48.0
+		y += 42.0
 	var cam := _compact_row(vp, scale, "", y, 0.5, 2.0, 0.05, settings.camera_sensitivity)
 	_cam_label = cam["label"]
 	_cam_slider = cam["slider"]
 	_cam_slider.value_changed.connect(_on_camera_sens_changed)
-	y += 48.0
+	y += 42.0
 	var fir := _compact_row(vp, scale, "", y, 0.5, 2.0, 0.05, settings.firing_sensitivity)
 	_fire_label = fir["label"]
 	_fire_slider = fir["slider"]
 	_fire_slider.value_changed.connect(_on_firing_sens_changed)
+	y += 52.0
+	# Accel curve (Phase 3): cycle FIXED/SPEED/DISTANCE + strength.
+	TryHardsUiKit.centred_label(_root, vp, scale, "ACCEL CURVE", Vector2(-300, y), Vector2(380, 36), 28)
+	_curve_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(200, y), Vector2(360, 52), 28, false)
+	_curve_button.pressed.connect(_on_curve_pressed)
+	y += 52.0
+	var str_row := _compact_row(vp, scale, "", y, 0.0, 2.0, 0.05, settings.accel_strength)
+	_curve_strength_label = str_row["label"]
+	(str_row["slider"] as HSlider).value_changed.connect(_on_curve_strength_changed)
+	y += 52.0
+	TryHardsUiKit.centred_label(_root, vp, scale, "ADS FOV SYNC", Vector2(-300, y), Vector2(380, 36), 28)
+	_ads_sync_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(200, y), Vector2(360, 52), 28, false)
+	_ads_sync_button.pressed.connect(_on_ads_sync_pressed)
 	_refresh_sens_labels()
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
 func _refresh_sens_labels() -> void:
@@ -349,6 +376,14 @@ func _refresh_sens_labels() -> void:
 		_cam_label.text = "CAMERA  %.2fx" % settings.camera_sensitivity
 	if _fire_label != null:
 		_fire_label.text = "FIRING  %.2fx" % settings.firing_sensitivity
+	if _curve_button != null and is_instance_valid(_curve_button):
+		_curve_button.text = ["FIXED", "SPEED", "DISTANCE"][settings.accel_curve]
+		_set_selected(_curve_button, settings.accel_curve != TryHardsSettings.ACCEL_FIXED)
+	if _curve_strength_label != null and is_instance_valid(_curve_strength_label):
+		_curve_strength_label.text = "CURVE STRENGTH  %.2f" % settings.accel_strength
+	if _ads_sync_button != null and is_instance_valid(_ads_sync_button):
+		_ads_sync_button.text = "ON" if settings.ads_fov_sync else "OFF"
+		_set_selected(_ads_sync_button, settings.ads_fov_sync)
 
 func _on_scope_sens_changed(key: String, value: float) -> void:
 	settings.scope_sens[key] = clampf(value, 0.1, 2.0)
@@ -362,6 +397,21 @@ func _on_camera_sens_changed(value: float) -> void:
 
 func _on_firing_sens_changed(value: float) -> void:
 	settings.firing_sensitivity = value
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_curve_pressed() -> void:
+	settings.accel_curve = (settings.accel_curve + 1) % 3
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_curve_strength_changed(value: float) -> void:
+	settings.accel_strength = clampf(value, 0.0, 2.0)
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_ads_sync_pressed() -> void:
+	settings.ads_fov_sync = not settings.ads_fov_sync
 	_refresh_sens_labels()
 	_emit_changed()
 
@@ -380,16 +430,22 @@ func _build_gyro(vp: Viewport, scale: float) -> void:
 	_gyro_label = row["label"]
 	_gyro_slider = row["slider"]
 	_gyro_slider.value_changed.connect(_on_gyro_sens_changed)
-	var y := -132.0
+	var y := -140.0
 	for key in TryHardsSettings.SCOPE_KEYS:
 		var r := _compact_row(vp, scale, "", y, 0.1, 2.0, 0.05, FeelSensitivity.gyro_scope_value(settings, key))
 		_gyro_scope_labels[key] = r["label"]
 		_gyro_scope_sliders[key] = r["slider"]
 		var k := key
 		(r["slider"] as HSlider).value_changed.connect(func(v: float) -> void: _on_gyro_scope_changed(k, v))
-		y += 48.0
+		y += 42.0
+	# Deadzone slider + still-device calibration (Phase 3).
+	var dz := _compact_row(vp, scale, "", y + 6.0, 0.0, 0.20, 0.01, settings.gyro_deadzone)
+	_gyro_dz_label = dz["label"]
+	(dz["slider"] as HSlider).value_changed.connect(_on_gyro_deadzone_changed)
+	_calibrate_button = TryHardsUiKit.centred_button(_root, vp, scale, "CALIBRATE (HOLD STILL 1s)", Vector2(0, y + 62.0), Vector2(560, 56), 26, false)
+	_calibrate_button.pressed.connect(_on_calibrate_pressed)
 	_refresh_gyro_labels()
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 344), Vector2(300, 80), 44)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
 func _refresh_gyro_mode_buttons() -> void:
@@ -401,6 +457,8 @@ func _refresh_gyro_labels() -> void:
 		_gyro_label.text = "GYRO SENS  %.1fx" % settings.gyro_sensitivity
 	for key in _gyro_scope_labels:
 		(_gyro_scope_labels[key] as Label).text = "%s  %.2fx" % [String(TryHardsSettings.SCOPE_LABELS.get(key, key)).to_upper(), FeelSensitivity.gyro_scope_value(settings, key)]
+	if _gyro_dz_label != null and is_instance_valid(_gyro_dz_label):
+		_gyro_dz_label.text = "DEADZONE  %.2f" % settings.gyro_deadzone
 
 func _on_gyro_mode_pressed(m: int) -> void:
 	settings.gyro_mode = m
@@ -415,6 +473,32 @@ func _on_gyro_sens_changed(value: float) -> void:
 func _on_gyro_scope_changed(key: String, value: float) -> void:
 	settings.gyro_scope_sens[key] = clampf(value, 0.1, 2.0)
 	_refresh_gyro_labels()
+	_emit_changed()
+
+func _on_gyro_deadzone_changed(value: float) -> void:
+	settings.gyro_deadzone = clampf(value, 0.0, 0.20)
+	_refresh_gyro_labels()
+	_emit_changed()
+
+## Calibration: hand off to TouchUI's gyro node (it owns the
+## sensor + writes the offset back into settings on finish).
+func _on_calibrate_pressed() -> void:
+	var touch := get_tree().root.find_child("TouchUI", true, false) as TouchUI
+	if touch == null or touch.gyro_aim == null:
+		if _calibrate_button != null:
+			_calibrate_button.text = "NO GYRO FOUND"
+		return
+	if touch.settings != settings:
+		touch.apply_feel_settings(settings)
+	touch.gyro_aim.begin_calibration()
+	if _calibrate_button != null:
+		_calibrate_button.text = "CALIBRATING... HOLD STILL"
+	if not touch.gyro_aim.calibration_finished.is_connected(_on_calibration_done):
+		touch.gyro_aim.calibration_finished.connect(_on_calibration_done)
+
+func _on_calibration_done(_offset: Vector3) -> void:
+	if _calibrate_button != null and is_instance_valid(_calibrate_button):
+		_calibrate_button.text = "CALIBRATED"
 	_emit_changed()
 
 ## GFX page: baked-sun note + animation rate (the adaptive scalers).
@@ -619,6 +703,84 @@ func _refresh_ctrl() -> void:
 		(_ctrl_labels["stick_deadzone"] as Label).text = "DEADZONE %.2f" % settings.stick_deadzone
 	if _ctrl_labels.has("sprint_sensitivity"):
 		(_ctrl_labels["sprint_sensitivity"] as Label).text = "SPRINT SENS %.2fx" % settings.sprint_sensitivity
+
+## PROFILES page (Phase 3): 3 layout+sens save slots + share code
+## export/import. COPY puts the code on the clipboard and in the
+## field; IMPORT reads the field (PASTE fills it from clipboard).
+## Import is validated all-or-nothing in TryHardsSettings — a bad
+## code changes nothing and says so.
+func _build_profile(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "LAYOUT + SENS PROFILES", Vector2(0, -368), Vector2(900, 56), 44)
+	var y := -288.0
+	for i in 3:
+		var slot := i
+		var label := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-420, y), Vector2(300, 44), 30)
+		_slot_labels.append(label)
+		var save_b := TryHardsUiKit.centred_button(_root, vp, scale, "SAVE", Vector2(-140, y), Vector2(220, 60), 28, false)
+		save_b.pressed.connect(func() -> void: _on_slot_save(slot))
+		var load_b := TryHardsUiKit.centred_button(_root, vp, scale, "LOAD", Vector2(120, y), Vector2(220, 60), 28, false)
+		load_b.pressed.connect(func() -> void: _on_slot_load(slot))
+		y += 84.0
+	TryHardsUiKit.centred_label(_root, vp, scale, "SHARE CODE", Vector2(0, y - 8.0), Vector2(600, 44), 34)
+	_share_field = LineEdit.new()
+	_share_field.placeholder_text = "Paste a TH1. share code"
+	_share_field.add_theme_font_override("font", DISPLAY_FONT)
+	_share_field.add_theme_font_size_override("font_size", int(24 * scale))
+	_share_field.size = Vector2(1100, 64) * scale
+	_share_field.position = TryHardsUiKit.to_screen(vp, Vector2(0, y + 52.0), scale) - _share_field.size / 2.0
+	_root.add_child(_share_field)
+	var copy_b := TryHardsUiKit.centred_button(_root, vp, scale, "COPY MY CODE", Vector2(-390, y + 140.0), Vector2(340, 64), 26, false)
+	copy_b.pressed.connect(_on_share_copy)
+	var paste_b := TryHardsUiKit.centred_button(_root, vp, scale, "PASTE", Vector2(-40, y + 140.0), Vector2(300, 64), 26, false)
+	paste_b.pressed.connect(_on_share_paste)
+	var import_b := TryHardsUiKit.centred_button(_root, vp, scale, "IMPORT", Vector2(310, y + 140.0), Vector2(300, 64), 26, false)
+	import_b.pressed.connect(_on_share_import)
+	_profile_status = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, y + 212.0), Vector2(1100, 44), 28)
+	_refresh_profile()
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _refresh_profile() -> void:
+	for i in _slot_labels.size():
+		_slot_labels[i].text = "SLOT %d  %s" % [i + 1, "SAVED" if settings.slot_occupied(i) else "EMPTY"]
+
+func _profile_say(text: String) -> void:
+	if _profile_status != null and is_instance_valid(_profile_status):
+		_profile_status.text = text
+
+func _on_slot_save(i: int) -> void:
+	if settings.save_slot(i):
+		_profile_say("SAVED TO SLOT %d" % (i + 1))
+		_refresh_profile()
+		_emit_changed()
+
+func _on_slot_load(i: int) -> void:
+	if settings.load_slot(i):
+		_profile_say("LOADED SLOT %d" % (i + 1))
+		_emit_changed()
+	else:
+		_profile_say("SLOT %d IS EMPTY" % (i + 1))
+
+func _on_share_copy() -> void:
+	var code := settings.export_share_code()
+	if _share_field != null:
+		_share_field.text = code
+	DisplayServer.clipboard_set(code)
+	_profile_say("CODE COPIED - SEND IT TO YOUR OTHER PHONE")
+
+func _on_share_paste() -> void:
+	if _share_field != null:
+		_share_field.text = DisplayServer.clipboard_get()
+	_profile_say("PASTED - TAP IMPORT")
+
+func _on_share_import() -> void:
+	var code := _share_field.text if _share_field != null else ""
+	if settings.import_share_code(code):
+		_profile_say("IMPORTED - LAYOUT + SENS APPLIED")
+		_emit_changed()
+	else:
+		_profile_say("INVALID CODE - NOTHING CHANGED")
+
 
 func _refresh_labels() -> void:
 	_sens_label.text = "LOOK SENSITIVITY  %.1fx" % settings.look_sensitivity
