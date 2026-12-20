@@ -454,6 +454,36 @@ const WZ_AUTHORED_RUN_PIVOT_SECS := 0.44
 # gap), sprint-forward diagonals (omni-sprint; tactical sprint
 # stays forward-only on its own branch), slide cancel.
 const WZ_FULLBODY_WIRED_PATH := "res://assets/characters/wz_fullbody_wired_ual.res"
+# BlendSpace harvest (Worker 8/10, 2026-12-20): key 8-dir samples
+# duplicated out of the WZ full-body bank + fresh gaits into ONE
+# consolidated library (tools/build_blendspace_library.gd; bank and
+# fresh sources untouched, nothing deleted). Loaded once and SHARED
+# across every CharacterAnimation (static cache below) as "bs8";
+# grip-fixed runtime copies live in the shared derived "bs8fix"
+# library. Wiring: walk diagonals in Locomotion, sprint fwd
+# hemisphere + L/R in SprintLocomotion (fresh fwd anchor), crouch
+# 8-dir in CrouchLocomotion (fresh fwd), slide 8-dir in
+# SlideLocomotion (fresh fwd/centre), lean via BlendSpace1D -> Add2
+# with per-bone spine-chain filters. Backward sprint samples are
+# harvested but deliberately unwired (tac forward-only invariant).
+const BS8_LIBRARY_PATH := "res://assets/characters/blendspace_library_ual.res"
+const BS8_WALK_DIAG_COMPONENT := 0.62 # walk native 0.87 / sqrt(2)
+const BS8_SPRINT_SIDE_NATIVE := 2.96 # = FRESH_SPRINT_NATIVE ring radius
+const BS8_FIX_CLIPS := ["WZ_Walk_Diagonal_Fwd_Left",
+	"WZ_Walk_Diagonal_Fwd_Right", "WZ_Walk_Diagonal_Back_Left",
+	"WZ_Walk_Diagonal_Back_Right",
+	"WZ_Sprint_Diagonal_Fwd_Left", "WZ_Sprint_Diagonal_Fwd_Right",
+	"WZ_Sprint_Left", "WZ_Sprint_Right",
+	"WZ_Crouch_Forward", "WZ_Crouch_Diagonal_Forward_Left",
+	"WZ_Crouch_Diagonal_Forward_Right", "WZ_Crouch_Left",
+	"WZ_Crouch_Right", "WZ_Crouch_Diagonal_Back_Left",
+	"WZ_Crouch_Diagonal_Back_Right", "WZ_Crouch_Backward",
+	"WZ_Slide_Loop", "WZ_Slide_Forward_Left",
+	"WZ_Slide_Forward_Right", "WZ_Slide_Left", "WZ_Slide_Right",
+	"WZ_Slide_Backward_Left", "WZ_Slide_Backward_Right",
+	"WZ_Slide_Backward"]
+static var _bs8_lib_cache: AnimationLibrary = null
+static var perf_bs8_lib_loads := 0
 # Fresh base set (Patrick 2026-12-20): Blender-keyed jump clips,
 # neutral low-ready, approved jump-in-place first. Loaded as
 # "fresh"; replaces the UAL jump chain when present. Upper-body
@@ -529,6 +559,11 @@ var _has_wz := false
 var _has_wz_authored := false
 var _has_run_pivot := false
 var _has_wz_fullbody := false
+var _has_bs8 := false # consolidated blendspace library attached
+var _has_lean_add := false # LeanAdd (Add2) node built
+var _lean_pos := 0.0 # smoothed lean -1..1 fed to LeanSpace
+var _sprint_pos_vec := Vector2(0.0, 2.96) # SprintLocomotion blend pos
+var _slide_dir_vec := Vector2(0.0, 1.0) # SlideLocomotion blend pos (unit dir)
 var _has_slide_cancel := false
 var _last_slide_exit := "" # "exit"/"cancel" (tests)
 var _has_pivot := false
@@ -853,6 +888,10 @@ const P_PRONE_EXIT_REQ := "parameters/Alive/ProneExitShot/request"
 const P_LADDER_REQ := "parameters/Alive/LadderShot/request"
 const P_LADDER_DOWN_REQ := "parameters/Alive/LadderDownShot/request"
 const P_SPRINT_BLEND := "parameters/Alive/SprintBlend/blend_amount"
+const P_SPRINT_POS := "parameters/Alive/SprintLocomotion/blend_position"
+const P_SLIDE_POS := "parameters/Alive/SlideLocomotion/blend_position"
+const P_LEAN_POS := "parameters/Alive/LeanSpace/blend_position"
+const P_LEAN_ADD := "parameters/Alive/LeanAdd/add_amount"
 const P_SPRINT_TIMESCALE := "parameters/Alive/SprintTimeScale/scale"
 const P_TAC_BLEND := "parameters/Alive/TacBlend/blend_amount"
 const P_TAC_TIMESCALE := "parameters/Alive/TacTimeScale/scale"
@@ -888,11 +927,28 @@ const P_RUN_PIVOT_RIGHT_REQ := "parameters/Alive/RunPivotRightShot/request"
 # FRESH_CROUCH_NATIVE) when the fresh library is present; the
 # 8-way diagonals/idle keep the rigfix clips. _crouch_points()
 # is the single source for tree build + drive rate/position.
+# Harvested crouch sample per rigfix point (same Cinevva source
+# clips; bs8fix copies are pelvis-recentered + grip-fixed like
+# rigfix, so swapping families does not shift the body).
+const BS8_CROUCH_BY_RIGFIX := {
+	"rigfix/crouch_fwd": "WZ_Crouch_Forward",
+	"rigfix/crouch_back": "WZ_Crouch_Backward",
+	"rigfix/crouch_left": "WZ_Crouch_Left",
+	"rigfix/crouch_right": "WZ_Crouch_Right",
+	"rigfix/crouch_fwd_left": "WZ_Crouch_Diagonal_Forward_Left",
+	"rigfix/crouch_fwd_right": "WZ_Crouch_Diagonal_Forward_Right",
+	"rigfix/crouch_back_left": "WZ_Crouch_Diagonal_Back_Left",
+	"rigfix/crouch_back_right": "WZ_Crouch_Diagonal_Back_Right",
+}
+
 func _crouch_points() -> Array:
 	var pts: Array = []
 	for point in CROUCH_POINTS_2D:
 		if String(point[0]) == "rigfix/crouch_fwd" and anim_library_has("fresh/Crouch_Fresh"):
 			pts.append(["fresh/Crouch_Fresh", Vector2(0.0, FRESH_CROUCH_NATIVE)])
+		elif BS8_CROUCH_BY_RIGFIX.has(String(point[0])) \
+				and _bs8_source(String(BS8_CROUCH_BY_RIGFIX[String(point[0])])) != "":
+			pts.append([_bs8_source(String(BS8_CROUCH_BY_RIGFIX[String(point[0])])), point[1]])
 		else:
 			pts.append(point)
 	return pts
@@ -984,6 +1040,7 @@ func _ready() -> void:
 			_build_wz_authored_fix_clips()
 			_attach_wz_fullbody()
 			_attach_fresh_jump_library()
+			_attach_blendspace_library()
 			_build_slide_fix_clips()
 			_build_rigfix_clips()
 			if not _has_prone:
@@ -1089,6 +1146,8 @@ func _derive_tree_flags() -> void:
 	_has_fresh_recover = alive.has_node("FreshRecoverShot")
 	_has_fresh_sprint = alive.has_node("SprintBlend")
 	_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
+	_has_bs8 = anim_library_has("bs8/WZ_Walk_Diagonal_Fwd_Left")
+	_has_lean_add = alive.has_node("LeanAdd")
 	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
 	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
@@ -1329,6 +1388,100 @@ func _wz_fullbody_source(clip_name: String) -> String:
 	if anim_library_has("wzfull/" + clip_name):
 		return "wzfull/" + clip_name
 	return ""
+
+## Attach the consolidated blendspace library as "bs8". The
+## AnimationLibrary resource is loaded ONCE into a static cache and
+## the same instance is shared by every player/bot/remote (playback
+## never mutates an Animation; the only runtime mutation is
+## _loop_clip setting loop_mode, idempotent and already the pattern
+## for the other shared libraries). Packed-bot path re-attaches
+## through here (pack() drops runtime libraries).
+func _attach_blendspace_library() -> void:
+	if anim_player == null or _rig_profile != RigProfile.UAL:
+		return
+	if _bs8_lib_cache == null and ResourceLoader.exists(BS8_LIBRARY_PATH):
+		_bs8_lib_cache = ResourceLoader.load(BS8_LIBRARY_PATH) as AnimationLibrary
+		if _bs8_lib_cache != null:
+			perf_bs8_lib_loads += 1
+	if _bs8_lib_cache == null:
+		return
+	if anim_player.has_animation_library("bs8"):
+		anim_player.remove_animation_library("bs8")
+	anim_player.add_animation_library("bs8", _bs8_lib_cache)
+	_has_bs8 = _bs8_lib_cache.has_animation("WZ_Walk_Diagonal_Fwd_Left") \
+		and _bs8_lib_cache.has_animation("lean_right")
+	_build_bs8_fix_clips()
+
+## Grip-fixed copies of the wired harvested samples ("bs8fix",
+## wzfullfix pattern): raw WZ arms swing free, which drops the
+## rifle; legs/pelvis/spine keep the harvested motion, arm chains
+## take the grip pose + muzzle fix. Crouch copies additionally
+## recenter pelvis XZ onto the Crouch_Idle mean (rigfix pattern —
+## raw diagonal means sit up to 0.24 m off centre). Built once,
+## shared via the derived-library cache. Source samples in "bs8"
+## are never modified.
+func _build_bs8_fix_clips() -> void:
+	if _rig_profile != RigProfile.UAL or not _has_bs8:
+		return
+	var cache_key := "bs8fix|%d" % _rig_profile
+	var cached := _derived_lib(cache_key)
+	if cached != null:
+		_attach_derived_lib("bs8fix", cached)
+		return
+	var grip_clip: Animation = _find_grip_clip()
+	if grip_clip == null:
+		return
+	var arm_bones: Array = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
+		"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"] \
+		+ UAL_JUMP_FINGER_BONES_L + UAL_SLIDE_FINGER_BONES
+	var grip_quats := {}
+	for bone in arm_bones:
+		var track := _rotation_track(grip_clip, String(bone))
+		if track >= 0 and grip_clip.track_get_key_count(track) > 0:
+			grip_quats[String(bone)] = grip_clip.track_get_key_value(track, 0)
+	if grip_quats.is_empty():
+		return
+	var idle_mean := Vector2(0.035, -0.281)
+	if anim_library_has("extra/Crouch_Idle"):
+		idle_mean = _pelvis_world_mean_xz(anim_player.get_animation("extra/Crouch_Idle"))
+	var lib := AnimationLibrary.new()
+	for clip_name in BS8_FIX_CLIPS:
+		if not anim_library_has("bs8/" + clip_name):
+			continue
+		var fixed: Animation = (anim_player.get_animation(
+			"bs8/" + clip_name) as Animation).duplicate()
+		if clip_name.begins_with("WZ_Crouch_"):
+			_recenter_pelvis_xz(fixed, idle_mean)
+		overwrite_arm_tracks(fixed, grip_quats)
+		apply_muzzle_fix(fixed, skeleton, true)
+		fixed.loop_mode = Animation.LOOP_LINEAR
+		lib.add_animation(clip_name, fixed)
+	if lib.get_animation_list().is_empty():
+		return
+	_store_derived_lib(cache_key, lib)
+	_attach_derived_lib("bs8fix", lib)
+
+## Preferred harvested-sample source: grip-fixed copy, then raw.
+func _bs8_source(clip_name: String) -> String:
+	if anim_library_has("bs8fix/" + clip_name):
+		return "bs8fix/" + clip_name
+	if anim_library_has("bs8/" + clip_name):
+		return "bs8/" + clip_name
+	return ""
+
+## Per-bone filters for the additive lean Add2: ONLY the spine
+## chain (spine_01/02/03, neck_01, Head) — legs, pelvis and arms
+## are never touched by the lean delta, whatever the lean clip
+## contains. Paths derived like _upper_body_filters.
+func _lean_bone_filters() -> PackedStringArray:
+	var paths := PackedStringArray()
+	if skeleton == null or anim_player == null or anim_player.owner == null:
+		return paths
+	var root_path: String = anim_player.owner.get_path_to(skeleton)
+	for bone in ["spine_01", "spine_02", "spine_03", "neck_01", "Head"]:
+		if skeleton.find_bone(bone) >= 0:
+			paths.append(root_path + ":" + bone)
+	return paths
 
 ## Grip/Foregrip markers on the rifle prop (§4 marker contract, body
 ## side). Created with the prop; re-ensured on the packed path.
@@ -1688,6 +1841,7 @@ func setup(rig_scene: PackedScene, extra_library: AnimationLibrary = null, weapo
 	_build_wz_authored_fix_clips()
 	_attach_wz_fullbody()
 	_attach_fresh_jump_library()
+	_attach_blendspace_library()
 	# Slide fix (BUILD 11, Stream C): grip-pose copies of the slide
 	# chain + the rifle prop — must exist before _build_tree() wires
 	# the SlideStart/Slide/Exit OneShots to them.
@@ -3072,6 +3226,20 @@ func _build_tree() -> void:
 			if diag_name != "":
 				_loop_clip(diag_name)
 				locomotion.add_blend_point(_anim_node(diag_name), diag[1], -1, diag_name)
+	if _has_bs8:
+		# Harvested WZ walk diagonals: the 8-dir walk ring at walk
+		# native (components 0.62 = 0.87/sqrt(2)). Forward/strafe/
+		# back walk points already exist (Basic Shooter family);
+		# diagonals were the missing walk samples, so a diagonal
+		# walk no longer blends forward+strafe gaits.
+		for wdiag in [["WZ_Walk_Diagonal_Fwd_Left", Vector2(-BS8_WALK_DIAG_COMPONENT, BS8_WALK_DIAG_COMPONENT)],
+				["WZ_Walk_Diagonal_Fwd_Right", Vector2(BS8_WALK_DIAG_COMPONENT, BS8_WALK_DIAG_COMPONENT)],
+				["WZ_Walk_Diagonal_Back_Left", Vector2(-BS8_WALK_DIAG_COMPONENT, -BS8_WALK_DIAG_COMPONENT)],
+				["WZ_Walk_Diagonal_Back_Right", Vector2(BS8_WALK_DIAG_COMPONENT, -BS8_WALK_DIAG_COMPONENT)]]:
+			var wdiag_name := _bs8_source(String(wdiag[0]))
+			if wdiag_name != "":
+				_loop_clip(wdiag_name)
+				locomotion.add_blend_point(_anim_node(wdiag_name), wdiag[1], -1, wdiag_name)
 	alive.add_node("Locomotion", locomotion)
 
 	var time_scale := AnimationNodeTimeScale.new()
@@ -3130,10 +3298,30 @@ func _build_tree() -> void:
 	if anim_library_has("fresh/Sprint_Fresh"):
 		_has_fresh_sprint = true
 		_loop_clip("fresh/Sprint_Fresh")
-		alive.add_node("FreshSprint", _anim_node("fresh/Sprint_Fresh"))
+		# SprintLocomotion BlendSpace2D (speed x direction): fresh
+		# sprint is the forward anchor (0, FRESH_SPRINT_NATIVE);
+		# harvested WZ sprint diagonals + L/R complete the forward
+		# hemisphere ring at the same radius, so omni-sprint
+		# direction blends real sprint samples instead of falling
+		# back to the run blend. No backward points (harvested
+		# only); tac sprint stays its own forward-only branch.
+		var sprint_space := AnimationNodeBlendSpace2D.new()
+		sprint_space.sync = true
+		sprint_space.add_blend_point(_anim_node("fresh/Sprint_Fresh"),
+			Vector2(0.0, FRESH_SPRINT_NATIVE), -1, "fresh/Sprint_Fresh")
+		for spoint in [["WZ_Sprint_Diagonal_Fwd_Left", Vector2(-SPRINT_DIAG_COMPONENT, SPRINT_DIAG_COMPONENT)],
+				["WZ_Sprint_Diagonal_Fwd_Right", Vector2(SPRINT_DIAG_COMPONENT, SPRINT_DIAG_COMPONENT)],
+				["WZ_Sprint_Left", Vector2(-BS8_SPRINT_SIDE_NATIVE, 0.0)],
+				["WZ_Sprint_Right", Vector2(BS8_SPRINT_SIDE_NATIVE, 0.0)]]:
+			var spoint_name := _bs8_source(String(spoint[0]))
+			if spoint_name != "":
+				_loop_clip(spoint_name)
+				sprint_space.add_blend_point(_anim_node(spoint_name),
+					spoint[1], -1, spoint_name)
+		alive.add_node("SprintLocomotion", sprint_space)
 		var sprint_time_scale := AnimationNodeTimeScale.new()
 		alive.add_node("SprintTimeScale", sprint_time_scale)
-		alive.connect_node("SprintTimeScale", 0, "FreshSprint")
+		alive.connect_node("SprintTimeScale", 0, "SprintLocomotion")
 		var sprint_blend := AnimationNodeBlend2.new()
 		alive.add_node("SprintBlend", sprint_blend)
 		alive.connect_node("SprintBlend", 0, last_layer)
@@ -3258,6 +3446,31 @@ func _build_tree() -> void:
 		alive.connect_node("ProneBlend", 0, last_layer)
 		alive.connect_node("ProneBlend", 1, prone_feed)
 		last_layer = "ProneBlend"
+
+	# Additive lean (Add2): LeanSpace BlendSpace1D (lean_left -1 /
+	# lean_neutral 0 / lean_right +1, rest-based spine roll deltas
+	# totalling 12 deg) added over the locomotion/crouch/prone
+	# result with PER-BONE filters (spine chain only — legs/pelvis/
+	# arms untouched). Sits below the transient/action OneShots so
+	# a slide/jump/fire pose still wins; when built, it owns the
+	# lean and AdditiveDriver lean is fed 0 (no double-lean).
+	if anim_library_has("bs8/lean_left") and anim_library_has("bs8/lean_right"):
+		var lean_space := AnimationNodeBlendSpace1D.new()
+		lean_space.sync = true
+		for lpoint in [["bs8/lean_left", -1.0], ["bs8/lean_neutral", 0.0],
+				["bs8/lean_right", 1.0]]:
+			_loop_clip(String(lpoint[0]))
+			lean_space.add_blend_point(_anim_node(String(lpoint[0])),
+				float(lpoint[1]), -1, String(lpoint[0]))
+		alive.add_node("LeanSpace", lean_space)
+		var lean_add := AnimationNodeAdd2.new()
+		lean_add.filter_enabled = true
+		lean_add.filters = _lean_bone_filters()
+		alive.add_node("LeanAdd", lean_add)
+		alive.connect_node("LeanAdd", 0, last_layer)
+		alive.connect_node("LeanAdd", 1, "LeanSpace")
+		last_layer = "LeanAdd"
+		_has_lean_add = true
 
 	# Rig-overhaul transient OneShots (FULL body): sprint enter,
 	# sprint stop (+left/right braking variants), crouch enter/exit.
@@ -3606,13 +3819,39 @@ func _build_tree() -> void:
 	# ~20 deg BAKED, procedural lean delta-only +-8 deg — see
 	# SLIDE_LEAN_DELTA_MAX). Outside old slide chain, inside dive.
 	if anim_library_has("fresh/Slide_Fresh"):
-		alive.add_node("FreshSlide", _anim_node("fresh/Slide_Fresh"))
+		# SlideLocomotion BlendSpace2D (direction ring, unit radius;
+		# blend_position = slide travel direction): fresh slide is
+		# the forward + centre anchor (Patrick anatomy, baked
+		# recline), harvested WZ slide samples fill the other 7
+		# directions so a sideways/backward slide plays a slide
+		# sample facing that way instead of the forward clip
+		# gliding. sync OFF: fresh clip is 0.63 s once, WZ samples
+		# are 2.0 s loops — phase-sync would stretch the fresh drop.
+		var slide_space := AnimationNodeBlendSpace2D.new()
+		slide_space.sync = false
+		slide_space.add_blend_point(_anim_node("fresh/Slide_Fresh"),
+			Vector2(0.0, 1.0), -1, "fresh/Slide_Fresh")
+		slide_space.add_blend_point(_anim_node("fresh/Slide_Fresh"),
+			Vector2.ZERO, -1, "fresh/Slide_Fresh@centre")
+		for slpoint in [["WZ_Slide_Forward_Left", Vector2(-0.707, 0.707)],
+				["WZ_Slide_Forward_Right", Vector2(0.707, 0.707)],
+				["WZ_Slide_Left", Vector2(-1.0, 0.0)],
+				["WZ_Slide_Right", Vector2(1.0, 0.0)],
+				["WZ_Slide_Backward_Left", Vector2(-0.707, -0.707)],
+				["WZ_Slide_Backward_Right", Vector2(0.707, -0.707)],
+				["WZ_Slide_Backward", Vector2(0.0, -1.0)]]:
+			var slpoint_name := _bs8_source(String(slpoint[0]))
+			if slpoint_name != "":
+				_loop_clip(slpoint_name)
+				slide_space.add_blend_point(_anim_node(slpoint_name),
+					slpoint[1], -1, slpoint_name)
+		alive.add_node("SlideLocomotion", slide_space)
 		var fs_shot := AnimationNodeOneShot.new()
 		fs_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
 		fs_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
 		alive.add_node("FreshSlideShot", fs_shot)
 		alive.connect_node("FreshSlideShot", 0, last_layer)
-		alive.connect_node("FreshSlideShot", 1, "FreshSlide")
+		alive.connect_node("FreshSlideShot", 1, "SlideLocomotion")
 		last_layer = "FreshSlideShot"
 	# Sustain loop (f12-14 segment) gates over the slide clip when
 	# the slide outlasts the 0.6 s clip; recover OneShot (f14-18)
@@ -4000,12 +4239,16 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	_step_rate_vel = sr[1]
 	_set_guarded(P_TIMESCALE, _step_rate)
 
-	# Fresh sprint branch: ramp in only for forward sprint state
-	# (tac/ads/crouch/prone own their branches; strafe sprint keeps
-	# the omni blend diagonals). Rate step-matches the fresh native.
+	# Fresh sprint branch: ramp in for sprint state in the forward
+	# hemisphere + strafe (SprintLocomotion ring: fresh fwd, WZ
+	# diagonals/L/R); backward sprint has no sample wired and stays
+	# on the locomotion run-back blend. Tac/ads/crouch/prone own
+	# their branches. Rate step-matches the fresh native.
 	if _has_fresh_sprint:
 		var sprint_on := sprinting and not tac and not ads and not crouched \
-			and not prone and dir.y > 0.5
+			and not prone and dir.y > -0.35
+		_sprint_pos_vec = dir.normalized() * FRESH_SPRINT_NATIVE
+		_set_guarded(P_SPRINT_POS, _sprint_pos_vec)
 		var sb: Array = BlendEngine.smooth_damp(_sprint_blend, _sprint_vel,
 			1.0 if sprint_on else 0.0, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
 		_sprint_blend = sb[0]
@@ -4122,10 +4365,17 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	# Additive layer: recoil kick + sway + Layer C pitch aim-offset /
 	# lean / flinch, ticked every frame by the driver (deterministic
 	# decay/damping — see AdditiveDriver).
+	# Additive lean Add2: smoothed lean drives LeanSpace; the Add2
+	# amount is pinned at 1 (neutral sample = exact rest = zero
+	# delta). AdditiveDriver lean is fed 0 when Add2 owns it.
+	if _has_lean_add:
+		_lean_pos = move_toward(_lean_pos, clampf(lean, -1.0, 1.0), 6.0 * dt)
+		_set_guarded(P_LEAN_POS, _lean_pos)
+		_set_guarded(P_LEAN_ADD, 1.0)
 	if additive_driver != null:
 		additive_driver.set_sway(sway_target)
 		additive_driver.set_aim_offset(aim_yaw, aim_pitch)
-		additive_driver.set_lean(lean)
+		additive_driver.set_lean(0.0 if _has_lean_add else lean)
 		# Tac posture: spine hunch forward over the lowered carry —
 		# distinct from sprint by posture/carry, not timescale alone.
 		# Fresh tac bakes its lean: procedural hunch would double-lean.
@@ -4639,7 +4889,7 @@ func drive(movement: PlayerMovement) -> void:
 	# The slide goes through the 3-phase machine (Start -> Hold ->
 	# Exit) instead of a bare fire/fadeout: the exit clip is the
 	# cancel read, and the drop-in is the entry read.
-	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE, speed)
+	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE, speed, move_dir)
 	# Prone fires its entry/exit OneShots once per transition (the
 	# hold itself is the ProneBlend, driven by _apply_locomotion).
 	if pose == PlayerMovement.Pose.PRONE:
@@ -4797,7 +5047,7 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	elif _ladder:
 		_fadeout_ladder()
 		_ladder = false
-	_update_slide_phases(state == RemoteState.SLIDE, speed)
+	_update_slide_phases(state == RemoteState.SLIDE, speed, move_dir)
 	# One-shot fires on state entry only.
 	if state == RemoteState.MANTLE and _remote_state != RemoteState.MANTLE:
 		play_mantle(false)
@@ -5545,7 +5795,14 @@ func _phase_dt() -> float:
 		return _manual_step
 	return maxf(get_physics_process_delta_time(), 1.0 / 60.0)
 
-func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
+func _update_slide_phases(sliding_now: bool, speed: float = 0.0, move_dir: Vector2 = Vector2(0.0, 1.0)) -> void:
+	# SlideLocomotion direction: travel direction while sliding
+	# (latched at entry, tracked through the slide so a curving
+	# slide blends across the 8-dir ring).
+	if sliding_now and move_dir.length() > 0.01:
+		_slide_dir_vec = move_dir.normalized()
+		if anim_tree != null:
+			_set_guarded(P_SLIDE_POS, _slide_dir_vec)
 	if anim_tree == null:
 		return
 	match _slide_phase:
@@ -5769,6 +6026,19 @@ func last_pivot() -> String:
 
 func pivot_active() -> bool:
 	return _pivot_t > 0.0
+
+## BlendSpace wiring reads (tests / showcase).
+func has_blendspace() -> bool:
+	return _has_bs8 and _has_lean_add
+
+func current_lean_pos() -> float:
+	return _lean_pos
+
+func current_sprint_pos() -> Vector2:
+	return _sprint_pos_vec
+
+func current_slide_dir() -> Vector2:
+	return _slide_dir_vec
 
 func has_wz_fullbody() -> bool:
 	return _has_wz_fullbody and _has_slide_cancel
