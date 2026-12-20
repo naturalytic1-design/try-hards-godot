@@ -28,6 +28,9 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 	assert_true(lib.has_animation("Slide_Recover_Fresh"))
 	assert_true(lib.has_animation("Idle_Fresh"))
 	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh", "Idle_Fresh"]:
+	assert_true(lib.has_animation("Dive_Fresh"))
+	assert_between(lib.get_animation("Dive_Fresh").length, 0.7, 0.9, "dive 24f@30fps ~0.8s")
+	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh"]:
 		assert_eq(lib.get_animation(n).loop_mode, Animation.LOOP_LINEAR, "%s loops" % n)
 	assert_between(lib.get_animation("Slide_Fresh").length, 0.55, 0.7, "slide 18f@30fps")
 	assert_between(lib.get_animation("Slide_Sustain_Fresh").length, 0.05, 0.15, "sustain segment")
@@ -158,3 +161,9 @@ func test_slide_hand_skid_weight_curve() -> void:
 		"halfway back mid-recovery")
 	assert_almost_eq(CharacterAnimation.slide_hand_skid_weight(0.5, 0.15), 0.0, 0.001,
 		"back on gun by recovery end")
+func test_fresh_dive_wired() -> void:
+	var anim := _make_anim()
+	assert_true(anim._has_dive, "DiveShot wired")
+	assert_true(anim._has_fresh_dive, "fresh dive clip selected")
+	assert_true(anim.anim_player.has_animation("fresh/Dive_Fresh"))
+	anim.play_dive()
