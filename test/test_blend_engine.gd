@@ -768,7 +768,7 @@ func test_blendspace2d_shape_and_points() -> void:
 	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
 	var loco: AnimationNodeBlendSpace2D = alive.get_node("Locomotion") as AnimationNodeBlendSpace2D
 	assert_not_null(loco, "locomotion is a BlendSpace2D (forward + strafe), not the old 1D space")
-	assert_eq(loco.get_blend_point_count(), 15, "15 points at measured natives (9 axial/strafe + 4 run diagonals + 2 sprint-forward diagonals, WZ full-body 2026-12-16)")
+	assert_eq(loco.get_blend_point_count(), 19, "19 points at measured natives (9 axial/strafe + 4 run diagonals + 2 sprint-forward diagonals + 4 harvested walk diagonals, blendspace 2026-12-20)")
 	var forward_y := []
 	var strafe_x := []
 	for i in range(loco.get_blend_point_count()):
