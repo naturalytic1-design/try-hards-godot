@@ -492,7 +492,17 @@ var _recoil_current := Vector3.ZERO
 var _gun_kick := 0.0
 var _bob_phase := 0.0
 var _bob_offset := Vector3.ZERO
+var _bob_vel := Vector3.ZERO # critically damped return velocity (FpvUpperLayers)
 var _sway_rot := Vector3.ZERO
+var _sway_vel := Vector3.ZERO
+var _look_vel_vel := Vector2.ZERO
+## FPV upper layers (Worker 7): idle low-ready weight + spring vel,
+## slide-queued melee, grip socket. See scripts/fpv_upper_layers.gd.
+var _low_ready_w := 0.0
+var _low_ready_vel := 0.0
+var _melee_queued := false
+var _melee_queued_duration := 0.6
+var _grip_socket: BoneAttachment3D = null
 ## AIM OFFSETS (MoCap §6, 2026-12-11): a small additive pitch on
 ## _gun_root driven by the view rig's look pitch, so the gun follows
 ## the aim while locomotion plays underneath. Gain 0.12, clamped to
@@ -671,6 +681,41 @@ func set_arms_enabled(enabled: bool) -> void:
 		_arms.visible = enabled
 
 
+## Grip socket: the ONE BoneAttachment3D every gun hangs from.
+## BS rig already owns RightHandWeaponAttachment (hand_r_wep) —
+## reuse it, never a second socket. Fallback arms rig gets an
+## FpvGripSocket on its right hand bone. Per-gun difference is
+## the offset under the socket, not a baked layer variant.
+func _resolve_grip_socket() -> void:
+	if _bs_active and _bs_rig != null and _bs_rig.weapon_attachment != null:
+		_grip_socket = _bs_rig.weapon_attachment
+		return
+	if _arms != null and _arms.skeleton != null:
+		_grip_socket = FpvUpperLayers.ensure_grip_socket(_arms.skeleton)
+
+
+func grip_socket() -> BoneAttachment3D:
+	if _grip_socket == null:
+		_resolve_grip_socket()
+	return _grip_socket
+
+
+## Upper-layer weights this frame (tests/probes): idle low-ready,
+## ADS raise/hold, melee. Mask contract in FpvUpperLayers.
+func upper_layer_weights() -> Dictionary:
+	var busy := _reloading or _reload_full or _drawing or _inspecting or _hidden
+	var speed := _movement.speed if _movement != null else 0.0
+	var sliding := _movement != null and _movement.is_sliding
+	var sprinting := _movement != null and _movement.is_tac_sprinting
+	var w := FpvUpperLayers.layer_weights(_ads_blend, _melee, speed, sliding, sprinting, busy)
+	w["idle_low_ready"] = _low_ready_w
+	return w
+
+
+func is_melee_queued() -> bool:
+	return _melee_queued
+
+
 func _ready() -> void:
 	_pose_table = ViewmodelPoseTable.load_default()
 	_build_gun()
@@ -680,6 +725,7 @@ func _ready() -> void:
 	_build_bs_rig()
 	_build_ak74u()
 	_build_markers()
+	_resolve_grip_socket()
 	_apply_render_mode()
 	_build_fill_light()
 
@@ -1338,6 +1384,7 @@ func play_draw(duration_secs: float, is_swap: bool = false) -> void:
 	_reload_full = false
 	_reload_full_t = 0.0
 	_melee = false
+	_melee_queued = false
 	_melee_t = 0.0
 	current_state = WeaponState.TAKE
 	if is_swap and _arms != null and not _smg_active and not _bs_active:
@@ -1439,6 +1486,19 @@ func inspect_clip_name() -> String:
 ## `duration_secs`, while the arms play the knife-swing clip.
 func play_melee(duration_secs: float = 0.6) -> void:
 	cancel_inspect()
+	# Slide-melee timing: pressed during slide entry, the knife
+	# queues until full slide/contact or slide exit — legs and
+	# slide state are untouched (upper layer only).
+	if _movement != null and not FpvUpperLayers.melee_gate_open(
+			_movement.is_sliding, _movement.slide_progress):
+		_melee_queued = true
+		_melee_queued_duration = maxf(duration_secs, 0.1)
+		return
+	_start_melee_swing(duration_secs)
+
+
+func _start_melee_swing(duration_secs: float) -> void:
+	_melee_queued = false
 	_melee = true
 	_melee_t = 0.0
 	_melee_duration = maxf(duration_secs, 0.1)
@@ -1471,6 +1531,7 @@ func play_reload_full(duration_secs: float = -1.0) -> void:
 	_reloading = false
 	_reload_t = 0.0
 	_melee = false
+	_melee_queued = false
 	_melee_t = 0.0
 	_drawing = false
 	current_state = WeaponState.RELOAD_FULL
@@ -1563,6 +1624,7 @@ func play_reload(duration_secs: float) -> void:
 	_reload_full = false
 	_reload_full_t = 0.0
 	_melee = false
+	_melee_queued = false
 	_melee_t = 0.0
 	current_state = WeaponState.RELOAD
 	if _arms != null and not _smg_active and not _bs_active:
@@ -1694,6 +1756,7 @@ func _process(delta: float) -> void:
 	_update_slide_cant(delta)
 	_update_fire_state(delta)
 	_update_inspect_state(delta)
+	_update_low_ready(delta)
 	_update_gun_transform()
 	_push_arm_targets(delta)
 	_smg_update_locomotion()
@@ -1852,14 +1915,23 @@ func _update_bob(delta: float) -> void:
 	if moving:
 		_bob_phase += (_movement.speed * delta) / STEP_LENGTH_M * PI
 		var amp: float = _bob_amplitude_for_speed(_movement.speed)
+		var prev := _bob_offset
 		_bob_offset = Vector3(cos(_bob_phase) * amp * 0.6, sin(_bob_phase * 2.0) * amp, 0.0)
+		# Track stride velocity so the stop return starts from the
+		# real derivative, not from rest (the lerp kink).
+		if delta > 0.0:
+			_bob_vel = (_bob_offset - prev) / delta
 	else:
-		# Snap-back to EXACTLY 0 at rest (Jeh3no move_toward rule):
-		# a lerp alone hovers near zero forever; once the offset is
-		# sub-millimetre, pin it, so idle has no phantom bob.
-		_bob_offset = _bob_offset.lerp(Vector3.ZERO, 1.0 - exp(-10.0 * delta))
-		if _bob_offset.length() < 0.0005:
+		# Critically damped spring return (FpvUpperLayers), NOT
+		# exp-lerp: velocity carries through, no overshoot, and
+		# once sub-millimetre it pins to EXACTLY 0 (no phantom bob).
+		var stepped := FpvUpperLayers.spring_step_vec3(_bob_offset, _bob_vel,
+			Vector3.ZERO, FpvUpperLayers.BOB_RETURN_OMEGA, delta)
+		_bob_offset = stepped[0]
+		_bob_vel = stepped[1]
+		if _bob_offset.length() < 0.0005 and _bob_vel.length() < 0.005:
 			_bob_offset = Vector3.ZERO
+			_bob_vel = Vector3.ZERO
 
 
 ## Bob amplitude for a ground speed: piecewise-linear through the
@@ -1962,28 +2034,37 @@ func _update_sway(delta: float) -> void:
 			wrapf(rig_rot.x - _prev_rig_rot.x, -PI, PI)
 		)
 		_prev_rig_rot = rig_rot
-		# Smoothed angular velocity (rad/s).
-		_look_vel = _look_vel.lerp(d / delta, 1.0 - exp(-12.0 * delta))
+		# Smoothed angular velocity (rad/s): critically damped
+		# spring, not exp-lerp (velocity survives look reversals).
+		var lv := FpvUpperLayers.spring_step_vec2(_look_vel, _look_vel_vel,
+			d / delta, FpvUpperLayers.LOOK_VEL_OMEGA, delta)
+		_look_vel = lv[0]
+		_look_vel_vel = lv[1]
 	else:
-		_look_vel = _look_vel.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
+		var lv2 := FpvUpperLayers.spring_step_vec2(_look_vel, _look_vel_vel,
+			Vector2.ZERO, FpvUpperLayers.SWAY_OMEGA, delta)
+		_look_vel = lv2[0]
+		_look_vel_vel = lv2[1]
 	# Amplitude from the feel preset (COBRA shake_scale; COBRA has no
 	# separate sway field). ADS damps sway to a quarter; holding breath
 	# while ADS damps it to 15% of the ADS value.
 	var sway_scale: float = _feel.shake_scale if _feel != null else 0.5
-	if _ads_want:
-		sway_scale *= 0.25
-		if _hold_breath:
-			sway_scale *= 0.15
+	# Upper-layer suppression: ADS raise/hold + melee contact.
+	var layer_scale := FpvUpperLayers.sway_bob_scale(_ads_blend, _melee, _hold_breath)
+	sway_scale *= layer_scale
 	var target := Vector3(
 		clampf(_look_vel.y * 0.02, -0.05, 0.05) * sway_scale,
 		clampf(-_look_vel.x * 0.02, -0.05, 0.05) * sway_scale,
 		0.0
-	) + _move_sway
-	_sway_rot = _sway_rot.lerp(target, 1.0 - exp(-10.0 * delta))
-	# Snap-back to EXACTLY 0 at rest (same Jeh3no rule as the bob):
-	# when nothing drives the sway, pin it once it is sub-milliradian.
-	if target == Vector3.ZERO and _sway_rot.length() < 0.001:
+	) + _move_sway * layer_scale
+	var sw := FpvUpperLayers.spring_step_vec3(_sway_rot, _sway_vel, target,
+		FpvUpperLayers.SWAY_OMEGA, delta)
+	_sway_rot = sw[0]
+	_sway_vel = sw[1]
+	# Snap-back to EXACTLY 0 at rest: pin once sub-milliradian.
+	if target == Vector3.ZERO and _sway_rot.length() < 0.001 and _sway_vel.length() < 0.01:
 		_sway_rot = Vector3.ZERO
+		_sway_vel = Vector3.ZERO
 	# AIM OFFSETS (MoCap §6): additive look-pitch on the gun, scaled
 	# to ~0 at full ADS. See the _aim_offset declaration for why yaw
 	# is not applied. At neutral look this is exactly 0.
@@ -2045,6 +2126,11 @@ func _update_reload_full_state(delta: float) -> void:
 
 
 func _update_melee_state(delta: float) -> void:
+	if _melee_queued:
+		var sliding := _movement != null and _movement.is_sliding
+		var progress := _movement.slide_progress if _movement != null else 1.0
+		if FpvUpperLayers.melee_gate_open(sliding, progress):
+			_start_melee_swing(_melee_queued_duration)
 	if _melee:
 		_melee_t += delta
 		if _melee_t >= _melee_duration:
@@ -2151,6 +2237,26 @@ static func _trapezoid(t: float, a: float, b: float, c: float, d: float) -> floa
 	return (d - t) / (d - c)
 
 
+## Idle-hands low-ready: spring (critically damped, slow) toward
+## the layer weight — settles in when idle, lifts out the moment
+## locomotion/ADS/melee/slide takes the upper body.
+func _update_low_ready(delta: float) -> void:
+	var busy := _reloading or _reload_full or _drawing or _inspecting or _hidden \
+		or current_state != WeaponState.IDLE
+	var speed := _movement.speed if _movement != null else 0.0
+	var sliding := _movement != null and _movement.is_sliding
+	var sprinting := _movement != null and _movement.is_tac_sprinting
+	var w := FpvUpperLayers.layer_weights(_ads_blend, _melee or _melee_queued,
+		speed, sliding, sprinting, busy)
+	var stepped := FpvUpperLayers.spring_step(_low_ready_w, _low_ready_vel,
+		float(w["idle_low_ready"]), FpvUpperLayers.LOW_READY_OMEGA, delta)
+	_low_ready_w = clampf(stepped[0], 0.0, 1.0)
+	_low_ready_vel = stepped[1]
+	if _low_ready_w < 0.001 and float(w["idle_low_ready"]) == 0.0:
+		_low_ready_w = 0.0
+		_low_ready_vel = 0.0
+
+
 func _update_gun_transform() -> void:
 	if _gun_root == null:
 		return
@@ -2217,15 +2323,18 @@ func _update_gun_transform() -> void:
 			_magazine_root.position = _mag_base_pos + Vector3(0.0, -0.17 * mag_curve, 0.03 * mag_curve)
 	elif _magazine_root != null:
 		_magazine_root.position = _mag_base_pos
+	# Upper layers: idle low-ready + melee swing (windup/strike/
+	# contact-hold/recover curve), one generic pose for all guns.
+	var melee_t01 := -1.0
 	if _melee:
-		# Melee sweep: the gun swings across and dips, then returns.
-		var mt: float = clampf(_melee_t / _melee_duration, 0.0, 1.0)
-		var swing := sin(PI * mt)
-		var melee_rot: Vector3 = _pose_rot("melee", Vector3(-0.35, -0.60, 0.30))
-		yaw += melee_rot.y * swing
-		pitch += melee_rot.x * swing
-		roll += melee_rot.z * swing
-		dip += -_pose_pos("melee", Vector3(0.0, -0.06, 0.0)).y * swing
+		melee_t01 = clampf(_melee_t / _melee_duration, 0.0, 1.0)
+	var layer_pose := FpvUpperLayers.pose_offset(_low_ready_w, melee_t01, _ads_blend, _melee_queued or _cant_blend > 0.05 or _sprint_blend > 0.05)
+	var layer_pos: Vector3 = layer_pose["pos"]
+	var layer_rot: Vector3 = layer_pose["rot"]
+	pitch += layer_rot.x
+	yaw += layer_rot.y
+	roll += layer_rot.z
+	dip += -layer_pos.y
 	if _drawing:
 		var p: float = clampf(_draw_t / _draw_duration, 0.0, 1.0)
 		if _draw_is_swap:
@@ -2287,6 +2396,7 @@ func _update_gun_transform() -> void:
 	if current_state == WeaponState.IDLE and still:
 		breath_y = sin(_idle_t * 1.7) * 0.004
 	_gun_root.position = _hip_pose_pos().lerp(_pose_pos("ads", ADS_POS), clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
+		+ Vector3(layer_pos.x, 0.0, layer_pos.z) \
 		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * _tac_blend * (1.0 - clampf(_sprint_blend, 0.0, 1.0)), _gun_kick * KICK_BACK_M) \
 		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0)) \
 		+ _pose_pos("inspect", Vector3.ZERO) * _inspect_blend
