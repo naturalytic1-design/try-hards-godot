@@ -343,18 +343,20 @@ func hit_spark(at: Vector3, normal: Vector3, flesh := false,
 		mat.albedo_color = Color(0.55, 0.04, 0.04)
 		mat.emission = Color(0.45, 0.02, 0.02)
 		mat.emission_energy_multiplier = 0.7
-		p.scale_amount_min = 1.6
-		p.scale_amount_max = 2.6 if headshot else 2.2
+		p.scale_amount_min = 1.2
+		p.scale_amount_max = 2.0 if headshot else 1.7
 		p.initial_velocity_min = 2.0
 		p.initial_velocity_max = 5.5 if headshot else 4.5
 		p.gravity = Vector3(0, -14.0, 0)
 		p.spread = 75.0
 	else:
-		mat.albedo_color = Color(1.0, 0.92, 0.85)
-		mat.emission = Color(1.0, 0.45, 0.12)
-		mat.emission_energy_multiplier = 2.0
-		p.scale_amount_min = 0.8
-		p.scale_amount_max = 1.2
+		# Wall hit: pale grey-white dust/sparks, faint orange tail.
+		# Never yellow (Patrick 2026-12-20).
+		mat.albedo_color = Color(0.82, 0.82, 0.85)
+		mat.emission = Color(0.85, 0.38, 0.12)
+		mat.emission_energy_multiplier = 0.9
+		p.scale_amount_min = 0.7
+		p.scale_amount_max = 1.1
 		p.initial_velocity_min = 4.0
 		p.initial_velocity_max = 8.0
 		p.gravity = Vector3(0, -9.8, 0)
@@ -602,6 +604,47 @@ func gpu_particles_count() -> int:
 # --- Builders (all materials unshaded/emissive: they must read in
 # daylight on the Compatibility renderer with no light baking) ---
 
+## Procedural soft round sprite (original, generated): alpha falls
+## off radially so particles/flash never read as hard squares.
+## Patrick 2026-12-20: the solid yellow flash quad at 0.6 m from
+## the camera was a giant yellow BOX centre-screen — banned Dec 17,
+## still shipping. Every feedback quad now carries a falloff texture.
+static var _soft_tex: ImageTexture = null
+static var _star_tex: ImageTexture = null
+
+static func soft_texture() -> ImageTexture:
+	if _soft_tex != null:
+		return _soft_tex
+	var size := 64
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var d := Vector2(x - size / 2, y - size / 2).length() / (size / 2.0)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
+	_soft_tex = ImageTexture.create_from_image(img)
+	return _soft_tex
+
+## 4-spike star burst for muzzle flash: bright core, thin spikes,
+## transparent elsewhere — reads as flash, never as a box.
+static func star_texture() -> ImageTexture:
+	if _star_tex != null:
+		return _star_tex
+	var size := 128
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var v := Vector2(x - size / 2, y - size / 2) / (size / 2.0)
+			var d := v.length()
+			var core := clampf(1.0 - d * 2.6, 0.0, 1.0)
+			var spike_h := clampf(1.0 - absf(v.y) * 14.0, 0.0, 1.0) * clampf(1.0 - absf(v.x), 0.0, 1.0)
+			var spike_v := clampf(1.0 - absf(v.x) * 14.0, 0.0, 1.0) * clampf(1.0 - absf(v.y), 0.0, 1.0)
+			var diag := clampf(1.0 - absf(absf(v.x) - absf(v.y)) * 18.0, 0.0, 1.0) * clampf(1.0 - d * 1.4, 0.0, 1.0) * 0.55
+			var a := clampf(core * core + maxf(spike_h, spike_v) * 0.85 + diag, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	_star_tex = ImageTexture.create_from_image(img)
+	return _star_tex
+
 func _unshaded(albedo: Color, emission: Color, energy: float = 1.0) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -620,8 +663,18 @@ func _unshaded(albedo: Color, emission: Color, energy: float = 1.0) -> StandardM
 
 
 func _build_flash_pool() -> void:
-	var mat := _unshaded(Color(1.0, 0.8, 0.3), Color(1.0, 0.6, 0.15), 3.0)
-	var core_mat := _unshaded(Color(1.0, 0.95, 0.7), Color(1.0, 0.9, 0.5), 4.0)
+	# Orange-white star burst, additive + alpha falloff. NO yellow,
+	# NO solid quad (Patrick 2026-12-20 yellow-box verdict).
+	var mat := _unshaded(Color(1.0, 0.52, 0.16), Color(1.0, 0.42, 0.10), 2.2)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_texture = star_texture()
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var core_mat := _unshaded(Color(1.0, 0.82, 0.62), Color(1.0, 0.62, 0.30), 2.6)
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.albedo_texture = soft_texture()
+	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	for i in FLASH_POOL_SIZE:
 		var node := Node3D.new()
 		node.name = "WorldFlash%d" % i
@@ -657,7 +710,9 @@ func _build_spark_pool() -> void:
 	# white-hot sparks with an orange tail, never a yellow quad.
 	for i in SPARK_POOL_SIZE:
 		# Per-emitter mesh+material: flesh/wall switch per burst.
-		var mat := _unshaded(Color(1.0, 0.92, 0.85), Color(1.0, 0.45, 0.12), 2.0)
+		var mat := _unshaded(Color(0.82, 0.82, 0.85), Color(0.85, 0.38, 0.12), 0.9)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_texture = soft_texture()
 		var quad := QuadMesh.new()
 		quad.size = Vector2(0.034, 0.034)
 		quad.material = mat
@@ -688,7 +743,7 @@ func _build_spark_pool() -> void:
 
 
 func _build_tracer_pool() -> void:
-	var mat := _unshaded(Color(1.0, 0.95, 0.6), Color(1.0, 0.9, 0.4), 1.5)
+	var mat := _unshaded(Color(1.0, 0.62, 0.30), Color(1.0, 0.48, 0.16), 1.5)
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(TRACER_THICKNESS, TRACER_THICKNESS, 1.0) # 1 m long, scaled to the shot
 	for i in TRACER_POOL_SIZE:
@@ -708,11 +763,14 @@ func _build_death_pool() -> void:
 	# (CPUParticles3D.color_ramp takes a Gradient directly — NOT a
 	# GradientTexture1D; assigning the texture is a parse error.)
 	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.25, 0.1))
-	grad.set_color(1, Color(1.0, 0.6, 0.15))
+	grad.set_color(0, Color(0.85, 0.16, 0.08))
+	grad.set_color(1, Color(0.45, 0.05, 0.04))
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.09, 0.09)
-	quad.material = _unshaded(Color(1.0, 0.4, 0.15), Color(1.0, 0.3, 0.1), 2.0)
+	quad.size = Vector2(0.07, 0.07)
+	var dmat := _unshaded(Color(0.8, 0.18, 0.10), Color(0.7, 0.14, 0.06), 1.4)
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.albedo_texture = soft_texture()
+	quad.material = dmat
 	for i in DEATH_POOL_SIZE:
 		var p := CPUParticles3D.new()
 		p.name = "DeathBurst%d" % i
@@ -766,6 +824,7 @@ func _build_smoke_pool() -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # see _unshaded()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(0.55, 0.55, 0.58, 0.45)
+	mat.albedo_texture = soft_texture()
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.35, 0.35)
@@ -866,7 +925,7 @@ func _build_decal_pool() -> void:
 
 func _build_casing_pool() -> void:
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.85, 0.65, 0.25)
+	mat.albedo_color = Color(0.62, 0.44, 0.20)
 	mat.metallic = 0.8
 	mat.roughness = 0.35
 	var cyl := CylinderMesh.new()
@@ -890,7 +949,7 @@ func _build_casing_pool() -> void:
 
 
 func _build_projectile_pool() -> void:
-	var mat := _unshaded(Color(1.0, 0.9, 0.55), Color(1.0, 0.8, 0.35), 2.0)
+	var mat := _unshaded(Color(1.0, 0.62, 0.30), Color(1.0, 0.48, 0.16), 2.0)
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.02
 	sphere.height = 0.04

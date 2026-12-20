@@ -121,3 +121,35 @@ func test_bloom_crosshair_gap() -> void:
 	assert_almost_eq(h.bloom_px, 12.0, 0.001)
 	h.set_bloom_px(99.0)
 	assert_almost_eq(h.bloom_px, 30.0, 0.001, "gap capped")
+
+func test_gun_kick_actually_moves_gun() -> void:
+	# Patrick 2026-12-20: old impulse peaked at 0.41 deg / 6 mm.
+	var c := ViewmodelController.new()
+	add_child_autofree(c)
+	c.add_shot_recoil(1.25) # AK scale
+	var peak_pitch := 0.0
+	var peak_back := 0.0
+	for i in 30:
+		c.update_viewmodel(STEP, Vector2.ZERO, Vector2.ZERO, false, true)
+		peak_pitch = maxf(peak_pitch, c._rot_spring.x)
+		peak_back = maxf(peak_back, c._pos_spring.z)
+	assert_gt(peak_pitch, 2.0, "AK kick pitches gun >2 deg, was 0.4")
+	assert_gt(peak_back, 0.025, "AK kick drives gun back >25 mm, was 6")
+	# Settles back near zero (spring overshoot recovery, no drift).
+	for i in 120:
+		c.update_viewmodel(STEP, Vector2.ZERO, Vector2.ZERO, false, true)
+	assert_lt(absf(c._rot_spring.x), 0.2, "kick recovers to rest")
+	assert_lt(absf(c._pos_spring.z), 0.005, "position recovers to rest")
+
+func test_no_yellow_box_flash() -> void:
+	# Patrick 2026-12-20: solid yellow flash quad = giant yellow box.
+	var fx := EffectsManager.new()
+	add_child_autofree(fx)
+	var quad := fx._flash_pool[0].get_child(0) as MeshInstance3D
+	var mat := quad.material_override as StandardMaterial3D
+	assert_not_null(mat.albedo_texture, "flash quad carries star texture, not solid")
+	assert_lt(mat.albedo_color.g, 0.65, "flash is orange, not yellow")
+	assert_eq(mat.blend_mode, BaseMaterial3D.BLEND_MODE_ADD)
+	var spark := fx._spark_pool[0]
+	var smat := (spark.mesh as QuadMesh).material as StandardMaterial3D
+	assert_not_null(smat.albedo_texture, "impact particles are soft round, not squares")

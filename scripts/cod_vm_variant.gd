@@ -486,7 +486,7 @@ func _on_fired() -> void:
 		# Visible recoil (Iron Rift look): spring impulse big enough
 		# to read on screen, clamped in the controller so sustained
 		# auto fire cannot walk the gun off-frame.
-		_pivot.add_shot_recoil(_recoil_scale())
+		_pivot.add_shot_recoil(_recoil_scale() * (0.55 if _ads else 1.0))
 
 func set_ads(on: bool) -> void:
 	_ads = on

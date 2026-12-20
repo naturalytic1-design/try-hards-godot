@@ -252,6 +252,43 @@ func play_shot_gun(stream: AudioStream, pitch: float) -> void:
 	p.stream = use_stream
 	p.pitch_scale = pitch * randf_range(0.97, 1.03)
 	p.play()
+	# Transient crack layer (Patrick 2026-12-20 gun feel): a short
+	# synthesised snap+thump under the sample so each shot has a
+	# hard attack edge on phone speakers. Original, generated.
+	if not _transient_players.is_empty():
+		var tp := _transient_players[_transient_next]
+		_transient_next = (_transient_next + 1) % _transient_players.size()
+		tp.stream = _transient_stream()
+		tp.pitch_scale = pitch * randf_range(0.95, 1.05)
+		tp.play()
+
+var _transient_players: Array[AudioStreamPlayer] = []
+var _transient_next := 0
+var _transient_wav: AudioStreamWAV = null
+
+func _transient_stream() -> AudioStreamWAV:
+	if _transient_wav != null:
+		return _transient_wav
+	var rate := 22050
+	var frames := int(rate * 0.09)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var lp := 0.0
+	for i in frames:
+		var t := float(i) / rate
+		lp = lp * 0.55 + rng.randf_range(-1.0, 1.0) * 0.45
+		var crack := lp * exp(-t * 90.0)
+		var thump := sin(TAU * 95.0 * t) * exp(-t * 55.0) * 0.8
+		var v := clampf(crack * 0.9 + thump, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 32767.0))
+	_transient_wav = AudioStreamWAV.new()
+	_transient_wav.format = AudioStreamWAV.FORMAT_16_BITS
+	_transient_wav.mix_rate = rate
+	_transient_wav.stereo = false
+	_transient_wav.data = data
+	return _transient_wav
 
 var _dry_fire_stream: AudioStreamWAV = null
 
@@ -626,6 +663,12 @@ func _build_players() -> void:
 		p.volume_db = -2.0
 		add_child(p)
 		_shot_players.append(p)
+	for i in SHOT_POOL_SIZE:
+		var tp := AudioStreamPlayer.new()
+		tp.bus = "Master"
+		tp.volume_db = -11.0
+		add_child(tp)
+		_transient_players.append(tp)
 	for i in FOOTSTEP_POOL_SIZE:
 		var p3 := AudioStreamPlayer3D.new()
 		p3.bus = "Master"

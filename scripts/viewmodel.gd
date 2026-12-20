@@ -243,7 +243,7 @@ const FLASH_CORE_SIZE := 0.03 # was 0.09
 ## to this energy + warm orange-yellow for FLASH_VISIBLE_SECS on each
 ## shot, matching the flash quad timing.
 const FLASH_LIGHT_ENERGY := 1.2
-const FLASH_LIGHT_COLOR := Color(1.0, 0.6, 0.25)
+const FLASH_LIGHT_COLOR := Color(1.0, 0.5, 0.18)
 const RECOIL_BASE_SPEED := 7.0
 const RECOIL_TARGET_SPEED := 8.0
 const RECOIL_MAX_PITCH := 0.25
@@ -2829,16 +2829,26 @@ func _build_flash_pool() -> void:
 		return
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.8, 0.3)
+	# Star-burst texture + orange: never a solid yellow box
+	# (Patrick 2026-12-20; same fix as EffectsManager world flash).
+	mat.albedo_color = Color(1.0, 0.52, 0.16)
 	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.6, 0.15)
+	mat.emission = Color(1.0, 0.42, 0.10)
 	mat.emission_energy_multiplier = 1.6
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_texture = EffectsManager.star_texture()
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var core_mat := StandardMaterial3D.new()
 	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	core_mat.albedo_color = Color(1.0, 0.95, 0.7)
+	core_mat.albedo_color = Color(1.0, 0.82, 0.62)
 	core_mat.emission_enabled = true
-	core_mat.emission = Color(1.0, 0.9, 0.5)
+	core_mat.emission = Color(1.0, 0.62, 0.30)
 	core_mat.emission_energy_multiplier = 2.0
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.albedo_texture = EffectsManager.soft_texture()
+	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	for i in FLASH_POOL_SIZE:
 		var quad := MeshInstance3D.new()
 		quad.name = "Flash%d" % i

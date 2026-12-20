@@ -478,6 +478,8 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		_rot_spring += _rot_vel * h
 	# Recoil/sway clamps: visible kick, no auto-fire walk-off,
 	# no leaned gun from spring overshoot on any axis.
+	_pos_vel = _pos_vel.clamp(Vector3(-0.5, -0.5, -0.6), Vector3(0.5, 0.5, 0.9))
+	_rot_vel = _rot_vel.clamp(Vector3(-70.0, -45.0, -55.0), Vector3(70.0, 45.0, 55.0))
 	_pos_spring = _pos_spring.clamp(
 		Vector3(-0.04, -0.04, -0.04), Vector3(0.04, 0.02, 0.04))
 	_rot_spring = _rot_spring.clamp(
@@ -615,9 +617,17 @@ func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 ## 180 — ~2mm/0.16deg on screen, invisible. Ours is the visible
 ## Iron Rift impulse, per-weapon scaled, clamped in update.
 func add_shot_recoil(scale: float = 1.0) -> void:
+	# Patrick 2026-12-20 "gun feel still isn't great": the old
+	# impulse was a spring VELOCITY of 5.5 deg/s / 0.085 m/s against
+	# stiffness 180 — peak travel vel/sqrt(k) = 0.41 deg / 6 mm,
+	# invisible. Real kick: velocities sized for ~3 deg pitch-up,
+	# ~40 mm back, visible roll/yaw snap, spring overshoot on
+	# recovery (damping ratio 0.67). Per-gun scale from VmSpec
+	# (AK 1.25 heavy, MP5 0.8 fast-small, 1911 1.15, D9 0.9);
+	# clamps in update cap sustained auto-fire walk-off.
 	add_recoil_impulse(
-		Vector3(randf_range(-0.008, 0.008), 0.007, 0.085) * scale,
-		Vector3(5.5, randf_range(-2.0, 2.0), randf_range(-2.5, 2.5)) * scale)
+		Vector3(randf_range(-0.05, 0.05), 0.22, 0.68) * scale,
+		Vector3(54.0, randf_range(-9.0, 9.0), randf_range(-13.0, 13.0)) * scale)
 
 func _sync_viewport_size() -> void:
 	if _sub_viewport == null:

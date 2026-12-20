@@ -23,7 +23,7 @@ var _next := 0
 func _ready() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.95, 0.6, 0.85) # pale yellow-white, reads in daylight
+	mat.albedo_color = Color(1.0, 0.62, 0.30, 0.9) # orange-white; NO yellow (Patrick 2026-12-20)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(TRACER_THICKNESS, TRACER_THICKNESS, 1.0) # 1 m long, scaled to the shot
