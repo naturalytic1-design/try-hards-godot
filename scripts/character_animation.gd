@@ -5282,6 +5282,8 @@ func play_fire() -> void:
 		additive_driver.kick()
 
 func play_reload(is_rifle: bool = false, duration_secs: float = 0.0) -> void:
+	# Table RELOAD row cancels melee/grenade presentation.
+	_cancel_action_shots()
 	# Hold timer: left-hand IK releases for the reload and the
 	# OneShot fades out when combat's reload ends (clip is 2.0 s).
 	_reload_hold_t = duration_secs if duration_secs > 0.0 else 2.0
@@ -5311,6 +5313,23 @@ func cancel_reload() -> void:
 
 func is_reloading_anim() -> bool:
 	return _reload_hold_t > 0.0
+
+
+## Fade the knife/grenade action OneShots out now (table:
+## swap/reload/death CANCEL melee+grenade presentation; their
+## shots sit OUTSIDE Swap/Reload in the chain, so without this
+## a knife/grenade clip masked the draw/reload arms until its
+## hold expired). Melee/grenade themselves only MASK reload —
+## play_knife/play_grenade deliberately do not call this.
+func _cancel_action_shots() -> void:
+	_knife_hold_t = 0.0
+	_grenade_hold_t = 0.0
+	if anim_tree == null:
+		return
+	if _has_knife:
+		anim_tree.set(P_KNIFE_REQ, BlendEngine.exit_request())
+	if _has_grenade:
+		anim_tree.set(P_GRENADE_REQ, BlendEngine.exit_request())
 
 ## Weapon swap, third person (BUILD 13 Stream V): fires the Swap
 ## OneShot when the rig has one (Cinevva weapon library), and starts
@@ -5349,7 +5368,9 @@ func draw_progress() -> float:
 
 func _start_draw(duration_secs: float) -> void:
 	# A swap interrupts a reload (§3): the draw owns the arms now.
+	# Table SWAP row also cancels melee/grenade presentation.
 	cancel_reload()
+	_cancel_action_shots()
 	_drawing = true
 	_draw_t = 0.0
 	_draw_duration = maxf(duration_secs, 0.05)
@@ -5701,6 +5722,8 @@ func play_death(from_pos: Vector3 = Vector3.ZERO, headshot: bool = false) -> voi
 	# No reload OneShot may survive into the next life: it lives in
 	# the Alive subtree and would resume on respawn.
 	cancel_reload()
+	_cancel_action_shots()
+	_cancel_draw()
 	_cancel_transients()
 	_was_sprinting = false
 	_jump_phase = JumpPhase.GROUNDED
@@ -5845,6 +5868,10 @@ func play_slide_exit() -> void:
 		anim_tree.set(P_SLIDE_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_dive() -> void:
+	# Table DIVE row: MASKS reload (full-body shot is outermost;
+	# reload hold keeps its schedule), cancels transients only.
+	# Inspect is cancelled by combat's slide/dive poll, not here
+	# (remote bodies have no inspect timer to cancel).
 	_cancel_transients()
 	# No dive clip on this rig: do NOT fake a dive with the slide
 	# clip (BUILD 11 omni update — "nobody fakes a dive"). The pose

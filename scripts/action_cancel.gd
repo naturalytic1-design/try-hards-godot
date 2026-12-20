@@ -67,10 +67,10 @@ const CANCELS := {
 	"tac_sprint": ["reload", "inspect", "ads", "fire"],
 	"sprint": ["inspect", "fire"],
 	# Weapon actions. Swap is the hard reset (YY included).
-	"swap": ["reload", "inspect", "ads", "fire"],
+	"swap": ["reload", "inspect", "ads", "fire", "grenade", "melee"], # +cook/pending-melee (mech-oneshot)
 	"melee": ["inspect"],
 	"grenade": ["inspect"],
-	"reload": ["inspect"],
+	"reload": ["inspect", "fire", "melee"], # +burst/pending-melee (mech-oneshot)
 	"fire": ["inspect"],
 	"ads": ["inspect"],
 	# Inspect cancels nothing; it is cancelled by everything above.
@@ -84,7 +84,7 @@ const BLOCKED_BY := {
 		"sprint", "tac_sprint", "slide", "mantle", "ladder", "death", "dive"],
 	"fire": ["reload", "swap", "sprint", "tac_sprint",
 		"mantle", "ladder", "death"],
-	"reload": ["reload", "swap", "mantle", "ladder", "death"],
+	"reload": ["reload", "swap", "mantle", "ladder", "death", "tac_sprint"], # tac refuses start (mech-oneshot)
 	"swap": ["mantle", "ladder", "death"],
 	"melee": ["mantle", "ladder", "death"],
 	"grenade": ["mantle", "ladder", "death"],

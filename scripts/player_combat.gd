@@ -838,7 +838,7 @@ func _update_sprint_lowered() -> void:
 	# reload-cancel, sprint inspect/fire, slide inspect) all come
 	# from the ActionCancel table, applied idempotently per frame.
 	for a in _active_actions():
-		if a in ["mantle", "ladder", "death", "tac_sprint", "sprint", "slide"]:
+		if a in ["mantle", "ladder", "death", "tac_sprint", "sprint", "slide", "dive"]:
 			_apply_action_cancel(a)
 	var sprinting: bool = movement.state == PlayerMovement.State.SPRINT \
 		or movement.state == PlayerMovement.State.TAC_SPRINT
@@ -881,6 +881,8 @@ func _active_actions() -> Array:
 			PlayerMovement.State.TAC_SPRINT: active.append("tac_sprint")
 			PlayerMovement.State.SPRINT: active.append("sprint")
 			PlayerMovement.State.AIR: active.append("jump_air")
+	if movement != null and movement.current_pose == PlayerMovement.Pose.DIVE:
+		active.append("dive")
 	match weapon_state:
 		WeaponState.RELOADING: active.append("reload")
 		WeaponState.SWAPPING: active.append("swap")
