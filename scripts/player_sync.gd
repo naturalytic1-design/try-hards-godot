@@ -252,11 +252,16 @@ func _reveal_rig_when_ready() -> void:
 
 ## Hitbox/anim stance for a replicated movement state (WorldModel
 ## stance: slide/prone/crouch bodies sit lower than standing).
+## DIVE is PRONE stance: the dive eye height already equals
+## PRONE_VIEW_HEIGHT (player_movement), and a diving body is
+## horizontal — recording it as STAND gave dive samples standing
+## capsules (scale 1.0) in the lag-comp history (audit G1).
 static func stance_for_state(movement_state: int) -> int:
 	match movement_state:
 		CharacterAnimation.RemoteState.SLIDE:
 			return PlayerSnapshot.Stance.SLIDE
 		CharacterAnimation.RemoteState.PRONE, \
+		CharacterAnimation.RemoteState.DIVE, \
 		CharacterAnimation.RemoteState.DEAD:
 			return PlayerSnapshot.Stance.PRONE
 		CharacterAnimation.RemoteState.CROUCH:

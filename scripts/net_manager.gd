@@ -656,10 +656,11 @@ func _broadcast_local_state() -> void:
 		own["speed"] = omni["speed"]
 		# Phase 9: host history at the same 20 Hz as state sends,
 		# so client shots at the host rewind like any other target.
+		var own_stance := PlayerSync.stance_for_state(
+			int(omni["movement_state"]))
 		_lag.record(local_peer_id(), Time.get_ticks_msec(), pos,
-			yaw, pitch, int(omni["movement_state"]),
-			PlayerSync.stance_for_state(int(omni["movement_state"])),
-			_hitbox_segments_of(local_peer_id(), pos))
+			yaw, pitch, int(omni["movement_state"]), own_stance,
+			_hitbox_segments_of(local_peer_id(), pos, own_stance))
 	# Health/kills are NOT in the state packet: the server owns them
 	# (see _rpc_health / _rpc_score); a stale state packet must never
 	# overwrite a reliable health update.
@@ -775,10 +776,11 @@ func _record_history(peer_id: int, now_msec: int) -> void:
 	var entry: Dictionary = _players[peer_id]
 	var pos: Vector3 = entry.get("position", Vector3.ZERO)
 	var movement_state := int(entry.get("movement_state", -1))
+	var stance := PlayerSync.stance_for_state(movement_state)
 	_lag.record(peer_id, now_msec, pos,
 		float(entry.get("yaw", 0.0)), float(entry.get("pitch", 0.0)),
-		movement_state, PlayerSync.stance_for_state(movement_state),
-		_hitbox_segments_of(peer_id, pos))
+		movement_state, stance,
+		_hitbox_segments_of(peer_id, pos, stance))
 
 ## Hitbox capsules for a peer, aligned to its validated position:
 ## the puppet's pose shape, shifted from the puppet's interpolated
@@ -786,7 +788,15 @@ func _record_history(peer_id: int, now_msec: int) -> void:
 ## interp buffer). A puppet more than 3 m from validation is not
 ## describing this body right now — return no capsules and the
 ## rewound ray uses axis geometry instead of a stranger's pose.
-func _hitbox_segments_of(peer_id: int, validated_pos: Vector3) -> Array:
+## Same for a puppet whose STANCE differs from the validated stance
+## (audit G4): for ~100 ms after slide/prone/dive entry the puppet
+## still shows the pre-transition pose, and shifting that standing
+## pose to the post-transition position records a target shape the
+## shooter never saw there (mirror-image on exit: low pose at the
+## exposed spot, fair hits reject). Record [] instead and let the
+## stance-aware fallback (ShotPipeline G2) judge the sample.
+func _hitbox_segments_of(peer_id: int, validated_pos: Vector3,
+		validated_stance: int) -> Array:
 	var boxes: Hitboxes = null
 	var body_pos := validated_pos
 	if peer_id == local_peer_id() and _movement != null:
@@ -803,6 +813,8 @@ func _hitbox_segments_of(peer_id: int, validated_pos: Vector3) -> Array:
 				boxes = sync.world_model.hitboxes
 	if boxes == null:
 		return []
+	if boxes.stance() != validated_stance:
+		return [] # transition hybrid: see header (audit G4)
 	var shift: Vector3 = validated_pos - body_pos
 	if shift.length() > 3.0:
 		return []
@@ -1348,9 +1360,28 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 				return reject.call("origin_too_far_from_shooter")
 			var hit_xz := Vector2(hit_pos.x - eff_target_pos.x,
 				hit_pos.z - eff_target_pos.z)
+			# Stance-aware height cap (audit G3): the gate used to
+			# accept a hit point up to +2.3 m for ANY stance, so a
+			# prone target (head ~0.45 m) could be "hit" at standing
+			# head height over low cover. Cap by the rewound
+			# sample's stance (live claims: the registry state;
+			# downed reads prone), axis top + slack.
+			var gate_stance := PlayerSnapshot.Stance.STAND
+			var gate_state := -1
+			if rewind_msec > 0:
+				gate_stance = int(sample.get("stance", gate_stance))
+				gate_state = int(sample.get("movement_state", -1))
+			else:
+				gate_state = int(target_entry.get(
+					"movement_state", -1))
+				gate_stance = PlayerSync.stance_for_state(gate_state)
+				if bool(target_entry.get("downed", false)):
+					gate_stance = PlayerSnapshot.Stance.PRONE
+			var hit_cap_y: float = eff_target_pos.y \
+				+ ShotPipeline.stance_hit_cap_y(gate_stance, gate_state)
 			if hit_xz.length() > DAMAGE_HIT_TOLERANCE_M \
 					or hit_pos.y < eff_target_pos.y - 0.5 \
-					or hit_pos.y > eff_target_pos.y + 2.3:
+					or hit_pos.y > hit_cap_y:
 				return reject.call("hit_point_not_on_target")
 			var dist: float = origin.distance_to(hit_pos)
 			if dist > GameConfig.SHOT_RANGE + DAMAGE_RANGE_TOLERANCE_M:
