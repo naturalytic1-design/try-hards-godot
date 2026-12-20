@@ -18,6 +18,7 @@ const SOURCES := [
 	{"file": "fresh-crouch.glb", "clip": "Crouch_Fresh", "loop": true},
 	{"file": "fresh-slide-sustain.glb", "clip": "Slide_Sustain_Fresh", "loop": true, "trim": 0.4},
 	{"file": "fresh-slide-recover.glb", "clip": "Slide_Recover_Fresh", "trim": 0.4667},
+	{"file": "fresh-dive.glb", "clip": "Dive_Fresh"},
 ]
 
 var _exit := 0

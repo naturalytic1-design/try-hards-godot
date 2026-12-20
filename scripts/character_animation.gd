@@ -548,6 +548,7 @@ var _has_fresh_tac := false
 var _has_fresh_crouch := false
 var _has_fresh_sustain := false
 var _has_fresh_recover := false
+var _has_fresh_dive := false
 var _sustain_blend := 0.0 # sustain loop gate (slide extended)
 var _slide_elapsed := 0.0 # s since fresh slide entry (lean/sustain)
 var _slide_exit_t := -1.0 # s since slide exit began (-1 sliding)
@@ -1089,6 +1090,7 @@ func _derive_tree_flags() -> void:
 	_has_fresh_recover = alive.has_node("FreshRecoverShot")
 	_has_fresh_sprint = alive.has_node("SprintBlend")
 	_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
+	_has_fresh_dive = anim_library_has("fresh/Dive_Fresh") and alive.has_node("DiveShot")
 	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
 	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
@@ -3640,8 +3642,14 @@ func _build_tree() -> void:
 	_has_fresh_slide = alive.has_node("FreshSlideShot")
 	_has_fresh_sprint = alive.has_node("SprintBlend")
 	_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
+	# Fresh dive (Patrick 2026-12-20): Blender-keyed launch ->
+	# horizontal airborne -> forearm/chest impact -> prone settle,
+	# torso horizontal baked, arms low-ready (gun layer owns upper).
 	var dive_clip := ""
-	if anim_library_has("rifle/dive"):
+	if anim_library_has("fresh/Dive_Fresh"):
+		dive_clip = "fresh/Dive_Fresh"
+		_has_fresh_dive = true
+	elif anim_library_has("rifle/dive"):
 		dive_clip = "rifle/dive"
 	elif anim_library_has("extra/dive"):
 		dive_clip = "extra/dive"
