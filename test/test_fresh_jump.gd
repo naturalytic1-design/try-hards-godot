@@ -16,7 +16,7 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
 	assert_not_null(lib, "fresh jump library loads")
 	var names := lib.get_animation_list()
-	assert_eq(names.size(), 9, "only the nine fresh clips")
+	assert_eq(names.size(), 10, "only the ten fresh clips")
 	assert_true(lib.has_animation("Jump_InPlace"))
 	assert_true(lib.has_animation("Jump_Running"))
 	assert_true(lib.has_animation("BunnyHop_Sideways"))
@@ -26,17 +26,50 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 	assert_true(lib.has_animation("Crouch_Fresh"))
 	assert_true(lib.has_animation("Slide_Sustain_Fresh"))
 	assert_true(lib.has_animation("Slide_Recover_Fresh"))
-	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh"]:
+	assert_true(lib.has_animation("Idle_Fresh"))
+	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh", "Idle_Fresh"]:
 		assert_eq(lib.get_animation(n).loop_mode, Animation.LOOP_LINEAR, "%s loops" % n)
 	assert_between(lib.get_animation("Slide_Fresh").length, 0.55, 0.7, "slide 18f@30fps")
 	assert_between(lib.get_animation("Slide_Sustain_Fresh").length, 0.05, 0.15, "sustain segment")
 	assert_between(lib.get_animation("Slide_Recover_Fresh").length, 0.1, 0.25, "recover segment")
+	assert_between(lib.get_animation("Idle_Fresh").length, 2.3, 2.5, "idle 72f@30fps loop")
 	for n in names:
 		var a := lib.get_animation(n)
 		if n in ["Slide_Sustain_Fresh", "Slide_Recover_Fresh"]:
 			continue
-		assert_between(a.length, 0.4, 1.2, "%s game timing" % n)
+		if n != "Idle_Fresh":
+			assert_between(a.length, 0.4, 1.2, "%s game timing" % n)
 		assert_gt(a.get_track_count(), 30, "%s full-body tracks" % n)
+
+func test_fresh_idle_wired_at_blendspace_centre() -> void:
+	var anim := _make_anim()
+	assert_true(anim._has_fresh_idle, "fresh idle wired")
+	assert_true(anim.anim_player.has_animation("fresh/Idle_Fresh"))
+	# Standing still: pelvis stays at standing height, feet planted
+	# (ankle travel tiny) while the weight shift moves the pelvis.
+	anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE)
+	var pelvis: int = anim.skeleton.find_bone("pelvis")
+	var foot_l: int = anim.skeleton.find_bone("foot_l")
+	var foot_r: int = anim.skeleton.find_bone("foot_r")
+	var px: Array[float] = []
+	var fl: Array[Vector3] = []
+	var fr: Array[Vector3] = []
+	for i in range(150):
+		anim.anim_tree.advance(1.0 / 30.0)
+		px.append(anim.skeleton.get_bone_global_pose(pelvis).origin.x)
+		fl.append(anim.skeleton.get_bone_global_pose(foot_l).origin)
+		fr.append(anim.skeleton.get_bone_global_pose(foot_r).origin)
+	assert_between(anim.skeleton.get_bone_global_pose(pelvis).origin.y, 0.8, 1.0,
+		"pelvis at standing height")
+	assert_gt(px.max() - px.min(), 0.008, "weight shift moves pelvis (%.3f)" % (px.max() - px.min()))
+	assert_lt(px.max() - px.min(), 0.05, "weight shift stays subtle")
+	for feet in [fl, fr]:
+		var lo: Vector3 = feet[0]
+		var hi: Vector3 = feet[0]
+		for pp in feet:
+			lo = lo.min(pp)
+			hi = hi.max(pp)
+		assert_lt((hi - lo).length(), 0.03, "foot planted, travel %.3f" % (hi - lo).length())
 
 func test_fresh_jump_nodes_wired_and_selected_by_speed() -> void:
 	var anim := _make_anim()
