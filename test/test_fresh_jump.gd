@@ -16,7 +16,7 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
 	assert_not_null(lib, "fresh jump library loads")
 	var names := lib.get_animation_list()
-	assert_eq(names.size(), 10, "only the ten fresh clips")
+	assert_eq(names.size(), 13, "only the thirteen fresh clips")
 	assert_true(lib.has_animation("Jump_InPlace"))
 	assert_true(lib.has_animation("Jump_Running"))
 	assert_true(lib.has_animation("BunnyHop_Sideways"))
@@ -27,10 +27,11 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 	assert_true(lib.has_animation("Slide_Sustain_Fresh"))
 	assert_true(lib.has_animation("Slide_Recover_Fresh"))
 	assert_true(lib.has_animation("Idle_Fresh"))
-	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh", "Idle_Fresh"]:
 	assert_true(lib.has_animation("Dive_Fresh"))
 	assert_between(lib.get_animation("Dive_Fresh").length, 0.7, 0.9, "dive 24f@30fps ~0.8s")
-	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh"]:
+	assert_true(lib.has_animation("Prone_Idle_Fresh"))
+	assert_true(lib.has_animation("Prone_Crawl_Fresh"))
+	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh", "Idle_Fresh", "Prone_Idle_Fresh", "Prone_Crawl_Fresh"]:
 		assert_eq(lib.get_animation(n).loop_mode, Animation.LOOP_LINEAR, "%s loops" % n)
 	assert_between(lib.get_animation("Slide_Fresh").length, 0.55, 0.7, "slide 18f@30fps")
 	assert_between(lib.get_animation("Slide_Sustain_Fresh").length, 0.05, 0.15, "sustain segment")
@@ -38,7 +39,8 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 	assert_between(lib.get_animation("Idle_Fresh").length, 2.3, 2.5, "idle 72f@30fps loop")
 	for n in names:
 		var a := lib.get_animation(n)
-		if n in ["Slide_Sustain_Fresh", "Slide_Recover_Fresh"]:
+		if n in ["Slide_Sustain_Fresh", "Slide_Recover_Fresh",
+				"Prone_Idle_Fresh", "Prone_Crawl_Fresh"]:
 			continue
 		if n != "Idle_Fresh":
 			assert_between(a.length, 0.4, 1.2, "%s game timing" % n)

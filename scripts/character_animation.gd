@@ -472,6 +472,11 @@ const FRESH_JUMP_RUN_SPEED := 2.5 # m/s horizontal: running vs in-place
 const FRESH_SPRINT_NATIVE := 2.96
 const FRESH_TAC_NATIVE := 3.42
 const FRESH_CROUCH_NATIVE := 1.39
+# Fresh prone (2026-12-20): ONE Blender crawl cycle + idle, no
+# direction variants — backward is the same cycle time-reversed,
+# strafe is the same cycle + additive spine roll (see drive).
+# Native: ~0.80 m advance per 1.6 s cycle.
+const FRESH_PRONE_NATIVE := 0.50
 # Slide lean blend rule (Patrick 2026-12-20, reworked same day):
 # 18-frame slide @30 fps (0.6 s): anticipation f0-1, drop f2-5,
 # core f6-11 (longest hold), sustain f12-14 (loop segment,
@@ -566,6 +571,8 @@ var _has_fresh_sustain := false
 var _has_fresh_recover := false
 var _has_fresh_idle := false
 var _has_fresh_dive := false
+var _has_fresh_prone := false
+var _prone_rate := 1.0 # last ProneTimeScale (negative = reverse crawl; tests)
 var _sustain_blend := 0.0 # sustain loop gate (slide extended)
 var _slide_elapsed := 0.0 # s since fresh slide entry (lean/sustain)
 var _slide_exit_t := -1.0 # s since slide exit began (-1 sliding)
@@ -937,6 +944,21 @@ const PRONE_POINTS_2D := [
 	["authored/prone_crawl_left", Vector2(-0.35, 0.0)],
 	["authored/prone_crawl_right", Vector2(0.35, 0.0)],
 ]
+# Fresh prone points: centre = fresh idle, every direction = the
+# SAME fresh crawl clip (blend principle, no authored variants).
+# Direction is read from the blend position + timescale sign +
+# additive roll, never from a per-direction clip.
+func _prone_points() -> Array:
+	if anim_library_has("fresh/Prone_Idle_Fresh") \
+			and anim_library_has("fresh/Prone_Crawl_Fresh"):
+		return [
+			["fresh/Prone_Idle_Fresh", Vector2(0.0, 0.0)],
+			["fresh/Prone_Crawl_Fresh", Vector2(0.0, FRESH_PRONE_NATIVE)],
+			["fresh/Prone_Crawl_Fresh", Vector2(0.0, -0.40)],
+			["fresh/Prone_Crawl_Fresh", Vector2(-0.35, 0.0)],
+			["fresh/Prone_Crawl_Fresh", Vector2(0.35, 0.0)],
+		]
+	return PRONE_POINTS_2D
 const PRONE_RATE_MAX := 2.6 # 2.0 m/s prone / 0.50 native = 4.0 would
 	# scramble the crawl; 2.6 keeps the stroke readable (foot/hand
 	# slide ~0.7 m/s at full prone speed, measured in the rig test).
@@ -1110,6 +1132,7 @@ func _derive_tree_flags() -> void:
 	_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
 	_has_fresh_idle = anim_library_has("fresh/Idle_Fresh")
 	_has_fresh_dive = anim_library_has("fresh/Dive_Fresh") and alive.has_node("DiveShot")
+	_has_fresh_prone = anim_library_has("fresh/Prone_Crawl_Fresh")
 	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
 	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
@@ -2724,7 +2747,11 @@ func _build_rigfix_clips() -> void:
 		lib.add_animation(clip_name, copy)
 	# Prone hold/entry/exit (+Z, crawl-consistent).
 	if _has_authored and anim_library_has("authored/prone_crawl_forward"):
-		var crawl: Animation = anim_player.get_animation("authored/prone_crawl_forward")
+		# Entry/exit land on the fresh prone idle pose when present,
+		# so the OneShot hands over to the fresh branch with no pop.
+		var crawl: Animation = anim_player.get_animation(
+			"fresh/Prone_Idle_Fresh" if anim_library_has("fresh/Prone_Idle_Fresh")
+			else "authored/prone_crawl_forward")
 		var prefix := str(crawl.track_get_path(0).get_concatenated_names())
 		var prone_pose := _sample_pose(crawl, 0.0)
 		var hold := _clip_from_pose_keys([[0.0, prone_pose], [1.0, prone_pose]], 1.0, prefix)
@@ -3267,15 +3294,19 @@ func _build_tree() -> void:
 		# (hold centre, x = strafe, y = forward) with its own
 		# TimeScale, driven by local movement direction/speed.
 		var prone_feed := "Prone"
-		if anim_library_has("authored/prone_crawl_forward") \
-				and anim_library_has("rigfix/ProneHold"):
+		_has_fresh_prone = anim_library_has("fresh/Prone_Idle_Fresh") \
+			and anim_library_has("fresh/Prone_Crawl_Fresh")
+		if _has_fresh_prone or (anim_library_has("authored/prone_crawl_forward")
+				and anim_library_has("rigfix/ProneHold")):
 			_prone_2d = true
 			var prone_locomotion := AnimationNodeBlendSpace2D.new()
 			prone_locomotion.sync = true
-			for point in PRONE_POINTS_2D:
+			var prone_points := _prone_points()
+			for i in prone_points.size():
+				var point: Array = prone_points[i]
 				_loop_clip(String(point[0]))
 				prone_locomotion.add_blend_point(_anim_node(String(point[0])),
-					point[1], -1, String(point[0]))
+					point[1], -1, String(point[0]) + "_" + str(i))
 			alive.add_node("ProneLocomotion", prone_locomotion)
 			var prone_time_scale := AnimationNodeTimeScale.new()
 			alive.add_node("ProneTimeScale", prone_time_scale)
@@ -4145,15 +4176,24 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		if _prone_2d:
 			# 4-dir crawl: same Vector2 pattern as crouch, driven by
 			# local movement direction/speed (remote/bot identical
-			# via drive_remote's move_dir).
+			# via drive_remote's move_dir). Fresh prone is ONE clip:
+			# backward-dominant movement time-reverses it (push-back
+			# crawl), strafe adds additive spine roll into the move
+			# (below, via the lean channel) instead of variant clips.
+			var prone_points := _prone_points()
 			_prone_pos_vec = BlendEngine.blend_position_for_velocity(
-				PRONE_POINTS_2D, _blend_vec)
+				prone_points, _blend_vec)
 			_set_guarded(P_PRONE_POS, _prone_pos_vec)
-			var prone_native := BlendEngine.direction_native(PRONE_POINTS_2D, dir)
+			var prone_native := BlendEngine.direction_native(prone_points, dir)
 			var prone_rate := 1.0
 			if prone and speed > 0.05 and prone_native > 0.01:
 				prone_rate = clampf(speed / prone_native, 0.6, PRONE_RATE_MAX)
+				if _has_fresh_prone and dir.y < -0.35 and absf(dir.y) >= absf(dir.x):
+					prone_rate = -prone_rate
+			_prone_rate = prone_rate
 			_set_guarded(P_PRONE_TIMESCALE, prone_rate)
+			if prone and _has_fresh_prone and speed > 0.05:
+				lean = clampf(lean + clampf(dir.x, -1.0, 1.0) * 0.55, -1.0, 1.0)
 
 	# Additive layer: recoil kick + sway + Layer C pitch aim-offset /
 	# lean / flinch, ticked every frame by the driver (deterministic
