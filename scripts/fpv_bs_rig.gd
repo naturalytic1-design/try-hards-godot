@@ -1423,10 +1423,13 @@ func _apply_viewmodel_layers(n: Node) -> void:
 		mi.layers = 2
 		mi.cast_shadow = \
 			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Viewmodel lighting: source PBR is near-black metal with
-		# no env reflections in the SubViewport; clamp metallic
-		# so key/fill/ambient read on the gun (materials are
-		# per-load copies, world models unaffected).
+		# Viewmodel lighting: source PBR is near-black metal.
+		# SubViewport now HAS sky reflections (cod_vm_variant
+		# vm_env, 2026-12-21), so this metallic clamp is a
+		# brightness guard, not a reflection workaround; raising
+		# the 0.5 cap toward source 0.85-0.95 is the next A/B
+		# (unproven: metal suppresses diffuse, may darken).
+		# Materials are per-load copies, world models unaffected.
 		if mi.mesh != null:
 			for surf in mi.mesh.get_surface_count():
 				var mat := mi.mesh.surface_get_material(surf) \

@@ -77,22 +77,17 @@ const _UPPER_TOKENS: Array[String] = [
 	"arm", "elbow", "palm",
 ]
 
-# --- Critically damped spring (exact analytic step, zeta = 1) ---
-# x'' = -2*omega*x' - omega^2*(x - target)
-# x(t) = target + (d + (v + omega*d)*t) * exp(-omega*t), d = x0-target
-# Returns [new_value, new_velocity]. No overshoot from rest, ever;
-# with incoming velocity it decays through target at most once and
-# settles — the property tests assert.
+# --- Critically damped spring: ONE implementation, WeaponPoseSystem
+# (5809dc4, Patrick-approved). This file's former analytic copy
+# (anim-fpv-upper b873d6e) was mathematically identical; sway-spring
+# dedup 2026-12-21 delegates here so there is a single spring to tune.
+# API/return shape ([new_value, new_velocity]) unchanged for callers.
+
+const _WPS = preload("res://scripts/weapon_pose_system.gd")
 
 static func spring_step(x: float, v: float, target: float, omega: float, dt: float) -> Array:
-	if dt <= 0.0 or omega <= 0.0:
-		return [x, v]
-	var d := x - target
-	var e := exp(-omega * dt)
-	var c := v + omega * d
-	var nx := target + (d + c * dt) * e
-	var nv := (v - omega * c * dt) * e
-	return [nx, nv]
+	var s := _WPS.spring_critical(x, v, target, omega, dt)
+	return [s.x, s.y]
 
 
 static func spring_step_vec3(x: Vector3, v: Vector3, target: Vector3, omega: float, dt: float) -> Array:

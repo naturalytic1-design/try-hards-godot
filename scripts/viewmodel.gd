@@ -2552,6 +2552,21 @@ func _build_subviewport() -> void:
 	wenv_e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	wenv_e.ambient_light_color = Color(0.55, 0.58, 0.62)
 	wenv_e.ambient_light_energy = 1.0
+	# Same rubber-metal fix as CodVmVariant: own-world viewport had
+	# no reflection source (BG clear colour), so metal reflected
+	# nothing. Procedural sky feeds reflected light only.
+	var vm_sky := Sky.new()
+	vm_sky.radiance_size = Sky.RADIANCE_SIZE_64
+	var vm_sky_mat := ProceduralSkyMaterial.new()
+	vm_sky_mat.sky_top_color = Color(0.10, 0.28, 0.58)
+	vm_sky_mat.sky_horizon_color = Color(0.76, 0.82, 0.88)
+	vm_sky_mat.sky_curve = 0.09
+	vm_sky_mat.ground_bottom_color = Color(0.16, 0.14, 0.12)
+	vm_sky_mat.ground_horizon_color = Color(0.62, 0.58, 0.50)
+	vm_sky_mat.ground_curve = 0.06
+	vm_sky.sky_material = vm_sky_mat
+	wenv_e.sky = vm_sky
+	wenv_e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	wenv.environment = wenv_e
 	_viewport.add_child(wenv)
 	_vp_root = Node3D.new()

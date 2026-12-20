@@ -304,8 +304,12 @@ func test_melee_lunge_and_backstab() -> void:
 	attacker._melee_timer = 0.0
 	attacker.movement.global_position = Vector3.ZERO
 	attacker.knife_slash()
+	assert_almost_eq(front.health, 100.0, 0.1,
+		"no damage at swing start, contact has not happened")
+	attacker._tick_pending_melee(
+		PlayerCombat.melee_contact_delay(GameConfig.KNIFE_SLASH_SECS))
 	assert_almost_eq(front.health, 100.0 - GameConfig.KNIFE_SLASH_DAMAGE, 0.1,
-		"front slash is plain damage")
+		"front slash is plain damage at contact")
 
 func test_equipment_pickup_node() -> void:
 	var c := _fighter(Vector3.ZERO)

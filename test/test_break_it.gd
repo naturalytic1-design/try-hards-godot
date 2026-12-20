@@ -244,6 +244,7 @@ func test_knife_mash_is_rate_limited() -> void:
 	c.fps_camera.position = Vector3(0.0, 0.9, 0.0)
 	add_child_autofree(c.fps_camera)
 	var bot := _make_bot_in_knife_range()
+	bot.combat.can_be_downed = false # this test counts the kill, not a down
 	# Two physics frames: one is a race — the bot's body is sometimes
 	# not in the physics space yet when the ray runs (the mash test
 	# failed red on a single frame while the stab test passed). Two
@@ -252,13 +253,15 @@ func test_knife_mash_is_rate_limited() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	c.knife_slash()
-	assert_eq(bot.health, 50.0, "one slash deals 50 damage")
+	c._tick_pending_melee(PlayerCombat.melee_contact_delay(GameConfig.KNIFE_SLASH_SECS))
+	assert_eq(bot.health, 50.0, "one slash deals 50 damage at contact")
 	c.knife_slash() # mashed immediately — inside the 0.4 s cadence
 	assert_eq(bot.health, 50.0, "a second slash inside the cadence deals nothing")
 	c.knife_slash()
 	assert_eq(bot.health, 50.0, "a third mashed slash deals nothing either")
 	c._process(0.5) # past the 0.4 s cadence
 	c.knife_slash()
+	c._tick_pending_melee(PlayerCombat.melee_contact_delay(GameConfig.KNIFE_SLASH_SECS))
 	assert_eq(bot.health, 0.0, "after the cadence the slash lands and kills the bot")
 	assert_eq(c.kills, 1, "the knife kill counts")
 
@@ -270,16 +273,19 @@ func test_knife_stab_shares_the_melee_cooldown() -> void:
 	c.fps_camera.position = Vector3(0.0, 0.9, 0.0)
 	add_child_autofree(c.fps_camera)
 	var bot := _make_bot_in_knife_range()
+	bot.combat.can_be_downed = false # this test counts the kill, not a down
 	# Two physics frames, same race as the mash test above: one frame
 	# sometimes leaves the bot's body out of the physics space.
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	c.knife_slash()
-	assert_eq(bot.health, 50.0, "one slash deals 50 damage")
+	c._tick_pending_melee(PlayerCombat.melee_contact_delay(GameConfig.KNIFE_SLASH_SECS))
+	assert_eq(bot.health, 50.0, "one slash deals 50 damage at contact")
 	c.knife_stab() # stab inside the slash's 0.4 s — refused
 	assert_eq(bot.health, 50.0, "a stab inside the shared cooldown deals nothing")
 	c._process(0.5)
 	c.knife_stab()
+	c._tick_pending_melee(PlayerCombat.melee_contact_delay(GameConfig.KNIFE_STAB_SECS))
 	assert_eq(bot.health, 0.0, "after the cadence the 65-damage stab kills the 50-health bot")
 	assert_eq(c.kills, 1, "the stab kill counts")
 

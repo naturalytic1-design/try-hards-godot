@@ -208,7 +208,25 @@ func _build() -> void:
 	vm_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	vm_env.ambient_light_color = Color(0.62, 0.66, 0.72)
 	vm_env.ambient_light_energy = 0.85
-	vm_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	# Metal needs something to reflect or it reads as rubber
+	# (Mega pack verdict): reflections were DISABLED here, so the
+	# world sky/probe never reached the gun and metallic had to be
+	# clamped flat. Cheap procedural sky (radiance 64, generated
+	# once) feeds ONLY reflected light; background stays clear and
+	# ambient stays the tuned flat colour, so brightness is stable.
+	var vm_sky := Sky.new()
+	vm_sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
+	vm_sky.radiance_size = Sky.RADIANCE_SIZE_64
+	var vm_sky_mat := ProceduralSkyMaterial.new()
+	vm_sky_mat.sky_top_color = Color(0.10, 0.28, 0.58)
+	vm_sky_mat.sky_horizon_color = Color(0.76, 0.82, 0.88)
+	vm_sky_mat.sky_curve = 0.09
+	vm_sky_mat.ground_bottom_color = Color(0.16, 0.14, 0.12)
+	vm_sky_mat.ground_horizon_color = Color(0.62, 0.58, 0.50)
+	vm_sky_mat.ground_curve = 0.06
+	vm_sky.sky_material = vm_sky_mat
+	vm_env.sky = vm_sky
+	vm_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	vm_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	vm_env.adjustment_enabled = true
 	vm_env.adjustment_brightness = 1.06

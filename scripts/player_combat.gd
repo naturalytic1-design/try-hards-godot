@@ -1546,6 +1546,14 @@ const MELEE_LUNGE_HIT_DELAY_SECS := 0.13
 const BACKSTAB_MULT := 2.0
 var lunge_count := 0 # diagnostics/tests
 
+## Damage lands at swing CONTACT, never at swing start: the FPV
+## swing curve peaks at FpvUpperLayers.MELEE_CONTACT_AT (0.42) of
+## the swing duration (slash 0.4 s -> 0.168 s, stab 1.0 s ->
+## 0.42 s). No Call Method track exists on the procedural swing,
+## so the pending-hit timer is the contact notify.
+static func melee_contact_delay(secs: float) -> float:
+	return secs * FpvUpperLayers.MELEE_CONTACT_AT
+
 func knife_slash() -> void:
 	_start_melee(GameConfig.KNIFE_SLASH_DAMAGE, GameConfig.KNIFE_SLASH_SECS, false)
 
@@ -1586,8 +1594,13 @@ func is_slide_melee_queued() -> bool:
 func _execute_melee(damage: float, secs: float, stab: bool) -> void:
 	cancel_inspect()
 	_melee_timer = secs
+	# Swing presentation starts NOW (FPV + third-person knife);
+	# damage waits for contact below.
 	if viewmodel != null and viewmodel.has_method("play_melee"):
 		viewmodel.play_melee(secs)
+	if character_anim != null and character_anim.has_method("play_knife"):
+		character_anim.play_knife()
+	var contact := melee_contact_delay(secs)
 	var target := _find_melee_target()
 	if target != null and movement != null and _lunge_cooldown <= 0.0:
 		var dist := eye_position().distance_to(
@@ -1597,10 +1610,12 @@ func _execute_melee(damage: float, secs: float, stab: bool) -> void:
 			lunge_count += 1
 			movement.face_toward(target.global_position + Vector3.UP * 1.2, 0.55)
 			movement.lunge_toward(target.global_position)
+			# Lunge arrival AND swing contact must both have
+			# happened: whichever is later gates the hit.
 			_pending_melee = {"damage": damage, "stab": stab,
-				"timer": MELEE_LUNGE_HIT_DELAY_SECS}
+				"timer": maxf(MELEE_LUNGE_HIT_DELAY_SECS, contact)}
 			return
-	_melee_attack(damage, stab)
+	_pending_melee = {"damage": damage, "stab": stab, "timer": contact}
 
 func _tick_pending_melee(delta: float) -> void:
 	if _pending_melee.is_empty():
@@ -1702,8 +1717,8 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 				kill_attributed.emit(victim_id, current_weapon)
 		hit_confirmed.emit(dmg, false, killed)
 		damage_dealt.emit(victim_id, dmg, "torso", killed)
-	if character_anim != null and character_anim.has_method("play_knife"):
-		character_anim.play_knife()
+	# play_knife fires at swing start in _execute_melee, not here:
+	# this runs at contact, a full windup late for presentation.
 
 ## Grenade launch speed from charge hold (pure): tap 8 m/s, full
 ## 1 s charge 22 m/s. Fast-throw makes every throw full power.
