@@ -16,7 +16,7 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
 	assert_not_null(lib, "fresh jump library loads")
 	var names := lib.get_animation_list()
-	assert_eq(names.size(), 9, "only the nine fresh clips")
+	assert_eq(names.size(), 11, "only the eleven fresh clips")
 	assert_true(lib.has_animation("Jump_InPlace"))
 	assert_true(lib.has_animation("Jump_Running"))
 	assert_true(lib.has_animation("BunnyHop_Sideways"))
@@ -26,14 +26,17 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 	assert_true(lib.has_animation("Crouch_Fresh"))
 	assert_true(lib.has_animation("Slide_Sustain_Fresh"))
 	assert_true(lib.has_animation("Slide_Recover_Fresh"))
-	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh"]:
+	assert_true(lib.has_animation("Prone_Idle_Fresh"))
+	assert_true(lib.has_animation("Prone_Crawl_Fresh"))
+	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh", "Prone_Idle_Fresh", "Prone_Crawl_Fresh"]:
 		assert_eq(lib.get_animation(n).loop_mode, Animation.LOOP_LINEAR, "%s loops" % n)
 	assert_between(lib.get_animation("Slide_Fresh").length, 0.55, 0.7, "slide 18f@30fps")
 	assert_between(lib.get_animation("Slide_Sustain_Fresh").length, 0.05, 0.15, "sustain segment")
 	assert_between(lib.get_animation("Slide_Recover_Fresh").length, 0.1, 0.25, "recover segment")
 	for n in names:
 		var a := lib.get_animation(n)
-		if n in ["Slide_Sustain_Fresh", "Slide_Recover_Fresh"]:
+		if n in ["Slide_Sustain_Fresh", "Slide_Recover_Fresh",
+				"Prone_Idle_Fresh", "Prone_Crawl_Fresh"]:
 			continue
 		assert_between(a.length, 0.4, 1.2, "%s game timing" % n)
 		assert_gt(a.get_track_count(), 30, "%s full-body tracks" % n)
