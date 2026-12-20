@@ -39,6 +39,12 @@ signal died
 ## record the attacker first and the MatchController credits the right
 ## killer instead of "WORLD". Only fires on the local node.
 signal killed_by(shooter_peer_id: int)
+## Server death event for THIS player (params only: killer,
+## attacker pos, headshot, weapon, chest-velocity impulse).
+## Fires on every peer before the health mirror, so the victim's
+## ragdoll/killcam and every remote puppet's corpse agree.
+signal death_event(killer_peer_id: int, from_pos: Vector3,
+	headshot: bool, weapon_kind: int, impulse: Vector3)
 
 var peer_id := 0
 var player_name := "Player"
@@ -91,6 +97,15 @@ var _prev_movement_state := 0
 ## show the bind pose — the same Review F3 lesson the bots carry
 ## (BotController._hide_frames).
 var _rig_revealed := false
+## Death-event corpse state (remote puppet): while true the body
+## stays visible ragdolling/procedural-dead and non-hittable
+## until the respawn health broadcast clears it. The impulse is
+## the server event's chest velocity (diagnostics/tests).
+var death_event_active := false
+var death_impulse := Vector3.ZERO
+var death_killer_peer_id := 0
+var _death_ragdoll: RagdollDeath = null
+var ragdoll_active := false # diagnostics/tests
 
 ## Legacy constants kept for reference; smoothing is the §6 snapshot
 ## buffer now (100 ms interpolation, never snap in-stream).
@@ -148,6 +163,12 @@ func _process(delta: float) -> void:
 	if is_local:
 		return
 	_reveal_rig_when_ready()
+	if death_event_active:
+		# Corpse: physics/procedural death owns the body. The
+		# interpolation buffer must not drag the puppet origin
+		# (and with it the ragdoll skeleton) or re-drive DEAD.
+		_clock += delta
+		return
 	if not _has_target:
 		return
 	_clock += delta
@@ -482,8 +503,72 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 		return true
 	return false
 
+## Apply the server death event for this player. Broadcast
+## BEFORE the killing health update, params only (killer,
+## attacker pos, headshot, weapon, impulse — no bone transforms):
+## - Local victim: stash the params on the combat so the
+##   force_die that follows ragdolls away from the real killer,
+##   and emit death_event (killcam attribution in main).
+## - Remote puppet: stay VISIBLE as a corpse — procedural death
+##   clip first, then the physics ragdoll with the event impulse
+##   (cap/rig fallback keeps the clip) — non-hittable until the
+##   respawn health broadcast clears it in apply_remote_health.
+func apply_death_event(killer_peer_id: int, from_pos: Vector3,
+		headshot: bool, weapon_kind: int, impulse: Vector3) -> void:
+	var clean_impulse := impulse.limit_length(6.0) \
+		if impulse.is_finite() else Vector3.ZERO
+	death_killer_peer_id = killer_peer_id
+	death_impulse = clean_impulse
+	death_event.emit(killer_peer_id, from_pos, headshot,
+		weapon_kind, clean_impulse)
+	if net_manager != null:
+		net_manager.player_death_event.emit(peer_id, killer_peer_id,
+			from_pos, headshot, weapon_kind, clean_impulse)
+	if is_local:
+		if net_manager != null and net_manager._combat != null:
+			net_manager._combat.set_pending_death(from_pos, headshot,
+				clean_impulse)
+		return
+	if death_event_active:
+		return # one corpse per death; duplicate event changes nothing
+	death_event_active = true
+	health = 0.0
+	is_downed = false
+	visible = true
+	if _label != null:
+		_label.visible = false
+	if _shape != null:
+		_shape.disabled = true
+	if world_model != null and world_model.hitboxes != null:
+		world_model.hitboxes.set_active(false)
+	if character_anim != null:
+		character_anim.visible = true
+		_rig_revealed = true
+		character_anim.play_death(from_pos, headshot)
+		_death_ragdoll = RagdollDeath.start_for(character_anim,
+			from_pos, headshot, clean_impulse)
+		ragdoll_active = _death_ragdoll != null
+	died.emit()
+
+## Respawn/revive clears the corpse: stop the ragdoll, hand the
+## skeleton back, label + hitboxes live again. The get-up clip
+## plays via drive_remote's DEAD -> alive transition.
+func _clear_death_event() -> void:
+	if _death_ragdoll != null and is_instance_valid(_death_ragdoll):
+		_death_ragdoll.stop()
+	_death_ragdoll = null
+	ragdoll_active = false
+	death_event_active = false
+	death_impulse = Vector3.ZERO
+	death_killer_peer_id = 0
+	if _label != null:
+		_label.visible = true
+	if character_anim != null:
+		character_anim.play_respawn()
+
 ## Apply a server health update (mirror into the local combat when this
-## node is the local player; hide/disable dead remote puppets).
+## node is the local player; dead remote puppets stay visible as
+## death-event corpses, disabled until respawn).
 func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int,
 		new_armor: float = -1.0, new_downed: bool = false) -> void:
 	var was_alive := health > 0.0 or is_downed
@@ -512,8 +597,11 @@ func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int,
 		_applying_server_health = false
 	if not is_local and was_alive and new_health <= 0.0 and not is_downed:
 		_teleport_pending = true # respawn lands elsewhere: reset buffer
-	# Downed stays visible + hittable (finishing / revive target).
-	visible = new_health > 0.0 or is_downed
+	if not is_local and death_event_active and new_health > 0.0:
+		_clear_death_event() # respawn: corpse ends, body is live again
+	# Downed stays visible + hittable (finishing / revive target);
+	# a death-event corpse stays visible but non-hittable (below).
+	visible = new_health > 0.0 or is_downed or death_event_active
 	if _shape != null:
 		_shape.disabled = new_health <= 0.0 and not is_downed
 	if world_model != null and world_model.hitboxes != null:
@@ -557,6 +645,10 @@ func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float,
 	_has_target = true
 	rpc("_rpc_state", sender, accepted, yaw, pitch, weapon_kind,
 		_target_movement_state, _target_move_dir, _target_speed)
+	# Killcam remote samples: the host records every client's
+	# validated aim path from the same packets it relays.
+	net_manager._feed_remote_sample(sender, accepted, yaw, pitch,
+		weapon_kind)
 
 ## Client -> server: I threw a grenade from <origin> at <velocity>.
 ## Sender is the thrower; the server registers it (origin checked
@@ -640,6 +732,10 @@ func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float,
 	_has_target = true
 	net_manager._update_registry_state(relayed_peer_id, pos, yaw, pitch,
 		weapon_kind, _target_movement_state, _target_move_dir, _target_speed)
+	# Killcam remote samples: clients record every other peer's
+	# relayed aim path (host included) for a killer-POV replay.
+	net_manager._feed_remote_sample(relayed_peer_id, pos, yaw, pitch,
+		weapon_kind)
 
 ## Client -> server: I swapped weapons. Server applies it locally
 ## (its own puppet for this peer) and relays it to all.
@@ -765,3 +861,58 @@ func _rpc_respawned() -> void:
 	if sender <= 0:
 		return
 	net_manager._handle_respawned(sender)
+
+## Client -> server: I fired a shot along origin->end (suppression
+## relay). Sender is the shooter; the server validates origin/
+## rate and recomputes near-miss from validated positions — the
+## claimed segment alone never suppresses anyone. Unreliable:
+## a dropped shot event loses one crack/tracer, never state.
+@rpc("any_peer", "unreliable")
+func _rpc_shot_to_server(origin: Vector3, end: Vector3,
+		weapon_kind: int, hit_peer_id: int) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0 or sender != peer_id:
+		return
+	net_manager._handle_shot_event(sender, origin, end,
+		weapon_kind, hit_peer_id)
+
+## Server -> this peer: <shooter_peer_id> fired along origin->end;
+## near_miss_dist >= 0 means the bullet passed that close to OUR
+## eye (server-computed) and suppression applies locally.
+@rpc("any_peer", "unreliable")
+func _rpc_remote_shot(shooter_peer_id: int, origin: Vector3,
+		end: Vector3, weapon_kind: int, near_miss_dist: float) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return # only the server relays shots
+	if net_manager != null:
+		net_manager._on_remote_shot(shooter_peer_id, origin, end,
+			weapon_kind, near_miss_dist)
+
+## Server -> all: this player died (params only — killer,
+## attacker pos, headshot, weapon, impulse). Sent BEFORE the
+## killing health update so corpses/killcam agree everywhere.
+@rpc("any_peer", "reliable")
+func _rpc_death_event(killer_peer_id: int, from_pos: Vector3,
+		headshot: bool, weapon_kind: int, impulse: Vector3) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return # only the server declares deaths
+	apply_death_event(killer_peer_id, from_pos, headshot,
+		weapon_kind, impulse)
+
+## Server -> all but the thrower: spawn the visual replica of a
+## tracked throw (origin/velocity/kind/fuse params only). The
+## thrower's own handler ignores it — they have the real body.
+@rpc("any_peer", "reliable")
+func _rpc_grenade_replica(grenade_id: int, thrower_peer_id: int,
+		kind: int, origin: Vector3, velocity: Vector3,
+		fuse_secs: float) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return # only the server relays throws
+	if net_manager != null:
+		net_manager._spawn_grenade_replica(grenade_id,
+			thrower_peer_id, kind, origin, velocity, fuse_secs)

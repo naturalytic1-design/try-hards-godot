@@ -84,14 +84,41 @@ static func active_count() -> int:
 	_active = alive
 	return _active.size()
 
+## Chest-velocity impulse for a death at `victim_pos` caused from
+## `from_pos`. Pure params (direction + strength), so the LAN death
+## event can carry exactly this vector — never bone transforms —
+## and every peer's local ragdoll falls the same way. Explosive
+## deaths (weapon_kind GRENADE) throw harder; headshot snaps.
+## Vector3.ZERO = unknown attacker / point-blank: plain drop.
+static func impulse_for(victim_pos: Vector3, from_pos: Vector3,
+		headshot: bool = false, weapon_kind: int = -1) -> Vector3:
+	if from_pos == Vector3.ZERO or not from_pos.is_finite() \
+			or not victim_pos.is_finite():
+		return Vector3.ZERO
+	var dir := victim_pos - from_pos
+	dir.y = 0.0
+	if dir.length() < 0.05:
+		return Vector3.ZERO
+	dir = dir.normalized()
+	var push := 1.9 # m/s of chest velocity
+	if headshot:
+		push = 2.6
+	if weapon_kind == WeaponDefs.WeaponKind.GRENADE:
+		push = 3.4
+	return dir * push + Vector3.UP * 0.9
+
 ## Start a ragdoll on `anim`'s skeleton. Returns the instance, or
 ## null when the cap is full / the rig does not resolve — the
 ## caller then keeps the procedural death already playing.
 ## `from_pos` is the attacker's position (Vector3.ZERO = unknown:
-## the body just drops). Combat calls play_death() BEFORE this so
-## the dead latch + clip state are correct either way.
+## the body just drops). `impulse` (LAN death event) overrides the
+## locally computed chest velocity when non-zero; it is clamped so
+## a forged event can never launch a corpse across the arena.
+## Combat calls play_death() BEFORE this so the dead latch + clip
+## state are correct either way.
 static func start_for(anim: Node, from_pos: Vector3,
-		headshot: bool = false) -> RagdollDeath:
+		headshot: bool = false,
+		impulse: Vector3 = Vector3.ZERO) -> RagdollDeath:
 	if anim == null or not ("skeleton" in anim):
 		return null
 	var skeleton := anim.get("skeleton") as Skeleton3D
@@ -119,7 +146,7 @@ static func start_for(anim: Node, from_pos: Vector3,
 	for pb in rag._bones:
 		names.append(pb.bone_name)
 	skeleton.physical_bones_start_simulation(names)
-	rag._apply_death_impulse(from_pos, headshot)
+	rag._apply_death_impulse(from_pos, headshot, impulse)
 	return rag
 
 func _build(anim: Node, skeleton: Skeleton3D) -> bool:
@@ -173,28 +200,33 @@ static func _resolve(skeleton: Skeleton3D, bone_name: String) -> String:
 	return ""
 
 ## Knock the body away from the attacker. Chest takes most of it,
-## headshot adds snap; unknown attacker = plain drop.
-func _apply_death_impulse(from_pos: Vector3, headshot: bool) -> void:
-	if from_pos == Vector3.ZERO or _bones.is_empty():
+## headshot adds snap; unknown attacker = plain drop. A supplied
+## `impulse` (the LAN death event's chest velocity) wins over the
+## locally derived one, clamped to a sane corpse launch.
+func _apply_death_impulse(from_pos: Vector3, headshot: bool,
+		impulse: Vector3 = Vector3.ZERO) -> void:
+	if _bones.is_empty():
 		return
 	var chest := _bone_named("spine_03")
 	if chest == null:
 		chest = _bones[0]
-	var dir := chest.global_position - from_pos
-	dir.y = 0.0
-	if dir.length() < 0.05:
+	var chest_velocity := impulse
+	if chest_velocity == Vector3.ZERO or not chest_velocity.is_finite():
+		chest_velocity = impulse_for(chest.global_position, from_pos,
+			headshot)
+	if chest_velocity == Vector3.ZERO:
 		return
-	dir = dir.normalized()
-	var push := 2.6 if headshot else 1.9 # m/s of chest velocity
-	chest.apply_central_impulse((dir * push + Vector3.UP * 0.9) * chest.mass)
+	chest_velocity = chest_velocity.limit_length(6.0)
+	chest.apply_central_impulse(chest_velocity * chest.mass)
+	var flat := Vector3(chest_velocity.x, 0.0, chest_velocity.z)
 	var pelvis := _bone_named("pelvis")
-	if pelvis != null:
-		pelvis.apply_central_impulse(dir * push * 0.55 * pelvis.mass)
-	if headshot:
+	if pelvis != null and flat.length() > 0.01:
+		pelvis.apply_central_impulse(flat * 0.55 * pelvis.mass)
+	if headshot and flat.length() > 0.01:
 		var head := _bone_named("Head")
 		if head != null:
 			head.apply_central_impulse(
-				(dir * 2.2 + Vector3.UP * 0.6) * head.mass)
+				(flat.normalized() * 2.2 + Vector3.UP * 0.6) * head.mass)
 
 func _bone_named(want: String) -> PhysicalBone3D:
 	for pb in _bones:

@@ -55,6 +55,33 @@ On match end / quit to menu: `_net.stop_match()`.
 - `_build_visual()` in `player_sync.gd` is a placeholder capsule — swap it
   for the Cinevva rig when the Anim stream is ready.
 
+## Replication events (2026-12-20, params only — no bone transforms)
+- **Suppression shot relay:** every local shot (hit or miss) sends
+  `report_shot(origin, end, weapon, hit_peer_id)`; the server validates
+  origin vs validated position + equipped-gun fire rate, recomputes
+  near-miss distance per peer from validated positions (wall-occluded
+  segments excluded, hit peer excluded), and relays `_rpc_remote_shot`
+  to everyone else. Receivers apply suppression locally and emit
+  `remote_shot` (main: tracer/muzzle/world gunshot). Host bots are
+  suppressed server-side by client shots.
+- **Death/ragdoll event:** on a kill (damage, bleed-out, own-grenade)
+  the server broadcasts `_rpc_death_event(killer, from_pos, headshot,
+  weapon, impulse)` BEFORE the health mirror. Impulse is the
+  chest-velocity vector from `RagdollDeath.impulse_for`. The victim
+  stashes it for their own ragdoll; remote puppets stay visible as
+  non-hittable corpses (procedural death + local ragdoll with the
+  event impulse, cap fallback = clip) until respawn clears them.
+- **Killcam remote samples:** the 20 Hz state relay also emits
+  `remote_player_sample(peer, pos, yaw, pitch, weapon, alive)` on host
+  and clients; main feeds `Killcam.register_remote/ingest_remote_sample`
+  and the death event notes the killer, so a LAN killer's run-up
+  replays from their replicated aim path (buttons honestly unknown).
+- **Grenade visual replica:** a registered throw relays
+  `_rpc_grenade_replica(id, thrower, kind, origin, velocity, fuse)` to
+  every other peer, which spawns a visual-only `Grenade` replica
+  (layer 0, bounces off world, never registers/damages; frag expiry
+  puffs + local shake/suppression only). Thrower keeps the real body.
+
 ## Disconnect behaviour
 - Client leaves/drops: host removes the registry entry + frees the node,
   match continues (`peer_left`).
@@ -65,6 +92,9 @@ On match end / quit to menu: `_net.stop_match()`.
 - GUT: `test/test_net.gd` (27 tests: discovery codec, host/join state
   machine, registry + disconnect cleanup, server damage/kills, PlayerSync
   damage/state paths). Full suite green after the D-03 fix: **150/150**.
+- GUT: `test/test_net_replication_events.gd` — shot relay validation/
+  near-miss recompute/rate cap, death-event corpse + impulse clamp,
+  killcam remote replay, grenade replica spawn/no-damage.
 - Two-process headless ENet smoke test: `tools/net_smoke_test.sh`
   (host + client on loopback: connect, state sync both ways, client shot
   drops host health 100 -> 66, client leaves, host keeps running).

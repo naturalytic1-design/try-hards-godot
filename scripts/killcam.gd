@@ -18,8 +18,12 @@
 ## Killer identification is exact where the sim knows it: every
 ## tracked combat's damage_dealt names the victim, so the last
 ## attacker of the local player is recorded as it happens. LAN
-## remote killers are not tracked bodies here — no killcam then,
-## the death cam carries it (documented gap, not a fake replay).
+## remote killers are tracked from the replicated state packets
+## themselves (register_remote + ingest_remote_sample, fed by
+## NetManager's 20 Hz relay: eye pos/yaw/pitch/weapon params only,
+## no bone transforms, no invented input buttons) and named by
+## the server death event (note_attacker), so a remote killer's
+## run-up replays from their real replicated aim path.
 class_name Killcam
 extends Node
 
@@ -71,9 +75,70 @@ func register(id: String, movement: PlayerMovement,
 	if id == "" or movement == null or _tracked.has(id):
 		return
 	_tracked[id] = {"movement": movement, "combat": combat,
-		"name": display_name}
+		"name": display_name, "remote": false, "body": null}
 	if combat != null:
 		combat.damage_dealt.connect(_on_damage_dealt.bind(id))
+
+## Track a LAN remote player. There is no local movement/combat
+## sim for them — samples arrive from the replicated state relay
+## (ingest_remote_sample). `body` is their PlayerSync puppet,
+## hidden during their replay so it does not fill the eye camera.
+## Re-registering updates name/body (puppet respawns per match).
+func register_remote(id: String, display_name: String,
+		body: Node3D = null) -> void:
+	if id == "" or id == "local":
+		return
+	if _tracked.has(id):
+		var entry: Dictionary = _tracked[id]
+		if bool(entry.get("remote", false)):
+			entry["name"] = display_name
+			if body != null:
+				entry["body"] = body
+		return
+	_tracked[id] = {"movement": null, "combat": null,
+		"name": display_name, "remote": true, "body": body}
+
+## Stop tracking (peer left / bot despawned). Ring samples stay
+## but can no longer replay — the killer is gone.
+func unregister(id: String) -> void:
+	_tracked.erase(id)
+	if _last_attacker_id == id:
+		_last_attacker_id = ""
+		_last_attack_weapon = -1
+
+func is_tracked(id: String) -> bool:
+	return _tracked.has(id)
+
+## One replicated state sample for a remote player (20 Hz relay).
+## `pos` is the body origin from the state packet; the eye rides
+## 1.55 m up, matching the local sampler's fallback. Buttons/move
+## are honestly unknown over LAN (0/ZERO — the replay camera only
+## needs pos/yaw/pitch, and inventing input would be a fake).
+func ingest_remote_sample(id: String, pos: Vector3, yaw: float,
+		pitch: float, weapon_kind: int = -1,
+		alive: bool = true) -> void:
+	if not _tracked.has(id) or not pos.is_finite() \
+			or is_nan(yaw) or is_nan(pitch):
+		return
+	_ring.append({
+		"t": _time, "id": id, "pos": pos + Vector3.UP * 1.55,
+		"yaw": yaw, "pitch": pitch, "buttons": 0,
+		"move": Vector2.ZERO, "weapon": weapon_kind,
+		"alive": alive,
+	})
+	_prune_ring()
+
+## The server named our attacker (LAN death event / killed_by):
+## attribution for a killer whose damage never ran through a
+## local combat. weapon_kind -1 keeps any weapon already noted
+## for the same attacker (killed_by carries no weapon).
+func note_attacker(id: String, weapon_kind: int = -1) -> void:
+	if id == "" or id == "local":
+		return
+	if _last_attacker_id != id or weapon_kind >= 0:
+		_last_attack_weapon = weapon_kind
+	_last_attacker_id = id
+	_last_attack_at = _time
 
 func tracked_count() -> int:
 	return _tracked.size()
@@ -105,9 +170,16 @@ func _process(delta: float) -> void:
 	if _replaying:
 		_advance_replay(delta)
 
+func _prune_ring() -> void:
+	var cutoff := _time - WINDOW_SECS
+	while not _ring.is_empty() and float(_ring[0]["t"]) < cutoff:
+		_ring.pop_front()
+
 func _sample_all() -> void:
 	for id in _tracked:
 		var entry: Dictionary = _tracked[id]
+		if bool(entry.get("remote", false)):
+			continue # fed by ingest_remote_sample, not the local sim
 		var movement := entry["movement"] as PlayerMovement
 		if movement == null or not is_instance_valid(movement):
 			continue
@@ -127,9 +199,7 @@ func _sample_all() -> void:
 			"weapon": combat.current_weapon if combat != null else -1,
 			"alive": combat == null or not combat.is_dead,
 		})
-	var cutoff := _time - WINDOW_SECS
-	while not _ring.is_empty() and float(_ring[0]["t"]) < cutoff:
-		_ring.pop_front()
+	_prune_ring()
 
 ## Samples for one id inside [from_t, to_t], time-ordered.
 func samples_for(id: String, from_t: float, to_t: float) -> Array:
@@ -158,10 +228,20 @@ func start_replay() -> bool:
 	killer_name = String(entry.get("name", _last_attacker_id))
 	# The killer's own TPS body would fill its eye camera
 	# (frame-checked); hide it for the replay, restore after.
+	# Remote killers hide their PlayerSync puppet the same way.
 	var killer_movement := entry.get("movement") as PlayerMovement
 	if killer_movement != null and killer_movement.world_model != null:
 		_hidden_killer_body = killer_movement.world_model
+	elif entry.get("body") is Node3D \
+			and is_instance_valid(entry["body"]):
+		_hidden_killer_body = entry["body"]
+	if _hidden_killer_body != null:
 		_hidden_killer_body.visible = false
+	# Weapon for the banner: noted at the kill, else the last
+	# replicated sample's weapon kind.
+	if _last_attack_weapon < 0 and not _replay_samples.is_empty():
+		_last_attack_weapon = int(
+			_replay_samples[_replay_samples.size() - 1].get("weapon", -1))
 	_replaying = true
 	_replay_t = 0.0
 	replay_count += 1
@@ -189,7 +269,7 @@ func replay_pose_at(dt: float) -> Dictionary:
 				(target_t - float(prev["t"])) / span, 0.0, 1.0)
 			return {
 				"pos": (prev["pos"] as Vector3).lerp(s["pos"], f),
-				"yaw": lerpf(float(prev["yaw"]), float(s["yaw"]), f),
+				"yaw": lerp_angle(float(prev["yaw"]), float(s["yaw"]), f),
 				"pitch": lerpf(float(prev["pitch"]), float(s["pitch"]), f),
 				"buttons": int(s["buttons"]),
 			}
