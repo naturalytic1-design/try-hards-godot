@@ -6,12 +6,8 @@ extends Node3D
 ## stance-foot contact speed), first-vs-last pose gap (loop connect),
 ## pelvis height. Run:
 ##   godot --headless --path . res://tools/locomotion_coverage_probe.tscn
-const LIBS := {
-	"extra": "res://assets/characters/ual_library.res",
-	"kevin": "res://assets/characters/kevin_library_ual.res",
-	"shooter": "res://assets/characters/basic_shooter_library_ual.res",
-	"rifle": "res://assets/characters/rifle_library_ual.res",
-}
+const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+const LIBS := ["extra", "kevin", "shooter", "rifle"] # shared container prefixes
 # clip -> travel axis in rig space (UAL faces +Z): 2=Z fwd/back, 0=X strafe
 const CLIPS := {
 	"kevin/kevin_military_idle": 2,
@@ -63,8 +59,9 @@ func _ready() -> void:
 	add_child(rig)
 	player = rig.get_node("AnimationPlayer") as AnimationPlayer
 	for lib_name in LIBS:
-		if ResourceLoader.exists(LIBS[lib_name]):
-			player.add_animation_library(lib_name, load(LIBS[lib_name]))
+		var lib := SharedAnimLibraries.shared_library(lib_name)
+		if lib != null:
+			player.add_animation_library(lib_name, lib)
 	# find skeleton
 	var stack: Array = [rig]
 	while not stack.is_empty():

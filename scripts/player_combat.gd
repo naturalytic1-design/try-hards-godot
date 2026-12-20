@@ -916,8 +916,9 @@ func _apply_action_cancel(action: String) -> bool:
 					toggle_ads(false)
 			"fire": _burst_remaining = 0
 			"melee":
-				_melee_timer = 0.0
+				# Pending hit dies; cooldown NOT refunded (mech-oneshot).
 				_pending_melee = {}
+				_slide_melee_queued = {}
 			"grenade": cancel_cook()
 	_applying_cancel = false
 	return true
