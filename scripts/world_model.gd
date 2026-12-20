@@ -73,7 +73,7 @@ var _anim_accum := 0.0
 var _anim_ticks := 0
 var _stance: int = PlayerSnapshot.Stance.STAND
 var _setup_done := false
-var _blob_shadow: MeshInstance3D # Low-tier grounding (dynamic shadows off)
+var _blob_shadow: MeshInstance3D # grounding on every tier (sun baked, no dynamic shadows)
 var _merged_body: MeshInstance3D # bots/remotes: 1 draw instead of 5 slot draws
 var _hitbox_accum := 0.0
 
@@ -816,7 +816,7 @@ func lod_tier() -> int:
 ## owner never LODs: full IK, shadow-only body untouched.
 func refresh_perf_quality() -> void:
 	if _blob_shadow != null:
-		_blob_shadow.visible = FeelAdaptiveQuality.current_level == 0
+		_blob_shadow.visible = true # baked sun: blob grounds every tier
 	if character_anim != null:
 		character_anim.perf_lod_tier = _lod_tier
 		if character_anim.hand_ik_driver != null:

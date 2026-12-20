@@ -62,7 +62,6 @@ var _gyro_slider: HSlider
 var _gyro_label: Label
 var _gyro_scope_labels: Dictionary = {}
 var _gyro_scope_sliders: Dictionary = {}
-var _shadow_slider: HSlider
 var _shadow_label: Label
 var _anim_slider: HSlider
 var _anim_label: Label
@@ -409,14 +408,14 @@ func _on_gyro_scope_changed(key: String, value: float) -> void:
 	_refresh_gyro_labels()
 	_emit_changed()
 
-## GFX page: shadow distance + animation rate (the adaptive scalers).
+## GFX page: baked-sun note + animation rate (the adaptive scalers).
 ## Graphics level / frame rate stay on MAIN (they are separate
 ## controls there already); this page holds the per-level tunables.
 func _build_gfx(vp: Viewport, scale: float) -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "GRAPHICS DETAIL", Vector2(0, -330), Vector2(800, 56), 44)
-	_shadow_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -262), Vector2(800, 40), 32)
-	_shadow_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(800, 40), 40.0, 100.0, 5.0, settings.shadow_distance)
-	_shadow_slider.value_changed.connect(_on_shadow_changed)
+	# Sun is baked (Patrick 2026-12-20): no dynamic shadow cost,
+	# so no shadow-distance slider — a dead control would lie.
+	_shadow_label = TryHardsUiKit.centred_label(_root, vp, scale, "SUN SHADOWS: BAKED", Vector2(0, -240), Vector2(800, 40), 32)
 	_anim_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -170), Vector2(800, 40), 32)
 	_anim_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), 0.0, 2.0, 1.0, float(settings.animation_rate))
 	_anim_slider.value_changed.connect(_on_anim_changed)
@@ -451,16 +450,9 @@ func _build_gfx(vp: Viewport, scale: float) -> void:
 	close.pressed.connect(_on_close_pressed)
 
 func _refresh_gfx_labels() -> void:
-	if _shadow_label != null:
-		_shadow_label.text = "SHADOW DISTANCE  %d m" % int(settings.shadow_distance)
 	if _anim_label != null:
 		var names := ["FULL", "HALF", "QUARTER"]
 		_anim_label.text = "ANIMATION RATE  %s" % names[clampi(settings.animation_rate, 0, 2)]
-
-func _on_shadow_changed(value: float) -> void:
-	settings.shadow_distance = value
-	_refresh_gfx_labels()
-	_emit_changed()
 
 func _on_anim_changed(value: float) -> void:
 	settings.animation_rate = int(round(value))

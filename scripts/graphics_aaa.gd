@@ -155,14 +155,14 @@ static func apply_level(level: int) -> void:
 		# of sky radiance sampling + reflections every pixel.
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		_env.ambient_light_color = Color(0.62, 0.70, 0.84)
-		_env.ambient_light_energy = 1.10
+		_env.ambient_light_energy = 1.28 # baked-sun brightness match
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	else:
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		# SkyFill directional is off below High; its bounce is
 		# baked into a stronger ambient so shadow sides don't
 		# crush to black (verified in bench captures).
-		_env.ambient_light_energy = 1.05 if l >= 2 else 1.50
+		_env.ambient_light_energy = 1.30 if l >= 2 else 1.88 # baked-sun brightness match
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 static func _tex(path: String) -> Texture2D:
@@ -268,13 +268,13 @@ static func apply_arena_materials(scene: Node3D) -> void:
 ## normal bias against acne without peter-panning.
 static func apply_sun(sun: DirectionalLight3D) -> void:
 	sun.light_color = Color(1.0, 0.90, 0.78)
-	sun.light_energy = 2.15
-	sun.light_angular_distance = 0.35 # tighter sun disk, crisper edge
-	sun.shadow_blur = 1.0
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 0.9
-	sun.shadow_reverse_cull_face = true
-	sun.directional_shadow_blend_splits = true
+	sun.light_energy = 2.55 # +0.25: baked sun (no shadow-map lift) matched to old brightness
+	sun.light_angular_distance = 0.35 # tighter sun disk
+	# BAKED SUN (Patrick 2026-12-20): no dynamic shadow map on
+	# any tier — footprints/AO baked in add_static_gi, blob
+	# shadows ground characters. Diffuse sun shading stays.
+	sun.shadow_enabled = false
+	sun.directional_shadow_blend_splits = false
 	sun.directional_shadow_max_distance = 65.0
 	sun.directional_shadow_split_1 = 0.12
 	sun.directional_shadow_split_2 = 0.32
@@ -338,7 +338,16 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 		for p in corners:
 			hull_pts.append(p)
 			hull_pts.append(p + off)
-		_baked_poly(st, _convex_hull(hull_pts), 0.020, 0.26)
+		# Penumbra: wider, fainter hull under the core so the
+		# baked edge reads soft like the old blurred shadow map
+		# instead of a hard decal stamp.
+		var pen_pts: Array[Vector2] = []
+		for p in corners:
+			var grow_dir := (p - Vector2(pos.x, pos.z)).normalized()
+			pen_pts.append(p + grow_dir * 0.45)
+			pen_pts.append(p + grow_dir * 0.45 + off * 1.12)
+		_baked_poly(st, _convex_hull(pen_pts), 0.018, 0.10)
+		_baked_poly(st, _convex_hull(hull_pts), 0.020, 0.24)
 		# Contact AO only where the block meets the ground.
 		if b.get("kind", "") == "solid":
 			var ao_pts: Array[Vector2] = []

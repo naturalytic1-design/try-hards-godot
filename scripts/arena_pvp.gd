@@ -157,7 +157,7 @@ func build() -> void:
 	sun.rotation = Vector3(deg_to_rad(-38.0), deg_to_rad(-35.0), 0.0)
 	sun.light_color = Color(1.0, 0.88, 0.72)
 	sun.light_energy = 1.4
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false # baked sun (Patrick 2026-12-20)
 	root.add_child(sun)
 
 	_bake_navmesh(root)

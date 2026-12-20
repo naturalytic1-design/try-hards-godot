@@ -124,21 +124,20 @@ func test_graphics_profiles_scale_monotonically() -> void:
 	assert_eq(low["msaa"], Viewport.MSAA_DISABLED, "Low: MSAA off")
 	assert_eq(med["msaa"], Viewport.MSAA_2X, "Medium: MSAA 2x")
 	assert_eq(high["msaa"], Viewport.MSAA_4X, "High: MSAA 4x")
-	assert_false(low["shadows"], "Low: shadows off")
-	assert_true(med["shadows"], "Medium: shadows on")
-	assert_true(high["shadows"], "High: shadows on")
+	# Baked sun (Patrick 2026-12-20): no dynamic shadows any tier.
+	assert_false(low["shadows"], "Low: shadows baked/off")
+	assert_false(med["shadows"], "Medium: shadows baked/off")
+	assert_false(high["shadows"], "High: shadows baked/off")
 	assert_true(low["render_scale"] < med["render_scale"],
 		"Low renders 3D below native resolution (fill-rate lever)")
 	assert_eq(med["render_scale"], 1.0, "Medium (default) stays native res")
 	assert_eq(high["render_scale"], 1.0, "High stays native res")
-	assert_true(low["shadow_atlas"] < med["shadow_atlas"], "atlas scales up")
-	assert_true(med["shadow_atlas"] <= high["shadow_atlas"], "atlas scales up")
-	assert_true(med["shadow_atlas"] <= 1024,
-		"Medium atlas fits the 2019-phone budget (mobile project size)")
-	assert_eq(med["shadow_mode"], DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
-		"Medium: 2 cascades, not the engine-default 4")
-	assert_eq(high["shadow_mode"], DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
-		"High: 4 cascades")
+	assert_true(med["shadow_atlas"] <= 256,
+		"baked sun: directional atlas kept tiny/unused")
+	assert_eq(med["shadow_mode"], DirectionalLight3D.SHADOW_ORTHOGONAL,
+		"baked sun: no cascades")
+	assert_eq(high["shadow_mode"], DirectionalLight3D.SHADOW_ORTHOGONAL,
+		"baked sun: no cascades on High either")
 	assert_true(low["shadow_distance"] < med["shadow_distance"])
 	assert_true(med["shadow_distance"] < high["shadow_distance"])
 	assert_eq(FeelAdaptiveQuality.profile_for(99), high, "level clamps to High")
@@ -151,9 +150,9 @@ func test_apply_level_drives_sun_and_viewport() -> void:
 	var vp := SubViewport.new()
 	add_child_autofree(vp)
 	FeelAdaptiveQuality.apply_level(1, sun, vp)
-	assert_true(sun.shadow_enabled, "Medium: sun shadows on")
+	assert_false(sun.shadow_enabled, "Medium: sun baked, shadows off")
 	assert_eq(sun.directional_shadow_mode,
-		DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "Medium: 2 cascades")
+		DirectionalLight3D.SHADOW_ORTHOGONAL, "Medium: no cascades")
 	assert_eq(sun.directional_shadow_max_distance, 65.0,
 		"Medium: 65 m shadow distance (was engine-default 100)")
 	assert_eq(vp.msaa_3d, Viewport.MSAA_2X)
@@ -163,7 +162,7 @@ func test_apply_level_drives_sun_and_viewport() -> void:
 	assert_eq(vp.msaa_3d, Viewport.MSAA_DISABLED)
 	assert_true(vp.scaling_3d_scale < 1.0, "Low: sub-native 3D scale")
 	FeelAdaptiveQuality.apply_level(2, sun, vp)
-	assert_true(sun.shadow_enabled, "High: sun shadows on")
+	assert_false(sun.shadow_enabled, "High: sun baked, shadows off")
 	assert_eq(sun.directional_shadow_max_distance, 80.0)
 	assert_eq(vp.msaa_3d, Viewport.MSAA_4X)
 	assert_eq(vp.scaling_3d_scale, 1.0)

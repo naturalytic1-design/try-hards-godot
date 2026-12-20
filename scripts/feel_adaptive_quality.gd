@@ -53,15 +53,22 @@ const MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.M
 # world viewport scaling with no MSAA is the safe half. Phone
 # verdict still required before calling it proven on Mali.
 const RENDER_SCALES := [0.50, 0.70, 1.0] # world 3D only; HUD/VM native
-const SHADOWS_ON := [false, true, true]
+# SUN BAKED (Patrick 2026-12-20: "Bake the sun cuz the game is
+# not smooth"): dynamic directional shadows OFF on every tier.
+# Static sun-shadow footprints + contact AO are baked into one
+# mesh (GraphicsAAA.add_static_gi); characters ground on blob
+# shadows; the sun itself stays as a shadowless directional so
+# sun-side/shade-side diffuse contrast is unchanged. No shadow
+# map re-render, no cascade split blending, no atlas sampling.
+const SHADOWS_ON := [false, false, false]
 const SHADOW_MODES := [DirectionalLight3D.SHADOW_ORTHOGONAL,
 	DirectionalLight3D.SHADOW_ORTHOGONAL,
-	DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS]
-const SHADOW_ATLAS_SIZES := [512, 512, 2048] # directional atlas (runtime-settable)
+	DirectionalLight3D.SHADOW_ORTHOGONAL] # unused: sun baked
+const SHADOW_ATLAS_SIZES := [256, 256, 256] # unused: sun baked, keep atlas tiny
 const POSITIONAL_ATLAS_SIZES := [512, 1024, 2048] # no positional shadow lights today; cap anyway
 const SOFT_SHADOW_QUALITY := [RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_HARD,
-	RenderingServer.SHADOW_QUALITY_SOFT_LOW]
+	RenderingServer.SHADOW_QUALITY_HARD] # unused: sun baked
 # FPV SubViewport (CoD viewmodel): transparent full-screen second
 # render. Scale is the big lever (fill), MSAA the second. Medium
 # 0.8x/no-MSAA keeps the gun readable — it is large on screen, so

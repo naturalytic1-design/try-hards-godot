@@ -188,7 +188,7 @@ func build() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(-35.0), 0.0)
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false # baked sun (Patrick 2026-12-20)
 	GraphicsAAA.apply_sun(sun)
 	root.add_child(sun)
 	# Sky bounce fill from opposite the sun: shadow sides read as
