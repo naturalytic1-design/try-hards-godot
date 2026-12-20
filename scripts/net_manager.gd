@@ -50,6 +50,17 @@ const DISCOVERY_MAGIC := "TRYHARDS" # 8 ASCII bytes, first in every discovery pa
 const PROTOCOL_VERSION := 1
 const MAX_PLAYERS := 8 # host + 7 clients
 const STATE_SEND_HZ := 20.0
+## Phase A seq/ack/correction: every state packet carries a
+## monotonic seq (host relays carry it too, so receivers drop
+## reordered relays); the server acks seq + validated position to
+## the sender only; the client records its predicted position per
+## seq (NetSeams.Predictor) and applies auth-minus-predicted as a
+## delta on its current position when drift exceeds the deadband.
+## Seq never resets within a session (respawn/match-start clear
+## pending predictions only), so an in-flight old packet can
+## never look newer than the next one. Legacy packets (seq -1)
+## keep the pre-Phase-A behaviour exactly: no dedupe, no ack.
+const CORRECTION_DEADBAND_M := 0.02
 const DISCOVERY_BROADCAST_INTERVAL_SECS := 0.5
 const DISCOVERY_STALE_SECS := 5.0
 const BROADCAST_ADDRESS := "255.255.255.255"
@@ -183,6 +194,11 @@ signal equipment_effect(kind: int, pos: Vector3, duration: float)
 ## Another peer's smoke detonated (Phase 6): spawn cloud +
 ## register the LOS volume locally. Thrower already has it.
 signal smoke_cloud(pos: Vector3)
+## Phase A prediction: the server acked one of our state seqs and
+## its validated position had drifted <error_m> from our predicted
+## position at that seq; the correction delta was applied to the
+## local movement (movement since the acked seq preserved).
+signal prediction_corrected(seq: int, error_m: float)
 
 var state: int = NetState.OFFLINE
 var player_name := "Player"
@@ -224,6 +240,12 @@ var _next_grenade_id := 1
 var _pending_grenade_callbacks: Array = []
 ## Phase 9: server-side hitbox history for lag-comp rewind.
 var _lag := LagCompensation.new()
+## Phase A: outbound state seq (monotonic, never resets) + client
+## prediction bookkeeping.
+var _state_seq := -1
+var _predictor := NetSeams.Predictor.new()
+var corrections_applied := 0 # telemetry/tests
+var last_correction_error_m := 0.0
 var _last_reject_log_msec := -100000 # telemetry throttle
 
 func _ready() -> void:
@@ -336,6 +358,7 @@ func start_match_for_all() -> void:
 		_lag.break_history(peer_id, Time.get_ticks_msec(),
 			"match_start")
 	_grenades.clear()
+	_predictor.clear_pending() # spawn teleport: no pre-start ack yanks us
 	TelemetryLog.log_event("NET", "match start broadcast players=%d" \
 		% _players.size())
 	rpc("_rpc_match_started")
@@ -550,6 +573,7 @@ func _register_self() -> void:
 		# direction (strafe, forward), horizontal speed m/s.
 		"movement_state": -1, "move_dir": Vector2.ZERO, "speed": -1.0,
 		"boost_started_msec": -1, "non_boost_since_msec": -1,
+		"last_state_seq": -1, # Phase A: newest accepted state seq
 	}
 
 func _ensure_local_sync() -> void:
@@ -597,6 +621,7 @@ func _add_remote_player(peer_id: int, p_name: String) -> PlayerSync:
 			# Omnimovement replication (see _register_self).
 			"movement_state": -1, "move_dir": Vector2.ZERO, "speed": -1.0,
 			"boost_started_msec": -1, "non_boost_since_msec": -1,
+			"last_state_seq": -1, # Phase A (see _register_self)
 		}
 	else:
 		(_players[peer_id] as Dictionary)["name"] = p_name
@@ -620,6 +645,7 @@ func _remove_remote_player(peer_id: int) -> void:
 		node.queue_free()
 
 func _clear_match_state() -> void:
+	_predictor.clear_pending() # seq counter keeps climbing (Phase A)
 	_players.clear()
 	_lag.clear()
 	_damage_next_allowed_msec.clear()
@@ -663,9 +689,17 @@ func _broadcast_local_state() -> void:
 	# Health/kills are NOT in the state packet: the server owns them
 	# (see _rpc_health / _rpc_score); a stale state packet must never
 	# overwrite a reliable health update.
+	_state_seq += 1
+	if not is_server():
+		# Predicted position for this seq: the server ack will be
+		# measured against exactly this (Phase A correction).
+		_predictor.record_prediction(_state_seq, pos)
+	elif _players.has(local_peer_id()):
+		(_players[local_peer_id()] as Dictionary)["last_state_seq"] = _state_seq
 	_local_sync.broadcast_state(pos, yaw, pitch,
 		_combat.current_weapon if _combat != null else -1,
-		int(omni["movement_state"]), omni["move_dir"], float(omni["speed"]))
+		int(omni["movement_state"]), omni["move_dir"], float(omni["speed"]),
+		_state_seq)
 
 ## Local movement -> replicated omnimovement state. Pure mapping
 ## (testable without a movement node): PlayerMovement.State/Pose +
@@ -894,19 +928,37 @@ func _move_refill_mps(entry: Dictionary, movement_state: int,
 ## pending respawn position and only becomes the baseline when the
 ## respawn itself is honoured, so packet ordering (unreliable state
 ## vs reliable respawn) cannot be used to teleport while alive.
+##
+## Phase A: <seq> is the sender's monotonic state sequence (-1 =
+## legacy packet, no dedupe/ack). A seq at/behind the newest one
+## already consumed for this peer is a reordered/duplicate
+## unreliable packet: dropped as "stale_seq" before it can move
+## the baseline, overwrite the pending respawn, or spend credit.
+## Every verdict carries {seq, ack}: ack=true means the caller
+## should ack seq + verdict position back to the sender (accepted,
+## clamped, or teleport-rejected — the ack position is then the
+## authoritative spot the client corrects toward); dead-pending,
+## stale and bad-geometry verdicts ack nothing.
 func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 		pitch: float, weapon_kind: int = -1, now_msec: int = -1,
 		movement_state: int = -1, move_dir: Vector2 = Vector2.ZERO,
-		speed: float = -1.0) -> Dictionary:
+		speed: float = -1.0, seq: int = -1) -> Dictionary:
 	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
 	var omni := sanitize_omni(movement_state, move_dir, speed)
 	if not _players.has(peer_id):
-		return {"ok": false, "position": Vector3.ZERO, "reason": "unknown_peer"}
+		return {"ok": false, "position": Vector3.ZERO,
+			"reason": "unknown_peer", "seq": seq, "ack": false}
 	var entry: Dictionary = _players[peer_id]
 	var baseline: Vector3 = entry.get("position", Vector3.ZERO)
 	if not pos.is_finite() or is_nan(yaw) or is_inf(yaw) \
 			or is_nan(pitch) or is_inf(pitch):
-		return {"ok": false, "position": baseline, "reason": "bad_geometry"}
+		return {"ok": false, "position": baseline,
+			"reason": "bad_geometry", "seq": seq, "ack": false}
+	if seq >= 0:
+		if seq <= int(entry.get("last_state_seq", -1)):
+			return {"ok": false, "position": baseline,
+				"reason": "stale_seq", "seq": seq, "ack": false}
+		entry["last_state_seq"] = seq
 	if float(entry["health"]) <= 0.0 and not bool(entry.get("downed", false)):
 		entry["pending_respawn_position"] = pos
 		entry["pending_respawn_yaw"] = yaw
@@ -915,7 +967,7 @@ func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 		entry["pending_respawn_move_dir"] = omni["move_dir"]
 		entry["pending_respawn_speed"] = omni["speed"]
 		return {"ok": false, "position": baseline,
-			"reason": "dead_pending_respawn"}
+			"reason": "dead_pending_respawn", "seq": seq, "ack": false}
 	if bool(entry.get("position_reset", false)) \
 			or not bool(entry.get("has_validated_position", false)):
 		_store_validated_state(entry, pos, yaw, pitch, weapon_kind, now,
@@ -927,7 +979,8 @@ func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 		_record_history(peer_id, now)
 		return {"ok": true, "position": pos, "reason": "spawn_reset",
 			"movement_state": omni["movement_state"],
-			"move_dir": omni["move_dir"], "speed": omni["speed"]}
+			"move_dir": omni["move_dir"], "speed": omni["speed"],
+			"seq": seq, "ack": seq >= 0}
 	# Refill the distance credits for the elapsed server time. The
 	# bucket caps are what stop packet flooding from banking slack:
 	# sustained speed can never exceed the state cap, however many
@@ -951,7 +1004,8 @@ func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 		entry["move_credit_m"] = move_credit
 		entry["rise_credit_m"] = rise_credit
 		entry["fall_credit_m"] = fall_credit
-		return {"ok": false, "position": baseline, "reason": "teleport_rejected"}
+		return {"ok": false, "position": baseline,
+			"reason": "teleport_rejected", "seq": seq, "ack": seq >= 0}
 	var accepted := pos
 	var reason := "accepted"
 	if horiz_dist > move_credit:
@@ -980,7 +1034,8 @@ func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 	_record_history(peer_id, now)
 	return {"ok": true, "position": accepted, "reason": reason,
 		"movement_state": omni["movement_state"],
-		"move_dir": omni["move_dir"], "speed": omni["speed"]}
+		"move_dir": omni["move_dir"], "speed": omni["speed"],
+		"seq": seq, "ack": seq >= 0}
 
 func _store_validated_state(entry: Dictionary, pos: Vector3, yaw: float,
 		pitch: float, weapon_kind: int, now: int,
@@ -1004,6 +1059,29 @@ func _store_validated_state(entry: Dictionary, pos: Vector3, yaw: float,
 	entry["non_boost_since_msec"] = -1
 	if GunData.GUN_PATHS.has(weapon_kind):
 		entry["weapon_kind"] = weapon_kind
+
+## Phase A client correction: the server acked our state <seq> at
+## authoritative <auth_position> (PlayerSync._rpc_state_ack, sender
+## already checked to be the server). Drift at that seq becomes a
+## delta added to the CURRENT movement position, so travel since
+## the acked packet is preserved; velocity is untouched and the
+## next move_and_slide depenetrates. Inside the deadband, stale
+## acks and acks for cleared/pruned seqs move nothing. The host
+## never corrects (it is the authority). Returns the Predictor
+## verdict {ok, stale, reason, error_m, delta}.
+func handle_state_ack(seq: int, auth_position: Vector3) -> Dictionary:
+	if is_server():
+		return {"ok": false, "stale": false, "reason": "host_authority",
+			"error_m": 0.0, "delta": Vector3.ZERO}
+	var verdict := _predictor.correction_for_ack(seq, auth_position,
+		CORRECTION_DEADBAND_M)
+	var delta: Vector3 = verdict["delta"]
+	if delta != Vector3.ZERO and _movement != null:
+		_movement.global_position += delta
+		corrections_applied += 1
+		last_correction_error_m = float(verdict["error_m"])
+		prediction_corrected.emit(seq, last_correction_error_m)
+	return verdict
 
 ## Local player threw a grenade (Grenade.init finds us via group):
 ## register it with the server so the explosion can be validated
@@ -1882,6 +1960,7 @@ func _on_local_plate_used() -> void:
 		_local_sync.rpc_id(1, "_rpc_plate_used")
 
 func _on_local_respawned() -> void:
+	_predictor.clear_pending() # new life: pre-death acks must not yank us
 	if not is_in_match() or _local_sync == null:
 		return
 	if is_server():
@@ -2004,6 +2083,7 @@ func _rpc_match_started() -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != 0 and sender != 1:
 		return
+	_predictor.clear_pending() # spawn teleport (see start_match_for_all)
 	match_start_broadcast.emit()
 
 ## Server -> all: the host's full match snapshot (scores, standings,

@@ -80,6 +80,9 @@ var _clock := 0.0
 var _last_pushed: PlayerSnapshot = null
 var _full_snapshots := false # apply_snapshot() in use (Step 7 seam)
 var _teleport_pending := false # respawn: next snapshot resets buffer
+## Phase A: newest relayed state seq applied to this puppet;
+## reordered unreliable relays at/behind it are dropped.
+var _last_relay_seq := -1
 var _prev_weapon_state := 0
 var _prev_sample_yaw := 0.0
 var _has_prev_sample_yaw := false
@@ -365,15 +368,16 @@ func _build_visual() -> void:
 ## same unreliable packet; defaults are the legacy unknown values.
 func broadcast_state(pos: Vector3, yaw: float, pitch: float,
 		weapon_kind: int = -1, movement_state: int = -1,
-		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0,
+		seq: int = -1) -> void:
 	if net_manager == null or not net_manager.is_in_match():
 		return
 	if net_manager.is_server():
 		rpc("_rpc_state", peer_id, pos, yaw, pitch, weapon_kind,
-			movement_state, move_dir, speed)
+			movement_state, move_dir, speed, seq)
 	else:
 		rpc_id(1, "_rpc_state_to_server", pos, yaw, pitch, weapon_kind,
-			movement_state, move_dir, speed)
+			movement_state, move_dir, speed, seq)
 
 ## Broadcast a weapon swap (BUILD 13 Stream V): the draw is a
 ## transient event (~0.5 s), not continuous state, so it travels as a
@@ -535,16 +539,27 @@ func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int,
 @rpc("any_peer", "unreliable")
 func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float,
 		weapon_kind: int = -1, movement_state: int = -1,
-		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0,
+		seq: int = -1) -> void:
 	if net_manager == null or not net_manager.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var remote_sender := multiplayer.get_remote_sender_id()
+	var sender := remote_sender
 	if sender <= 0:
 		sender = peer_id
 	if sender != peer_id:
 		return
 	var verdict := net_manager._server_accept_state(sender, pos, yaw,
-		pitch, weapon_kind, -1, movement_state, move_dir, speed)
+		pitch, weapon_kind, -1, movement_state, move_dir, speed, seq)
+	# Phase A ack: seq + authoritative position back to the sender
+	# ONLY (its local node has this same path), so it can correct
+	# prediction drift. Sent for clamped/teleport-rejected claims
+	# too — that ack is the correction. Never for stale/dead/
+	# legacy verdicts, and never on a direct test call (no remote
+	# sender to ack to).
+	if bool(verdict.get("ack", false)) and remote_sender > 0:
+		rpc_id(remote_sender, "_rpc_state_ack", seq,
+			verdict["position"], String(verdict.get("reason", "")))
 	if not bool(verdict.get("ok", false)):
 		return
 	var accepted: Vector3 = verdict["position"]
@@ -556,7 +571,24 @@ func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float,
 	_target_speed = float(verdict["speed"])
 	_has_target = true
 	rpc("_rpc_state", sender, accepted, yaw, pitch, weapon_kind,
-		_target_movement_state, _target_move_dir, _target_speed)
+		_target_movement_state, _target_move_dir, _target_speed, seq)
+
+## Server -> sender only: your state <seq> validated at
+## <auth_position> (reason: accepted / clamped_speed /
+## spawn_reset / teleport_rejected). The client measures its
+## predicted position at that seq against this and applies the
+## drift as a correction delta (NetManager.handle_state_ack).
+## Only the server (sender 1, or 0 for direct test calls) may ack,
+## and only our own local node consumes it.
+@rpc("any_peer", "unreliable")
+func _rpc_state_ack(seq: int, auth_position: Vector3,
+		_reason: String = "") -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	if net_manager == null or peer_id != net_manager.local_peer_id():
+		return
+	net_manager.handle_state_ack(seq, auth_position)
 
 ## Client -> server: I threw a grenade from <origin> at <velocity>.
 ## Sender is the thrower; the server registers it (origin checked
@@ -621,12 +653,20 @@ func _rpc_grenade_registered(grenade_id: int) -> void:
 @rpc("any_peer", "unreliable")
 func _rpc_state(relayed_peer_id: int, pos: Vector3, yaw: float, pitch: float,
 		weapon_kind: int = -1, movement_state: int = -1,
-		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0) -> void:
+		move_dir: Vector2 = Vector2.ZERO, speed: float = -1.0,
+		seq: int = -1) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != 0 and sender != 1:
 		return # only the server relays state
 	if net_manager == null or relayed_peer_id == net_manager.local_peer_id():
 		return # our own echo; the local player is driven by input, not net
+	# Phase A: unreliable relays can reorder; an older seq must
+	# never overwrite newer puppet state. Legacy relays (seq -1)
+	# keep the old last-arrival-wins behaviour.
+	if seq >= 0:
+		if seq <= _last_relay_seq:
+			return
+		_last_relay_seq = seq
 	# Relayed state is server-sanitized already; sanitize again so a
 	# direct/legacy call can never poison the puppet with NaN/huge
 	# direction or an out-of-range state.

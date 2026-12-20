@@ -278,11 +278,76 @@ class History:
 class Predictor:
 	extends RefCounted
 
-	var _predicted: Dictionary = {} # tick -> Vector3
+	## Phase A (seq/ack/correction): the live 20 Hz state packet
+	## carries a monotonic seq; the client records its predicted
+	## (locally simulated) position per seq here, the server acks
+	## seq + its validated position, and correction_for_ack()
+	## turns the drift at that seq into a delta the caller adds
+	## to the CURRENT position — movement since the acked seq is
+	## preserved, no input replay needed (inputs are not on the
+	## wire yet; reconcile() below is the later replay seam).
+	## 128 entries at 20 Hz = 6.4 s of unacked history, far past
+	## any LAN RTT; older entries prune instead of growing.
+	const MAX_PREDICTED := 128
+	const DEFAULT_DEADBAND_M := 0.02 # below this, drift is noise
+
+	var _predicted: Dictionary = {} # seq/tick -> Vector3
 	var last_acked_tick := -1
 
 	func record_prediction(tick: int, position: Vector3) -> void:
+		if tick <= last_acked_tick or not position.is_finite():
+			return # already acked (or garbage): never resurrect it
 		_predicted[tick] = position
+		while _predicted.size() > MAX_PREDICTED:
+			var oldest := tick
+			for t in _predicted.keys():
+				oldest = mini(oldest, int(t))
+			_predicted.erase(oldest)
+
+	func pending_count() -> int:
+		return _predicted.size()
+
+	## Drop pending predictions but KEEP the ack watermark (and
+	## the caller's seq counter keeps climbing): respawn / match
+	## start teleports the player, so a pre-teleport ack must
+	## never yank the new life back, while a stale ack arriving
+	## after it is still recognised as stale.
+	func clear_pending() -> void:
+		_predicted.clear()
+
+	## Server acked `seq` at authoritative `auth_position`.
+	## Returns {ok, stale, reason, error_m, delta}: delta is
+	## auth - predicted[seq] (ZERO inside the deadband), to be
+	## added to the caller's current position. A stale ack
+	## (seq at/behind the watermark — reordered unreliable
+	## packets) changes nothing. An ack for a seq we no longer
+	## hold (pruned / cleared on respawn) advances the watermark
+	## but applies no delta: without the predicted position the
+	## drift is unknowable and guessing would yank the player.
+	func correction_for_ack(seq: int, auth_position: Vector3,
+			deadband_m: float = DEFAULT_DEADBAND_M) -> Dictionary:
+		if seq <= last_acked_tick:
+			return {"ok": false, "stale": true, "reason": "stale_ack",
+				"error_m": 0.0, "delta": Vector3.ZERO}
+		if not auth_position.is_finite():
+			return {"ok": false, "stale": false, "reason": "bad_geometry",
+				"error_m": 0.0, "delta": Vector3.ZERO}
+		var known: bool = _predicted.has(seq)
+		var delta := Vector3.ZERO
+		var error_m := 0.0
+		if known:
+			delta = auth_position - (_predicted[seq] as Vector3)
+			error_m = delta.length()
+			if error_m <= deadband_m:
+				delta = Vector3.ZERO
+		last_acked_tick = seq
+		for t in _predicted.keys():
+			if int(t) <= seq:
+				_predicted.erase(t)
+		return {"ok": known, "stale": false,
+			"reason": "corrected" if delta != Vector3.ZERO else \
+				("within_deadband" if known else "unknown_seq"),
+			"error_m": error_m, "delta": delta}
 
 	## Server confirmed authoritative position at `auth_tick`.
 	## Replays every still-unacked input after it through `step`
@@ -291,6 +356,9 @@ class Predictor:
 	## error_m is how far prediction had drifted at the ack tick.
 	func reconcile(auth_tick: int, auth_position: Vector3,
 			unacked_inputs: Array, step: Callable) -> Dictionary:
+		if auth_tick <= last_acked_tick:
+			return {"error_m": 0.0, "corrected_position": auth_position,
+				"replayed_ticks": 0, "stale": true}
 		var error_m := 0.0
 		if _predicted.has(auth_tick):
 			error_m = (_predicted[auth_tick] as Vector3).distance_to(auth_position)
@@ -310,7 +378,7 @@ class Predictor:
 			_predicted[(f as InputFrame).tick] = pos
 			replayed += 1
 		return {"error_m": error_m, "corrected_position": pos,
-			"replayed_ticks": replayed}
+			"replayed_ticks": replayed, "stale": false}
 
 # --- Offline loopback transport --------------------------------------
 
