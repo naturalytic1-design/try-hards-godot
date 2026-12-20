@@ -13,6 +13,11 @@ const SOURCES := [
 	{"file": "fresh-jump-running.glb", "clip": "Jump_Running"},
 	{"file": "fresh-bunny-hop.glb", "clip": "BunnyHop_Sideways"},
 	{"file": "fresh-slide.glb", "clip": "Slide_Fresh"},
+	{"file": "fresh-sprint.glb", "clip": "Sprint_Fresh", "loop": true},
+	{"file": "fresh-tac-sprint.glb", "clip": "TacSprint_Fresh", "loop": true},
+	{"file": "fresh-crouch.glb", "clip": "Crouch_Fresh", "loop": true},
+	{"file": "fresh-slide-sustain.glb", "clip": "Slide_Sustain_Fresh", "loop": true, "trim": 0.4},
+	{"file": "fresh-slide-recover.glb", "clip": "Slide_Recover_Fresh", "trim": 0.4667},
 ]
 
 var _exit := 0
@@ -76,7 +81,18 @@ func _run() -> void:
 				elif str(p.get_concatenated_names()) != str(skel_path):
 					anim.track_set_path(t, NodePath(
 						str(skel_path) + ":" + str(p.get_concatenated_subnames())))
-		anim.loop_mode = Animation.LOOP_NONE
+		# Segment exports (slide sustain/recover) keep their
+		# source start offset; shift keys to t=0.
+		var t0 := float(src.get("trim", 0.0))
+		if t0 > 0.001:
+			for t in anim.get_track_count():
+				for k in range(anim.track_get_key_count(t) - 1, -1, -1):
+					if anim.track_get_key_time(t, k) < t0 - 0.001:
+						anim.track_remove_key(t, k)
+				for k in anim.track_get_key_count(t):
+					anim.track_set_key_time(t, k, maxf(anim.track_get_key_time(t, k) - t0, 0.0))
+			anim.length -= t0
+		anim.loop_mode = Animation.LOOP_LINEAR if bool(src.get("loop", false)) else Animation.LOOP_NONE
 		lib.add_animation(str(src["clip"]), anim)
 		print("[fresh_jump] %s len=%.3fs tracks=%d dropped=%d" % [
 			src["clip"], anim.length, anim.get_track_count(), dropped])

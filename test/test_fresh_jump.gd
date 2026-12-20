@@ -16,13 +16,25 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
 	assert_not_null(lib, "fresh jump library loads")
 	var names := lib.get_animation_list()
-	assert_eq(names.size(), 4, "only the four fresh clips")
+	assert_eq(names.size(), 9, "only the nine fresh clips")
 	assert_true(lib.has_animation("Jump_InPlace"))
 	assert_true(lib.has_animation("Jump_Running"))
 	assert_true(lib.has_animation("BunnyHop_Sideways"))
 	assert_true(lib.has_animation("Slide_Fresh"))
+	assert_true(lib.has_animation("Sprint_Fresh"))
+	assert_true(lib.has_animation("TacSprint_Fresh"))
+	assert_true(lib.has_animation("Crouch_Fresh"))
+	assert_true(lib.has_animation("Slide_Sustain_Fresh"))
+	assert_true(lib.has_animation("Slide_Recover_Fresh"))
+	for n in ["Sprint_Fresh", "TacSprint_Fresh", "Crouch_Fresh", "Slide_Sustain_Fresh"]:
+		assert_eq(lib.get_animation(n).loop_mode, Animation.LOOP_LINEAR, "%s loops" % n)
+	assert_between(lib.get_animation("Slide_Fresh").length, 0.55, 0.7, "slide 18f@30fps")
+	assert_between(lib.get_animation("Slide_Sustain_Fresh").length, 0.05, 0.15, "sustain segment")
+	assert_between(lib.get_animation("Slide_Recover_Fresh").length, 0.1, 0.25, "recover segment")
 	for n in names:
 		var a := lib.get_animation(n)
+		if n in ["Slide_Sustain_Fresh", "Slide_Recover_Fresh"]:
+			continue
 		assert_between(a.length, 0.4, 1.2, "%s game timing" % n)
 		assert_gt(a.get_track_count(), 30, "%s full-body tracks" % n)
 
@@ -64,3 +76,35 @@ func test_bunny_and_slide_wired() -> void:
 	assert_eq(anim.current_slide_phase(), 2, "fresh slide enters HOLD directly")
 	anim._update_slide_phases(false, 0.0)
 	assert_eq(anim.current_slide_phase(), 3, "slide exit phase")
+	assert_eq(anim._last_slide_exit, "recover", "slow exit = fresh recover segment")
+
+func test_fresh_locomotion_wired() -> void:
+	var anim := _make_anim()
+	assert_true(anim._has_fresh_sprint, "fresh sprint branch wired")
+	assert_true(anim._has_fresh_tac, "fresh tac gait wired")
+	assert_true(anim._has_fresh_crouch, "fresh crouch fwd wired")
+	assert_true(anim._has_fresh_sustain, "slide sustain loop wired")
+	assert_true(anim._has_fresh_recover, "slide recover wired")
+	assert_eq(String(anim._crouch_points()[1][0]), "fresh/Crouch_Fresh",
+		"crouch fwd point is fresh clip")
+	# Sprint gate ramps in at sprint state, out at walk.
+	for i in range(30):
+		anim.drive_remote(5.5, CharacterAnimation.RemoteState.MOVE)
+		anim.anim_tree.advance(1.0 / 20.0)
+	assert_gt(anim._sprint_blend, 0.9, "sprint blend on at 5.5 m/s")
+	for i in range(30):
+		anim.drive_remote(4.8, CharacterAnimation.RemoteState.MOVE)
+		anim.anim_tree.advance(1.0 / 20.0)
+	assert_lt(anim._sprint_blend, 0.1, "sprint blend off at walk")
+
+func test_slide_lean_weight_curve() -> void:
+	# Ease-out in, speed-scaled floor 0.6, wobble in core, fast out.
+	assert_almost_eq(CharacterAnimation.slide_lean_weight(0.0, 7.15), 0.0, 0.001)
+	assert_between(CharacterAnimation.slide_lean_weight(0.3, 7.15), 0.94, 1.06,
+		"core weight ~1 at max speed")
+	assert_between(CharacterAnimation.slide_lean_weight(0.3, 1.0), 0.56, 0.64,
+		"slow slide weight floors at 0.6 scale")
+	assert_almost_eq(CharacterAnimation.slide_lean_weight(0.5, 7.15, 0.15), 0.0, 0.001,
+		"exit ease-out done by 0.15 s")
+	assert_gt(CharacterAnimation.slide_lean_weight(0.08, 7.15),
+		CharacterAnimation.slide_lean_weight(0.02, 7.15), "ramps in")

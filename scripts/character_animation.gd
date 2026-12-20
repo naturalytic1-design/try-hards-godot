@@ -460,6 +460,51 @@ const WZ_FULLBODY_WIRED_PATH := "res://assets/characters/wz_fullbody_wired_ual.r
 # overrides (hip-fire/ADS/reload) stay separate layers.
 const FRESH_JUMP_LIBRARY_PATH := "res://assets/characters/fresh_jump_library_ual.res"
 const FRESH_JUMP_RUN_SPEED := 2.5 # m/s horizontal: running vs in-place
+# Fresh locomotion (Patrick 2026-12-20): Blender-keyed sprint /
+# tac-sprint / crouch-walk replace the old gaits. Torso mechanics
+# lean is BAKED where the state defines it (sprint ~27 deg fwd,
+# tac ~36 deg + weapon-low hands, crouch ~34 deg, pelvis stays
+# 0.51-0.54 m); waist twists ~6 deg toward the lead leg; arms
+# neutral low-ready, gun layer still owns upper body/arms.
+# Natives = stride/cycle from the authored keys (step-match rate
+# = speed/native): sprint 0.84 m step / 0.533 s cycle, tac
+# 0.97 m step / 0.533 s, crouch 0.58 m step / 0.8 s.
+const FRESH_SPRINT_NATIVE := 2.96
+const FRESH_TAC_NATIVE := 3.42
+const FRESH_CROUCH_NATIVE := 1.39
+# Slide lean blend rule (Patrick 2026-12-20, reworked same day):
+# 18-frame slide @30 fps (0.6 s): anticipation f0-1, drop f2-5,
+# core f6-11 (longest hold), sustain f12-14 (loop segment,
+# stretched while the slide extends past the clip), recovery
+# f15-16, exit f17-18 cross-blend to sprint/crouch. Baked
+# lean-back is ~20 deg at core (15-25 range). Procedural lean
+# is a DELTA on that base, capped +-8 deg, never replaces it,
+# no double-lean: back-lean delta = leanWeight x cap via the
+# additive spine modifier (slide_lean_weight(): baseCurve(t) x
+# clamp(speed/maxSpeed, 0.6, 1.0), ease-out in, sine wobble
+# +-0.05 in core/sustain, faster ease out). Side-lean (roll
+# toward slide direction, diagonal slides) is a SEPARATE
+# channel: the bank delta in the local/remote drivers, same
+# +-8 deg cap, independent of back-lean. Tac posture pitch
+# likewise drops to 0 when the fresh tac clip (baked lean) is
+# the gait.
+const SLIDE_LEAN_DELTA_MAX := 0.1396 # 8 deg in radians
+const SLIDE_CLIP_SECS := 0.6 # 18 frames @30 fps
+const SLIDE_SUSTAIN_AT := 0.4 # clip f12: sustain segment starts
+const SLIDE_MAX_SPEED := 7.15 # entry speed, leanWeight normaliser
+
+## Procedural slide back-lean weight (delta channel, see above).
+## t = seconds since slide entry; exit_t < 0 while still sliding.
+static func slide_lean_weight(t: float, speed: float, exit_t: float = -1.0) -> float:
+	var base: float
+	if exit_t >= 0.0:
+		base = maxf(0.0, 1.0 - exit_t / 0.15) # faster ease out
+	elif t < 0.167: # anticipation+drop: ease-out in
+		var u := t / 0.167
+		base = 1.0 - pow(1.0 - u, 3.0)
+	else: # core/sustain hold + sine wobble
+		base = 1.0 + 0.05 * sin(t * TAU / 0.5)
+	return base * clampf(speed / SLIDE_MAX_SPEED, 0.6, 1.0)
 const WZ_FULLBODY_CLIPS := ["WZ_Run_Diagonal_Fwd_Left", "WZ_Run_Diagonal_Fwd_Right",
 	"WZ_Run_Diagonal_Back_Left", "WZ_Run_Diagonal_Back_Right",
 	"WZ_Sprint_Diagonal_Fwd_Left", "WZ_Sprint_Diagonal_Fwd_Right",
@@ -498,6 +543,17 @@ var _has_fresh_jump_inplace := false
 var _has_fresh_jump_running := false
 var _has_fresh_bunny := false
 var _has_fresh_slide := false
+var _has_fresh_sprint := false
+var _has_fresh_tac := false
+var _has_fresh_crouch := false
+var _has_fresh_sustain := false
+var _has_fresh_recover := false
+var _sustain_blend := 0.0 # sustain loop gate (slide extended)
+var _slide_elapsed := 0.0 # s since fresh slide entry (lean/sustain)
+var _slide_exit_t := -1.0 # s since slide exit began (-1 sliding)
+var _slide_lean_w := 0.0 # current procedural lean weight (tests)
+var _sprint_blend := 0.0 # SprintBlend amount (fresh sprint gait gate)
+var _sprint_vel := 0.0
 var _last_fresh_jump := "" # "inplace"/"running" (tests)
 var _crouch_2d := false # CrouchLocomotion is the 8-way BlendSpace2D
 var _prone_2d := false # ProneLocomotion is the 4-dir crawl BlendSpace2D
@@ -784,6 +840,8 @@ const P_FRESH_JUMP_INPLACE_REQ := "parameters/Alive/FreshJumpInPlaceShot/request
 const P_FRESH_JUMP_RUNNING_REQ := "parameters/Alive/FreshJumpRunningShot/request"
 const P_FRESH_BUNNY_REQ := "parameters/Alive/FreshBunnyHopShot/request"
 const P_FRESH_SLIDE_REQ := "parameters/Alive/FreshSlideShot/request"
+const P_SUSTAIN_BLEND := "parameters/Alive/SlideSustainBlend/blend_amount"
+const P_FRESH_RECOVER_REQ := "parameters/Alive/FreshRecoverShot/request"
 const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
 const P_SLIDE_START_REQ := "parameters/Alive/SlideStartShot/request"
 const P_SLIDE_EXIT_REQ := "parameters/Alive/SlideExitShot/request"
@@ -794,6 +852,8 @@ const P_PRONE_ENTRY_REQ := "parameters/Alive/ProneEntryShot/request"
 const P_PRONE_EXIT_REQ := "parameters/Alive/ProneExitShot/request"
 const P_LADDER_REQ := "parameters/Alive/LadderShot/request"
 const P_LADDER_DOWN_REQ := "parameters/Alive/LadderDownShot/request"
+const P_SPRINT_BLEND := "parameters/Alive/SprintBlend/blend_amount"
+const P_SPRINT_TIMESCALE := "parameters/Alive/SprintTimeScale/scale"
 const P_TAC_BLEND := "parameters/Alive/TacBlend/blend_amount"
 const P_TAC_TIMESCALE := "parameters/Alive/TacTimeScale/scale"
 const P_HOLD_BLEND := "parameters/Alive/HoldBlend/blend_amount"
@@ -824,6 +884,19 @@ const P_RUN_PIVOT_RIGHT_REQ := "parameters/Alive/RunPivotRightShot/request"
 # +X, the character's left) sit at negative x. Clips are the
 # rigfix recentered copies: raw diagonal pelvis XZ means sit up to
 # 0.24 m off centre and would shift the body across the blend.
+# Forward crouch point swaps to the fresh crouch walk (native
+# FRESH_CROUCH_NATIVE) when the fresh library is present; the
+# 8-way diagonals/idle keep the rigfix clips. _crouch_points()
+# is the single source for tree build + drive rate/position.
+func _crouch_points() -> Array:
+	var pts: Array = []
+	for point in CROUCH_POINTS_2D:
+		if String(point[0]) == "rigfix/crouch_fwd" and anim_library_has("fresh/Crouch_Fresh"):
+			pts.append(["fresh/Crouch_Fresh", Vector2(0.0, FRESH_CROUCH_NATIVE)])
+		else:
+			pts.append(point)
+	return pts
+
 const CROUCH_POINTS_2D := [
 	["extra/Crouch_Idle", Vector2(0.0, 0.0)],
 	["rigfix/crouch_fwd", Vector2(0.0, 0.50)],
@@ -1012,6 +1085,10 @@ func _derive_tree_flags() -> void:
 	_has_fresh_jump_running = alive.has_node("FreshJumpRunningShot")
 	_has_fresh_bunny = alive.has_node("FreshBunnyHopShot")
 	_has_fresh_slide = alive.has_node("FreshSlideShot")
+	_has_fresh_sustain = alive.has_node("SlideSustainBlend")
+	_has_fresh_recover = alive.has_node("FreshRecoverShot")
+	_has_fresh_sprint = alive.has_node("SprintBlend")
+	_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
 	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
 	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
@@ -3046,14 +3123,32 @@ func _build_tree() -> void:
 	if upper_filters.is_empty():
 		push_warning("[TryHards] CharacterAnimation: upper-body filter empty — OneShots will be full-body (glTF padding trap)")
 
+	# Fresh sprint branch: gated Blend2 to the Blender-keyed sprint
+	# cycle (baked ~27 deg lean), same pattern as TacBlend below —
+	# walk stays on the step-matched Jog blend, sprint state swaps
+	# gait instead of speeding the jog clip up.
+	if anim_library_has("fresh/Sprint_Fresh"):
+		_has_fresh_sprint = true
+		_loop_clip("fresh/Sprint_Fresh")
+		alive.add_node("FreshSprint", _anim_node("fresh/Sprint_Fresh"))
+		var sprint_time_scale := AnimationNodeTimeScale.new()
+		alive.add_node("SprintTimeScale", sprint_time_scale)
+		alive.connect_node("SprintTimeScale", 0, "FreshSprint")
+		var sprint_blend := AnimationNodeBlend2.new()
+		alive.add_node("SprintBlend", sprint_blend)
+		alive.connect_node("SprintBlend", 0, last_layer)
+		alive.connect_node("SprintBlend", 1, "SprintTimeScale")
+		last_layer = "SprintBlend"
+
 	# Tac-sprint branch (Step 2): Blend2 to the retargeted tac_sprint
 	# gait (gun up, crouched run) instead of the Sprint clip at 2.33x.
 	# NOT a BlendSpace point at 7.0: that mixed the two gaits at
 	# sprint speed and measured 21 cm/step foot slide (§10 fail);
 	# a gated Blend2 keeps walk/sprint on the pure step-matched gait.
-	var tac_clip := "wz/tactical_sprint_loop" if anim_library_has("wz/tactical_sprint_loop") else ("shooter/bs_rifle_run" if anim_library_has("shooter/bs_rifle_run") else ("kevin/kevin_run_forward" if anim_library_has("kevin/kevin_run_forward") else "rifle/tac_sprint"))
+	var tac_clip := "fresh/TacSprint_Fresh" if anim_library_has("fresh/TacSprint_Fresh") else ("wz/tactical_sprint_loop" if anim_library_has("wz/tactical_sprint_loop") else ("shooter/bs_rifle_run" if anim_library_has("shooter/bs_rifle_run") else ("kevin/kevin_run_forward" if anim_library_has("kevin/kevin_run_forward") else "rifle/tac_sprint")))
 	if anim_library_has(tac_clip):
 		_has_tac = true
+		_has_fresh_tac = tac_clip == "fresh/TacSprint_Fresh"
 		_loop_clip(tac_clip)
 		alive.add_node("TacSprint", _anim_node(tac_clip))
 		var tac_time_scale := AnimationNodeTimeScale.new()
@@ -3105,7 +3200,7 @@ func _build_tree() -> void:
 		(anim_library_has("extra/Crouch_Idle") and anim_library_has("extra/Crouch_Fwd"))
 	if crouch_ready and crouch_2d_ready:
 		_crouch_2d = true
-		for point in CROUCH_POINTS_2D:
+		for point in _crouch_points():
 			_loop_clip(String(point[0]))
 			(crouch_locomotion as AnimationNodeBlendSpace2D).add_blend_point(
 				_anim_node(String(point[0])), point[1], -1, String(point[0]))
@@ -3125,6 +3220,7 @@ func _build_tree() -> void:
 		alive.connect_node("CrouchBlend", 1, "CrouchTimeScale")
 		last_layer = "CrouchBlend"
 		_has_crouch = true
+		_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
 	else:
 		push_warning("[TryHards] CharacterAnimation: no crouch clips on the rig — CrouchBlend skipped")
 
@@ -3506,8 +3602,9 @@ func _build_tree() -> void:
 		last_layer = "SlideCancelShot"
 		_has_slide_cancel = true
 # Fresh slide (Patrick anatomy: butt/front knee on ground, lead
-	# leg stretched heel-leading, other folded under; torso upright
-	# neutral, lean procedural). Outside old slide chain, inside dive.
+	# leg stretched heel-leading, other folded under; torso recline
+	# ~20 deg BAKED, procedural lean delta-only +-8 deg — see
+	# SLIDE_LEAN_DELTA_MAX). Outside old slide chain, inside dive.
 	if anim_library_has("fresh/Slide_Fresh"):
 		alive.add_node("FreshSlide", _anim_node("fresh/Slide_Fresh"))
 		var fs_shot := AnimationNodeOneShot.new()
@@ -3517,7 +3614,32 @@ func _build_tree() -> void:
 		alive.connect_node("FreshSlideShot", 0, last_layer)
 		alive.connect_node("FreshSlideShot", 1, "FreshSlide")
 		last_layer = "FreshSlideShot"
+	# Sustain loop (f12-14 segment) gates over the slide clip when
+	# the slide outlasts the 0.6 s clip; recover OneShot (f14-18)
+	# plays the recovery/exit segment on slide end. Both inside
+	# dive, outside the old slide chain.
+	if anim_library_has("fresh/Slide_Sustain_Fresh"):
+		_has_fresh_sustain = true
+		_loop_clip("fresh/Slide_Sustain_Fresh")
+		alive.add_node("SlideSustain", _anim_node("fresh/Slide_Sustain_Fresh"))
+		var sustain_blend := AnimationNodeBlend2.new()
+		alive.add_node("SlideSustainBlend", sustain_blend)
+		alive.connect_node("SlideSustainBlend", 0, last_layer)
+		alive.connect_node("SlideSustainBlend", 1, "SlideSustain")
+		last_layer = "SlideSustainBlend"
+	if anim_library_has("fresh/Slide_Recover_Fresh"):
+		_has_fresh_recover = true
+		alive.add_node("FreshRecover", _anim_node("fresh/Slide_Recover_Fresh"))
+		var rec_shot := AnimationNodeOneShot.new()
+		rec_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		rec_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("FreshRecoverShot", rec_shot)
+		alive.connect_node("FreshRecoverShot", 0, last_layer)
+		alive.connect_node("FreshRecoverShot", 1, "FreshRecover")
+		last_layer = "FreshRecoverShot"
 	_has_fresh_slide = alive.has_node("FreshSlideShot")
+	_has_fresh_sprint = alive.has_node("SprintBlend")
+	_has_fresh_crouch = anim_library_has("fresh/Crouch_Fresh")
 	var dive_clip := ""
 	if anim_library_has("rifle/dive"):
 		dive_clip = "rifle/dive"
@@ -3878,6 +4000,19 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	_step_rate_vel = sr[1]
 	_set_guarded(P_TIMESCALE, _step_rate)
 
+	# Fresh sprint branch: ramp in only for forward sprint state
+	# (tac/ads/crouch/prone own their branches; strafe sprint keeps
+	# the omni blend diagonals). Rate step-matches the fresh native.
+	if _has_fresh_sprint:
+		var sprint_on := sprinting and not tac and not ads and not crouched \
+			and not prone and dir.y > 0.5
+		var sb: Array = BlendEngine.smooth_damp(_sprint_blend, _sprint_vel,
+			1.0 if sprint_on else 0.0, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
+		_sprint_blend = sb[0]
+		_sprint_vel = sb[1]
+		_set_guarded(P_SPRINT_BLEND, _sprint_blend)
+		_set_guarded(P_SPRINT_TIMESCALE, clampf(speed / FRESH_SPRINT_NATIVE, 0.5, 2.9))
+
 	# Tac branch: ramp to the tac gait; clip rate = speed / tac speed
 	# (authored at tac pace, so rate ~1.0 at 7.0 m/s).
 	if _has_tac:
@@ -3885,14 +4020,22 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_tac_blend = tb[0]
 		_tac_vel = tb[1]
 		_set_guarded(P_TAC_BLEND, _tac_blend)
-		_set_guarded(P_TAC_TIMESCALE, clampf(speed / BlendEngine.RUN_NATIVE, 0.5, 2.9)) # step-match: tac clip native 2.51, was speed/7 capped 1.5 = 3.2 m/s foot slide
+		_set_guarded(P_TAC_TIMESCALE, clampf(speed / (FRESH_TAC_NATIVE if _has_fresh_tac else BlendEngine.RUN_NATIVE), 0.5, 2.9)) # step-match to the gait native
 
 	# HoldBlend amount by state (see tree build): strongest in strafe
 	# (crossed-arms fix) and idle (low-ready two hands), partial in
 	# tac/sprint so the run still reads, 0 in ADS/prone/dead.
 	if _has_kevin or _has_shooter:
 		var hold_target := 0.8
-		if ads or prone or _dead_latch:
+		if _slide_phase != SlidePhase.NONE:
+			# Gun-layer slide pose: hold stays on so arms/gun follow
+			# the reclined torso, but below standing amounts — the
+			# upper-body filter owns spine descendants, so a full
+			# hold would dilute the baked recline (rig conflict,
+			# flagged in NOTES.md). Additive lean delta is the
+			# guaranteed recline channel on top.
+			hold_target = 0.45
+		elif ads or prone or _dead_latch:
 			hold_target = 0.0
 		elif crouched:
 			# Before strafe: the standing hold at 0.85 twisted the
@@ -3931,10 +4074,10 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			# vector, clamped to the measured-native hull in that
 			# direction; timescale step-matches speed/native, capped.
 			_crouch_pos_vec = BlendEngine.blend_position_for_velocity(
-				CROUCH_POINTS_2D, _blend_vec)
+				_crouch_points(), _blend_vec)
 			_set_guarded(P_CROUCH_POS, _crouch_pos_vec)
 			var crouch_native := BlendEngine.direction_native(
-				CROUCH_POINTS_2D, dir)
+				_crouch_points(), dir)
 			var crouch_rate2 := 1.0
 			if crouched and speed > 0.05 and crouch_native > 0.01:
 				crouch_rate2 = clampf(speed / crouch_native,
@@ -3985,7 +4128,13 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		additive_driver.set_lean(lean)
 		# Tac posture: spine hunch forward over the lowered carry —
 		# distinct from sprint by posture/carry, not timescale alone.
-		additive_driver.set_posture_pitch(0.16 if tac else 0.0)
+		# Fresh tac bakes its lean: procedural hunch would double-lean.
+		# Slide: procedural back-lean DELTA on the baked ~20 deg
+		# (negative pitch = recline), capped by SLIDE_LEAN_DELTA_MAX.
+		if _slide_phase != SlidePhase.NONE or _slide_lean_w > 0.001:
+			additive_driver.set_posture_pitch(-_slide_lean_w * SLIDE_LEAN_DELTA_MAX)
+		else:
+			additive_driver.set_posture_pitch(0.16 if tac and not _has_fresh_tac else 0.0)
 		additive_driver.set_breathing_context(speed, ads, grounded,
 			_dead_latch or prone or _slide_phase != SlidePhase.NONE
 			or _diving or _mantling or _ladder)
@@ -4534,13 +4683,15 @@ func drive(movement: PlayerMovement) -> void:
 	# 0.067 rad at a 2.6 rad/s turn, under the design roll);
 	# profile cap + response apply.
 	var target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN + lateral * GameConfig.BANK_STRAFE_GAIN, -WZAnimationProfile.MAX_BANK_RADIANS, WZAnimationProfile.MAX_BANK_RADIANS)
-	# Directional slide lean (Patrick 2026-12-19): a side slide
-	# banks the TPS body into the travel side past the strafe
-	# cap; forward/back slides keep the normal bank.
+	# Directional slide lean — DELTA ONLY (see SLIDE_LEAN_DELTA_MAX):
+	# baked ~20 deg recline is the fixed base; procedural adds at
+	# most +-8 deg, scaled by lateral direction and slide speed.
 	if pose == PlayerMovement.Pose.SLIDE:
-		target = clampf(target + movement.slide_lean.x * 0.16,
-			-WZAnimationProfile.MAX_BANK_RADIANS * 1.6,
-			WZAnimationProfile.MAX_BANK_RADIANS * 1.6)
+		var slide_delta := clampf(movement.slide_lean.x \
+			* clampf(speed / 5.5, 0.0, 1.0), -1.0, 1.0) * SLIDE_LEAN_DELTA_MAX
+		target = clampf(target + slide_delta,
+			-(WZAnimationProfile.MAX_BANK_RADIANS + SLIDE_LEAN_DELTA_MAX),
+			WZAnimationProfile.MAX_BANK_RADIANS + SLIDE_LEAN_DELTA_MAX)
 	# Bank spring (anim-stack tune): velocity-carrying damp so turn
 	# entry/exit roll eases instead of stepping roll velocity.
 	var bk: Array = BlendEngine.smooth_damp(_bank, _bank_vel, target,
@@ -4675,12 +4826,14 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	var bank_target: float = clampf(-turn_rate * GameConfig.BANK_TURN_GAIN \
 		+ move_dir.x * speed * GameConfig.BANK_STRAFE_GAIN,
 		-WZAnimationProfile.MAX_BANK_RADIANS, WZAnimationProfile.MAX_BANK_RADIANS)
-	# Directional slide lean, remote read: move_dir.x is the
-	# lateral slide direction — bank into it like the local body.
+	# Directional slide lean, remote read: same delta-only rule
+	# (baked recline base, procedural capped +-8 deg, speed-scaled).
 	if state == RemoteState.SLIDE:
-		bank_target = clampf(bank_target + move_dir.x * 0.16,
-			-WZAnimationProfile.MAX_BANK_RADIANS * 1.6,
-			WZAnimationProfile.MAX_BANK_RADIANS * 1.6)
+		var slide_delta_r := clampf(move_dir.x \
+			* clampf(speed / 5.5, 0.0, 1.0), -1.0, 1.0) * SLIDE_LEAN_DELTA_MAX
+		bank_target = clampf(bank_target + slide_delta_r,
+			-(WZAnimationProfile.MAX_BANK_RADIANS + SLIDE_LEAN_DELTA_MAX),
+			WZAnimationProfile.MAX_BANK_RADIANS + SLIDE_LEAN_DELTA_MAX)
 	var bkr: Array = BlendEngine.smooth_damp(_bank, _bank_vel, bank_target,
 		2.0 / WZAnimationProfile.BANK_RESPONSE, dt_r)
 	_bank = bkr[0]; _bank_vel = bkr[1]
@@ -5402,6 +5555,8 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 					_cancel_transients()
 					anim_tree.set(P_FRESH_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 					_slide_phase = SlidePhase.HOLD
+					_slide_elapsed = 0.0
+					_slide_exit_t = -1.0
 				else:
 					play_slide_start()
 					_slide_phase = SlidePhase.START
@@ -5419,8 +5574,22 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 		SlidePhase.HOLD:
 			if not sliding_now:
 				_begin_slide_exit(speed)
+			else:
+				_slide_elapsed += _phase_dt()
+				_slide_lean_w = slide_lean_weight(_slide_elapsed, speed)
+				# Sustain stretch: past clip f12 the loop segment
+				# holds the core pose until the slide ends.
+				var sustain_target := 1.0 if _slide_elapsed >= SLIDE_SUSTAIN_AT else 0.0
+				_sustain_blend = move_toward(_sustain_blend, sustain_target, _phase_dt() / 0.08)
+				if _has_fresh_sustain:
+					anim_tree.set(P_SUSTAIN_BLEND, _sustain_blend)
 		SlidePhase.EXIT:
 			_slide_phase_time += _phase_dt()
+			_slide_exit_t += _phase_dt()
+			_slide_lean_w = slide_lean_weight(_slide_elapsed, speed, _slide_exit_t)
+			_sustain_blend = move_toward(_sustain_blend, 0.0, _phase_dt() / 0.08)
+			if _has_fresh_sustain:
+				anim_tree.set(P_SUSTAIN_BLEND, _sustain_blend)
 			if sliding_now:
 				_cancel_slide_exit()
 				if _has_fresh_slide:
@@ -5433,17 +5602,25 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 			elif _slide_phase_time >= _slide_exit_len + BlendEngine.FADE_OUT_TRANSIENT:
 				_slide_phase = SlidePhase.NONE
 				_slide_phase_time = 0.0
+				_slide_lean_w = 0.0
+				_sustain_blend = 0.0
 
 func _begin_slide_exit(speed: float = 0.0) -> void:
 	_fadeout_slide_start()
 	_fadeout_slide()
+	_slide_exit_t = 0.0
 	if _has_fresh_slide:
 		anim_tree.set(P_FRESH_SLIDE_REQ, BlendEngine.exit_request())
 	# Ending a slide at speed cancels into sprint-ready; ending
-	# slow keeps the push-up exit.
+	# slow plays the fresh recovery/exit segment (f14-18) cross-
+	# blending to sprint/crouch — replaces the old seated push-up
+	# exit when the fresh slide is present.
 	if _has_slide_cancel and speed >= SLIDE_CANCEL_MIN_SPEED:
 		anim_tree.set(P_SLIDE_CANCEL_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_last_slide_exit = "cancel"
+	elif _has_fresh_recover:
+		anim_tree.set(P_FRESH_RECOVER_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_last_slide_exit = "recover"
 	else:
 		play_slide_exit()
 		_last_slide_exit = "exit"
