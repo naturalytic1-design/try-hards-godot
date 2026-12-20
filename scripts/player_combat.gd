@@ -528,7 +528,7 @@ func make_snapshot(time: float) -> PlayerSnapshot:
 		snap.yaw = movement.rotation.y
 		snap.pitch = movement.view_rig.rotation.x if movement.view_rig != null else 0.0
 		snap.speed = movement.speed
-		snap.lean = movement.lean_target
+		snap.lean = movement.lean_effective # wall-clamped: remotes see the lean that actually happened
 		var vel_local: Vector3 = movement.transform.basis.inverse() \
 			* Vector3(movement.velocity.x, 0.0, movement.velocity.z)
 		snap.move_dir = Vector2(vel_local.x, -vel_local.z)

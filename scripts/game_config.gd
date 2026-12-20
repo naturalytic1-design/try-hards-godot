@@ -145,6 +145,11 @@ const CAM_PITCH_DIVE_DEG := 6.0
 const LEAN_OFFSET_M := 0.34 # lateral camera shift at full lean
 const LEAN_ROLL_DEG := 7.0 # camera roll at full lean (right = +)
 const LEAN_RATE := 6.0 # lean_amount units/s toward lean_target
+# Lean wall clamp: a ray from the eye along the peek segment stops
+# the camera this far short of a wall face (camera near is 0.05, so
+# 0.09 keeps the near plane out of the geometry at glancing angles).
+const LEAN_WALL_CLEARANCE_M := 0.09
+const LEAN_CLAMP_RELEASE_RATE := 3.0 # clamp factor/s easing back out when the wall clears (clamping IN is instant)
 const REDUCED_MOTION_SCALE := 0.25 # offset/roll/FOV-kick/dip scale when reduced motion is on
 
 # --- Bunny hop / air ---

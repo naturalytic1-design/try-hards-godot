@@ -224,7 +224,13 @@ var _look_vel := Vector2.ZERO
 var _look_init := false
 var _previewed_look := Vector2.ZERO # look already added to target at render rate, subtracted on the tick
 var lean_target := 0.0 # §3 lean input -1..1 from the current frame (Layer C spine roll)
-var lean_amount := 0.0 # eased lean -1..1 actually applied to camera + spine
+var lean_amount := 0.0 # eased lean -1..1 from input, BEFORE the wall clamp
+# Wall clamp (lean into a wall must not clip the camera through it):
+# lean_clamp_factor 0..1 scales lean_amount down to lean_effective,
+# the value camera roll/offset, spine and net snapshot actually use.
+var lean_clamp_factor := 1.0
+var lean_effective := 0.0
+var _lean_clamp_side := 0 # sign of the side the factor was computed for
 var stamina := 1.0 # 0..1 shared tac+slide pool
 var knife_out := false # equipment state (unlimited tac), not input
 ## ADS confirmed by combat (ads_changed signal). Zeroes the
@@ -2089,11 +2095,65 @@ func _update_pose_height(delta: float) -> void:
 		var capsule: CapsuleShape3D = shape.shape as CapsuleShape3D
 		capsule.height = move_toward(capsule.height, collider_height, delta * 4.0)
 		shape.position.y = capsule.height / 2.0
-	if view_rig != null:
-		view_rig.position = Vector3(camera_offset.x,
-			_eye_height + camera_offset.y, camera_offset.z)
+	_apply_rig_position()
+
+## Write camera_offset onto the view rig. camera_offset is CAMERA-
+## local (x = camera right, z = camera back), but view_rig.position
+## is BODY-local and the local player's body never yaws (look yaws
+## the rig alone) — writing the offset raw shifted the camera along
+## body +X whatever way the player faced (at spawn yaw 90 deg a
+## right lean moved the camera BACKWARD, not right). Rotate the
+## offset by the camera yaw into world, then into body space (bots:
+## body yaw = heading, rig yaw 0, so this reduces to the raw offset).
+func _apply_rig_position() -> void:
+	if view_rig == null:
+		return
+	var world_offset: Vector3 = camera_yaw_basis() * camera_offset
+	var local: Vector3 = global_transform.basis.inverse() * world_offset
+	view_rig.position = Vector3(local.x, _eye_height + local.y, local.z)
+
+## Lean wall clamp: raycast the exact segment the eye would travel
+## while peeking (lateral shift + dip) against world geometry
+## (layer 1, same mask as mantle/LOS rays). A wall inside the
+## segment + clearance scales the lean so the camera stops
+## LEAN_WALL_CLEARANCE_M short of the face — both sides, hip and
+## ADS (lean is ADS-exempt, so the clamp must be too). Clamping IN
+## is instant (never a frame inside the wall); releasing eases out
+## so turning away from a wall does not pop the camera sideways.
+func _update_lean_clamp(delta: float) -> void:
+	var desired_x: float = lean_amount * GameConfig.LEAN_OFFSET_M * motion_scale()
+	var side: int = int(signf(desired_x))
+	if side != 0 and _lean_clamp_side != 0 and side != _lean_clamp_side:
+		lean_clamp_factor = 1.0 # new side: judge its wall fresh
+	if side != 0:
+		_lean_clamp_side = side
+	var target := 1.0
+	if side != 0 and is_inside_tree():
+		var segment: Vector3 = camera_right() * desired_x \
+			+ Vector3(0.0, -0.03 * absf(lean_amount) * motion_scale(), 0.0)
+		var seg_len: float = segment.length()
+		if seg_len > 0.001:
+			var origin: Vector3 = global_position + Vector3.UP * _eye_height
+			var query := PhysicsRayQueryParameters3D.create(origin,
+				origin + segment.normalized()
+					* (seg_len + GameConfig.LEAN_WALL_CLEARANCE_M))
+			query.collision_mask = 1 # world only; bodies/hitboxes never block a peek
+			query.exclude = [get_rid()]
+			var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+			if not hit.is_empty():
+				var allowed: float = maxf(0.0,
+					origin.distance_to(hit["position"])
+						- GameConfig.LEAN_WALL_CLEARANCE_M)
+				target = clampf(allowed / seg_len, 0.0, 1.0)
+	if target < lean_clamp_factor:
+		lean_clamp_factor = target
+	else:
+		lean_clamp_factor = move_toward(lean_clamp_factor, target,
+			GameConfig.LEAN_CLAMP_RELEASE_RATE * delta)
+	lean_effective = lean_amount * lean_clamp_factor
 
 func _update_fov_and_roll(delta: float) -> void:
+	_update_lean_clamp(delta)
 	_update_recoil_recovery(delta)
 	tick_shake(delta)
 	# Layered camera: ADS zeroes every layer (stable aim),
@@ -2154,8 +2214,9 @@ func _update_fov_and_roll(delta: float) -> void:
 		elif speed > GameConfig.RUN_SPEED * 0.9:
 			target_roll += sin(bob_phase) * 1.2
 	# Lean roll rides on top and is NOT zeroed by ADS (peek+ADS);
-	# reduced-motion still scales it via motion_scale().
-	target_roll = target_roll * scale + lean_amount * GameConfig.LEAN_ROLL_DEG * motion_scale()
+	# reduced-motion still scales it via motion_scale(). Roll uses
+	# the WALL-CLAMPED lean so camera tilt matches camera travel.
+	target_roll = target_roll * scale + lean_effective * GameConfig.LEAN_ROLL_DEG * motion_scale()
 	if death_cam_active:
 		target_roll = _death_roll_sign * DEATH_CAM_ROLL_DEG * death_cam_fall()
 	_camera_roll = move_toward(_camera_roll, target_roll, GameConfig.CAMERA_ROLL_RATE * delta)
@@ -2199,12 +2260,10 @@ func _update_fov_and_roll(delta: float) -> void:
 	var bob_scale := 0.15 if ads_active else motion_scale()
 	camera_offset = _camera_offset_cur + Vector3(0.0, -landing_dip * scale, 0.0) \
 		+ gait_bob * bob_scale \
-		+ Vector3(lean_amount * GameConfig.LEAN_OFFSET_M * motion_scale(), \
-			-0.03 * absf(lean_amount) * motion_scale(), 0.0) \
-		+ shake_offset * (0.6 if ads_active else 1.0) # peek shift, ADS-exempt
-	if view_rig != null:
-		view_rig.position = Vector3(camera_offset.x,
-			_eye_height + camera_offset.y, camera_offset.z)
+		+ Vector3(lean_effective * GameConfig.LEAN_OFFSET_M * motion_scale(), \
+			-0.03 * absf(lean_effective) * motion_scale(), 0.0) \
+		+ shake_offset * (0.6 if ads_active else 1.0) # peek shift, ADS-exempt, wall-clamped
+	_apply_rig_position()
 
 	if viewmodel != null:
 		var lowered := Vector3(0.05, -0.12, -0.05)
