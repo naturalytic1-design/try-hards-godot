@@ -477,7 +477,9 @@ const FRESH_CROUCH_NATIVE := 1.39
 # core f6-11 (longest hold), sustain f12-14 (loop segment,
 # stretched while the slide extends past the clip), recovery
 # f15-16, exit f17-18 cross-blend to sprint/crouch. Baked
-# lean-back is ~20 deg at core (15-25 range). Procedural lean
+# lean-back is 25 deg measured at core, pelvis 0.24 m, lead
+# leg flat, support hand skidding the ground (refs 2026-12-20).
+# Procedural lean
 # is a DELTA on that base, capped +-8 deg, never replaces it,
 # no double-lean: back-lean delta = leanWeight x cap via the
 # additive spine modifier (slide_lean_weight(): baseCurve(t) x
@@ -505,6 +507,20 @@ static func slide_lean_weight(t: float, speed: float, exit_t: float = -1.0) -> f
 	else: # core/sustain hold + sine wobble
 		base = 1.0 + 0.05 * sin(t * TAU / 0.5)
 	return base * clampf(speed / SLIDE_MAX_SPEED, 0.6, 1.0)
+
+## Support-hand ground skid weight (Patrick 2026-12-20): the
+## left hand leaves the foregrip during the drop, skids the
+## ground beside/behind the hip through core+sustain as a
+## counterbalance, and returns to the gun on recovery. Baked
+## into the fresh slide clips AND driven as a TPS HandIK
+## override (upper layer) so the gun layer cannot pull it back
+## onto the foregrip mid-slide. t = s since slide entry,
+## exit_t < 0 while still sliding.
+static func slide_hand_skid_weight(t: float, exit_t: float = -1.0) -> float:
+	if exit_t >= 0.0:
+		return clampf(1.0 - exit_t / 0.15, 0.0, 1.0)
+	var u := clampf((t - 0.10) / 0.10, 0.0, 1.0) # drop -> core f6
+	return u * u * (3.0 - 2.0 * u)
 const WZ_FULLBODY_CLIPS := ["WZ_Run_Diagonal_Fwd_Left", "WZ_Run_Diagonal_Fwd_Right",
 	"WZ_Run_Diagonal_Back_Left", "WZ_Run_Diagonal_Back_Right",
 	"WZ_Sprint_Diagonal_Fwd_Left", "WZ_Sprint_Diagonal_Fwd_Right",
@@ -552,6 +568,7 @@ var _sustain_blend := 0.0 # sustain loop gate (slide extended)
 var _slide_elapsed := 0.0 # s since fresh slide entry (lean/sustain)
 var _slide_exit_t := -1.0 # s since slide exit began (-1 sliding)
 var _slide_lean_w := 0.0 # current procedural lean weight (tests)
+var _slide_skid_w := 0.0 # support-hand skid weight (tests)
 var _sprint_blend := 0.0 # SprintBlend amount (fresh sprint gait gate)
 var _sprint_vel := 0.0
 var _last_fresh_jump := "" # "inplace"/"running" (tests)
@@ -4150,17 +4167,25 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	_tick_action_holds(dt)
 	# Hand IK policy (§3): both hands on the gun while alive and in a
 	# gun-carry pose; left hand released during reload/inspect (the
-	# clip drives it), both released for slide/prone/dive/mantle/
-	# ladder/draw/death. Weights blend over 0.1 s in the driver.
+	# clip drives it), both released for prone/dive/mantle/ladder/
+	# draw/death. Slide exception (Patrick 2026-12-20): the support
+	# hand leaves the foregrip to skid the ground in core/sustain —
+	# left IK stays allowed with a ground override target (set in
+	# _update_weapon_grip_offset), weight scaled by the skid curve
+	# so it fades back to the gun on recovery. Right hand stays
+	# clip-driven through the slide as before.
 	if hand_ik_driver != null:
 		var carry: bool = not _dead_latch and _slide_phase == SlidePhase.NONE \
 			and not _prone and not _diving and not _mantling and not _ladder \
 			and not _drawing
+		var skid: bool = _slide_skid_w > 0.001 and not _dead_latch
 		hand_ik_driver.set_allowed(
-			(carry or _drawing) and _reload_hold_t <= 0.0 and not _inspecting
+			((carry or _drawing) and _reload_hold_t <= 0.0 and not _inspecting
 				and not _dead_latch and _dive_recover_t <= 0.0
-				and _sprint_enter_t <= 0.0 and _crouch_trans_t <= 0.0,
+				and _sprint_enter_t <= 0.0 and _crouch_trans_t <= 0.0) or skid,
 			carry and _dive_recover_t <= 0.0)
+		hand_ik_driver.set_weight_scale(
+			_slide_skid_w if _slide_phase != SlidePhase.NONE else 1.0, 1.0)
 		hand_ik_driver.tick(dt)
 	# Foot IK policy: plant at idle/crouch/walk, partial at sprint
 	# (flight phase), off whenever a full-body transient owns the
@@ -5080,6 +5105,16 @@ func _update_weapon_grip_offset() -> void:
 			+ Vector3(0, 0.10 * _pistol_push, 0)
 		var left_on := _drawing
 		var left_pos := chest + Vector3(0.16, -0.12, 0.30)
+		# Slide skid: support hand target on the ground beside/
+		# behind the left hip (skeleton space: +X left, +Z fwd,
+		# ground y=0; matches the baked clip wrist at core).
+		if _slide_skid_w > 0.001:
+			var pelvis_idx := skeleton.find_bone("pelvis")
+			var pelvis := Vector3(0, 0.24, 0)
+			if pelvis_idx >= 0:
+				pelvis = skeleton.get_bone_global_pose(pelvis_idx).origin
+			left_on = true
+			left_pos = Vector3(pelvis.x + 0.32, 0.13, pelvis.z - 0.14)
 		hand_ik_driver.set_override(left_on, left_pos, right_on, right_pos)
 
 ## Finger curl overlay: BS/Kevin retargets leave fingers open/splayed
@@ -5557,6 +5592,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 					_slide_phase = SlidePhase.HOLD
 					_slide_elapsed = 0.0
 					_slide_exit_t = -1.0
+					_slide_skid_w = 0.0
 				else:
 					play_slide_start()
 					_slide_phase = SlidePhase.START
@@ -5577,6 +5613,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 			else:
 				_slide_elapsed += _phase_dt()
 				_slide_lean_w = slide_lean_weight(_slide_elapsed, speed)
+				_slide_skid_w = slide_hand_skid_weight(_slide_elapsed)
 				# Sustain stretch: past clip f12 the loop segment
 				# holds the core pose until the slide ends.
 				var sustain_target := 1.0 if _slide_elapsed >= SLIDE_SUSTAIN_AT else 0.0
@@ -5587,6 +5624,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 			_slide_phase_time += _phase_dt()
 			_slide_exit_t += _phase_dt()
 			_slide_lean_w = slide_lean_weight(_slide_elapsed, speed, _slide_exit_t)
+			_slide_skid_w = slide_hand_skid_weight(_slide_elapsed, _slide_exit_t)
 			_sustain_blend = move_toward(_sustain_blend, 0.0, _phase_dt() / 0.08)
 			if _has_fresh_sustain:
 				anim_tree.set(P_SUSTAIN_BLEND, _sustain_blend)
@@ -5595,6 +5633,9 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 				if _has_fresh_slide:
 					anim_tree.set(P_FRESH_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 					_slide_phase = SlidePhase.HOLD
+					_slide_elapsed = 0.0
+					_slide_exit_t = -1.0
+					_slide_skid_w = 0.0
 				else:
 					play_slide_start()
 					_slide_phase = SlidePhase.START
@@ -5603,6 +5644,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 				_slide_phase = SlidePhase.NONE
 				_slide_phase_time = 0.0
 				_slide_lean_w = 0.0
+				_slide_skid_w = 0.0
 				_sustain_blend = 0.0
 
 func _begin_slide_exit(speed: float = 0.0) -> void:

@@ -37,6 +37,8 @@ var _weight_l := 0.0
 var _weight_r := 0.0
 var _allowed_l := false
 var _allowed_r := false
+var _scale_l := 1.0 # weight ceiling per hand (slide skid fade)
+var _scale_r := 1.0
 # Skeleton-space target overrides (pistol ADS arm extension, swap
 # left-hand ready position). Anchored in skeleton space, NOT hand
 # space: a hand-space forward offset would chase its own hand.
@@ -131,6 +133,12 @@ func set_allowed(left: bool, right: bool) -> void:
 	_allowed_l = left
 	_allowed_r = right
 
+## Weight ceiling per hand: the slide support-hand skid fades
+## its IK weight with the skid curve instead of popping off.
+func set_weight_scale(left: float, right: float) -> void:
+	_scale_l = clampf(left, 0.0, 1.0)
+	_scale_r = clampf(right, 0.0, 1.0)
+
 ## Advance the 0.1 s weight blends. Called every frame by
 ## CharacterAnimation's drive core (deterministic, testable — the
 ## AdditiveDriver.tick pattern).
@@ -139,12 +147,14 @@ func tick(delta: float) -> void:
 	# old linear ramp, but hand-plant velocity ramps in/out instead
 	# of stepping on reload/swap re-enable.
 	var alpha := 1.0 - exp(-delta / (BlendEngine.IK_BLEND_SECS * 0.32))
-	_weight_l = lerpf(_weight_l, 1.0 if _allowed_l else 0.0, alpha)
-	_weight_r = lerpf(_weight_r, 1.0 if _allowed_r else 0.0, alpha)
-	if absf(_weight_l - (1.0 if _allowed_l else 0.0)) < 0.02:
-		_weight_l = 1.0 if _allowed_l else 0.0
-	if absf(_weight_r - (1.0 if _allowed_r else 0.0)) < 0.02:
-		_weight_r = 1.0 if _allowed_r else 0.0
+	var target_l := _scale_l if _allowed_l else 0.0
+	var target_r := _scale_r if _allowed_r else 0.0
+	_weight_l = lerpf(_weight_l, target_l, alpha)
+	_weight_r = lerpf(_weight_r, target_r, alpha)
+	if absf(_weight_l - target_l) < 0.02:
+		_weight_l = target_l
+	if absf(_weight_r - target_r) < 0.02:
+		_weight_r = target_r
 
 func weight_left() -> float:
 	return _weight_l

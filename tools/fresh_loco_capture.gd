@@ -88,9 +88,11 @@ func _seq(label: String, cam_pos: Vector3, phases: Array) -> void:
 	var max_jump := 0.0
 	for i in range(1, pelvis_log.size()):
 		max_jump = maxf(max_jump, absf(pelvis_log[i] - pelvis_log[i - 1]))
-	print("[fresh_loco] ", label, " pelvis min=%.3f max=%.3f max_frame_delta=%.3f lean_w=%.2f sustain=%.2f exit=%s" % [
+	var hand_i := anim.skeleton.find_bone("hand_l")
+	var hand_y := anim.skeleton.get_bone_global_pose(hand_i).origin.y if hand_i >= 0 else -1.0
+	print("[fresh_loco] ", label, " pelvis min=%.3f max=%.3f max_frame_delta=%.3f lean_w=%.2f sustain=%.2f skid_w=%.2f hand_l_y=%.3f exit=%s" % [
 		pelvis_log.min(), pelvis_log.max(), max_jump, anim._slide_lean_w,
-		anim._sustain_blend, anim._last_slide_exit])
+		anim._sustain_blend, anim._slide_skid_w, hand_y, anim._last_slide_exit])
 
 func _run() -> void:
 	var M := CharacterAnimation.RemoteState.MOVE

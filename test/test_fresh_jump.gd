@@ -108,3 +108,20 @@ func test_slide_lean_weight_curve() -> void:
 		"exit ease-out done by 0.15 s")
 	assert_gt(CharacterAnimation.slide_lean_weight(0.08, 7.15),
 		CharacterAnimation.slide_lean_weight(0.02, 7.15), "ramps in")
+
+func test_slide_hand_skid_weight_curve() -> void:
+	# Support hand on gun in anticipation, leaves during drop,
+	# full skid through core+sustain, back on recovery.
+	assert_almost_eq(CharacterAnimation.slide_hand_skid_weight(0.0), 0.0, 0.001)
+	assert_almost_eq(CharacterAnimation.slide_hand_skid_weight(0.10), 0.0, 0.001,
+		"still on gun at drop start")
+	assert_between(CharacterAnimation.slide_hand_skid_weight(0.15), 0.4, 0.6,
+		"halfway down mid-drop")
+	assert_almost_eq(CharacterAnimation.slide_hand_skid_weight(0.20), 1.0, 0.001,
+		"full skid at core f6")
+	assert_almost_eq(CharacterAnimation.slide_hand_skid_weight(0.45), 1.0, 0.001,
+		"full skid through sustain")
+	assert_between(CharacterAnimation.slide_hand_skid_weight(0.5, 0.075), 0.4, 0.6,
+		"halfway back mid-recovery")
+	assert_almost_eq(CharacterAnimation.slide_hand_skid_weight(0.5, 0.15), 0.0, 0.001,
+		"back on gun by recovery end")
