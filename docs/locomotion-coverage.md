@@ -22,7 +22,7 @@ stance foot.
 | Run/sprint cycle | bs_rifle_run | 2.51 | ✅ loop wraps clean (pose at t=dur = t=0) |
 | Tac sprint | bs_rifle_run (TacBlend) | 2.51 | ✅ rate now speed/2.51 |
 | Stop | — no stop clip in any library | — | ⚠️ smooth-damp + stride warp |
-| Turn in place | bs_turn_left / bs_turn_right45 | stepping | ✅ **wired 2026-12-15** (was banked); fires on fast idle yaw |
+| Turn in place | procedural (residual + root correction + spine comp + additive shuffle) | stepping | ✅ **2026-12-20**; bs_turn clips retired unwired (root rotated under fixed-length clip); 35° threshold, stand + crouch |
 | Turn while moving | BlendSpace2D + orientation warp + banking lean | — | ✅ |
 | Strafe L/R | bs_strafe_left / right | 1.25 / 1.25 | ✅ BS family; right mirrored from left 2026-12-19 (pack original 0.66, tools/mirror_strafe_clips.gd) |
 | Strafe fast L/R | bs_strafe_run_left / right | 2.75 / 2.75 | ✅ left mirrored from right 2026-12-19 (pack original 2.38) |

@@ -62,6 +62,20 @@ var _posture_vel := 0.0
 var _posture_target := 0.0
 var _head := -1 # WZ head stabilization bone
 var _neck := -1
+# Turn-in-place additive shuffle (Patrick 2026-12-20): while the root
+# correction steps the body round, the legs shuffle — alternating
+# thigh lift + calf fold + foot pitch, pelvis bob/roll. Amount is the
+# signed correction rate / TURN_STEP_RATE (direction + intensity);
+# phase advances in tick() at TURN_SHUFFLE_HZ scaled by |amount|.
+var _shuffle_amount := 0.0 # signed, ~-1..1 (flicks exceed 1, clamped in apply)
+var _shuffle_phase := 0.0
+var _thigh_l := -1
+var _thigh_r := -1
+var _calf_l := -1
+var _calf_r := -1
+var _foot_l := -1
+var _foot_r := -1
+var _pelvis := -1
 
 func _ready() -> void:
 	var skeleton: Skeleton3D = get_skeleton()
@@ -97,6 +111,13 @@ func _ready() -> void:
 	_neck = skeleton.find_bone("neck_01")
 	if _neck < 0:
 		_neck = skeleton.find_bone("mixamorig_Neck")
+	_thigh_l = skeleton.find_bone("thigh_l")
+	_thigh_r = skeleton.find_bone("thigh_r")
+	_calf_l = skeleton.find_bone("calf_l")
+	_calf_r = skeleton.find_bone("calf_r")
+	_foot_l = skeleton.find_bone("foot_l")
+	_foot_r = skeleton.find_bone("foot_r")
+	_pelvis = skeleton.find_bone("pelvis")
 
 ## Fire a recoil kick (called by CharacterAnimation.play_fire()).
 func kick(amount: float = 1.0) -> void:
@@ -187,6 +208,17 @@ func head_stabilization() -> Vector2:
 func weapon_counter_yaw() -> float:
 	return -_sway * WZAnimationProfile.WEAPON_COUNTER_ROTATION
 
+## Turn-in-place shuffle drive: signed correction intensity
+## (correction_rate / BlendEngine.TURN_STEP_RATE). 0 = feet planted.
+func set_turn_shuffle(amount: float) -> void:
+	_shuffle_amount = clampf(amount, -1.6, 1.6)
+
+func turn_shuffle_amount() -> float:
+	return _shuffle_amount
+
+func turn_shuffle_phase() -> float:
+	return _shuffle_phase
+
 ## Hit reaction: restart the 0.15 s flinch envelope.
 func trigger_flinch(strength: float = 1.0) -> void:
 	_flinch_t = 0.0
@@ -224,6 +256,10 @@ func tick(delta: float) -> void:
 		_flinch_t += delta
 		if _flinch_t >= BlendEngine.FLINCH_SECS:
 			_flinch_t = -1.0
+	if absf(_shuffle_amount) > 0.001:
+		_shuffle_phase = wrapf(_shuffle_phase \
+			+ TAU * BlendEngine.TURN_SHUFFLE_HZ * clampf(absf(_shuffle_amount), 0.4, 1.6) * delta,
+			0.0, TAU)
 
 ## Test/verification reads.
 func recoil() -> float:
@@ -258,8 +294,42 @@ func _process_modification() -> void:
 	var breath := breathing_envelope()
 	if is_zero_approx(_recoil) and is_zero_approx(_sway) and is_zero_approx(bend) \
 			and is_zero_approx(_lean) and is_zero_approx(flinch) and is_zero_approx(_aim_yaw) \
-			and is_zero_approx(_posture_pitch) and absf(breath) < 0.01:
+			and is_zero_approx(_posture_pitch) and absf(breath) < 0.01 \
+			and absf(_shuffle_amount) < 0.001:
 		return
+	# Turn-in-place shuffle: alternating leg lift while the root
+	# corrects. Pre-multiplied X rotations (parent-space pitch, the
+	# clip_derivation knees-up convention: thigh +X lifts, calf -X
+	# folds), plus a yaw step toward the turn direction so the foot
+	# lands rotated into the new facing instead of skating round.
+	if absf(_shuffle_amount) >= 0.001 and _thigh_l >= 0 and _thigh_r >= 0:
+		var amp := clampf(absf(_shuffle_amount), 0.0, 1.3)
+		var dir_sign := signf(_shuffle_amount)
+		var lift_l := maxf(0.0, sin(_shuffle_phase))
+		var lift_r := maxf(0.0, -sin(_shuffle_phase))
+		for leg in [[_thigh_l, _calf_l, _foot_l, lift_l],
+				[_thigh_r, _calf_r, _foot_r, lift_r]]:
+			var lift: float = leg[3] * amp
+			if lift < 0.001:
+				continue
+			var thigh_dq := Quaternion(Vector3(0.0, 1.0, 0.0), dir_sign * 0.22 * lift) \
+				* Quaternion(Vector3(1.0, 0.0, 0.0), 0.50 * lift)
+			skeleton.set_bone_pose_rotation(leg[0],
+				thigh_dq * skeleton.get_bone_pose_rotation(leg[0]))
+			if leg[1] >= 0:
+				var calf_dq := Quaternion(Vector3(1.0, 0.0, 0.0), -0.75 * lift)
+				skeleton.set_bone_pose_rotation(leg[1],
+					calf_dq * skeleton.get_bone_pose_rotation(leg[1]))
+			if leg[2] >= 0:
+				var foot_dq := Quaternion(Vector3(1.0, 0.0, 0.0), 0.30 * lift)
+				skeleton.set_bone_pose_rotation(leg[2],
+					foot_dq * skeleton.get_bone_pose_rotation(leg[2]))
+		if _pelvis >= 0:
+			# Weight shift roll toward the planted foot.
+			var roll := Quaternion(Vector3(0.0, 0.0, 1.0),
+				0.05 * amp * sin(_shuffle_phase))
+			skeleton.set_bone_pose_rotation(_pelvis,
+				skeleton.get_bone_pose_rotation(_pelvis) * roll)
 	# WZ head stabilization (neck + head share the counter-rotation).
 	var stab := head_stabilization()
 	if not stab.is_zero_approx():

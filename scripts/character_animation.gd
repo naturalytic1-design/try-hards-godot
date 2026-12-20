@@ -639,8 +639,21 @@ var _pivot_clock := 0.0
 var _prone_shot_fired := false # entry OneShot fired for this prone stint
 var _pending_timescales := {} # node name -> scale (tree parameter, applied post-build)
 var _has_hit := false
-var _has_turn := false # turn-in-place OneShots (bs_turn_left/right45)
-var _turn_cooldown := 0.0
+# Procedural turn-in-place (Patrick 2026-12-20): yaw residual
+# (desired - body), stepping latch, signed root correction rate.
+# BlendEngine.turn_step owns the math; drive()/drive_remote() apply
+# the residual as root counter-rotation, AdditiveDriver gets the
+# spine compensation + leg shuffle from the same signal.
+var _turn_residual := 0.0
+var _turn_stepping := false
+var _turn_correction := 0.0
+# Crouch height ownership (BlendEngine.CROUCH_HEIGHT_PLANS): while a
+# height owner is active the CrouchBlend holds for `delay`, then
+# ramps at `smooth` underneath the masking OneShot. "" = blend owns.
+var _crouch_owner := ""
+var _crouch_owner_t := 0.0
+var _slide_to_crouch := false # slide exit destination is crouch
+var _slide_recover_faded := false # recover fade-out already issued
 var _prev_bot_yaw := 0.0
 var _has_prev_bot_yaw := false
 var _hit_cooldown := 0.0
@@ -860,8 +873,6 @@ const P_SWAP_REQ := "parameters/Alive/SwapShot/request"
 const P_KNIFE_REQ := "parameters/Alive/KnifeShot/request"
 const P_GRENADE_REQ := "parameters/Alive/GrenadeShot/request"
 const P_HIT_REQ := "parameters/Alive/HitShot/request"
-const P_TURN_LEFT_REQ := "parameters/Alive/TurnLeftShot/request"
-const P_TURN_RIGHT_REQ := "parameters/Alive/TurnRightShot/request"
 const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
 const P_FRESH_MANTLE_REQ := "parameters/Alive/FreshMantleShot/request"
 const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
@@ -1103,7 +1114,6 @@ func _derive_tree_flags() -> void:
 	_has_knife = alive.has_node("KnifeShot")
 	_has_grenade = alive.has_node("GrenadeShot")
 	_has_hit = alive.has_node("HitShot")
-	_has_turn = alive.has_node("TurnLeftShot")
 	_has_mantle = alive.has_node("MantleShot")
 	_has_fresh_mantle = alive.has_node("FreshMantleShot")
 	_has_jump = alive.has_node("JumpShot")
@@ -3496,21 +3506,11 @@ func _build_tree() -> void:
 		last_layer = "HitShot"
 		_has_hit = true
 
-	# Turn-in-place OneShots (coverage audit 2026-12-15): banked
-	# bs_turn_left / bs_turn_right45 stepping clips, FULL body.
-	# Fired by _update_turn_in_place when yawing fast while still.
-	if anim_library_has("shooter/bs_turn_left") and anim_library_has("shooter/bs_turn_right45"):
-		for turn_spec in [["TurnLeft", "shooter/bs_turn_left"], ["TurnRight", "shooter/bs_turn_right45"]]:
-			alive.add_node(turn_spec[0], _anim_node(turn_spec[1]))
-			var turn_shot := AnimationNodeOneShot.new()
-			turn_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
-			turn_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
-			var turn_shot_name: String = str(turn_spec[0]) + "Shot"
-			alive.add_node(turn_shot_name, turn_shot)
-			alive.connect_node(turn_shot_name, 0, last_layer)
-			alive.connect_node(turn_shot_name, 1, turn_spec[0])
-			last_layer = turn_shot_name
-		_has_turn = true
+	# Turn-in-place is procedural (Patrick 2026-12-20): no OneShot
+	# nodes — BlendEngine.turn_step residual + root correction +
+	# AdditiveDriver spine comp/shuffle. The bs_turn_* clips stay
+	# banked in the library, unwired: a fixed-length stepping clip
+	# cannot match a continuously rotating root.
 
 	# Mantle OneShot — FULL body (the whole body climbs), no filter.
 	# UAL (BUILD 11): the climb clip is UAL2 "ClimbUp_1m" in the merged
@@ -4143,16 +4143,25 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_hold_vel = hb[1]
 		_set_guarded(P_HOLD_BLEND, _hold_blend)
 
-	# Crouch branch: lerp toward 1 (crouched / prone) or 0 at ~10/s, so
-	# the body lowers over ~0.1 s like the eye height does. The crouch
-	# blend position is the speed clamped to the crouch native (0.50) —
-	# above it the branch is fully on the crouch-walk clip — and the
-	# crouch TimeScale is capped at CROUCH_RATE_MAX (see the const).
+	# Crouch branch. Height ownership (Patrick 2026-12-20): when a
+	# height owner is active (enter/exit OneShot, slide recover) the
+	# shot owns pelvis height — the blend HOLDS through its fade-in,
+	# then ramps underneath the masked branch at the plan's smooth
+	# time so it has arrived before the shot fades out onto it.
+	# Without an owner (ADS crouch, crouch at speed, no shot clip)
+	# the blend alone owns height at the usual amount smooth time.
+	# Blend position/TimeScale as before (capped CROUCH_RATE_MAX).
 	if _has_crouch:
 		var crouch_target := 1.0 if crouched else 0.0
-		var cb: Array = BlendEngine.smooth_damp(_crouch_blend, _crouch_vel, crouch_target, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
-		_crouch_blend = cb[0]
-		_crouch_vel = cb[1]
+		var plan: Dictionary = BlendEngine.crouch_height_plan(_crouch_owner)
+		if _crouch_owner != "":
+			_crouch_owner_t += dt
+		if _crouch_owner != "" and _crouch_owner_t < float(plan["delay"]):
+			_crouch_vel = 0.0 # hold: the OneShot owns height this frame
+		else:
+			var cb: Array = BlendEngine.smooth_damp(_crouch_blend, _crouch_vel, crouch_target, float(plan["smooth"]), dt)
+			_crouch_blend = cb[0]
+			_crouch_vel = cb[1]
 		_set_guarded(P_CROUCH_BLEND, _crouch_blend)
 		if _crouch_2d:
 			# 8-way: Vector2 blend_position from the damped velocity
@@ -4213,12 +4222,35 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			if prone and _has_fresh_prone and speed > 0.05:
 				lean = clampf(lean + clampf(dir.x, -1.0, 1.0) * 0.55, -1.0, 1.0)
 
+	# Procedural turn-in-place (Patrick 2026-12-20): integrate the
+	# yaw residual in the shared core so local / remote / bot step
+	# identically from the same turn_rate. Eligible standing or
+	# crouched, near-still, grounded, no full-body state owning the
+	# legs. Root correction is applied by drive()/drive_remote()
+	# (they own the mesh yaw); spine comp + shuffle go to the
+	# additive layer below, all from this one residual.
+	var turn_eligible: bool = grounded and not prone and not _dead_latch \
+		and speed <= BlendEngine.TURN_IN_PLACE_MAX_SPEED \
+		and _slide_phase == SlidePhase.NONE and not _diving \
+		and not _mantling and not _ladder
+	var ts: Array = BlendEngine.turn_step(_turn_residual, _turn_stepping,
+		turn_rate, turn_eligible, dt)
+	_turn_residual = ts[0]
+	_turn_stepping = ts[1]
+	_turn_correction = ts[2]
+
 	# Additive layer: recoil kick + sway + Layer C pitch aim-offset /
 	# lean / flinch, ticked every frame by the driver (deterministic
 	# decay/damping — see AdditiveDriver).
 	if additive_driver != null:
 		additive_driver.set_sway(sway_target)
-		additive_driver.set_aim_offset(aim_yaw, aim_pitch)
+		# Spine compensation: upper body twists toward the desired
+		# facing by the (capped) residual while feet are planted /
+		# shuffling round — added to any caller aim-yaw residual.
+		additive_driver.set_aim_offset(
+			aim_yaw + BlendEngine.turn_spine_comp(_turn_residual), aim_pitch)
+		additive_driver.set_turn_shuffle(
+			_turn_correction / BlendEngine.TURN_STEP_RATE)
 		additive_driver.set_lean(lean)
 		# Tac posture: spine hunch forward over the lowered carry —
 		# distinct from sprint by posture/carry, not timescale alone.
@@ -4236,8 +4268,6 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	_update_transients(speed, dir, crouched, prone, ads, sprinting, grounded, dt, turn_rate)
 	if _hit_cooldown > 0.0:
 		_hit_cooldown -= dt
-	if _turn_cooldown > 0.0:
-		_turn_cooldown -= dt
 	# Action hold timers: fade the OneShot out when the game action
 	# ends (the retargeted clips are 2.0 s, longer than swap/knife/
 	# grenade; reload duration comes from combat via play_reload).
@@ -4274,7 +4304,9 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			or _ladder or not grounded
 		var foot_w := 0.0
 		if not legs_owned:
-			if crouched or speed < 3.0:
+			if _turn_stepping:
+				foot_w = 0.25 # shuffle owns the feet; IK only grounds them
+			elif crouched or speed < 3.0:
 				foot_w = 1.0
 			elif speed < 5.2:
 				foot_w = 0.8
@@ -4362,6 +4394,8 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 		_crouch_trans_t -= dt
 		if _crouch_trans_t <= 0.0 or speed > 2.2:
 			_crouch_trans_t = 0.0
+			if _crouch_owner in ["enter", "exit"]:
+				_crouch_owner = "" # blend arrived under the mask; it owns now
 			if _has_crouch_trans:
 				anim_tree.set(P_CROUCH_ENTER_REQ, BlendEngine.exit_request())
 				anim_tree.set(P_CROUCH_EXIT_REQ, BlendEngine.exit_request())
@@ -4457,13 +4491,20 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 			if speed < 3.5:
 				_was_sprinting = false
 	# --- crouch enter / exit ---
+	# The OneShot owns pelvis height (see BlendEngine height plans):
+	# firing it also arms the blend hold/ramp gate in
+	# _apply_locomotion, so height is never double-driven.
 	if grounded and not busy and _has_crouch_trans and speed < 2.0:
 		if crouched and not _was_crouched:
 			anim_tree.set(P_CROUCH_ENTER_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 			_crouch_trans_t = float(BlendEngine.WZ_CROUCH_ENTER["duration"])
+			_crouch_owner = "enter"
+			_crouch_owner_t = 0.0
 		elif not crouched and _was_crouched and not prone:
 			anim_tree.set(P_CROUCH_EXIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 			_crouch_trans_t = float(BlendEngine.WZ_CROUCH_EXIT["duration"])
+			_crouch_owner = "exit"
+			_crouch_owner_t = 0.0
 	_was_crouched = crouched
 	# --- WZ omnidirectional pivots ---
 	# Sharp direction change at moderate speed: foot-driven pivot
@@ -4544,6 +4585,7 @@ func _cancel_transients() -> void:
 	_sprint_enter_t = 0.0
 	_sprint_stop_t = 0.0
 	_crouch_trans_t = 0.0
+	_crouch_owner = "" # full-body state owns the body; blend re-owns height
 	_jump_start_t = 0.0
 	_jump_land_t = 0.0
 	_pivot_t = 0.0
@@ -4602,25 +4644,22 @@ func _tick_action_holds(dt: float) -> void:
 		if _grenade_hold_t <= 0.0 and _has_grenade:
 			anim_tree.set(P_GRENADE_REQ, BlendEngine.exit_request())
 
-## Turn-in-place: fire the banked stepping clip matching yaw
-## direction when turning fast while (nearly) stationary. Positive
-## turn_rate = yaw increasing = turning left (Godot +Y CCW).
-func _update_turn_in_place(speed: float, turn_rate: float) -> void:
-	if not _has_turn or anim_tree == null or _dead_latch or _prone:
-		return
-	if speed > BlendEngine.TURN_IN_PLACE_MAX_SPEED or absf(turn_rate) < BlendEngine.TURN_IN_PLACE_MIN_RATE:
-		return
-	if _turn_cooldown > 0.0:
-		return
-	if turn_rate > 0.0:
-		anim_tree.set(P_TURN_LEFT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-		_turn_cooldown = 0.93 # bs_turn_left length
-	else:
-		anim_tree.set(P_TURN_RIGHT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-		_turn_cooldown = 1.03 # bs_turn_right45 length
+## Procedural turn-in-place reads (Patrick 2026-12-20). The residual
+## is desired-minus-body yaw; root correction = -residual applied to
+## the mesh yaw by drive()/drive_remote(), spine comp + shuffle are
+## fed to AdditiveDriver in _apply_locomotion from the same signal.
+func turn_residual() -> float:
+	return _turn_residual
 
-func has_turn_clips() -> bool:
-	return _has_turn
+func turn_stepping() -> bool:
+	return _turn_stepping
+
+func turn_correction_rate() -> float:
+	return _turn_correction
+
+## Crouch height owner: "", "enter", "exit", "slide_to_crouch".
+func crouch_height_owner() -> String:
+	return _crouch_owner
 
 ## Hit-reaction flinch (§3 Layer C, 0.15 s additive). Combat/bot
 ## damage paths call this; strength scales with damage fraction.
@@ -4710,8 +4749,6 @@ func drive(movement: PlayerMovement) -> void:
 		movement.state == PlayerMovement.State.SPRINT \
 			or movement.state == PlayerMovement.State.TAC_SPRINT,
 		movement.is_on_floor(), turn_rate)
-	if pose == PlayerMovement.Pose.STAND:
-		_update_turn_in_place(speed, turn_rate)
 	# Ladder climb (Step 1 state, Step 2 clip): fire the looping
 	# climb OneShot once on entry, fade out on exit.
 	if movement.state == PlayerMovement.State.LADDER:
@@ -4741,7 +4778,8 @@ func drive(movement: PlayerMovement) -> void:
 	# The slide goes through the 3-phase machine (Start -> Hold ->
 	# Exit) instead of a bare fire/fadeout: the exit clip is the
 	# cancel read, and the drop-in is the entry read.
-	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE, speed)
+	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE, speed,
+		pose == PlayerMovement.Pose.CROUCH)
 	# Prone fires its entry/exit OneShots once per transition (the
 	# hold itself is the ProneBlend, driven by _apply_locomotion).
 	if pose == PlayerMovement.Pose.PRONE:
@@ -4814,6 +4852,14 @@ func drive(movement: PlayerMovement) -> void:
 		facing_rate = 14.0
 	elif pose == PlayerMovement.Pose.PRONE:
 		facing_rate = 1.2 # prone turn is slow: dive facing holds, then drags round
+	elif speed <= BlendEngine.TURN_IN_PLACE_MAX_SPEED \
+			and pose in [PlayerMovement.Pose.STAND, PlayerMovement.Pose.CROUCH]:
+		# Turn-in-place root correction: the body lags the camera by
+		# the residual (feet planted under threshold, shuffling round
+		# past it) instead of rotating under a stepping clip. The
+		# residual integrator is the smoothing, so no rate limit here.
+		facing_yaw = wrapf(mesh_yaw - _turn_residual, -PI, PI)
+		facing_rate = 1000.0
 	if not _mesh_yaw_init:
 		_mesh_yaw = facing_yaw
 		_mesh_yaw_init = true
@@ -4890,8 +4936,6 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 		state == RemoteState.MOVE and speed > 5.2,
 		state not in [RemoteState.JUMP, RemoteState.DIVE, RemoteState.LADDER],
 		turn_rate)
-	if state == RemoteState.IDLE or state == RemoteState.MOVE:
-		_update_turn_in_place(speed, turn_rate)
 	if state == RemoteState.LADDER:
 		if not _ladder or (ladder_dir != 0 and ladder_dir != _ladder_dir):
 			play_ladder(ladder_dir if ladder_dir != 0 else 1)
@@ -4899,7 +4943,8 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	elif _ladder:
 		_fadeout_ladder()
 		_ladder = false
-	_update_slide_phases(state == RemoteState.SLIDE, speed)
+	_update_slide_phases(state == RemoteState.SLIDE, speed,
+		state == RemoteState.CROUCH)
 	# One-shot fires on state entry only.
 	if state == RemoteState.MANTLE and _remote_state != RemoteState.MANTLE:
 		play_mantle(false)
@@ -4939,7 +4984,9 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	var bkr: Array = BlendEngine.smooth_damp(_bank, _bank_vel, bank_target,
 		2.0 / WZAnimationProfile.BANK_RESPONSE, dt_r)
 	_bank = bkr[0]; _bank_vel = bkr[1]
-	rotation = Vector3(0.0, _remote_yaw_offset, _bank)
+	# Turn-in-place root correction: parent yaw is the desired
+	# (replicated) facing; the body lags it by the residual.
+	rotation = Vector3(0.0, _remote_yaw_offset - _turn_residual, _bank)
 	_remote_state = state
 
 func drive_bot(bot: BotController) -> void:
@@ -5423,6 +5470,9 @@ func play_death(from_pos: Vector3 = Vector3.ZERO, headshot: bool = false) -> voi
 	_travel("Dead")
 
 func play_respawn() -> void:
+	_turn_residual = 0.0
+	_turn_stepping = false
+	_turn_correction = 0.0
 	_dead_latch = false
 	death_variant = ""
 	_death_tilt = Vector3.ZERO
@@ -5661,7 +5711,7 @@ func _phase_dt() -> float:
 		return _manual_step
 	return maxf(get_physics_process_delta_time(), 1.0 / 60.0)
 
-func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
+func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: bool = false) -> void:
 	if anim_tree == null:
 		return
 	match _slide_phase:
@@ -5680,7 +5730,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 				_slide_phase_time = 0.0
 		SlidePhase.START:
 			if not sliding_now:
-				_begin_slide_exit(speed)
+				_begin_slide_exit(speed, dest_crouched)
 			else:
 				_slide_phase_time += _phase_dt()
 				if _slide_phase_time >= _slide_start_len:
@@ -5690,7 +5740,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 					_slide_phase_time = 0.0
 		SlidePhase.HOLD:
 			if not sliding_now:
-				_begin_slide_exit(speed)
+				_begin_slide_exit(speed, dest_crouched)
 			else:
 				_slide_elapsed += _phase_dt()
 				_slide_lean_w = slide_lean_weight(_slide_elapsed, speed)
@@ -5704,6 +5754,18 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 		SlidePhase.EXIT:
 			_slide_phase_time += _phase_dt()
 			_slide_exit_t += _phase_dt()
+			# Slide->crouch: fade the recover out at the crouch-
+			# height crossing (plan recover_secs) instead of letting
+			# it rise to 0.70 m and fall back onto the crouch branch.
+			if _slide_to_crouch and not _slide_recover_faded \
+					and _slide_phase_time >= float(BlendEngine.crouch_height_plan("slide_to_crouch")["recover_secs"]):
+				_slide_recover_faded = true
+				if _has_fresh_recover:
+					anim_tree.set(P_FRESH_RECOVER_REQ, BlendEngine.exit_request())
+				elif _has_slide_exit:
+					anim_tree.set(P_SLIDE_EXIT_REQ, BlendEngine.exit_request())
+				if _crouch_owner == "slide_to_crouch":
+					_crouch_owner = "" # blend home; it owns height now
 			_slide_lean_w = slide_lean_weight(_slide_elapsed, speed, _slide_exit_t)
 			_slide_skid_w = slide_hand_skid_weight(_slide_elapsed, _slide_exit_t)
 			_sustain_blend = move_toward(_sustain_blend, 0.0, _phase_dt() / 0.08)
@@ -5727,26 +5789,58 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 				_slide_lean_w = 0.0
 				_slide_skid_w = 0.0
 				_sustain_blend = 0.0
+				_slide_to_crouch = false
+				if _crouch_owner == "slide_to_crouch":
+					_crouch_owner = ""
 
-func _begin_slide_exit(speed: float = 0.0) -> void:
+## Set a OneShot node's fade-out (destination-tuned crossfades set
+## this per exit; the tree-build value is the stand default).
+func _set_shot_fadeout(node_name: String, secs: float) -> void:
+	if anim_tree == null:
+		return
+	var life: AnimationNodeStateMachine = anim_tree.tree_root as AnimationNodeStateMachine
+	if life == null or not life.has_node("Alive"):
+		return
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	if alive != null and alive.has_node(node_name):
+		(alive.get_node(node_name) as AnimationNodeOneShot).fadeout_time = secs
+
+func _begin_slide_exit(speed: float = 0.0, dest_crouched: bool = false) -> void:
 	_fadeout_slide_start()
 	_fadeout_slide()
 	_slide_exit_t = 0.0
+	_slide_to_crouch = dest_crouched
+	_slide_recover_faded = false
 	if _has_fresh_slide:
 		anim_tree.set(P_FRESH_SLIDE_REQ, BlendEngine.exit_request())
 	# Ending a slide at speed cancels into sprint-ready; ending
-	# slow plays the fresh recovery/exit segment (f14-18) cross-
-	# blending to sprint/crouch — replaces the old seated push-up
-	# exit when the fresh slide is present.
+	# slow plays the fresh recovery/exit segment (f14-18). The
+	# crossfade is destination-tuned (BlendEngine height plans):
+	# recover rises to 0.70 m — right for stand, an overshoot-and-
+	# fall-back for crouch (0.47 m) — so slide->crouch fades it out
+	# at the crouch-height crossing over the shorter crossfade, and
+	# the crouch blend ramps fast underneath the shots (height
+	# owner) so it is home before the fade reveals it.
+	var plan: Dictionary = BlendEngine.crouch_height_plan(
+		"slide_to_crouch" if dest_crouched else "slide_to_stand")
 	if _has_slide_cancel and speed >= SLIDE_CANCEL_MIN_SPEED:
 		anim_tree.set(P_SLIDE_CANCEL_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_last_slide_exit = "cancel"
+		_slide_to_crouch = false
 	elif _has_fresh_recover:
+		_set_shot_fadeout("FreshRecoverShot", float(plan["fade_out"]))
 		anim_tree.set(P_FRESH_RECOVER_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_last_slide_exit = "recover"
+		if dest_crouched:
+			_crouch_owner = "slide_to_crouch"
+			_crouch_owner_t = 0.0
 	else:
+		_set_shot_fadeout("SlideExitShot", float(plan["fade_out"]))
 		play_slide_exit()
 		_last_slide_exit = "exit"
+		if dest_crouched:
+			_crouch_owner = "slide_to_crouch"
+			_crouch_owner_t = 0.0
 	_slide_phase = SlidePhase.EXIT
 	_slide_phase_time = 0.0
 
@@ -5755,6 +5849,11 @@ func _cancel_slide_exit() -> void:
 		anim_tree.set(P_SLIDE_EXIT_REQ, BlendEngine.exit_request())
 	if _has_slide_cancel:
 		anim_tree.set(P_SLIDE_CANCEL_REQ, BlendEngine.exit_request())
+	if _has_fresh_recover:
+		anim_tree.set(P_FRESH_RECOVER_REQ, BlendEngine.exit_request())
+	_slide_to_crouch = false
+	if _crouch_owner == "slide_to_crouch":
+		_crouch_owner = ""
 	_slide_phase = SlidePhase.NONE
 	_slide_phase_time = 0.0
 

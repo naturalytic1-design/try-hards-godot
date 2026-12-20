@@ -21,22 +21,42 @@ func test_native_caps_at_direction_top() -> void:
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(3.0, 0)), 2.75, 0.01, "strafe native caps at mirrored fast-strafe native")
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, 0.87)), 0.87, 0.01, "inside hull native = blend magnitude")
 
-func test_turn_clips_wired() -> void:
+func test_turn_in_place_is_procedural() -> void:
+	# Patrick 2026-12-20: discrete bs_turn OneShots retired (root
+	# rotated under a fixed-length clip). Residual + threshold +
+	# root correction + spine comp + shuffle instead.
 	var anim := _make_anim()
-	assert_true(anim.has_turn_clips(), "bs_turn_left/right45 OneShots built")
+	var life: AnimationNodeStateMachine = anim.anim_tree.tree_root as AnimationNodeStateMachine
+	var alive: AnimationNodeBlendTree = life.get_node("Alive") as AnimationNodeBlendTree
+	assert_false(alive.has_node("TurnLeftShot"), "no discrete turn OneShot in tree")
+	assert_false(alive.has_node("TurnRightShot"), "no discrete turn OneShot in tree")
 
-func test_turn_in_place_fires_only_when_still_and_yawing() -> void:
+func test_turn_in_place_steps_only_when_still_and_past_threshold() -> void:
 	var anim := _make_anim()
-	# Fast yaw while still: fires (cooldown starts).
-	anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE, false, Vector2(0, 1), 0.0, 0.0, 0, 2.0)
-	assert_gt(float(anim.get("_turn_cooldown")), 0.0, "turn clip fired on fast idle yaw")
-	# Moving fast: locomotion covers turning, no fire after cooldown reset.
-	anim.set("_turn_cooldown", 0.0)
-	anim.drive_remote(4.8, CharacterAnimation.RemoteState.MOVE, false, Vector2(0, 1), 0.0, 0.0, 0, 2.0)
-	assert_eq(float(anim.get("_turn_cooldown")), 0.0, "no turn clip while moving")
-	# Slow yaw: no fire.
-	anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE, false, Vector2(0, 1), 0.0, 0.0, 0, 0.3)
-	assert_eq(float(anim.get("_turn_cooldown")), 0.0, "no turn clip on slow yaw")
+	# Slow yaw while still: residual builds, feet planted, no step.
+	for i in range(30):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE, false, Vector2(0, 1), 0.0, 0.0, 0, 0.5)
+		await get_tree().physics_frame
+	assert_gt(anim.turn_residual(), 0.1, "residual accumulates on slow idle yaw")
+	assert_false(anim.turn_stepping(), "below threshold the feet stay planted")
+	# Keep yawing past the threshold: stepping + root correction.
+	for i in range(60):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE, false, Vector2(0, 1), 0.0, 0.0, 0, 2.0)
+		await get_tree().physics_frame
+	assert_true(anim.turn_stepping() or absf(anim.turn_residual()) < BlendEngine.TURN_THRESHOLD_RAD,
+		"past threshold the root corrects (stepping or caught up)")
+	# Yaw stops: residual settles home.
+	for i in range(90):
+		anim.drive_remote(0.0, CharacterAnimation.RemoteState.IDLE, false, Vector2(0, 1), 0.0, 0.0, 0, 0.0)
+		await get_tree().physics_frame
+	assert_almost_eq(anim.turn_residual(), 0.0, 0.05, "residual settles after yaw stops")
+	assert_false(anim.turn_stepping(), "stepping ends at home")
+	# Moving fast: locomotion covers turning, no residual build-up.
+	for i in range(30):
+		anim.drive_remote(4.8, CharacterAnimation.RemoteState.MOVE, false, Vector2(0, 1), 0.0, 0.0, 0, 2.0)
+		await get_tree().physics_frame
+	assert_almost_eq(anim.turn_residual(), 0.0, 0.05, "no turn residual while moving")
+	assert_false(anim.turn_stepping(), "no stepping while moving")
 
 func test_step_rate_plants_feet_at_game_speeds() -> void:
 	var anim := _make_anim()

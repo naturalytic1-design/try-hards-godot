@@ -277,9 +277,14 @@ func test_drive_bot_uses_remote_path() -> void:
 		await get_tree().physics_frame
 	assert_almost_eq(anim.current_blend(), 5.5, 0.01, "the run bot blends to 5.5")
 	assert_gt(anim.current_step_rate(), 1.2, "the run bot step-matches above native (coverage audit: rate=speed/2.51)")
-	# Crouch bot: the crouch branch engages (one call starts the lerp).
+	# Crouch bot: the crouch branch engages. Height ownership
+	# (2026-12-20): the enter OneShot owns height through its
+	# fade-in and the blend holds, then ramps underneath — so drive
+	# through the transition instead of asserting frame-one blend.
 	bot.init_bot(BotController.BotPattern.CROUCH, Vector3(0.0, 0.9, 2.0), 180.0)
-	anim.drive_bot(bot)
+	for i in range(30):
+		anim.drive_bot(bot)
+		await get_tree().physics_frame
 	assert_true(anim.current_crouch_blend() > 0.1, "the crouch bot engages the crouch branch")
 	# Dead bot: the tree goes to Dead.
 	bot.health = 0.0
