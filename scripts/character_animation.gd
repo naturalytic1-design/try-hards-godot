@@ -5012,7 +5012,11 @@ func drive(movement: PlayerMovement) -> void:
 	# while the blend (now camera-relative) played a forward run.
 	var mesh_yaw: float = wrapf(yaw - movement.global_rotation.y, -PI, PI)
 	_apply_locomotion(speed, crouched, _ads, move_dir, sway_target, prone,
-		aim_pitch, movement.lean_target, movement.is_tac_sprinting, aim_yaw,
+		# Spine lean is wall-clamped with the camera (factor from
+		# last tick: drive runs before _update_fov_and_roll) so the
+		# body never rolls through a wall the camera stopped at.
+		aim_pitch, movement.lean_target * movement.lean_clamp_factor,
+		movement.is_tac_sprinting, aim_yaw,
 		movement.state == PlayerMovement.State.SPRINT \
 			or movement.state == PlayerMovement.State.TAC_SPRINT,
 		movement.is_on_floor(), turn_rate)
