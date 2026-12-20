@@ -71,6 +71,10 @@ func test_prone_strafe_adds_additive_roll() -> void:
 			false, Vector2(1.0, 0.0))
 		anim.anim_tree.advance(1.0 / 20.0)
 	assert_not_null(anim.additive_driver, "additive driver present")
-	assert_gt(anim.additive_driver.lean(), 0.2,
-		"strafe rolls spine into the move (%.2f)" % anim.additive_driver.lean())
+	# Roll rides the lean channel: LeanAdd Add2 owns it when wired
+	# (driver fed 0, no double), else the additive driver does.
+	var roll: float = anim._lean_pos if anim._has_lean_add \
+		else anim.additive_driver.lean()
+	assert_gt(roll, 0.2,
+		"strafe rolls spine into the move (%.2f)" % roll)
 	assert_gt(anim._prone_rate, 0.0, "strafe keeps crawl playing forward")
