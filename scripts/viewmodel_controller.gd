@@ -7,6 +7,8 @@
 class_name ViewmodelController
 extends Node3D
 
+const _WPS = preload("res://scripts/weapon_pose_system.gd")
+
 enum StanceState { IDLE_WALK, SPRINT, TAC_SPRINT, CROUCH, PRONE, SLIDE, MANTLE, DIVE }
 var stance: StanceState = StanceState.IDLE_WALK
 var _stance_pos := Vector3.ZERO
@@ -372,6 +374,33 @@ func _guard_offset() -> Array:
 	return [_guard_pos * w, _guard_rot * w]
 
 var ads_weight := 0.0
+## Per-weapon derived-pose data (single base pose per weapon;
+## hip/ads pivot profile is measured VmSpec data, these scales +
+## recoil Curve are GunData/class data). Shared system, no
+## per-weapon code/clips for sway/bob/breathing/strafe/recoil.
+var pose_sway_scale := 1.0
+var pose_bob_scale := 1.0
+var pose_breathing_scale := 1.0
+var pose_strafe_gain := 1.0
+var pose_recoil_curve: Curve
+var pose_recoil_decay_secs := 0.35
+var _recoil_peak_pos := Vector3.ZERO
+var _recoil_peak_rot := Vector3.ZERO
+var _recoil_age := 999.0
+var _breath_t := 0.0
+var _stance_pos_vel := Vector3.ZERO
+var _stance_rot_vel := Vector3.ZERO
+var _bob_weight_vel := 0.0
+var _corner_vel := 0.0
+var _inertia_vel := Vector3.ZERO
+
+func set_weapon_pose_data(d: Dictionary) -> void:
+	pose_sway_scale = float(d.get("sway", 1.0))
+	pose_bob_scale = float(d.get("bob", 1.0))
+	pose_breathing_scale = float(d.get("breathing_scale", 1.0))
+	pose_strafe_gain = float(d.get("strafe", 1.0))
+	pose_recoil_curve = d.get("recoil_curve", null)
+	pose_recoil_decay_secs = float(d.get("recoil_decay", 0.35))
 ## Movement FOV kick (deg: sprint +5 / tac +8 / slide +10),
 ## fed by the owner from PlayerMovement.fov_kick each frame.
 ## Combined into the single final main-camera FOV write below;
@@ -468,24 +497,21 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	var target_pos := (Vector3(
 		-look_delta.x * sway_pos_amount,
 		look_delta.y * sway_pos_amount,
-		-move_input.y * 0.012) * hip_factor).clamp(
+		-move_input.y * 0.012) * hip_factor * pose_sway_scale).clamp(
 		-SWAY_POS_CLAMP, SWAY_POS_CLAMP)
 	var target_rot := (Vector3(
 		-look_delta.y * sway_rot_amount,
 		-look_delta.x * sway_rot_amount,
-		(-move_input.x * strafe_roll_deg) + (-look_delta.x * sway_rot_amount * 0.8)) * hip_factor).clamp(
+		(-move_input.x * strafe_roll_deg * pose_strafe_gain) + (-look_delta.x * sway_rot_amount * 0.8)) * hip_factor * pose_sway_scale).clamp(
 		-SWAY_ROT_CLAMP_DEG, SWAY_ROT_CLAMP_DEG)
-	# Gun spring substepped at 240 Hz: identical sway feel at 30/60/
-	# 120 fps (single-step Hooke integration stiffened as fps fell).
-	var sub := maxi(1, int(ceil(delta / (1.0 / 240.0))))
-	var h := delta / float(sub)
-	for i in sub:
-		var pos_force := (target_pos - _pos_spring) * spring_stiffness
-		_pos_vel = (_pos_vel + pos_force * h) * clampf(1.0 - spring_damping * h, 0.0, 1.0)
-		_pos_spring += _pos_vel * h
-		var rot_force := (target_rot - _rot_spring) * spring_stiffness
-		_rot_vel = (_rot_vel + rot_force * h) * clampf(1.0 - spring_damping * h, 0.0, 1.0)
-		_rot_spring += _rot_vel * h
+	# Movement sway: critically damped spring (analytic, exact any
+	# dt, no overshoot/floaty lerp). Omega = sqrt(stiffness) keeps
+	# the tuned settle rate; strafe tilt rides the same channel.
+	var omega := sqrt(maxf(spring_stiffness, 1.0))
+	var sp := _WPS.spring_critical_v3(_pos_spring, _pos_vel, target_pos, omega, delta)
+	_pos_spring = sp[0]; _pos_vel = sp[1]
+	var sr := _WPS.spring_critical_v3(_rot_spring, _rot_vel, target_rot, omega, delta)
+	_rot_spring = sr[0]; _rot_vel = sr[1]
 	# Recoil/sway clamps: visible kick, no auto-fire walk-off,
 	# no leaned gun from spring overshoot on any axis.
 	_pos_vel = _pos_vel.clamp(Vector3(-0.5, -0.5, -0.6), Vector3(0.5, 0.5, 0.9))
@@ -514,7 +540,8 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 			clampf(-local_accel.x * 0.0016, -0.02, 0.02),
 			clampf(-absf(local_accel.length()) * 0.0004, -0.012, 0.0),
 			clampf(local_accel.z * 0.0016, -0.02, 0.025)) * hip_factor
-		_inertia = _inertia.lerp(inertia_target, 1.0 - exp(-8.0 * delta))
+		var si := _WPS.spring_critical_v3(_inertia, _inertia_vel, inertia_target, 8.0, delta)
+		_inertia = si[0]; _inertia_vel = si[1]
 		var dip_v: Variant = player_body.get("landing_dip")
 		if dip_v != null:
 			landing_dip = float(dip_v)
@@ -530,13 +557,14 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		StanceState.CROUCH, StanceState.PRONE:
 			stance_bob = 0.6
 	var bob_target := stance_bob if (is_grounded and body_speed > 0.6) else 0.0
-	_bob_weight = lerpf(_bob_weight, bob_target, 1.0 - exp(-5.0 * delta))
+	var sb := _WPS.spring_critical(_bob_weight, _bob_weight_vel, bob_target, 5.0, delta)
+	_bob_weight = clampf(sb.x, 0.0, 1.0); _bob_weight_vel = sb.y
 	if _bob_weight > 0.001 and body_speed > 0.1:
 		var stride: float = clampf(0.75 + 0.26 * body_speed, 1.1, 2.7)
 		_bob_timer += body_speed * delta / stride * PI
 		var gait_amp: float = clampf(0.7 + body_speed * 0.11, 0.7, 1.5)
-		bob_offset.x = cos(_bob_timer * 0.5) * bob_amplitude.x * gait_amp * hip_factor * _bob_weight
-		bob_offset.y = -absf(sin(_bob_timer)) * bob_amplitude.y * gait_amp * hip_factor * _bob_weight
+		bob_offset.x = cos(_bob_timer * 0.5) * bob_amplitude.x * gait_amp * hip_factor * _bob_weight * pose_bob_scale
+		bob_offset.y = -absf(sin(_bob_timer)) * bob_amplitude.y * gait_amp * hip_factor * _bob_weight * pose_bob_scale
 	bob_offset += _inertia
 	bob_offset.y -= landing_dip * 0.35 * hip_factor # gun dips with the landing, same timing as camera
 	# Breathing: gun never sits frozen at idle; ADS breath is slower
@@ -548,15 +576,20 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 	if stance == StanceState.SLIDE or stance == StanceState.DIVE \
 			or stance == StanceState.MANTLE or stance == StanceState.TAC_SPRINT:
 		breath_w = 0.0
-	var breath := sin(_breath_phase) * breath_w
+	_breath_t += delta
+	var breath := _WPS.breathing(_breath_t * 1.6) * breath_w * pose_breathing_scale
 	var breath_pos := Vector3(breath * 0.0007, breath * 0.0012, 0.0)
 	var breath_rot := Vector3(breath * 0.05, breath * 0.03, 0.0)
 	var st := _stance_target()
-	var k := 1.0 - exp(-STANCE_BLEND * delta)
 	if _stance_pos == Vector3.ZERO and _stance_rot == Vector3.ZERO:
 		_stance_pos = hip_position; _stance_rot = hip_rotation_deg
-	_stance_pos = _stance_pos.lerp(st[0], k)
-	_stance_rot = _stance_rot.lerp(st[1], k)
+	# Sprint/tac/slide stance weights ride a critically damped
+	# spring toward the stance target (sprint_weight/tac derived,
+	# ADS lerp below partitions stance out at full ADS).
+	var ssp := _WPS.spring_critical_v3(_stance_pos, _stance_pos_vel, st[0], STANCE_BLEND, delta)
+	_stance_pos = ssp[0]; _stance_pos_vel = ssp[1]
+	var ssr := _WPS.spring_critical_v3(_stance_rot, _stance_rot_vel, st[1], STANCE_BLEND, delta)
+	_stance_rot = ssr[0]; _stance_rot_vel = ssr[1]
 	# ADS overrides stance; swap/melee/guard ride on top of both.
 	# Guard/melee/swap are mutually exclusive by construction
 	# (starting one cancels the others), so offsets never stack.
@@ -575,13 +608,17 @@ func update_viewmodel(delta: float, look_delta: Vector2, move_input: Vector2, is
 		var slice_scale := lerpf(1.0, 0.15, speed_ratio)
 		corner_target = -move_input.x * CORNER_SLICE_MAX_DEG \
 			* slice_scale * _corner_wall_proximity()
-	_corner_slice = lerpf(_corner_slice, corner_target,
-		1.0 - exp(-12.0 * delta))
+	var sc := _WPS.spring_critical(_corner_slice, _corner_vel, corner_target, 12.0, delta)
+	_corner_slice = sc.x; _corner_vel = sc.y
 	corner_slice_deg = _corner_slice
+	_recoil_age += delta
+	var recoil_w := _WPS.recoil_decay(pose_recoil_curve, _recoil_age, pose_recoil_decay_secs)
 	position = _stance_pos.lerp(ads_position, ads_w) + _pos_spring + bob_offset \
-		+ breath_pos + swap[0] + melee[0] + guard[0] + mantle[0]
+		+ breath_pos + _recoil_peak_pos * recoil_w \
+		+ swap[0] + melee[0] + guard[0] + mantle[0]
 	rotation_degrees = _stance_rot.lerp(ads_rotation_deg, ads_w) + _rot_spring \
-		+ breath_rot + swap[1] + melee[1] + guard[1] + mantle[1] \
+		+ breath_rot + _recoil_peak_rot * recoil_w \
+		+ swap[1] + melee[1] + guard[1] + mantle[1] \
 		+ Vector3(0.0, _corner_slice, 0.0)
 	# Same-frame camera sync (Patrick 2026-12-19): owner calls this
 	# at process_priority 100, after movement/smooth-look wrote the
@@ -627,17 +664,16 @@ func add_recoil_impulse(pos_kick: Vector3, rot_kick_deg: Vector3) -> void:
 ## 180 — ~2mm/0.16deg on screen, invisible. Ours is the visible
 ## Iron Rift impulse, per-weapon scaled, clamped in update.
 func add_shot_recoil(scale: float = 1.0) -> void:
-	# Patrick 2026-12-20 "gun feel still isn't great": the old
-	# impulse was a spring VELOCITY of 5.5 deg/s / 0.085 m/s against
-	# stiffness 180 — peak travel vel/sqrt(k) = 0.41 deg / 6 mm,
-	# invisible. Real kick: velocities sized for ~3 deg pitch-up,
-	# ~40 mm back, visible roll/yaw snap, spring overshoot on
-	# recovery (damping ratio 0.67). Per-gun scale from VmSpec
-	# (AK 1.25 heavy, MP5 0.8 fast-small, 1911 1.15, D9 0.9);
-	# clamps in update cap sustained auto-fire walk-off.
-	add_recoil_impulse(
-		Vector3(randf_range(-0.05, 0.05), 0.22, 0.68) * scale,
-		Vector3(54.0, randf_range(-9.0, 9.0), randf_range(-13.0, 13.0)) * scale)
+	# Recoil Curve decay (per-weapon Curve data): shot captures a
+	# peak (~40mm back, ~3deg pitch, visible roll/yaw), curve
+	# shapes recovery. Visual only — gameplay recoil separate.
+	_recoil_peak_pos = (_recoil_peak_pos + Vector3(
+		randf_range(-0.004, 0.004), 0.010, 0.040) * scale).clamp(
+		Vector3(-0.02, 0.0, 0.0), Vector3(0.02, 0.03, 0.06))
+	_recoil_peak_rot = (_recoil_peak_rot + Vector3(
+		3.0, randf_range(-0.6, 0.6), randf_range(-0.9, 0.9)) * scale).clamp(
+		Vector3(0.0, -2.0, -3.0), Vector3(5.0, 2.0, 3.0))
+	_recoil_age = 0.0
 
 func _sync_viewport_size() -> void:
 	if _sub_viewport == null:

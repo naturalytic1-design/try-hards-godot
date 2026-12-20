@@ -1121,8 +1121,8 @@ func _clip_idle() -> Animation:
 	# Breathing kept small: at ADS this clip is what the sight
 	# rides on, and 4 mm of lift swung the sight +-0.04 of
 	# screen height off axis on the pistols (measured).
-	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [1.2, Vector3(0, 0.0015, 0)], [2.4, Vector3.ZERO]])
-	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [1.2, Vector3(0.003, 0.002, 0)], [2.4, Vector3.ZERO]])
+	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [2.4, Vector3.ZERO]]) # breathing derived (WeaponPoseSystem), single owner
+	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [2.4, Vector3.ZERO]])
 	_seat_parts(a)
 	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
@@ -1130,12 +1130,10 @@ func _clip_idle() -> Animation:
 
 func _clip_loco(period: float, bob: float, sway: float) -> Animation:
 	var a := _anim(period, true)
-	_track(a, "clip_pos", [
-		[0.0, Vector3(0, 0, 0)], [period * 0.25, Vector3(sway * 0.4, -bob, 0)],
-		[period * 0.5, Vector3(0, 0, 0)], [period * 0.75, Vector3(-sway * 0.4, -bob, 0)],
-		[period, Vector3.ZERO]])
-	_track(a, "clip_rot", [
-		[0.0, Vector3(0, 0, sway)], [period * 0.5, Vector3(0, 0, -sway)], [period, Vector3(0, 0, sway)]])
+	# Bob/sway derived by WeaponPoseSystem (stride phase + strafe
+	# spring), single owner — clip carries hands only, no offset.
+	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [period, Vector3.ZERO]])
+	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [period, Vector3.ZERO]])
 	_seat_parts(a)
 	_interaction_tracks(a, [[0.0, 1.0]])
 	return a
@@ -1143,8 +1141,8 @@ func _clip_loco(period: float, bob: float, sway: float) -> Animation:
 
 func _clip_shot() -> Animation:
 	var a := _anim(0.28, false)
-	_track(a, "clip_pos", [[0.0, Vector3(0, 0, 0.035)], [0.28, Vector3.ZERO]])
-	_track(a, "clip_rot", [[0.0, Vector3(0.055, 0, 0.01)], [0.28, Vector3.ZERO]])
+	_track(a, "clip_pos", [[0.0, Vector3.ZERO], [0.28, Vector3.ZERO]]) # kick derived via recoil Curve
+	_track(a, "clip_rot", [[0.0, Vector3.ZERO], [0.28, Vector3.ZERO]])
 	_track(a, "charge_offset", [
 		[0.0, Vector3.ZERO], [0.05, Vector3(0, 0, 0.045)],
 		[0.14, Vector3(0, 0, 0.045)], [0.28, Vector3.ZERO]])

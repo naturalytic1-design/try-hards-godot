@@ -145,6 +145,30 @@ static func load_path(path: String) -> GunData:
 @export var ads_fov := 48.0 # was 60: ADS zoom too weak (Patrick playtest)
 @export var ads_sensitivity_mult := 0.75
 
+## ONE base pose per weapon (Patrick 2026-12-20): every FPV state
+## (idle breathing, sway, bob, ADS, hip-fire, tac-sprint, recoil)
+## is DERIVED from this data by WeaponPoseSystem — no per-weapon
+## clips or code. Defaults reproduce the approved shared pose;
+## a gun overrides data only. Base-pose reference art lands
+## separately; until then defaults are the shipped pose, unchanged.
+@export_group("Base pose (derived FPV)")
+@export var base_pose_pos := Vector3(0.09, -0.12, -0.44)
+@export var base_pose_rot := Vector3(0.06, 0.20, 0.04)
+@export var ads_pose_pos := Vector3(0.0, -0.175, -0.40)
+@export var ads_pose_rot := Vector3.ZERO
+@export var breathing_amp_m := 0.004
+@export var bob_scale := 1.0
+@export var strafe_tilt_gain := 1.0
+## Recoil visual decay as editable Curve data (null = shared
+## default curve). Gameplay recoil pattern above stays separate:
+## tuning this curve never changes accuracy.
+@export var recoil_curve: Curve
+@export var recoil_decay_secs := 0.35
+@export var sprint_pose_offset := Vector3(0.0, -0.90, 0.0)
+@export var sprint_pose_rot := Vector3(0.30, 0.0, 0.0)
+@export var hip_fire_offset := Vector3(0.0, 0.0, 0.045)
+@export var hip_fire_rot := Vector3(0.06, 0.0, 0.0)
+
 @export_group("Hit type")
 @export var hit_type: HitType = HitType.HITSCAN
 @export var projectile_speed_mps := 650.0

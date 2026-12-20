@@ -121,6 +121,8 @@
 class_name TryHardsViewmodel
 extends Node3D
 
+const _WPS = preload("res://scripts/weapon_pose_system.gd")
+
 enum RenderMode { CAMERA_CHILD, SUBVIEWPORT }
 
 ## Weapon states (Stream D clean-room set). FIRE is transient: fire()
@@ -489,10 +491,22 @@ var _ads_blend := 0.0
 var _fov_kick := 0.0
 var _recoil_target := Vector3.ZERO
 var _recoil_current := Vector3.ZERO
+## Recoil Curve decay state (WeaponPoseSystem): peak captured at
+## the shot, age drives the per-weapon Curve sample. Visual only;
+## gameplay recoil pattern is separate data (decoupled).
+var _recoil_peak := Vector3.ZERO
+var _recoil_age := 999.0
 var _gun_kick := 0.0
+var _kick_age := 999.0
 var _bob_phase := 0.0
 var _bob_offset := Vector3.ZERO
 var _sway_rot := Vector3.ZERO
+## Critically damped spring state (WeaponPoseSystem): look sway and
+## strafe tilt are separate spring channels summed ONCE into
+## _sway_rot — no lerp, no double offset.
+var _look_sway := Vector3.ZERO
+var _look_sway_vel := Vector3.ZERO
+var _move_sway_vel := Vector3.ZERO
 ## AIM OFFSETS (MoCap §6, 2026-12-11): a small additive pitch on
 ## _gun_root driven by the view rig's look pitch, so the gun follows
 ## the aim while locomotion plays underneath. Gain 0.12, clamped to
@@ -631,6 +645,7 @@ var _inspecting := false
 var _inspect_t := 0.0
 var _inspect_duration := 0.0
 var _inspect_blend := 0.0 # inspect pose offset blend (0 at hip today)
+var _inspect_vel := 0.0
 
 func pose_table() -> ViewmodelPoseTable:
 	if _pose_table == null:
@@ -1634,7 +1649,10 @@ func add_recoil(amount: Vector3) -> void:
 		randf_range(-amount.z, amount.z) * scale
 	)
 	_recoil_target.x = clampf(_recoil_target.x, -RECOIL_MAX_PITCH, RECOIL_MAX_PITCH)
+	_recoil_peak = _recoil_target
+	_recoil_age = 0.0
 	_gun_kick = 1.0
+	_kick_age = 0.0
 
 
 ## Show one muzzle-flash quad for a single shot. Called automatically
@@ -1679,7 +1697,7 @@ func _process(delta: float) -> void:
 	_update_fov(delta)
 	_update_recoil(delta)
 	_update_bob(delta)
-	_update_move_sway()
+	_update_move_sway(delta)
 	_update_sway(delta)
 	_update_flash(delta)
 	_update_smoke(delta)
@@ -1713,7 +1731,9 @@ func _update_inspect_state(delta: float) -> void:
 	# Inspect pose offset blend (table offset is zero today — the
 	# clip carries the motion; a future offset pose blends in here).
 	var target := 1.0 if _inspecting else 0.0
-	_inspect_blend = move_toward(_inspect_blend, target, delta * 6.0)
+	var stepped_i := _WPS.spring_critical(_inspect_blend, _inspect_vel, target, 9.0, delta)
+	_inspect_blend = clampf(stepped_i.x, 0.0, 1.0)
+	_inspect_vel = stepped_i.y
 
 
 func _update_fire_state(delta: float) -> void:
@@ -1821,18 +1841,20 @@ func _update_fov(delta: float) -> void:
 # --- Recoil: Jeh3no two-phase (target decays, current chases target) ---
 
 func _update_recoil(delta: float) -> void:
-	# Exponential damp weights (1 - exp(-speed * delta)): framerate
-	# independent and never overshoot, unlike a raw speed * delta lerp
-	# weight — a hitch frame (large delta) must never invert the recoil.
-	var w_target: float = 1.0 - exp(-RECOIL_BASE_SPEED * delta)
-	var w_current: float = 1.0 - exp(-RECOIL_TARGET_SPEED * delta)
-	_recoil_target = _recoil_target.lerp(Vector3.ZERO, w_target)
-	_recoil_current = _recoil_current.lerp(_recoil_target, w_current)
-	# The gun kick decays on its own clock (fast: the gun snaps back
-	# and settles in ~0.3 s, while the camera recoil recovers slower).
-	_gun_kick *= exp(-KICK_DECAY * delta)
-	if _gun_kick < 0.001:
-		_gun_kick = 0.0
+	# Curve decay (per-weapon Curve data, shared system): the shot
+	# captures a peak, the curve shapes recovery. No lerp chase.
+	_recoil_age += delta
+	_kick_age += delta
+	var curve: Curve = _weapon.recoil_curve if _weapon != null else null
+	var decay_secs: float = _weapon.recoil_decay_secs if _weapon != null else 0.35
+	var w := _WPS.recoil_decay(curve, _recoil_age, decay_secs)
+	_recoil_current = _recoil_peak * w
+	_recoil_target = _recoil_current
+	if w <= 0.0:
+		_recoil_peak = Vector3.ZERO
+		_recoil_current = Vector3.ZERO
+		_recoil_target = Vector3.ZERO
+	_gun_kick = _WPS.recoil_decay(curve, _kick_age, decay_secs * 0.85)
 	if _camera != null:
 		# The camera node's own local rotation is the recoil layer; the
 		# view_rig above it still owns yaw/pitch/roll from the look code.
@@ -1851,8 +1873,8 @@ func _update_bob(delta: float) -> void:
 		moving = _movement.speed > 0.5
 	if moving:
 		_bob_phase += (_movement.speed * delta) / STEP_LENGTH_M * PI
-		var amp: float = _bob_amplitude_for_speed(_movement.speed)
-		_bob_offset = Vector3(cos(_bob_phase) * amp * 0.6, sin(_bob_phase * 2.0) * amp, 0.0)
+		var amp: float = _bob_amplitude_for_speed(_movement.speed) * (_weapon.bob_scale if _weapon != null else 1.0)
+		_bob_offset = _WPS.stride_bob(_bob_phase, amp)
 	else:
 		# Snap-back to EXACTLY 0 at rest (Jeh3no move_toward rule):
 		# a lerp alone hovers near zero forever; once the offset is
@@ -1974,16 +1996,27 @@ func _update_sway(delta: float) -> void:
 		sway_scale *= 0.25
 		if _hold_breath:
 			sway_scale *= 0.15
+	sway_scale *= _weapon.sway_amount if _weapon != null else 1.0
 	var target := Vector3(
 		clampf(_look_vel.y * 0.02, -0.05, 0.05) * sway_scale,
 		clampf(-_look_vel.x * 0.02, -0.05, 0.05) * sway_scale,
 		0.0
-	) + _move_sway
-	_sway_rot = _sway_rot.lerp(target, 1.0 - exp(-10.0 * delta))
-	# Snap-back to EXACTLY 0 at rest (same Jeh3no rule as the bob):
-	# when nothing drives the sway, pin it once it is sub-milliradian.
-	if target == Vector3.ZERO and _sway_rot.length() < 0.001:
+	)
+	# Critically damped spring (Patrick approved lerp->spring):
+	# omega 10 matches the old settle rate without floaty lag or
+	# overshoot. Strafe tilt is its own spring channel (_move_sway);
+	# the two sum exactly once here.
+	var stepped := _WPS.spring_critical_v3(
+		_look_sway, _look_sway_vel, target, 10.0, delta)
+	_look_sway = stepped[0]
+	_look_sway_vel = stepped[1]
+	_sway_rot = _look_sway + _move_sway
+	# Snap-back to EXACTLY 0 at rest: pin sub-milliradian residue.
+	if target == Vector3.ZERO and _move_sway == Vector3.ZERO \
+			and _sway_rot.length() < 0.001:
 		_sway_rot = Vector3.ZERO
+		_look_sway = Vector3.ZERO
+		_look_sway_vel = Vector3.ZERO
 	# AIM OFFSETS (MoCap §6): additive look-pitch on the gun, scaled
 	# to ~0 at full ADS. See the _aim_offset declaration for why yaw
 	# is not applied. At neutral look this is exactly 0.
@@ -2002,13 +2035,26 @@ func _update_sway(delta: float) -> void:
 ## not input, so it also reads on slides and momentum. Gains are the
 ## TUNED Jeh3no values (roll 0.025, yaw 0.012 rad per m/s — see the
 ## move_sway_*_gain declarations).
-func _update_move_sway() -> void:
-	_move_sway = Vector3.ZERO
-	if _movement == null:
-		return
-	var local_vel: Vector3 = _movement.global_transform.basis.inverse() * _movement.velocity
-	var lateral: float = local_vel.x
-	_move_sway = Vector3(0.0, lateral * move_sway_yaw_gain, -lateral * move_sway_roll_gain)
+func _update_move_sway(delta: float) -> void:
+	var target := Vector3.ZERO
+	if _movement != null:
+		var local_vel: Vector3 = _movement.global_transform.basis.inverse() * _movement.velocity
+		var lateral: float = local_vel.x
+		var gain: float = _weapon.strafe_tilt_gain if _weapon != null else 1.0
+		# ADS damps strafe tilt to a quarter; clamp so slide-cant
+		# stacking stays bounded.
+		var ads_damp := 1.0 - 0.75 * clampf(_ads_blend, 0.0, 1.0)
+		target = Vector3(0.0,
+			clampf(lateral * move_sway_yaw_gain, -0.08, 0.08),
+			clampf(-lateral * move_sway_roll_gain, -0.14, 0.14)) * gain * ads_damp
+	# Strafe tilt spring channel (critically damped, omega 12).
+	var stepped := _WPS.spring_critical_v3(
+		_move_sway, _move_sway_vel, target, 12.0, delta)
+	_move_sway = stepped[0]
+	_move_sway_vel = stepped[1]
+	if target == Vector3.ZERO and _move_sway.length() < 0.001:
+		_move_sway = Vector3.ZERO
+		_move_sway_vel = Vector3.ZERO
 
 
 # --- Reload / draw state machines (timers only; poses in _update_gun_transform) ---
@@ -2260,16 +2306,21 @@ func _update_gun_transform() -> void:
 	# during a sprint the sprint-lower replaces it (Blood Strike
 	# gap #4, 2026-12-11). Without the gate the two compose into a
 	# pitched-up gun sunk below frame.
-	var tac_gate := 1.0 - clampf(_sprint_blend, 0.0, 1.0)
-	pitch += _pose_extra("tac_sprint", "raise_pitch", TAC_RAISE_PITCH) * _tac_blend * tac_gate
-	yaw += _pose_extra("tac_sprint", "raise_yaw", TAC_RAISE_YAW) * _tac_blend * tac_gate
-	roll += _pose_extra("tac_sprint", "raise_roll", TAC_RAISE_ROLL) * _tac_blend * tac_gate
-	dip += _pose_extra("tac_sprint", "raise_dip", TAC_RAISE_DIP) * _tac_blend * tac_gate
+	var weights := _WPS.partition(_ads_blend, _sprint_blend, _tac_blend)
+	pitch += _pose_extra("tac_sprint", "raise_pitch", TAC_RAISE_PITCH) * float(weights["tac"])
+	yaw += _pose_extra("tac_sprint", "raise_yaw", TAC_RAISE_YAW) * float(weights["tac"])
+	roll += _pose_extra("tac_sprint", "raise_roll", TAC_RAISE_ROLL) * float(weights["tac"])
+	dip += _pose_extra("tac_sprint", "raise_dip", TAC_RAISE_DIP) * float(weights["tac"])
 	# SPRINT-LOWER (Blood Strike gap #4): the gun drops below the
 	# frame while sprinting (HIDE values), instead of riding up.
-	var sprint_pose_pos: Vector3 = _pose_pos("sprint", Vector3(0.0, -0.45, 0.0))
-	dip += -sprint_pose_pos.y * _sprint_blend
-	pitch += _pose_rot("sprint", Vector3(0.30, 0.0, 0.0)).x * _sprint_blend
+	# Weight partition (above): ADS suppresses sprint/tac/bob/
+	# breathing/hip-fire; each channel applies exactly once.
+	var sprint_w: float = weights["sprint"]
+	var sprint_pose_pos: Vector3 = _weapon.sprint_pose_offset if _weapon != null \
+		else _pose_pos("sprint", Vector3(0.0, -0.45, 0.0))
+	dip += -sprint_pose_pos.y * sprint_w
+	pitch += (_weapon.sprint_pose_rot.x if _weapon != null \
+		else _pose_rot("sprint", Vector3(0.30, 0.0, 0.0)).x) * sprint_w
 	# SLIDE-CANT (procedural-first): the gun springs to its canted
 	# roll while sliding.
 	var slide_rot: Vector3 = _pose_rot("slide", Vector3(SLIDE_CANT_PITCH, SLIDE_CANT_YAW, SLIDE_CANT_ROLL))
@@ -2285,9 +2336,19 @@ func _update_gun_transform() -> void:
 	var breath_y := 0.0
 	var still := _movement == null or (_movement.speed < 0.5 and not _ads_want)
 	if current_state == WeaponState.IDLE and still:
-		breath_y = sin(_idle_t * 1.7) * 0.004
-	_gun_root.position = _hip_pose_pos().lerp(_pose_pos("ads", ADS_POS), clampf(_ads_blend, 0.0, 1.0)) + _bob_offset \
-		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * _tac_blend * (1.0 - clampf(_sprint_blend, 0.0, 1.0)), _gun_kick * KICK_BACK_M) \
+		# Breathing noise (bounded, per-weapon amp), gated out by
+		# movement (bob owns that) and ADS (partition weight).
+		breath_y = _WPS.breathing(_idle_t) \
+			* (_weapon.breathing_amp_m if _weapon != null else 0.004) \
+			* float(weights["breathing"])
+	# ONE base pose per weapon (data); ADS target is data too.
+	var base_pos: Vector3 = _weapon.base_pose_pos if _weapon != null else _hip_pose_pos()
+	var ads_pos: Vector3 = _weapon.ads_pose_pos if _weapon != null else _pose_pos("ads", ADS_POS)
+	var hip_kick: Vector3 = (_weapon.hip_fire_offset if _weapon != null \
+		else Vector3(0.0, 0.0, KICK_BACK_M)) * _gun_kick * float(weights["hip_fire"])
+	_gun_root.position = base_pos.lerp(ads_pos, clampf(_ads_blend, 0.0, 1.0)) \
+		+ _bob_offset * float(weights["bob"]) \
+		+ Vector3(0.0, -dip + breath_y + tac_raise_lift * float(weights["tac"]), 0.0) + hip_kick \
 		+ _arc_offset * (1.0 - clampf(_ads_blend, 0.0, 1.0)) \
 		+ _pose_pos("inspect", Vector3.ZERO) * _inspect_blend
 	# Hip yaw: the barrel points through the crosshair at hip (see
@@ -2296,11 +2357,14 @@ func _update_gun_transform() -> void:
 	# its (skinned) sight line lies on the camera axis — the rig mounts
 	# the gun pointing back toward the camera, so no translation alone
 	# can give a sight picture (see ADS_POS). At hip the term is 0.
+	var base_rot: Vector3 = _weapon.base_pose_rot if _weapon != null else _pose_rot("hip", HIP_ROT_EULER)
+	var ads_rot: Vector3 = _weapon.ads_pose_rot if _weapon != null else _pose_rot("ads", ADS_ROT_EULER)
+	var hip_kick_rot: Vector3 = (_weapon.hip_fire_rot if _weapon != null \
+		else Vector3(KICK_PITCH_RAD, 0.0, 0.0)) * _gun_kick * float(weights["hip_fire"])
 	_gun_root.rotation = _sway_rot + _aim_offset + Vector3(
-		pitch + _gun_kick * KICK_PITCH_RAD,
-		yaw,
-		roll) + _pose_rot("hip", HIP_ROT_EULER) * (1.0 - clampf(_ads_blend, 0.0, 1.0)) \
-		+ _pose_rot("ads", ADS_ROT_EULER) * clampf(_ads_blend, 0.0, 1.0) \
+		pitch, yaw, roll) + hip_kick_rot \
+		+ base_rot * (1.0 - clampf(_ads_blend, 0.0, 1.0)) \
+		+ ads_rot * clampf(_ads_blend, 0.0, 1.0) \
 		+ _pose_rot("inspect", Vector3.ZERO) * _inspect_blend
 
 

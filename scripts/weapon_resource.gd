@@ -24,6 +24,8 @@
 class_name WeaponResource
 extends Resource
 
+const _WPS = preload("res://scripts/weapon_pose_system.gd")
+
 enum WeaponType { HITSCAN, PROJECTILE }
 
 ## Derived view of GunData (ENGINE-SPEC §4 Step 3): the viewmodel
@@ -52,6 +54,24 @@ static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponResource:
 	r.spread_degrees = gun.hip_spread_deg
 	r.ads_fov = gun.ads_fov
 	r.ads_sensitivity_multiplier = gun.ads_sensitivity_mult
+	# Class base pose fills untouched defaults (refs per class);
+	# a gun's own authored base pose always wins.
+	var cls := _WPS.class_base_data(int(gun.category))
+	var untouched := gun.base_pose_pos == Vector3(0.09, -0.12, -0.44)
+	r.base_pose_pos = cls["pos"] if untouched else gun.base_pose_pos
+	r.base_pose_rot = cls["rot"] if untouched else gun.base_pose_rot
+	r.ads_pose_pos = gun.ads_pose_pos
+	r.ads_pose_rot = gun.ads_pose_rot
+	r.breathing_amp_m = cls["breathing"] if untouched else gun.breathing_amp_m
+	r.bob_scale = cls["bob"] if untouched else gun.bob_scale
+	r.strafe_tilt_gain = cls["strafe"] if untouched else gun.strafe_tilt_gain
+	r.sway_amount = cls["sway"] if untouched else gun.sway_amount
+	r.recoil_curve = gun.recoil_curve
+	r.recoil_decay_secs = cls["recoil_decay"] if untouched else gun.recoil_decay_secs
+	r.sprint_pose_offset = gun.sprint_pose_offset
+	r.sprint_pose_rot = gun.sprint_pose_rot
+	r.hip_fire_offset = gun.hip_fire_offset
+	r.hip_fire_rot = gun.hip_fire_rot
 	return r
 
 ## A COPY with a WeaponTuning applied (legacy gunsmith path; the
@@ -111,3 +131,19 @@ func with_tuning(t: WeaponTuning) -> WeaponResource:
 @export var spread_degrees := 0.25
 @export var ads_fov := 60.0
 @export var ads_sensitivity_multiplier := 0.75
+## Base-pose data derived from GunData (one base pose per weapon;
+## WeaponPoseSystem derives every FPV state from these).
+@export var base_pose_pos := Vector3(0.09, -0.12, -0.44)
+@export var base_pose_rot := Vector3(0.06, 0.20, 0.04)
+@export var ads_pose_pos := Vector3(0.0, -0.175, -0.40)
+@export var ads_pose_rot := Vector3.ZERO
+@export var breathing_amp_m := 0.004
+@export var bob_scale := 1.0
+@export var strafe_tilt_gain := 1.0
+@export var sway_amount := 1.0
+@export var recoil_curve: Curve
+@export var recoil_decay_secs := 0.35
+@export var sprint_pose_offset := Vector3(0.0, -0.90, 0.0)
+@export var sprint_pose_rot := Vector3(0.30, 0.0, 0.0)
+@export var hip_fire_offset := Vector3(0.0, 0.0, 0.045)
+@export var hip_fire_rot := Vector3(0.06, 0.0, 0.0)

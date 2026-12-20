@@ -15,6 +15,8 @@
 class_name CodVmVariant
 extends Node3D
 
+const _WPS = preload("res://scripts/weapon_pose_system.gd")
+
 const VmSpec := preload("res://scripts/viewmodel_spec.gd")
 
 const AK_PATH := "res://assets/viewmodel/ak74u-viewmodel.glb"
@@ -729,6 +731,16 @@ func _equip_weapon(res: Resource, with_draw := true) -> void:
 		_pivot.hip_rotation_deg = prof["hip_rot"]
 		_pivot.ads_position = prof["ads_pos"]
 		_pivot.ads_rotation_deg = prof["ads_rot"]
+		# Derived-pose data per weapon class (sway/bob/breathing/
+		# strafe scales + recoil Curve decay); authored GunData
+		# curve wins when present. No per-weapon code/clips.
+		var cat_raw: Variant = res.get("category") if res != null else null
+		var cls := _WPS.class_base_data(int(cat_raw) if cat_raw != null else 0)
+		cls["breathing_scale"] = float(cls["breathing"]) / 0.004
+		var curve_raw: Variant = res.get("recoil_curve") if res != null else null
+		if curve_raw != null:
+			cls["recoil_curve"] = curve_raw
+		_pivot.set_weapon_pose_data(cls)
 	if with_draw:
 		_play_draw()
 	else:
