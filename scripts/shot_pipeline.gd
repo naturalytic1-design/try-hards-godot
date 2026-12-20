@@ -17,7 +17,7 @@ extends RefCounted
 ## The ray mask is world (layer 1: cover, dummies, local capsule) +
 ## hitbox layer ONLY: bot/remote movement capsules sit on layer 2
 ## and must not occlude their own head hitbox (the 0.4 m capsule
-## surface is in front of the 0.135 m head capsule at head height).
+## surface is in front of the 0.12 m head capsule at head height).
 const HITBOX_LAYER_BIT := 1 << 5 # layer 6
 const WORLD_LAYER_BIT := 1 # layer 1
 const SHOT_MASK := WORLD_LAYER_BIT | HITBOX_LAYER_BIT
@@ -139,7 +139,7 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 ## Returns {ok: bool, zone: String, penetrated: bool, reason: String}.
 const SERVER_RAY_AXIS_TOLERANCE_M := 0.55 # capsule r 0.4 + interp/lag slack
 const SERVER_HEAD_CENTER_Y := 1.62
-const SERVER_HEAD_RADIUS_M := 0.30 # head capsule r 0.135 + slack
+const SERVER_HEAD_RADIUS_M := 0.30 # head capsule r 0.12 + slack
 
 static func validate_server_ray(space: PhysicsDirectSpaceState3D,
 		origin: Vector3, hit_pos: Vector3, target_body: Node,

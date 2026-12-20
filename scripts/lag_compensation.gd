@@ -111,8 +111,8 @@ func epoch(peer_id: int) -> int:
 ## cover that moment (before the oldest sample, before a respawn
 ## barrier, or no samples). After the newest sample the newest is
 ## returned (the target has not moved since, as far as the server
-## knows). Hitbox capsules come from the nearest sample, translated
-## by the interpolation offset so pose follows position.
+## knows). Hitbox capsules come from the nearest sample, carried
+## rigidly to the interpolated position + yaw so pose follows both.
 func sample_at(peer_id: int, msec: int) -> Dictionary:
 	if not _history.has(peer_id):
 		return {}
@@ -140,17 +140,29 @@ func sample_at(peer_id: int, msec: int) -> Dictionary:
 			var pos: Vector3 = (a["position"] as Vector3).lerp(
 				b["position"], t)
 			var nearest: Dictionary = a if t < 0.5 else b
-			var offset: Vector3 = pos - (nearest["position"] as Vector3)
+			var nearest_pos: Vector3 = nearest["position"]
 			var out := _copy_sample(nearest)
 			out["msec"] = msec
 			out["position"] = pos
 			out["yaw"] = lerp_angle(float(a["yaw"]), float(b["yaw"]), t)
 			out["pitch"] = lerpf(float(a["pitch"]), float(b["pitch"]), t)
+			# Capsules ride the nearest pose, rigidly carried to the
+			# interpolated moment: translate to the interpolated
+			# position AND rotate about it by the yaw delta from
+			# the nearest sample. Translation alone left a turning
+			# target's capsules at the nearest sample's heading
+			# while position/yaw beside them were interpolated —
+			# a shoulder/head capsule could sit a body's width
+			# from where the rewound body actually faced.
+			var yaw_delta: float = wrapf(
+				float(out["yaw"]) - float(nearest["yaw"]), -PI, PI)
 			var boxes: Array = []
 			for box in nearest["hitboxes"]:
 				var shifted: Dictionary = (box as Dictionary).duplicate()
-				shifted["a"] = (box["a"] as Vector3) + offset
-				shifted["b"] = (box["b"] as Vector3) + offset
+				shifted["a"] = pos + ((box["a"] as Vector3)
+					- nearest_pos).rotated(Vector3.UP, yaw_delta)
+				shifted["b"] = pos + ((box["b"] as Vector3)
+					- nearest_pos).rotated(Vector3.UP, yaw_delta)
 				boxes.append(shifted)
 			out["hitboxes"] = boxes
 			return out

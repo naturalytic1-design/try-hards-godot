@@ -219,7 +219,7 @@ func test_hitbox_stance_and_active_guards() -> void:
 	assert_false(hb.boxes()[0].monitorable, "dead: not monitorable")
 	hb.set_active(true)
 	assert_true(hb.boxes()[0].monitorable, "respawn: monitorable again")
-	print("[PERF] hitbox guard: 1200 redundant calls, 0 writes; stance change = 11 swaps")
+	print("[PERF] hitbox guard: 1200 redundant calls, 0 writes; stance change = 14 swaps")
 
 func test_hitbox_shapes_shared_across_characters() -> void:
 	var a := _make_body()
@@ -233,8 +233,8 @@ func test_hitbox_shapes_shared_across_characters() -> void:
 	ha.set_stance(PlayerSnapshot.Stance.PRONE)
 	assert_ne(ha.boxes()[0].get_node("Shape").shape, shape_b,
 		"prone swaps to the prone capsule, other body untouched")
-	assert_lte(Hitboxes.shared_shape_count(), 44,
-		"shared capsules bounded by 11 bones x 4 stances")
+	assert_lte(Hitboxes.shared_shape_count(), 56,
+		"shared capsules bounded by 14 bones x 4 stances")
 	print("[PERF] shared hitbox capsules total: %d" % Hitboxes.shared_shape_count())
 
 # --- TPS IK distance quality -------------------------------------------
