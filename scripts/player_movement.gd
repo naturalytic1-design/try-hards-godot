@@ -248,6 +248,13 @@ var reduced_motion := false
 var sprint_assist := false
 var mantle_assist := false
 var crouch_assist := true
+# Button modes (Phase 2, main._apply_settings writes these;
+# defaults = current behaviour). crouch_tap_mode: crouch bit is a
+# toggle, so it must not auto-prone or dive on slide-hold.
+# prone_button_enabled: PRONE bit drives prone; crouch-hold no
+# longer auto-prones.
+var crouch_tap_mode := false
+var prone_button_enabled := false
 ## Layered camera values, refreshed every tick. camera_offset is
 ## the TOTAL applied offset (state layer + landing layer), local
 ## space, added to pose eye height on the view rig. It eases back
@@ -824,6 +831,7 @@ func _physics_process(delta: float) -> void:
 	_prev_sprint_held = sprint_any_now
 	var jump_held_now: bool = frame.is_held(InputFrame.Btn.JUMP)
 	var crouch_held_now: bool = frame.is_held(InputFrame.Btn.CROUCH)
+	var prone_held_now: bool = frame.is_held(InputFrame.Btn.PRONE)
 	# Crouch press = tap (Patrick 2026-12-15, no slide button):
 	# tap crouch while running slides, keep holding mid-slide
 	# dives, hold from stand crouches/prones. The rising edge of
@@ -1013,7 +1021,15 @@ func _physics_process(delta: float) -> void:
 		_start_slide(wish_dir)
 
 	# --- Low poses: hold Crouch to crouch, hold longer to prone,
-	# release (or sprint) to stand back up.
+	# release (or sprint) to stand back up. With the prone button
+	# shown (Phase 2), the PRONE bit drives prone instead and
+	# crouch-hold stays crouched; release exits to crouch.
+	if prone_button_enabled and prone_held_now and is_on_floor() \
+			and state in [State.IDLE, State.WALK, State.SPRINT,
+			State.CROUCH_IDLE, State.CROUCH_WALK]:
+		if request_state(State.PRONE):
+			_prone_hold_exit = true
+			_prone_hold_timer = 0.0
 	if is_on_floor() and state != State.SLIDE and not _diving:
 		if state in [State.IDLE, State.WALK, State.SPRINT, State.TAC_SPRINT]:
 			if crouch_held_now and not sprint_any_now and speed <= GameConfig.SLIDE_MIN_SPEED:
@@ -1024,11 +1040,12 @@ func _physics_process(delta: float) -> void:
 				request_state(State.SPRINT)
 				_prone_hold_timer = 0.0
 			elif crouch_held_now:
-				_prone_hold_timer += delta
-				if _prone_hold_timer >= GameConfig.CROUCH_TO_PRONE_SECS:
-					if request_state(State.PRONE):
-						_prone_hold_exit = true
-					_prone_hold_timer = 0.0
+				if not crouch_tap_mode and not prone_button_enabled:
+					_prone_hold_timer += delta
+					if _prone_hold_timer >= GameConfig.CROUCH_TO_PRONE_SECS:
+						if request_state(State.PRONE):
+							_prone_hold_exit = true
+						_prone_hold_timer = 0.0
 			else:
 				request_state(State.IDLE)
 				_prone_hold_timer = 0.0
@@ -1039,7 +1056,8 @@ func _physics_process(delta: float) -> void:
 			elif crouch_tap:
 				request_state(State.CROUCH_IDLE)
 				_prone_hold_timer = 0.0
-			elif _prone_hold_exit and not crouch_held_now:
+			elif _prone_hold_exit and ((prone_button_enabled and not prone_held_now) \
+					or (not prone_button_enabled and not crouch_held_now)):
 				request_state(State.CROUCH_IDLE)
 				_prone_hold_timer = 0.0
 
@@ -1130,7 +1148,7 @@ func _physics_process(delta: float) -> void:
 			_end_slide()
 		# Hold Crouch 0.25 s mid-slide = dive, launched in the
 		# stick direction (slide direction on a neutral stick).
-		if crouch_held_now:
+		if crouch_held_now and not crouch_tap_mode:
 			_crouch_hold_timer += delta
 			if _crouch_hold_timer >= GameConfig.DIVE_HOLD_SECS:
 				_start_dive(wish_dir if wish_mag > 0.3 else _slide_dir)

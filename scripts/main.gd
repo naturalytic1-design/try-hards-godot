@@ -647,6 +647,12 @@ func _apply_settings() -> void:
 		_movement.sprint_assist = _settings.sprint_assist
 		_movement.mantle_assist = _settings.mantle_assist
 		_movement.crouch_assist = _settings.crouch_assist
+		_movement.crouch_tap_mode = _settings.crouch_mode == TryHardsSettings.BTN_TAP
+		_movement.prone_button_enabled = not _settings.hide_prone
+	if _combat != null:
+		_combat.fast_throw = _settings.fast_throw
+		_combat.quick_switch = _settings.quick_switch
+		_combat.reload_interrupts_ads = _settings.reload_interrupts_ads
 	if _viewmodel != null and "corner_slice_enabled" in _viewmodel:
 		_viewmodel.corner_slice_enabled = _settings.corner_slice
 	if _perf_probe != null:

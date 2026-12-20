@@ -232,6 +232,12 @@ func visible_target_dirs() -> Array:
 var is_dead := false
 var is_reloading := false # mirror of weapon_state == RELOADING
 var is_ads := false
+# Button modes (Phase 2, main._apply_settings writes these;
+# defaults = current behaviour).
+var fast_throw := false # grenade tap = full-power throw
+var quick_switch := false # swap draw time halved
+var reload_interrupts_ads := false # reload start drops ADS
+var _ads_suppressed := false # reload cut ADS; wait for ADS release
 var is_inspecting := false # mirror of weapon_state == INSPECTING
 var _inspect_timer := 0.0
 var tracer_pool: TracerPool = null
@@ -437,14 +443,21 @@ func _physics_process(_delta: float) -> void:
 		return
 	_last_input_count = movement.consumed_frames
 	var ads_held: bool = frame.is_held(InputFrame.Btn.ADS)
-	if ads_held != _ads_desired:
+	if _ads_suppressed:
+		# Reload interrupted ADS: stay out until the ADS input
+		# cycles off, so a held/toggled ADS does not re-engage
+		# mid-reload.
+		_ads_desired = ads_held
+		if not ads_held:
+			_ads_suppressed = false
+	elif ads_held != _ads_desired:
 		_ads_desired = ads_held
 		toggle_ads(ads_held)
 	# Arbitration: ADS held into tac sprint drops; when tac ends
 	# with the button still held, ADS returns without a re-press.
 	if is_ads and movement.is_tac_sprinting:
 		toggle_ads(false)
-	elif _ads_desired and not is_ads and not movement.is_tac_sprinting \
+	elif _ads_desired and not is_ads and not _ads_suppressed and not movement.is_tac_sprinting \
 			and not _weapon_locked_by_movement() \
 			and weapon_state != WeaponState.INSPECTING \
 			and weapon_state != WeaponState.SWAPPING:
@@ -462,6 +475,8 @@ func _physics_process(_delta: float) -> void:
 		swap_weapon()
 	if frame.was_pressed(InputFrame.Btn.KNIFE):
 		knife_slash()
+	if frame.was_pressed(InputFrame.Btn.THROW):
+		throw_grenade(1.0) # split-throw: instant full-power throw
 	if frame.was_pressed(InputFrame.Btn.GRENADE):
 		_grenade_press_tick = frame.tick
 	if frame.was_released(InputFrame.Btn.GRENADE) and _grenade_press_tick >= 0:
@@ -832,6 +847,10 @@ func start_reload() -> void:
 	_reload_refilled = false
 	_reload_released = false
 	_burst_remaining = 0
+	if reload_interrupts_ads and is_ads:
+		toggle_ads(false)
+		_ads_suppressed = true
+		_ads_desired = false
 	_set_weapon_state(WeaponState.RELOADING)
 	if character_anim != null and character_anim.has_method("play_reload"):
 		character_anim.play_reload(
@@ -920,7 +939,7 @@ func swap_weapon() -> void:
 	_bloom_deg = 0.0
 	# Fire locked for the whole back-swing (Patrick 2026-12-13):
 	# visual swing is 0.5-0.65s, lock matches it exactly.
-	_draw_timer = clampf(gun.swap_time_secs, 0.5, 0.65)
+	_draw_timer = clampf(gun.swap_time_secs, 0.5, 0.65) * (0.5 if quick_switch else 1.0)
 	if is_ads:
 		toggle_ads(false) # ADS cancelled on swap
 	_set_weapon_state(WeaponState.SWAPPING)
@@ -1002,6 +1021,13 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 	if character_anim != null and character_anim.has_method("play_knife"):
 		character_anim.play_knife()
 
+## Grenade launch speed from charge hold (pure): tap 8 m/s, full
+## 1 s charge 22 m/s. Fast-throw makes every throw full power.
+static func grenade_speed(hold_secs: float, fast: bool = false) -> float:
+	if fast:
+		return 22.0
+	return lerpf(8.0, 22.0, clampf(hold_secs, 0.0, 1.0))
+
 func throw_grenade(hold_secs: float) -> void:
 	if is_dead or grenades <= 0:
 		return
@@ -1017,7 +1043,7 @@ func throw_grenade(hold_secs: float) -> void:
 	parent.add_child(grenade)
 	grenade.global_position = muzzle.global_position if muzzle != null else global_position + Vector3.UP * 1.4
 	var dir: Vector3 = -fps_camera.global_transform.basis.z
-	grenade.init(dir * lerpf(8.0, 22.0, clampf(hold_secs, 0.0, 1.0)), self)
+	grenade.init(dir * grenade_speed(hold_secs, fast_throw), self)
 	if character_anim != null and character_anim.has_method("play_grenade"):
 		character_anim.play_grenade()
 	if grenades == 0 and weapon_state != WeaponState.RELOADING:

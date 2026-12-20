@@ -500,15 +500,26 @@ func _on_assist_snap_changed(value: float) -> void:
 func _build_ctrl(vp: Viewport, scale: float) -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "BUTTON MODES", Vector2(0, -400), Vector2(800, 56), 44)
 	var rows: Array = [
-		["lean_mode", "LEAN"],
-		["peek_ads", "PEEK + ADS"],
+		["lean_mode", "LEAN"], ["peek_ads", "PEEK + ADS"],
+		["fire_mode", "FIRE BTN"], ["left_fire", "LEFT FIRE"],
+		["ads_mode", "ADS BTN"], ["joystick_mode", "JOYSTICK"],
+		["stick_deadzone", "DEADZONE"], ["crouch_mode", "CROUCH"],
+		["prone_mode", "PRONE"], ["hide_prone", "HIDE PRONE"],
+		["auto_fire", "AUTO-FIRE"], ["quick_switch", "QUICK SWAP"],
+		["fast_throw", "FAST THROW"], ["split_throw", "SPLIT THROW"],
+		["sprint_sensitivity", "SPRINT SENS"], ["reload_interrupts_ads", "RLD CUTS ADS"],
 	]
 	var y := -320.0
 	for i in rows.size():
 		var col_x := -460.0 if i % 2 == 0 else 460.0
 		if i % 2 == 0 and i > 0:
 			y += 72.0
-		_ctrl_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y))
+		if rows[i][0] == "stick_deadzone":
+			_ctrl_slider_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y), 0.02, 0.35, 0.01, settings.stick_deadzone)
+		elif rows[i][0] == "sprint_sensitivity":
+			_ctrl_slider_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y), 0.5, 2.0, 0.05, settings.sprint_sensitivity)
+		else:
+			_ctrl_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y))
 	_refresh_ctrl()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
@@ -535,10 +546,39 @@ func _on_ctrl_cycle(key: String) -> void:
 			settings.lean_mode = (settings.lean_mode + 1) % 2
 		"peek_ads":
 			settings.peek_ads = not settings.peek_ads
+		"fire_mode":
+			settings.fire_mode = (settings.fire_mode + 1) % 3
+		"left_fire":
+			settings.left_fire = not settings.left_fire
+		"ads_mode":
+			settings.ads_mode = (settings.ads_mode + 1) % 3
+		"joystick_mode":
+			settings.joystick_mode = (settings.joystick_mode + 1) % 3
+		"crouch_mode":
+			settings.crouch_mode = (settings.crouch_mode + 1) % 2
+		"prone_mode":
+			settings.prone_mode = (settings.prone_mode + 1) % 2
+		"hide_prone":
+			settings.hide_prone = not settings.hide_prone
+		"auto_fire":
+			settings.auto_fire = not settings.auto_fire
+		"quick_switch":
+			settings.quick_switch = not settings.quick_switch
+		"fast_throw":
+			settings.fast_throw = not settings.fast_throw
+		"split_throw":
+			settings.split_throw = not settings.split_throw
+		"reload_interrupts_ads":
+			settings.reload_interrupts_ads = not settings.reload_interrupts_ads
 	_refresh_ctrl()
 	_emit_changed()
 
-func _on_ctrl_slider(key: String, _value: float) -> void:
+func _on_ctrl_slider(key: String, value: float) -> void:
+	match key:
+		"stick_deadzone":
+			settings.stick_deadzone = clampf(value, 0.02, 0.35)
+		"sprint_sensitivity":
+			settings.sprint_sensitivity = clampf(value, 0.5, 2.0)
 	_refresh_ctrl()
 	_emit_changed()
 
@@ -550,7 +590,35 @@ func _refresh_ctrl() -> void:
 				b.text = ["HOLD", "TAP"][settings.lean_mode]
 			"peek_ads":
 				b.text = "ON" if settings.peek_ads else "OFF"
+			"fire_mode":
+				b.text = ["HIP", "ADS", "HYBRID"][settings.fire_mode]
+			"left_fire":
+				b.text = "ON" if settings.left_fire else "OFF"
+			"ads_mode":
+				b.text = ["TAP", "HOLD", "HYBRID"][settings.ads_mode]
+			"joystick_mode":
+				b.text = ["FIXED", "FLOATING", "FOLLOW"][settings.joystick_mode]
+			"crouch_mode":
+				b.text = ["TAP", "HOLD"][settings.crouch_mode]
+			"prone_mode":
+				b.text = ["TAP", "HOLD"][settings.prone_mode]
+			"hide_prone":
+				b.text = "ON" if settings.hide_prone else "OFF"
+			"auto_fire":
+				b.text = "ON" if settings.auto_fire else "OFF"
+			"quick_switch":
+				b.text = "ON" if settings.quick_switch else "OFF"
+			"fast_throw":
+				b.text = "ON" if settings.fast_throw else "OFF"
+			"split_throw":
+				b.text = "ON" if settings.split_throw else "OFF"
+			"reload_interrupts_ads":
+				b.text = "ON" if settings.reload_interrupts_ads else "OFF"
 		_set_selected(b, b.text in ["ON", "TAP", "ADS", "FOLLOW", "HYBRID"])
+	if _ctrl_labels.has("stick_deadzone"):
+		(_ctrl_labels["stick_deadzone"] as Label).text = "DEADZONE %.2f" % settings.stick_deadzone
+	if _ctrl_labels.has("sprint_sensitivity"):
+		(_ctrl_labels["sprint_sensitivity"] as Label).text = "SPRINT SENS %.2fx" % settings.sprint_sensitivity
 
 func _refresh_labels() -> void:
 	_sens_label.text = "LOOK SENSITIVITY  %.1fx" % settings.look_sensitivity

@@ -48,7 +48,9 @@ enum Btn {
 	INSPECT = 1024, # pressed edge = start weapon inspect (§4/§5, Step 2)
 	LEAN_LEFT = 2048, # held = lean left (§3 Layer C spine roll)
 	LEAN_RIGHT = 4096, # held = lean right
-	SPRINT_BTN = 8192, # dedicated SPRINT button toggled ON: sprint (5.5) in stick direction without full deflection; stick past edge / Shift (SPRINT) stays tac (7.0)
+	SPRINT_BTN = 8192,
+	PRONE = 16384, # held = prone button (Phase 2; only sent when prone button shown)
+	THROW = 32768, # pressed edge = split-throw quick full-power throw (Phase 2) # dedicated SPRINT button toggled ON: sprint (5.5) in stick direction without full deflection; stick past edge / Shift (SPRINT) stays tac (7.0)
 }
 
 var tick: int = 0

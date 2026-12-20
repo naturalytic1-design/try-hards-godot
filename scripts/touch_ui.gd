@@ -68,6 +68,8 @@ const BUTTON_ICONS := {
 	"SWAP": preload("res://assets/ui/icons/swap.svg"),
 	"NADES": preload("res://assets/ui/icons/nades.svg"),
 	"SPRINT": preload("res://assets/ui/icons/sprint.svg"),
+	"FIRE_L": preload("res://assets/ui/icons/fire.svg"),
+	"THROW": preload("res://assets/ui/icons/nades.svg"),
 }
 
 # Stick calibration (2026-12-15, after the multi-touch fix; all
@@ -112,6 +114,14 @@ const BTN_LAYOUT := {
 	# the pair fits without crowding JUMP/FIRE. HUD-editor movable.
 	"LEAN_L": [Vector2(205.0, -360.0), Vector2(120.0, 120.0), true],
 	"LEAN_R": [Vector2(345.0, -360.0), Vector2(120.0, 120.0), true],
+	# Phase 2 conditional buttons (hidden unless enabled in CTRL
+	# settings; shown in HUD edit mode so they can be placed).
+	# FIRE_L mirrors FIRE on the left, clear of minimap/ping/health.
+	"FIRE_L": [Vector2(-330.0, -360.0), Vector2(150.0, 150.0), true],
+	# PRONE takes the free middle slot of the bottom action row.
+	"PRONE": [Vector2(540.0, 80.0), Vector2(150.0, 150.0), true],
+	# THROW (split quick-throw) sits left of RLD, clear of PRONE.
+	"THROW": [Vector2(700.0, 80.0), Vector2(120.0, 120.0), false],
 }
 
 var movement: PlayerMovement
@@ -158,13 +168,24 @@ var _stick_radius_px := 140.0 # knob travel px; follows HUD-layout size
 var _rebuild_pending := false # viewport resized mid-touch; rebuild when free
 var hud_settings_path := TryHardsSettings.PATH # save target (tests point it at a temp file)
 var _jump_held := false
-var _crouch_held := false
 var _fire_held := false
 var _ads_held := false
 var _grenade_held := false
 var _lean_held_l := false # physical LEAN_L button down
 var _lean_held_r := false # physical LEAN_R button down
 var _lean_toggled := 0 # tap mode: -1 left / 0 straight / +1 right
+var _fire_held_l := false # left fire button physical down
+var _ads_physical := false
+var _ads_on := false # resolved ADS bit (tap/hold/hybrid)
+var _ads_was_on := false # ADS state when the current press began
+var _ads_press_t := 0.0
+var _mode_time := 0.0 # physics clock for tap/hold discrimination
+const HYBRID_TAP_SECS := 0.30 # shorter press = tap, longer = hold
+var _crouch_physical := false
+var _crouch_held := false # mirror of _crouch_physical (tests/tools read it)
+var _crouch_toggled := false
+var _prone_physical := false
+var _prone_toggled := false
 var _sprint_toggled := false # dedicated SPRINT button: tap on / tap off
 var _pending_pressed := 0 # tap-button edges since the last tick (KNIFE/RLD/SWAP)
 var _pending_look := Vector2.ZERO # radians accumulated since the last tick
@@ -254,11 +275,18 @@ func rebuild_hud() -> void:
 	# held forever — firing/jumping with no finger down.
 	_fire_held = false
 	_jump_held = false
-	_crouch_held = false
 	_ads_held = false
 	_grenade_held = false
 	_lean_held_l = false
 	_lean_held_r = false
+	_fire_held_l = false
+	_ads_physical = false
+	_ads_on = false
+	_crouch_physical = false
+	_crouch_held = false
+	_crouch_toggled = false
+	_prone_physical = false
+	_prone_toggled = false
 	_pending_pressed = 0
 	_pending_look = Vector2.ZERO
 	_pending_previewed = Vector2.ZERO
@@ -271,15 +299,15 @@ func rebuild_hud() -> void:
 
 ## Pure stick mapping (screen-space normalised offset -> move vector).
 ## Up = forward (+y), right = +x, deadzone rescaled, tac past 1.15.
-static func stick_vector(local: Vector2) -> Vector2:
+static func stick_vector(local: Vector2, deadzone: float = STICK_DEADZONE) -> Vector2:
 	var mag := local.length()
-	if mag < STICK_DEADZONE:
+	if mag < deadzone:
 		return Vector2.ZERO
 	# Deadzone remap: inverse_lerp gives 0 at the deadzone edge and
 	# 1 at full deflection, so speed ramps smoothly with no jump.
 	# The response exponent then softens low/mid stick (finer
 	# analog control) without moving either endpoint.
-	var t := pow(clampf(inverse_lerp(STICK_DEADZONE, 1.0, mag), 0.0, 1.0),
+	var t := pow(clampf(inverse_lerp(deadzone, 1.0, mag), 0.0, 1.0),
 		STICK_RESPONSE_EXP)
 	if mag > STICK_TAC:
 		t = STICK_TAC + 0.01
@@ -296,8 +324,8 @@ static func stick_vector(local: Vector2) -> Vector2:
 ## finger is still down, so rebuilds still landed mid-touch.
 func _any_touch_held() -> bool:
 	return _aim_touch != -1 or _edit_drag_touch != -1 \
-		or _fire_held or _jump_held or _crouch_held or _ads_held \
-		or _grenade_held or _lean_held_l or _lean_held_r \
+		or _fire_held or _jump_held or _crouch_physical or _ads_physical \
+		or _grenade_held or _lean_held_l or _lean_held_r or _fire_held_l or _prone_physical \
 		or _stick_touch != -1
 
 func _on_viewport_size_changed() -> void:
@@ -422,6 +450,19 @@ func _begin_stick(screen_pos: Vector2, index: int) -> void:
 		return
 	if _is_on_hud_button(screen_pos):
 		return # a button customised into the left half stays tappable
+	var joy_mode: int = settings.joystick_mode if settings != null else TryHardsSettings.JOY_FLOATING
+	if joy_mode == TryHardsSettings.JOY_FIXED:
+		# Fixed stick: only a press on/near the home base grabs it;
+		# the centre never moves from home.
+		var home := _to_screen(_stick_base_pos)
+		if screen_pos.distance_to(home) > _stick_base.size.x * 0.75:
+			return
+		_stick_touch = index
+		_stick_centre = home
+		_stick = Vector2.ZERO
+		_tac_latched = false
+		_update_stick(screen_pos)
+		return
 	_stick_touch = index
 	_stick_centre = screen_pos
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -438,6 +479,11 @@ func _end_stick() -> void:
 	_tac_latched = false
 	if _stick_base != null and _stick_knob != null:
 		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
+		# Follow stick returns to its layout home on release;
+		# floating (default) stays where it landed, as before.
+		if settings != null and settings.joystick_mode == TryHardsSettings.JOY_FOLLOW:
+			var rect: Dictionary = hud_layout.button_rect("JOYSTICK")
+			_apply_stick_layout(rect["size"], float(rect["opacity"]))
 
 ## Multi-touch routing (2026-12-15): the stick and aim own
 ## INDEPENDENT touch indices, claimed by screen half in either
@@ -506,11 +552,25 @@ func _on_stick_gui_input(event: InputEvent) -> void:
 func _base_local_to_viewport(base_local: Vector2) -> Vector2:
 	return _stick_base.get_global_transform() * base_local
 
+func _deadzone() -> float:
+	return settings.stick_deadzone if settings != null else STICK_DEADZONE
+
 func _update_stick(screen_pos: Vector2) -> void:
 	var local: Vector2 = (screen_pos - _stick_centre) / _stick_radius_px
 	var mag: float = local.length()
+	# Follow stick: past the tac edge the base chases the thumb,
+	# keeping deflection pinned at tac instead of stretching.
+	if settings != null and settings.joystick_mode == TryHardsSettings.JOY_FOLLOW \
+			and mag > STICK_TAC:
+		_stick_centre = screen_pos - local.normalized() * STICK_TAC * _stick_radius_px
+		var vp: Vector2 = get_viewport().get_visible_rect().size
+		var vis := Vector2(clampf(_stick_centre.x, _stick_base.size.x / 2.0, vp.x / 2.0),
+			clampf(_stick_centre.y, _stick_base.size.y / 2.0, vp.y - _stick_base.size.y / 2.0))
+		_stick_base.position = vis - _stick_base.size / 2.0
+		local = (screen_pos - _stick_centre) / _stick_radius_px
+		mag = local.length()
 	_tac_latched = tac_latch(_tac_latched, mag)
-	if mag < STICK_DEADZONE:
+	if mag < _deadzone():
 		_stick = Vector2.ZERO
 		_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
 		return
@@ -524,7 +584,7 @@ func _update_stick(screen_pos: Vector2) -> void:
 	# Screen y is down; stick up = forward. Deadzone rescale: speed
 	# ramps smoothly 0->1 from deadzone edge to full deflection, so
 	# direction is exactly the thumb direction at every magnitude.
-	_stick = stick_vector(local)
+	_stick = stick_vector(local, _deadzone())
 	if _tac_latched and _stick != Vector2.ZERO:
 		# Hold tac through the hysteresis band: direction follows
 		# the thumb, magnitude stays past the edge until release.
@@ -746,7 +806,7 @@ func _build_hud() -> void:
 		var spec: Array = BTN_LAYOUT[label]
 		var hold: bool = spec[2]
 		var bg := Color(0.0, 0.0, 0.0, 0.45)
-		if label == "FIRE":
+		if label in ["FIRE", "FIRE_L"]:
 			bg = Color(0.55, 0.08, 0.08, 0.6)
 		# The reload button reads RELOAD on screen; its layout key
 		# stays "RLD" (feel_hud_layout + saved layouts reference it).
@@ -759,6 +819,20 @@ func _build_hud() -> void:
 			_nades_button = btn
 			_nades_count_label = _make_nades_badge(btn)
 			_update_nades_button()
+
+	_refresh_conditional_buttons()
+	# Quick weapon switch (Phase 2): transparent tap target over
+	# the weapon/ammo panel; only live when quick_switch is on.
+	var weapon_tap := Button.new()
+	weapon_tap.name = "WeaponTap"
+	weapon_tap.position = _to_screen(Vector2(-120.0, 370.0))
+	weapon_tap.size = Vector2(240.0, 130.0) * _scale
+	weapon_tap.modulate = Color(1, 1, 1, 0)
+	weapon_tap.visible = settings != null and settings.quick_switch
+	weapon_tap.button_down.connect(func() -> void:
+		if not hud_edit_mode and not get_tree().paused:
+			_pending_pressed |= InputFrame.Btn.SWAP)
+	_hud_root.add_child(weapon_tap)
 
 	# Pause button (round-3 F2): a small "II" top-right, clear of the
 	# timer (660..880) and the health bar (-110..110). The HUD had 9
@@ -907,15 +981,33 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 		"FIRE":
 			btn.button_down.connect(func() -> void: _fire_held = true)
 			btn.button_up.connect(func() -> void: _fire_held = false)
+		"FIRE_L":
+			btn.button_down.connect(func() -> void: _fire_held_l = true)
+			btn.button_up.connect(func() -> void: _fire_held_l = false)
 		"JUMP":
 			btn.button_down.connect(func() -> void: _jump_held = true)
 			btn.button_up.connect(func() -> void: _jump_held = false)
 		"ADS":
-			btn.button_down.connect(func() -> void: _set_ads(true))
-			btn.button_up.connect(func() -> void: _set_ads(false))
+			btn.button_down.connect(func() -> void: _ads_button(true))
+			btn.button_up.connect(func() -> void: _ads_button(false))
 		"CROUCH":
-			btn.button_down.connect(func() -> void: _crouch_held = true)
-			btn.button_up.connect(func() -> void: _crouch_held = false)
+			btn.button_down.connect(func() -> void:
+				_crouch_physical = true
+				_crouch_held = true
+				if settings != null and settings.crouch_mode == TryHardsSettings.BTN_TAP:
+					_crouch_toggled = not _crouch_toggled)
+			btn.button_up.connect(func() -> void:
+				_crouch_physical = false
+				_crouch_held = false)
+		"PRONE":
+			btn.button_down.connect(func() -> void:
+				_prone_physical = true
+				if settings != null and settings.prone_mode == TryHardsSettings.BTN_TAP:
+					_prone_toggled = not _prone_toggled)
+			btn.button_up.connect(func() -> void: _prone_physical = false)
+		"THROW":
+			btn.button_down.connect(func() -> void:
+				_pending_pressed |= InputFrame.Btn.THROW)
 		"KNIFE":
 			# BUILD 13 Stream I: no click on HUD buttons. Tap = button_down (see SLIDE).
 			btn.button_down.connect(func() -> void:
@@ -1262,8 +1354,108 @@ func set_timer(secs_left: float) -> void:
 	_timer_label.text = "%d:%02d" % [total / 60, total % 60]
 
 func _set_ads(on: bool) -> void:
-	# Held state only; combat toggles ADS from the frame button.
-	_ads_held = on
+	_ads_button(on)
+
+## ADS button modes (Phase 2). HOLD (default): ADS while down.
+## TAP: each press toggles. HYBRID: quick tap toggles, long hold
+## is hold-to-ADS (release drops). _ads_held is the resolved bit.
+func _ads_button(on: bool) -> void:
+	if hud_edit_mode or get_tree().paused:
+		return
+	var mode: int = settings.ads_mode if settings != null else TryHardsSettings.ADS_HOLD
+	if on:
+		_ads_physical = true
+		_ads_was_on = _ads_on
+		_ads_press_t = _mode_time
+		match mode:
+			TryHardsSettings.ADS_TAP:
+				_ads_on = not _ads_on
+			_:
+				_ads_on = true
+	else:
+		_ads_physical = false
+		match mode:
+			TryHardsSettings.ADS_HOLD:
+				_ads_on = false
+			TryHardsSettings.ADS_HYBRID:
+				if _mode_time - _ads_press_t < HYBRID_TAP_SECS:
+					_ads_on = not _ads_was_on # tap toggles
+				else:
+					_ads_on = false # hold release drops
+	_ads_held = _ads_on
+
+## Resolved crouch bit: hold mode = physical (+keyboard C), tap
+## mode = toggle state. Sim slide/dive edges derive from this bit.
+func crouch_bit() -> bool:
+	if Input.is_physical_key_pressed(KEY_C):
+		return true
+	if settings != null and settings.crouch_mode == TryHardsSettings.BTN_TAP:
+		return _crouch_toggled
+	return _crouch_physical
+
+## Resolved prone bit (only sent when the prone button is shown;
+## keyboard V holds prone on desktop).
+func prone_bit() -> bool:
+	if settings != null and settings.hide_prone:
+		return false
+	if Input.is_physical_key_pressed(KEY_V):
+		return true
+	if settings != null and settings.prone_mode == TryHardsSettings.BTN_TAP:
+		return _prone_toggled
+	return _prone_physical
+
+## Conditional Phase 2 buttons: visible only when enabled, except
+## in HUD edit mode where all are shown so they can be placed.
+func _refresh_conditional_buttons() -> void:
+	var show := {
+		"FIRE_L": settings != null and settings.left_fire,
+		"PRONE": settings != null and not settings.hide_prone,
+		"THROW": settings != null and settings.split_throw,
+	}
+	for key in show:
+		var b: Button = _hud_buttons.get(key)
+		if b != null:
+			b.visible = hud_edit_mode or bool(show[key])
+
+## Auto-fire cone check (pure): any target direction within
+## cone_deg of the aim direction.
+static func auto_fire_target(aim_dir: Vector3, target_dirs: Array, cone_deg: float = 4.0) -> bool:
+	if aim_dir.length_squared() < 0.001:
+		return false
+	var aim := aim_dir.normalized()
+	for d in target_dirs:
+		if d is Vector3 and (d as Vector3).length_squared() > 0.001:
+			if rad_to_deg(aim.angle_to((d as Vector3).normalized())) <= cone_deg:
+				return true
+	return false
+
+## Resolved FIRE/ADS frame bits (Phase 2 modes). HYBRID fire =
+## current behaviour; HIP fire drops ADS while firing; ADS fire
+## auto-engages ADS while firing; auto-fire adds FIRE at hip.
+func fire_ads_bits() -> int:
+	var fire_now: bool = _fire_held or _fire_held_l or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var ads_now: bool = _ads_on
+	var fire_mode: int = settings.fire_mode if settings != null else TryHardsSettings.FIRE_HYBRID
+	if fire_now and fire_mode == TryHardsSettings.FIRE_ADS:
+		ads_now = true
+	elif fire_now and fire_mode == TryHardsSettings.FIRE_HIP:
+		ads_now = false
+	if not fire_now and not ads_now and _auto_fire_now():
+		fire_now = true
+	var bits := 0
+	if fire_now:
+		bits |= InputFrame.Btn.FIRE
+	if ads_now:
+		bits |= InputFrame.Btn.ADS
+	return bits
+
+func _auto_fire_now() -> bool:
+	if settings == null or not settings.auto_fire or _grenade_held:
+		return false
+	if combat == null or movement == null or movement.view_rig == null:
+		return false
+	var aim_dir: Vector3 = -movement.view_rig.global_transform.basis.z
+	return auto_fire_target(aim_dir, _collect_target_dirs())
 
 ## Resolved lean for this tick: -1 left / 0 / +1 right. HOLD mode
 ## reads the physical buttons (+ keyboard Z/X); TAP mode reads the
@@ -1372,7 +1564,10 @@ func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 	# NOT one global number. look_sensitivity stays the master
 	# multiplier on top. With defaults this matches the old behaviour
 	# exactly (ADS 0.75x, hipfire 1.0x, camera/firing 1.0x).
-	var gain: float = base_gain * FeelSensitivity.multiplier(settings, current_scope_key(), is_ads, _fire_held) * look_sensitivity
+	var gain: float = base_gain * FeelSensitivity.multiplier(settings, current_scope_key(), is_ads, _fire_held or _fire_held_l) * look_sensitivity
+	# Sprint sensitivity (Phase 2, default 1.0 = unchanged).
+	if settings != null and movement != null and movement.state in [PlayerMovement.State.SPRINT, PlayerMovement.State.TAC_SPRINT]:
+		gain *= settings.sprint_sensitivity
 	if is_ads:
 		gain *= ADS_FOV_COMP
 	# Drag deltas are canvas px (1920x1080 reference, stretch
@@ -1451,6 +1646,7 @@ func set_hud_edit_mode(on: bool) -> void:
 	if on == hud_edit_mode:
 		return
 	hud_edit_mode = on
+	_refresh_conditional_buttons()
 	_gate_stick() # entering edit resets the stick at once
 	if on:
 		# Show the stick at its layout home so the editor drags that.
@@ -1669,6 +1865,7 @@ func _input(event: InputEvent) -> void:
 
 # --- Produce one InputFrame every physics tick (§1) ---
 func _physics_process(_delta: float) -> void:
+	_mode_time += _delta
 	# Deferred viewport-resize rebuild: land it the first tick no
 	# finger owns a control (see _on_viewport_size_changed).
 	if _rebuild_pending and visible and not _any_touch_held():
@@ -1697,16 +1894,15 @@ func _physics_process(_delta: float) -> void:
 	var buttons := 0
 	if _jump_held or Input.is_physical_key_pressed(KEY_SPACE):
 		buttons |= InputFrame.Btn.JUMP
-	if _crouch_held or Input.is_physical_key_pressed(KEY_C):
+	if crouch_bit():
 		buttons |= InputFrame.Btn.CROUCH
+	if prone_bit():
+		buttons |= InputFrame.Btn.PRONE
 	if stick.length() >= STICK_TAC or Input.is_physical_key_pressed(KEY_SHIFT):
 		buttons |= InputFrame.Btn.SPRINT
 	if _sprint_toggled:
 		buttons |= InputFrame.Btn.SPRINT_BTN
-	if _fire_held or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		buttons |= InputFrame.Btn.FIRE
-	if _ads_held:
-		buttons |= InputFrame.Btn.ADS
+	buttons |= fire_ads_bits()
 	if _grenade_held:
 		buttons |= InputFrame.Btn.GRENADE
 	# Lean/peek (Phase 1): HUD LEAN_L/LEAN_R buttons (tap/hold from

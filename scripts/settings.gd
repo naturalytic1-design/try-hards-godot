@@ -100,6 +100,40 @@ const LEAN_HOLD := 0
 const LEAN_TAP := 1
 var lean_mode := LEAN_HOLD
 var peek_ads := true
+# Button modes (Patrick 2026-12-20 Phase 2). Every default below
+# preserves the pre-Phase-2 behaviour exactly; modes are opt-in.
+# FIRE button: HIP = fire drops ADS and hip-fires, ADS = fire
+# auto-engages ADS while held, HYBRID = fires as-is (current).
+const FIRE_HIP := 0
+const FIRE_ADS := 1
+const FIRE_HYBRID := 2
+var fire_mode := FIRE_HYBRID
+var left_fire := false # extra FIRE_L button, left side
+# ADS button: TAP toggle / HOLD (current) / HYBRID (tap toggles,
+# hold = hold-to-ADS, release drops).
+const ADS_TAP := 0
+const ADS_HOLD := 1
+const ADS_HYBRID := 2
+var ads_mode := ADS_HOLD
+# Joystick: FIXED home base / FLOATING base lands under thumb
+# (current custom stick) / FOLLOW base chases thumb past tac edge.
+const JOY_FIXED := 0
+const JOY_FLOATING := 1
+const JOY_FOLLOW := 2
+var joystick_mode := JOY_FLOATING
+var stick_deadzone := 0.14 # 0.02-0.35 of travel (= TouchUI.STICK_DEADZONE)
+# Crouch/prone buttons: TAP toggle / HOLD (current crouch).
+const BTN_TAP := 0
+const BTN_HOLD := 1
+var crouch_mode := BTN_HOLD
+var prone_mode := BTN_HOLD
+var hide_prone := true # no PRONE button (current); crouch-hold still prones
+var auto_fire := false # hip auto-fire when crosshair is on an enemy
+var quick_switch := false # tap weapon panel to swap + half swap draw time
+var fast_throw := false # grenade tap throws at full power instantly
+var split_throw := false # separate THROW quick-throw button beside charge NADES
+var sprint_sensitivity := 1.0 # 0.5-2.0 look gain while sprinting/tac
+var reload_interrupts_ads := false # ON: starting a reload drops ADS (current: stays)
 
 ## Apply an assist tier preset to the magnet/slowdown/snap values.
 ## BEGINNER keeps the pre-tier defaults exactly (no feel change for
@@ -159,6 +193,20 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.perf_overlay = bool(cfg.get_value("graphics", "perf_overlay", true))
 	s.lean_mode = clampi(int(cfg.get_value("controls", "lean_mode", LEAN_HOLD)), LEAN_HOLD, LEAN_TAP)
 	s.peek_ads = bool(cfg.get_value("controls", "peek_ads", true))
+	s.fire_mode = clampi(int(cfg.get_value("controls", "fire_mode", FIRE_HYBRID)), FIRE_HIP, FIRE_HYBRID)
+	s.left_fire = bool(cfg.get_value("controls", "left_fire", false))
+	s.ads_mode = clampi(int(cfg.get_value("controls", "ads_mode", ADS_HOLD)), ADS_TAP, ADS_HYBRID)
+	s.joystick_mode = clampi(int(cfg.get_value("controls", "joystick_mode", JOY_FLOATING)), JOY_FIXED, JOY_FOLLOW)
+	s.stick_deadzone = clampf(float(cfg.get_value("controls", "stick_deadzone", 0.14)), 0.02, 0.35)
+	s.crouch_mode = clampi(int(cfg.get_value("controls", "crouch_mode", BTN_HOLD)), BTN_TAP, BTN_HOLD)
+	s.prone_mode = clampi(int(cfg.get_value("controls", "prone_mode", BTN_HOLD)), BTN_TAP, BTN_HOLD)
+	s.hide_prone = bool(cfg.get_value("controls", "hide_prone", true))
+	s.auto_fire = bool(cfg.get_value("controls", "auto_fire", false))
+	s.quick_switch = bool(cfg.get_value("controls", "quick_switch", false))
+	s.fast_throw = bool(cfg.get_value("controls", "fast_throw", false))
+	s.split_throw = bool(cfg.get_value("controls", "split_throw", false))
+	s.sprint_sensitivity = clampf(float(cfg.get_value("controls", "sprint_sensitivity", 1.0)), 0.5, 2.0)
+	s.reload_interrupts_ads = bool(cfg.get_value("controls", "reload_interrupts_ads", false))
 	s.apply_volume()
 	return s
 
@@ -222,4 +270,18 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("graphics", "perf_overlay", perf_overlay)
 	cfg.set_value("controls", "lean_mode", lean_mode)
 	cfg.set_value("controls", "peek_ads", peek_ads)
+	cfg.set_value("controls", "fire_mode", fire_mode)
+	cfg.set_value("controls", "left_fire", left_fire)
+	cfg.set_value("controls", "ads_mode", ads_mode)
+	cfg.set_value("controls", "joystick_mode", joystick_mode)
+	cfg.set_value("controls", "stick_deadzone", stick_deadzone)
+	cfg.set_value("controls", "crouch_mode", crouch_mode)
+	cfg.set_value("controls", "prone_mode", prone_mode)
+	cfg.set_value("controls", "hide_prone", hide_prone)
+	cfg.set_value("controls", "auto_fire", auto_fire)
+	cfg.set_value("controls", "quick_switch", quick_switch)
+	cfg.set_value("controls", "fast_throw", fast_throw)
+	cfg.set_value("controls", "split_throw", split_throw)
+	cfg.set_value("controls", "sprint_sensitivity", sprint_sensitivity)
+	cfg.set_value("controls", "reload_interrupts_ads", reload_interrupts_ads)
 	cfg.save(path)
