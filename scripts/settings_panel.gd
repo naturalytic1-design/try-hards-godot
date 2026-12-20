@@ -34,7 +34,8 @@ const PAGE_MAIN := 0
 const PAGE_SENS := 1
 const PAGE_GYRO := 2
 const PAGE_GFX := 3
-const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX"]
+const PAGE_CTRL := 4
+const PAGE_NAMES := ["MAIN", "SENS", "GYRO", "GFX", "CTRL"]
 
 var settings: TryHardsSettings
 var on_changed: Callable
@@ -67,6 +68,9 @@ var _anim_slider: HSlider
 var _anim_label: Label
 var _assist_labels: Dictionary = {} # key -> Label (magnet/slowdown/snap)
 var _assist_sliders: Dictionary = {} # key -> HSlider
+var _ctrl_buttons: Dictionary = {} # CTRL page key -> cycle Button
+var _ctrl_sliders: Dictionary = {} # CTRL page key -> HSlider
+var _ctrl_labels: Dictionary = {} # CTRL page key -> Label
 
 func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
 	settings = p_settings
@@ -99,6 +103,9 @@ func _build() -> void:
 		_gyro_scope_sliders.clear()
 		_assist_labels.clear()
 		_assist_sliders.clear()
+		_ctrl_buttons.clear()
+		_ctrl_sliders.clear()
+		_ctrl_labels.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_root = Control.new()
@@ -119,13 +126,15 @@ func _build() -> void:
 			_build_gyro(vp, scale)
 		PAGE_GFX:
 			_build_gfx(vp, scale)
+		PAGE_CTRL:
+			_build_ctrl(vp, scale)
 
 ## Page tabs (top): MAIN / SENS / GYRO / GFX. The tab row is on every
 ## page, so the player can always switch without closing the panel.
 func _build_tabs(vp: Viewport, scale: float) -> void:
 	for i in PAGE_NAMES.size():
 		var page := i
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-330 + i * 220, -460), Vector2(200, 56), 28, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-440 + i * 220, -460), Vector2(200, 56), 28, false)
 		b.pressed.connect(func() -> void: _set_page(page))
 		_tab_buttons.append(b)
 		_set_selected(b, _page == i)
@@ -481,6 +490,67 @@ func _on_assist_snap_changed(value: float) -> void:
 	settings.aim_assist_snap_deg = value
 	_refresh_assist_labels()
 	_emit_changed()
+
+
+## CTRL page (Patrick 2026-12-20 Phases 1-2): button modes. Two
+## columns of label + cycle-button rows (tap cycles the value);
+## sliders for the two analogue values. Every control edits +
+## persists immediately via _emit_changed, like the other pages.
+## Defaults preserve the pre-Phase-1/2 behaviour exactly.
+func _build_ctrl(vp: Viewport, scale: float) -> void:
+	TryHardsUiKit.centred_label(_root, vp, scale, "BUTTON MODES", Vector2(0, -400), Vector2(800, 56), 44)
+	var rows: Array = [
+		["lean_mode", "LEAN"],
+		["peek_ads", "PEEK + ADS"],
+	]
+	var y := -320.0
+	for i in rows.size():
+		var col_x := -460.0 if i % 2 == 0 else 460.0
+		if i % 2 == 0 and i > 0:
+			y += 72.0
+		_ctrl_row(vp, scale, rows[i][0], rows[i][1], Vector2(col_x, y))
+	_refresh_ctrl()
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
+	close.pressed.connect(_on_close_pressed)
+
+func _ctrl_row(vp: Viewport, scale: float, key: String, text: String, pos: Vector2) -> void:
+	var label := TryHardsUiKit.centred_label(_root, vp, scale, text, pos + Vector2(-190, 0), Vector2(340, 44), 26)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ctrl_labels[key] = label
+	var b := TryHardsUiKit.centred_button(_root, vp, scale, "", pos + Vector2(210, 0), Vector2(300, 56), 26, false)
+	b.pressed.connect(func() -> void: _on_ctrl_cycle(key))
+	_ctrl_buttons[key] = b
+
+func _ctrl_slider_row(vp: Viewport, scale: float, key: String, text: String, pos: Vector2, min_v: float, max_v: float, step: float, value: float) -> void:
+	var label := TryHardsUiKit.centred_label(_root, vp, scale, text, pos + Vector2(-190, 0), Vector2(340, 44), 26)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ctrl_labels[key] = label
+	var slider := TryHardsUiKit.slider(_root, vp, scale, pos + Vector2(210, 0), Vector2(300, 40), min_v, max_v, step, value)
+	slider.value_changed.connect(func(v: float) -> void: _on_ctrl_slider(key, v))
+	_ctrl_sliders[key] = slider
+
+func _on_ctrl_cycle(key: String) -> void:
+	match key:
+		"lean_mode":
+			settings.lean_mode = (settings.lean_mode + 1) % 2
+		"peek_ads":
+			settings.peek_ads = not settings.peek_ads
+	_refresh_ctrl()
+	_emit_changed()
+
+func _on_ctrl_slider(key: String, _value: float) -> void:
+	_refresh_ctrl()
+	_emit_changed()
+
+func _refresh_ctrl() -> void:
+	for key in _ctrl_buttons:
+		var b: Button = _ctrl_buttons[key]
+		match key:
+			"lean_mode":
+				b.text = ["HOLD", "TAP"][settings.lean_mode]
+			"peek_ads":
+				b.text = "ON" if settings.peek_ads else "OFF"
+		_set_selected(b, b.text in ["ON", "TAP", "ADS", "FOLLOW", "HYBRID"])
 
 func _refresh_labels() -> void:
 	_sens_label.text = "LOOK SENSITIVITY  %.1fx" % settings.look_sensitivity

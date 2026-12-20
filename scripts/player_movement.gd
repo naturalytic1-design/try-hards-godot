@@ -224,6 +224,7 @@ var _look_vel := Vector2.ZERO
 var _look_init := false
 var _previewed_look := Vector2.ZERO # look already added to target at render rate, subtracted on the tick
 var lean_target := 0.0 # §3 lean input -1..1 from the current frame (Layer C spine roll)
+var lean_amount := 0.0 # eased lean -1..1 actually applied to camera + spine
 var stamina := 1.0 # 0..1 shared tac+slide pool
 var knife_out := false # equipment state (unlimited tac), not input
 ## ADS confirmed by combat (ads_changed signal). Zeroes the
@@ -809,6 +810,11 @@ func _physics_process(delta: float) -> void:
 	# return): the slide-cancel fires on a fresh press only.
 	lean_target = (1.0 if frame.is_held(InputFrame.Btn.LEAN_RIGHT) else 0.0) \
 		- (1.0 if frame.is_held(InputFrame.Btn.LEAN_LEFT) else 0.0)
+	# No lean while sliding/mantling/on a ladder/dead: those camera
+	# layers own the rig and a peek offset would fight them.
+	if state in [State.SLIDE, State.MANTLE, State.LADDER, State.DOWNED, State.DEAD]:
+		lean_target = 0.0
+	lean_amount = move_toward(lean_amount, lean_target, GameConfig.LEAN_RATE * delta)
 	var sprint_held_now: bool = frame.is_held(InputFrame.Btn.SPRINT)
 	var sprint_btn_held_now: bool = frame.is_held(InputFrame.Btn.SPRINT_BTN)
 	# Fresh press of EITHER sprint input slide-cancels; holding the
@@ -1944,7 +1950,10 @@ func _update_fov_and_roll(delta: float) -> void:
 			target_roll += sin(bob_phase) * 1.8
 		elif speed > GameConfig.RUN_SPEED * 0.9:
 			target_roll += sin(bob_phase) * 1.2
-	_camera_roll = move_toward(_camera_roll, target_roll * scale, GameConfig.CAMERA_ROLL_RATE * delta)
+	# Lean roll rides on top and is NOT zeroed by ADS (peek+ADS);
+	# reduced-motion still scales it via motion_scale().
+	target_roll = target_roll * scale + lean_amount * GameConfig.LEAN_ROLL_DEG * motion_scale()
+	_camera_roll = move_toward(_camera_roll, target_roll, GameConfig.CAMERA_ROLL_RATE * delta)
 	if view_rig != null:
 		var euler: Vector3 = view_rig.rotation
 		view_rig.rotation = Vector3(euler.x, euler.y, deg_to_rad(_camera_roll))
@@ -1981,7 +1990,9 @@ func _update_fov_and_roll(delta: float) -> void:
 	# scaled the same way; total returns to ZERO when all layers end.
 	var bob_scale := 0.15 if ads_active else motion_scale()
 	camera_offset = _camera_offset_cur + Vector3(0.0, -landing_dip * scale, 0.0) \
-		+ gait_bob * bob_scale
+		+ gait_bob * bob_scale \
+		+ Vector3(lean_amount * GameConfig.LEAN_OFFSET_M * motion_scale(), \
+			-0.03 * absf(lean_amount) * motion_scale(), 0.0) # peek shift, ADS-exempt
 	if view_rig != null:
 		view_rig.position = Vector3(camera_offset.x,
 			_eye_height + camera_offset.y, camera_offset.z)

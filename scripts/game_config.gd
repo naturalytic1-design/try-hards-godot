@@ -139,6 +139,12 @@ const CAM_OFFSET_DIVE := Vector3(0.0, -0.12, -0.08)
 const CAM_OFFSET_RATE := 1.2 # m/s the offset vector eases toward its target
 const CAM_PITCH_SLIDE_DEG := 3.0 # exposed pitch layer (consumer-applied; rig pitch is look-owned)
 const CAM_PITCH_DIVE_DEG := 6.0
+# Lean/peek (Patrick 2026-12-20 Phase 1): camera shifts sideways
+# around cover + rolls into the lean. Exempt from the ADS layer
+# zeroing (peek+ADS is the point); reduced-motion still scales it.
+const LEAN_OFFSET_M := 0.34 # lateral camera shift at full lean
+const LEAN_ROLL_DEG := 7.0 # camera roll at full lean (right = +)
+const LEAN_RATE := 6.0 # lean_amount units/s toward lean_target
 const REDUCED_MOTION_SCALE := 0.25 # offset/roll/FOV-kick/dip scale when reduced motion is on
 
 # --- Bunny hop / air ---

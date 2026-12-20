@@ -26,6 +26,8 @@
 ##   direction; hold = crouch/prone), JUMP triple-tap = dive,
 ##   ADS (hold-zoom, works during slide), RLD, SWAP (tap = swap,
 ##   rapid double-tap = YY), KNIFE, NADES (hold to charge),
+##   LEAN_L/LEAN_R (peek around cover; hold or tap-toggle from
+##   settings, works in ADS unless peek+ADS is off),
 ##   SPRINT (tap once = sprint on in the stick direction without
 ##   pushing the stick to the edge, tap again = sprint off; stick
 ##   to edge still sprints, past edge still tac-sprints).
@@ -103,6 +105,13 @@ const BTN_LAYOUT := {
 	"SWAP": [Vector2(860.0, 250.0), Vector2(130.0, 130.0), false],
 	"NADES": [Vector2(860.0, 420.0), Vector2(130.0, 130.0), true],
 	"SPRINT": [Vector2(330.0, 80.0), Vector2(150.0, 150.0), true],
+	# Lean/peek pair (Patrick 2026-12-20 Phase 1): the free slot in
+	# the right cluster's top row, left of JUMP, clear of INSP/pause
+	# above and KNIFE below. Existing buttons keep their exact
+	# positions (muscle memory + saved layouts); lean is 120 px so
+	# the pair fits without crowding JUMP/FIRE. HUD-editor movable.
+	"LEAN_L": [Vector2(205.0, -360.0), Vector2(120.0, 120.0), true],
+	"LEAN_R": [Vector2(345.0, -360.0), Vector2(120.0, 120.0), true],
 }
 
 var movement: PlayerMovement
@@ -153,6 +162,9 @@ var _crouch_held := false
 var _fire_held := false
 var _ads_held := false
 var _grenade_held := false
+var _lean_held_l := false # physical LEAN_L button down
+var _lean_held_r := false # physical LEAN_R button down
+var _lean_toggled := 0 # tap mode: -1 left / 0 straight / +1 right
 var _sprint_toggled := false # dedicated SPRINT button: tap on / tap off
 var _pending_pressed := 0 # tap-button edges since the last tick (KNIFE/RLD/SWAP)
 var _pending_look := Vector2.ZERO # radians accumulated since the last tick
@@ -245,6 +257,8 @@ func rebuild_hud() -> void:
 	_crouch_held = false
 	_ads_held = false
 	_grenade_held = false
+	_lean_held_l = false
+	_lean_held_r = false
 	_pending_pressed = 0
 	_pending_look = Vector2.ZERO
 	_pending_previewed = Vector2.ZERO
@@ -283,7 +297,7 @@ static func stick_vector(local: Vector2) -> Vector2:
 func _any_touch_held() -> bool:
 	return _aim_touch != -1 or _edit_drag_touch != -1 \
 		or _fire_held or _jump_held or _crouch_held or _ads_held \
-		or _grenade_held \
+		or _grenade_held or _lean_held_l or _lean_held_r \
 		or _stick_touch != -1
 
 func _on_viewport_size_changed() -> void:
@@ -807,6 +821,38 @@ func _make_circle_texture(color: Color) -> ImageTexture:
 			img.set_pixel(x, y, c)
 	return ImageTexture.create_from_image(img)
 
+## Lean icon, code-drawn white silhouette (cover wall + head/torso
+## peeking past it + chevron): this Godot build cannot import new
+## SVG/PNG assets headless, so the picture is generated like the
+## joystick circles instead of preloaded. Cached per side.
+static var _lean_textures: Dictionary = {}
+static func _make_lean_texture(side: int) -> ImageTexture:
+	if _lean_textures.has(side):
+		return _lean_textures[side]
+	const PX := 128
+	var img := Image.create(PX, PX, false, Image.FORMAT_RGBA8)
+	for y in PX:
+		for x in PX:
+			var u := float(x) / PX # 0..1, mirrored for left lean
+			var v := float(y) / PX
+			if side < 0:
+				u = 1.0 - u
+			var inside := false
+			# Cover wall (left slab).
+			inside = inside or (u > 0.16 and u < 0.30 and v > 0.14 and v < 0.86)
+			# Head peeking right of the wall.
+			inside = inside or Vector2(u - 0.58, v - 0.27).length() < 0.11
+			# Torso leaning out (slanted bar) + leg.
+			inside = inside or (absf(u - (0.52 - (v - 0.38) * 0.35)) < 0.055 and v > 0.36 and v < 0.72)
+			inside = inside or (u > 0.40 and u < 0.50 and v > 0.68 and v < 0.90)
+			# Chevron pointing the lean way.
+			inside = inside or (u > 0.74 and u < 0.90 and absf(v - 0.50) < (0.90 - u) * 0.9 + 0.015)
+			if inside:
+				img.set_pixel(x, y, Color.WHITE)
+	var tex := ImageTexture.create_from_image(img)
+	_lean_textures[side] = tex
+	return tex
+
 func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -833,7 +879,11 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	# instead of text (BUTTON_ICONS); expand_icon scales the 128 px
 	# icon to the button. Pause "II" / DONE keep their text labels.
 	var shown := display_text if display_text != "" else label
-	if label in BUTTON_ICONS:
+	if label in ["LEAN_L", "LEAN_R"]:
+		btn.icon = _make_lean_texture(-1 if label == "LEAN_L" else 1)
+		btn.expand_icon = true
+		btn.text = ""
+	elif label in BUTTON_ICONS:
 		btn.icon = BUTTON_ICONS[label]
 		btn.expand_icon = true
 		btn.text = ""
@@ -879,6 +929,31 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 		"NADES":
 			btn.button_down.connect(func() -> void: _grenade_held = true)
 			btn.button_up.connect(func() -> void: _grenade_held = false)
+		"LEAN_L", "LEAN_R":
+			# Lean/peek (Phase 1): HOLD mode leans while down; TAP
+			# mode toggles on button_down (same side = straighten,
+			# other side = switch). The pressed stylebox stays lit
+			# on the active side in tap mode.
+			var side := -1 if label == "LEAN_L" else 1
+			btn.toggle_mode = true
+			btn.set_pressed_no_signal(_lean_toggled == side)
+			btn.button_down.connect(func() -> void:
+				if hud_edit_mode or get_tree().paused:
+					btn.set_pressed_no_signal(_lean_toggled == side)
+					return
+				if side < 0:
+					_lean_held_l = true
+				else:
+					_lean_held_r = true
+				if settings != null and settings.lean_mode == TryHardsSettings.LEAN_TAP:
+					_lean_toggled = 0 if _lean_toggled == side else side
+					_refresh_lean_buttons())
+			btn.button_up.connect(func() -> void:
+				if side < 0:
+					_lean_held_l = false
+				else:
+					_lean_held_r = false
+				_refresh_lean_buttons())
 		"SPRINT":
 			# Tap-toggle sprint (Patrick 2026-12-15): tap once =
 			# sprint on, tap again = sprint off. Fires on
@@ -1189,6 +1264,34 @@ func set_timer(secs_left: float) -> void:
 func _set_ads(on: bool) -> void:
 	# Held state only; combat toggles ADS from the frame button.
 	_ads_held = on
+
+## Resolved lean for this tick: -1 left / 0 / +1 right. HOLD mode
+## reads the physical buttons (+ keyboard Z/X); TAP mode reads the
+## toggle (keyboard still holds). peek_ads OFF suppresses lean
+## while ADS is held. Pure given the state vars — tests drive it.
+func lean_side() -> int:
+	var side := 0
+	if settings != null and settings.lean_mode == TryHardsSettings.LEAN_TAP:
+		side = _lean_toggled
+	else:
+		side = (1 if _lean_held_r else 0) - (1 if _lean_held_l else 0)
+	if Input.is_physical_key_pressed(KEY_Z):
+		side = -1
+	if Input.is_physical_key_pressed(KEY_X):
+		side = 1
+	if _ads_held and settings != null and not settings.peek_ads:
+		return 0
+	return side
+
+func _refresh_lean_buttons() -> void:
+	var tap: bool = settings != null and settings.lean_mode == TryHardsSettings.LEAN_TAP
+	for key in ["LEAN_L", "LEAN_R"]:
+		var b: Button = _hud_buttons.get(key)
+		if b == null:
+			continue
+		var side := -1 if key == "LEAN_L" else 1
+		b.set_pressed_no_signal(_lean_toggled == side if tap \
+			else (_lean_held_l if side < 0 else _lean_held_r))
 
 func _ads_sensitivity_mult() -> float:
 	# Legacy: the viewmodel's ADS multiplier (0.75 fallback). The look
@@ -1606,12 +1709,13 @@ func _physics_process(_delta: float) -> void:
 		buttons |= InputFrame.Btn.ADS
 	if _grenade_held:
 		buttons |= InputFrame.Btn.GRENADE
-	# §3 lean (keyboard Z/X held) — no HUD lean buttons: the right-hand
-	# cluster is full and lean is optional (§3); bots/net carry the
-	# same frame bits. Inspect is the INSP HUD button + I key below.
-	if Input.is_physical_key_pressed(KEY_Z):
+	# Lean/peek (Phase 1): HUD LEAN_L/LEAN_R buttons (tap/hold from
+	# settings) + keyboard Z/X, resolved in lean_side(). Bots/net
+	# carry the same frame bits. Inspect is INSP + I key below.
+	var lean := lean_side()
+	if lean < 0:
 		buttons |= InputFrame.Btn.LEAN_LEFT
-	if Input.is_physical_key_pressed(KEY_X):
+	elif lean > 0:
 		buttons |= InputFrame.Btn.LEAN_RIGHT
 	# One-frame keyboard tap edges (holding R must not restart the
 	# reload, holding Q must not swap every frame).

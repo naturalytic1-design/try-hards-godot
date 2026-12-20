@@ -91,6 +91,15 @@ var mantle_assist := false # running into a ledge mantles (no jump)
 var crouch_assist := true # slide/dive end crouched if crouch held
 var corner_slice := true # hip-only weapon yaw near corners
 var perf_overlay := true # on-device FPS/draw-call overlay (Patrick 2026-12-19, FPS 12-15 hunt)
+# Lean/peek (Patrick 2026-12-20 Phase 1). HOLD = lean while the
+# button is down (keyboard Z/X + bots already work this way);
+# TAP = tap to toggle, tap same side again to straighten, tap the
+# other side to switch. peek_ads ON (default) lets lean work while
+# ADS; OFF suppresses lean while ADS is held.
+const LEAN_HOLD := 0
+const LEAN_TAP := 1
+var lean_mode := LEAN_HOLD
+var peek_ads := true
 
 ## Apply an assist tier preset to the magnet/slowdown/snap values.
 ## BEGINNER keeps the pre-tier defaults exactly (no feel change for
@@ -148,6 +157,8 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.crouch_assist = bool(cfg.get_value("movement", "crouch_assist", true))
 	s.corner_slice = bool(cfg.get_value("movement", "corner_slice", true))
 	s.perf_overlay = bool(cfg.get_value("graphics", "perf_overlay", true))
+	s.lean_mode = clampi(int(cfg.get_value("controls", "lean_mode", LEAN_HOLD)), LEAN_HOLD, LEAN_TAP)
+	s.peek_ads = bool(cfg.get_value("controls", "peek_ads", true))
 	s.apply_volume()
 	return s
 
@@ -209,4 +220,6 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("movement", "crouch_assist", crouch_assist)
 	cfg.set_value("movement", "corner_slice", corner_slice)
 	cfg.set_value("graphics", "perf_overlay", perf_overlay)
+	cfg.set_value("controls", "lean_mode", lean_mode)
+	cfg.set_value("controls", "peek_ads", peek_ads)
 	cfg.save(path)
