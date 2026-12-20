@@ -11,6 +11,8 @@ const OUT := "res://assets/characters/fresh_jump_library_ual.res"
 const SOURCES := [
 	{"file": "fresh-jump-inplace.glb", "clip": "Jump_InPlace"},
 	{"file": "fresh-jump-running.glb", "clip": "Jump_Running"},
+	{"file": "fresh-bunny-hop.glb", "clip": "BunnyHop_Sideways"},
+	{"file": "fresh-slide.glb", "clip": "Slide_Fresh"},
 ]
 
 var _exit := 0

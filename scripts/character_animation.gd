@@ -496,6 +496,8 @@ var _has_jump_start := false
 var _has_jump_land := false
 var _has_fresh_jump_inplace := false
 var _has_fresh_jump_running := false
+var _has_fresh_bunny := false
+var _has_fresh_slide := false
 var _last_fresh_jump := "" # "inplace"/"running" (tests)
 var _crouch_2d := false # CrouchLocomotion is the 8-way BlendSpace2D
 var _prone_2d := false # ProneLocomotion is the 4-dir crawl BlendSpace2D
@@ -780,6 +782,8 @@ const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
 const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
 const P_FRESH_JUMP_INPLACE_REQ := "parameters/Alive/FreshJumpInPlaceShot/request"
 const P_FRESH_JUMP_RUNNING_REQ := "parameters/Alive/FreshJumpRunningShot/request"
+const P_FRESH_BUNNY_REQ := "parameters/Alive/FreshBunnyHopShot/request"
+const P_FRESH_SLIDE_REQ := "parameters/Alive/FreshSlideShot/request"
 const P_SLIDE_REQ := "parameters/Alive/SlideShot/request"
 const P_SLIDE_START_REQ := "parameters/Alive/SlideStartShot/request"
 const P_SLIDE_EXIT_REQ := "parameters/Alive/SlideExitShot/request"
@@ -1006,6 +1010,8 @@ func _derive_tree_flags() -> void:
 	_has_jump_land_heavy = alive.has_node("JumpLandHeavyShot")
 	_has_fresh_jump_inplace = alive.has_node("FreshJumpInPlaceShot")
 	_has_fresh_jump_running = alive.has_node("FreshJumpRunningShot")
+	_has_fresh_bunny = alive.has_node("FreshBunnyHopShot")
+	_has_fresh_slide = alive.has_node("FreshSlideShot")
 	_ads_2d = alive.has_node("AdsLocomotion") and alive.get_node("AdsLocomotion") is AnimationNodeBlendSpace2D
 	_crouch_2d = alive.has_node("CrouchLocomotion") and alive.get_node("CrouchLocomotion") is AnimationNodeBlendSpace2D
 	_prone_2d = alive.has_node("ProneLocomotion") and alive.get_node("ProneLocomotion") is AnimationNodeBlendSpace2D
@@ -3432,7 +3438,8 @@ func _build_tree() -> void:
 	# by horizontal speed and skips the old chain. Slide/dive
 	# remain outside so they still mask a jump.
 	for spec in [["FreshJumpInPlace", "fresh/Jump_InPlace"],
-			["FreshJumpRunning", "fresh/Jump_Running"]]:
+			["FreshJumpRunning", "fresh/Jump_Running"],
+			["FreshBunnyHop", "fresh/BunnyHop_Sideways"]]:
 		if not anim_library_has(String(spec[1])):
 			continue
 		alive.add_node(String(spec[0]), _anim_node(String(spec[1])))
@@ -3445,6 +3452,7 @@ func _build_tree() -> void:
 		last_layer = String(spec[0]) + "Shot"
 	_has_fresh_jump_inplace = alive.has_node("FreshJumpInPlaceShot")
 	_has_fresh_jump_running = alive.has_node("FreshJumpRunningShot")
+	_has_fresh_bunny = alive.has_node("FreshBunnyHopShot")
 	if anim_library_has(_slide_clip):
 		_has_slide = true
 		alive.add_node("Slide", _anim_node(_slide_clip))
@@ -3497,6 +3505,19 @@ func _build_tree() -> void:
 		alive.connect_node("SlideCancelShot", 1, "SlideCancel")
 		last_layer = "SlideCancelShot"
 		_has_slide_cancel = true
+# Fresh slide (Patrick anatomy: butt/front knee on ground, lead
+	# leg stretched heel-leading, other folded under; torso upright
+	# neutral, lean procedural). Outside old slide chain, inside dive.
+	if anim_library_has("fresh/Slide_Fresh"):
+		alive.add_node("FreshSlide", _anim_node("fresh/Slide_Fresh"))
+		var fs_shot := AnimationNodeOneShot.new()
+		fs_shot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
+		fs_shot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
+		alive.add_node("FreshSlideShot", fs_shot)
+		alive.connect_node("FreshSlideShot", 0, last_layer)
+		alive.connect_node("FreshSlideShot", 1, "FreshSlide")
+		last_layer = "FreshSlideShot"
+	_has_fresh_slide = alive.has_node("FreshSlideShot")
 	var dive_clip := ""
 	if anim_library_has("rifle/dive"):
 		dive_clip = "rifle/dive"
@@ -4296,6 +4317,8 @@ func _cancel_transients() -> void:
 		anim_tree.set(P_FRESH_JUMP_INPLACE_REQ, BlendEngine.exit_request())
 	if _has_fresh_jump_running:
 		anim_tree.set(P_FRESH_JUMP_RUNNING_REQ, BlendEngine.exit_request())
+	if _has_fresh_bunny:
+		anim_tree.set(P_FRESH_BUNNY_REQ, BlendEngine.exit_request())
 	if _has_jump_land:
 		anim_tree.set(P_JUMP_LAND_REQ, BlendEngine.exit_request())
 	if _has_jump_land_heavy:
@@ -4501,7 +4524,7 @@ func drive(movement: PlayerMovement) -> void:
 	else:
 		_air_time += get_physics_process_delta_time()
 		if not _airborne and movement.velocity.y > 0.5:
-			play_jump(Vector2(movement.velocity.x, movement.velocity.z).length())
+			play_jump(Vector2(movement.velocity.x, movement.velocity.z).length(), absf(vel_local.x), absf(vel_local.z))
 		_airborne = true
 
 	# Banking lean (WZ profile): turn bank capped at
@@ -4628,7 +4651,7 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	if state == RemoteState.MANTLE and _remote_state != RemoteState.MANTLE:
 		play_mantle(false)
 	if state == RemoteState.JUMP and _remote_state != RemoteState.JUMP:
-		play_jump(speed)
+		play_jump(speed, absf(move_dir.x) * speed, absf(move_dir.y) * speed)
 	elif state == RemoteState.DIVE and _remote_state != RemoteState.DIVE:
 		play_dive()
 	if state == RemoteState.PRONE and _remote_state != RemoteState.PRONE:
@@ -5169,7 +5192,7 @@ func play_mantle(tall: bool) -> void:
 	if _has_mantle:
 		anim_tree.set(P_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
-func play_jump(horizontal_speed: float = 0.0) -> void:
+func play_jump(horizontal_speed: float = 0.0, lateral_speed: float = 0.0, forward_speed: float = 0.0) -> void:
 	# A jump fired during the slide exit (bunny hop out of a cancel)
 	# must not be masked by the exit clip — JumpShot sits below
 	# SlideExitShot in the chain. Fade the exit out first.
@@ -5181,6 +5204,12 @@ func play_jump(horizontal_speed: float = 0.0) -> void:
 	# in-place below run speed, running jump at/above it.
 	# Full clip (crouch->takeoff->peak->landing) matches
 	# airtime; landing fades it into the land recovery.
+	# Sideways-dominant airborne = bunny hop clip (Patrick-approved).
+	if _has_fresh_bunny and horizontal_speed >= FRESH_JUMP_RUN_SPEED \
+			and lateral_speed > forward_speed:
+		_last_fresh_jump = "bunny"
+		anim_tree.set(P_FRESH_BUNNY_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		return
 	if horizontal_speed >= FRESH_JUMP_RUN_SPEED and _has_fresh_jump_running:
 		_last_fresh_jump = "running"
 		anim_tree.set(P_FRESH_JUMP_RUNNING_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
@@ -5369,8 +5398,13 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 	match _slide_phase:
 		SlidePhase.NONE:
 			if sliding_now:
-				play_slide_start()
-				_slide_phase = SlidePhase.START
+				if _has_fresh_slide:
+					_cancel_transients()
+					anim_tree.set(P_FRESH_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+					_slide_phase = SlidePhase.HOLD
+				else:
+					play_slide_start()
+					_slide_phase = SlidePhase.START
 				_slide_phase_time = 0.0
 		SlidePhase.START:
 			if not sliding_now:
@@ -5389,8 +5423,12 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 			_slide_phase_time += _phase_dt()
 			if sliding_now:
 				_cancel_slide_exit()
-				play_slide_start()
-				_slide_phase = SlidePhase.START
+				if _has_fresh_slide:
+					anim_tree.set(P_FRESH_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+					_slide_phase = SlidePhase.HOLD
+				else:
+					play_slide_start()
+					_slide_phase = SlidePhase.START
 				_slide_phase_time = 0.0
 			elif _slide_phase_time >= _slide_exit_len + BlendEngine.FADE_OUT_TRANSIENT:
 				_slide_phase = SlidePhase.NONE
@@ -5399,6 +5437,8 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0) -> void:
 func _begin_slide_exit(speed: float = 0.0) -> void:
 	_fadeout_slide_start()
 	_fadeout_slide()
+	if _has_fresh_slide:
+		anim_tree.set(P_FRESH_SLIDE_REQ, BlendEngine.exit_request())
 	# Ending a slide at speed cancels into sprint-ready; ending
 	# slow keeps the push-up exit.
 	if _has_slide_cancel and speed >= SLIDE_CANCEL_MIN_SPEED:
@@ -5440,6 +5480,8 @@ func _fadeout_jump() -> void:
 		anim_tree.set(P_FRESH_JUMP_INPLACE_REQ, BlendEngine.exit_request())
 	if _has_fresh_jump_running:
 		anim_tree.set(P_FRESH_JUMP_RUNNING_REQ, BlendEngine.exit_request())
+	if _has_fresh_bunny:
+		anim_tree.set(P_FRESH_BUNNY_REQ, BlendEngine.exit_request())
 
 func _fadeout_slide() -> void:
 	if _has_slide:

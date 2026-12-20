@@ -16,12 +16,14 @@ func test_fresh_library_has_only_fresh_clips() -> void:
 		"res://assets/characters/fresh_jump_library_ual.res") as AnimationLibrary
 	assert_not_null(lib, "fresh jump library loads")
 	var names := lib.get_animation_list()
-	assert_eq(names.size(), 2, "only the two fresh clips")
+	assert_eq(names.size(), 4, "only the four fresh clips")
 	assert_true(lib.has_animation("Jump_InPlace"))
 	assert_true(lib.has_animation("Jump_Running"))
+	assert_true(lib.has_animation("BunnyHop_Sideways"))
+	assert_true(lib.has_animation("Slide_Fresh"))
 	for n in names:
 		var a := lib.get_animation(n)
-		assert_between(a.length, 0.6, 1.2, "%s game timing" % n)
+		assert_between(a.length, 0.4, 1.2, "%s game timing" % n)
 		assert_gt(a.get_track_count(), 30, "%s full-body tracks" % n)
 
 func test_fresh_jump_nodes_wired_and_selected_by_speed() -> void:
@@ -49,3 +51,16 @@ func test_fresh_jump_moves_pelvis() -> void:
 	var lo: float = ys.min()
 	var hi: float = ys.max()
 	assert_gt(hi - lo, 0.25, "pelvis travels crouch->peak (%.2f..%.2f)" % [lo, hi])
+
+func test_bunny_and_slide_wired() -> void:
+	var anim := _make_anim()
+	assert_true(anim._has_fresh_bunny, "bunny OneShot wired")
+	assert_true(anim._has_fresh_slide, "fresh slide OneShot wired")
+	anim.play_jump(5.5, 5.0, 1.0)
+	assert_eq(anim._last_fresh_jump, "bunny", "sideways airborne = bunny hop")
+	anim.play_jump(5.5, 1.0, 5.0)
+	assert_eq(anim._last_fresh_jump, "running", "forward airborne = running jump")
+	anim._update_slide_phases(true, 7.0)
+	assert_eq(anim.current_slide_phase(), 2, "fresh slide enters HOLD directly")
+	anim._update_slide_phases(false, 0.0)
+	assert_eq(anim.current_slide_phase(), 3, "slide exit phase")
