@@ -20,6 +20,8 @@ extends Node3D
 
 enum WeaponState { READY, FIRING, RELOADING, SWAPPING, SPRINTING_LOWERED, INSPECTING, EMPTY }
 
+const _ActionCancel = preload("res://scripts/action_cancel.gd")
+
 signal ammo_changed(ammo_in_mag: int, mag_size: int)
 signal weapon_changed(weapon_kind: int)
 signal grenades_changed(grenades: int)
@@ -824,16 +826,14 @@ func _process(delta: float) -> void:
 func _update_sprint_lowered() -> void:
 	if movement == null or is_dead:
 		return
-	if _weapon_locked_by_movement():
-		_cancel_reload()
-		cancel_inspect()
-		if is_ads:
-			toggle_ads(false)
+	# Movement-entry cancels (mantle/ladder/death lock, tac-sprint
+	# reload-cancel, sprint inspect/fire, slide inspect) all come
+	# from the ActionCancel table, applied idempotently per frame.
+	for a in _active_actions():
+		if a in ["mantle", "ladder", "death", "tac_sprint", "sprint", "slide"]:
+			_apply_action_cancel(a)
 	var sprinting: bool = movement.state == PlayerMovement.State.SPRINT \
 		or movement.state == PlayerMovement.State.TAC_SPRINT
-	if sprinting and weapon_state == WeaponState.RELOADING \
-			and movement.state == PlayerMovement.State.TAC_SPRINT:
-		_cancel_reload()
 	if sprinting and (weapon_state == WeaponState.READY or weapon_state == WeaponState.FIRING):
 		_burst_remaining = 0
 		_set_weapon_state(WeaponState.SPRINTING_LOWERED)
@@ -855,14 +855,69 @@ func _weapon_locked_by_movement() -> bool:
 		PlayerMovement.State.MANTLE, PlayerMovement.State.LADDER,
 		PlayerMovement.State.DOWNED, PlayerMovement.State.DEAD]
 
+## --- ActionCancel table wiring (Patrick 2026-12-21) ---
+## Every weapon/movement cancel decision goes through
+## _ActionCancel.resolve; entry points below never hand-roll a
+## cancel again. Shotgun/sniper/LMG inherit this table as-is.
+var _applying_cancel := false
+
+func _active_actions() -> Array:
+	var active: Array = []
+	if is_dead or is_downed:
+		active.append("death")
+	if movement != null:
+		match movement.state:
+			PlayerMovement.State.MANTLE: active.append("mantle")
+			PlayerMovement.State.LADDER: active.append("ladder")
+			PlayerMovement.State.SLIDE: active.append("slide")
+			PlayerMovement.State.TAC_SPRINT: active.append("tac_sprint")
+			PlayerMovement.State.SPRINT: active.append("sprint")
+			PlayerMovement.State.AIR: active.append("jump_air")
+	match weapon_state:
+		WeaponState.RELOADING: active.append("reload")
+		WeaponState.SWAPPING: active.append("swap")
+		WeaponState.INSPECTING: active.append("inspect")
+		WeaponState.FIRING: active.append("fire")
+	if _burst_remaining > 0 and not active.has("fire"):
+		active.append("fire")
+	if is_ads:
+		active.append("ads")
+	if _melee_timer > 0.0:
+		active.append("melee")
+	if cooking:
+		active.append("grenade")
+	return active
+
+## Ask the table whether `action` may start; if so, apply exactly
+## the cancels it returns. Returns allowed.
+func _apply_action_cancel(action: String) -> bool:
+	if _applying_cancel:
+		return true
+	var decision := _ActionCancel.resolve(action, _active_actions())
+	if not bool(decision["allowed"]):
+		return false
+	_applying_cancel = true
+	for cancelled in decision["cancels"]:
+		match String(cancelled):
+			"inspect": cancel_inspect()
+			"reload": _cancel_reload()
+			"ads":
+				if is_ads:
+					toggle_ads(false)
+			"fire": _burst_remaining = 0
+			"melee":
+				_melee_timer = 0.0
+				_pending_melee = {}
+			"grenade": cancel_cook()
+	_applying_cancel = false
+	return true
+
 func can_fire() -> bool:
 	if weapon_state != WeaponState.READY and weapon_state != WeaponState.FIRING:
 		return false
 	return not is_dead and not is_downed and _sprint_out_timer <= 0.0 and _yy_fire_delay <= 0.0 \
 		and ammo_in_mag > 0 \
-		and not _weapon_locked_by_movement() \
-		and movement.state != PlayerMovement.State.SPRINT \
-		and movement.state != PlayerMovement.State.TAC_SPRINT
+		and bool(_ActionCancel.resolve("fire", _active_actions())["allowed"])
 
 func _physics_process(_delta: float) -> void:
 	if movement == null or movement.current_frame == null:
@@ -895,8 +950,6 @@ func _physics_process(_delta: float) -> void:
 		start_inspect()
 	_trigger_held = frame.is_held(InputFrame.Btn.FIRE)
 	if _trigger_held:
-		if weapon_state == WeaponState.INSPECTING and frame.was_pressed(InputFrame.Btn.FIRE):
-			cancel_inspect() # §4: fire press cancels inspect, shot still fires
 		try_fire(true, frame.was_pressed(InputFrame.Btn.FIRE))
 	if frame.was_pressed(InputFrame.Btn.RELOAD):
 		start_reload()
@@ -927,7 +980,7 @@ func _physics_process(_delta: float) -> void:
 		_revive_target = null
 
 func start_inspect() -> void:
-	if is_dead or is_ads or _weapon_locked_by_movement():
+	if not _apply_action_cancel("inspect"):
 		return
 	if weapon_state != WeaponState.READY \
 			and not (weapon_state == WeaponState.FIRING and not _trigger_held and _burst_remaining <= 0):
@@ -981,6 +1034,8 @@ func try_fire(held: bool, pressed: bool = false) -> void:
 	# (manual ticks, pause edges): finish the swap before gating.
 	if weapon_state == WeaponState.SWAPPING and _draw_timer <= 0.0:
 		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
+	if pressed and weapon_state == WeaponState.INSPECTING:
+		_apply_action_cancel("fire") # §4: fire cancels inspect, shot still fires
 	if weapon_state == WeaponState.EMPTY and pressed:
 		if is_local_player:
 			AudioManager.play_dry_fire() # §4 dry fire on empty click
@@ -1309,11 +1364,8 @@ func _on_kill() -> void:
 ## the mag-seat fraction (0.80, clip rescaled to match). Reserve and
 ## chambered round honoured exactly.
 func start_reload() -> void:
-	if is_dead or _weapon_locked_by_movement() \
-			or weapon_state == WeaponState.RELOADING \
-			or weapon_state == WeaponState.SWAPPING:
+	if not _apply_action_cancel("reload"):
 		return
-	cancel_inspect()
 	var gun := current_gun()
 	var target := gun.mag_size + (1 if gun.chambered_round and ammo_in_mag > 0 else 0)
 	if ammo_in_mag >= target or reserve_ammo == 0:
@@ -1394,15 +1446,12 @@ func _cancel_reload() -> void:
 ## flight with exact magazine restore; mag/reserve/fire-mode travel
 ## with each weapon.
 func swap_weapon() -> void:
-	if is_dead or _weapon_locked_by_movement():
+	if not _apply_action_cancel("swap"):
 		return
-	cancel_inspect()
 	var now: float = Time.get_ticks_msec() / 1000.0
 	var yy: bool = (now - _last_swap_time) * 1000.0 <= GameConfig.YY_WINDOW_MS \
 		and weapon_state == WeaponState.SWAPPING and _yy_cooldown <= 0.0
 	_last_swap_time = now
-	_cancel_reload()
-	_burst_remaining = 0
 	if yy:
 		_yy_cooldown = GameConfig.YY_COOLDOWN_SECS
 		_yy_fire_delay = GameConfig.YY_FIRE_DELAY_SECS
@@ -1422,8 +1471,6 @@ func swap_weapon() -> void:
 	# Fire locked for the whole back-swing (Patrick 2026-12-13):
 	# visual swing is 0.5-0.65s, lock matches it exactly.
 	_draw_timer = clampf(gun.swap_time_secs, 0.5, 0.65) * (0.5 if quick_switch else 1.0)
-	if is_ads:
-		toggle_ads(false) # ADS cancelled on swap
 	_set_weapon_state(WeaponState.SWAPPING)
 	ammo_changed.emit(ammo_in_mag, gun.mag_size)
 	weapon_changed.emit(current_weapon)
@@ -1431,8 +1478,8 @@ func swap_weapon() -> void:
 		character_anim.play_swap()
 
 func toggle_ads(on: bool) -> void:
-	if on:
-		cancel_inspect()
+	if on and not _apply_action_cancel("ads"):
+		on = false # table blocks ADS here (swap/tac/mantle/death)
 	is_ads = on and not movement.is_tac_sprinting \
 		and not _weapon_locked_by_movement()
 	ads_changed.emit(is_ads)
@@ -1459,9 +1506,8 @@ func knife_stab() -> void:
 	_start_melee(GameConfig.KNIFE_STAB_DAMAGE, GameConfig.KNIFE_STAB_SECS, true)
 
 func _start_melee(damage: float, secs: float, stab: bool) -> void:
-	if is_dead or is_downed or _melee_timer > 0.0 or _weapon_locked_by_movement():
+	if _melee_timer > 0.0 or not _apply_action_cancel("melee"):
 		return
-	cancel_inspect()
 	_melee_timer = secs
 	if viewmodel != null and viewmodel.has_method("play_melee"):
 		viewmodel.play_melee(secs)
@@ -1594,9 +1640,8 @@ static func grenade_speed(hold_secs: float, fast: bool = false) -> float:
 ## split-throw (full power, full fuse). Holding past the fuse
 ## overcooks - tick_cook bursts it in the hand before release.
 func throw_grenade(hold_secs: float, instant: bool = false) -> void:
-	if is_dead or is_downed or grenades <= 0:
+	if grenades <= 0 or not _apply_action_cancel("grenade"):
 		return
-	cancel_inspect()
 	if fps_camera == null:
 		return
 	var fuse_total := Grenade.fuse_for_kind(equipment_kind)
@@ -1628,9 +1673,7 @@ func throw_grenade(hold_secs: float, instant: bool = false) -> void:
 ## the hand (frag self-damage / self-flash / self-stun / smoke
 ## at the feet - all through the normal grenade explode path).
 func start_cook() -> bool:
-	if is_dead or is_downed or grenades <= 0 or cooking:
-		return false
-	if _weapon_locked_by_movement():
+	if grenades <= 0 or cooking or not _apply_action_cancel("grenade"):
 		return false
 	cooking = true
 	cook_elapsed = 0.0
@@ -1924,8 +1967,7 @@ func _drop_equipment_pickup() -> void:
 	pickup.global_position = global_position + Vector3.UP * 0.5
 
 func _die() -> void:
-	cancel_inspect()
-	cancel_cook()
+	_apply_action_cancel("death")
 	_pending_melee = {}
 	flash_left = 0.0
 	stun_left = 0.0
@@ -1937,8 +1979,6 @@ func _die() -> void:
 	health = 0.0
 	_drop_plate_pickup()
 	deaths += 1
-	_cancel_reload()
-	_burst_remaining = 0
 	_respawn_timer = respawn_delay_secs
 	if character_anim != null and character_anim.has_method("play_death"):
 		character_anim.play_death(_last_hit_from, _last_hit_headshot)
