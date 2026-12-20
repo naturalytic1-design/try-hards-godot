@@ -160,6 +160,10 @@ func _stage_match() -> void:
 	_match_controller.add_local_player("YOU")
 	_combat.match_controller = _match_controller
 	_combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
+	# Phase 4 health: local team 1; downed only while a reviver
+	# exists (bots in match / LAN), synced in _process.
+	_combat.team_id = 1
+	_build_plate_pickups()
 
 func _stage_bots() -> void:
 	# Bots: one template PackedScene, spawned one per frame after PLAY.
@@ -652,6 +656,16 @@ func _apply_settings() -> void:
 		_movement.crouch_tap_mode = _settings.crouch_mode == TryHardsSettings.BTN_TAP
 		_movement.prone_button_enabled = not _settings.hide_prone
 	if _combat != null:
+		# Health mode (Phase 4): shared default for new bots +
+		# live apply to local and spawned bots.
+		PlayerCombat.shared_health_mode = _settings.health_mode
+		if _net_manager != null:
+			_net_manager.health_mode = _settings.health_mode
+		_combat.set_health_mode(_settings.health_mode)
+		if _spawner != null:
+			for b in _spawner.spawned_bots:
+				if b != null and b.combat != null:
+					b.combat.set_health_mode(_settings.health_mode)
 		_combat.fast_throw = _settings.fast_throw
 		_combat.quick_switch = _settings.quick_switch
 		_combat.reload_interrupts_ads = _settings.reload_interrupts_ads
@@ -667,8 +681,29 @@ func _apply_settings() -> void:
 			_spawner.spawned_bots.size() if _spawner != null else 0,
 			RenderingServer.get_video_adapter_name()]
 
+## Armour plate pickups (Phase 4): fixed spawns near both bases
+## + centre lanes, respawning. Visible in every mode; pickup only
+## works in PLATES/BOTH (combat.pickup_plate gates it).
+func _build_plate_pickups() -> void:
+	var spots := [
+		Vector3(-20.0, 0.0, 0.0), Vector3(20.0, 0.0, 0.0),
+		Vector3(0.0, 0.0, -14.0), Vector3(0.0, 0.0, 14.0),
+		Vector3(-10.0, 0.0, 10.0), Vector3(10.0, 0.0, -10.0),
+	]
+	for spot in spots:
+		var pickup := ArmourPlatePickup.new()
+		pickup.name = "PlatePickup"
+		add_child(pickup)
+		pickup.global_position = spot
+
 func _process(delta: float) -> void:
 	_elapsed += delta
+	if _combat != null:
+		# Downed only when someone can revive: bots present (medic)
+		# or a LAN match (teammate). Solo with 0 bots = instant
+		# death as before, never a 20 s bleed with no rescue.
+		_combat.can_be_downed = (_spawner != null and not _spawner.spawned_bots.is_empty()) \
+			or (_net_manager != null and _net_manager.is_in_match())
 	_connect_bot_footsteps()
 	_minimap_sync_acc += delta
 	if _minimap_sync_acc >= 1.0 / 15.0: # minimap redraws at 15 Hz; sync no faster

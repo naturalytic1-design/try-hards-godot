@@ -40,6 +40,11 @@ signal mag_seated # reload notify: mag in, ammo refilled
 ## §6 hit feedback: damage taken + where it came from (direction
 ## indicator). from_pos is the attacker's world position.
 signal damage_taken(amount: float, from_pos: Vector3)
+# Health system (Phase 4): armour/plates/downed/revive.
+signal armor_changed(armor: float, plates_carried: int)
+signal downed
+signal revived
+signal plate_used
 
 @export var movement: PlayerMovement:
 	set(value):
@@ -71,6 +76,200 @@ var ammo_in_mag := 30
 var reserve_ammo := -1 # -1 = unlimited (stock guns); finite when GunData caps it
 var grenades := 1
 var health := GameConfig.MAX_HEALTH
+# --- Health system (Patrick 2026-12-20 Phase 4) ---
+# Mode from settings (main/bot wiring): REGEN default / PLATES /
+# BOTH / OFF (TryHardsSettings.HEALTH_*). Regen: CODM-style, starts
+# REGEN_DELAY_SECS after last damage, REGEN_RATE HP/s. Plates:
+# BS-style, one plate = +PLATE_ARMOR armour (absorbs damage first),
+# MAX_ARMOR worn cap, channelled use, carried inventory + pickups.
+# Downed: lethal damage downs instead of killing ONLY when a
+# reviver can exist (can_be_downed, set by match wiring: local
+# player with bots present, bots in a match, LAN players) and the
+# hit is not massive overkill; bleed timer then runs, revive hold
+# by a teammate/bot brings them back at REVIVE_HEALTH, bleed-out
+# or finishing damage kills. Direct-constructed combat (tests,
+# dummies) keeps instant death exactly as before.
+var health_mode := TryHardsSettings.HEALTH_REGEN
+static var shared_health_mode := TryHardsSettings.HEALTH_REGEN
+var armor := 0.0
+var plates_carried := 0
+var is_downed := false
+var bleed_left := 0.0
+var can_be_downed := false
+var team_id := 0 # 0 = FFA/no team; revive needs same team or training-medic exception
+var is_bot_medic := false # bots may revive the local player (training)
+var server_health_authority := false # LAN: server owns regen/bleed/armour; local tick mirrors only
+const REGEN_DELAY_SECS := 4.0
+const REGEN_RATE := 25.0 # HP/s once regen starts
+const PLATE_ARMOR := 50.0
+const MAX_ARMOR := 100.0
+const MAX_PLATES_CARRIED := 5
+const PLATE_USE_SECS := 1.6
+const BLEED_SECS := 20.0
+const REVIVE_SECS := 3.0
+const REVIVE_HEALTH := 50.0
+const REVIVE_RANGE_M := 2.6
+const DOWNED_OVERKILL := 200.0 # single hit at/above this = instant death, no downed
+var _since_damage := 99.0
+var _plate_channel := -1.0 # >=0 = seconds left plating up
+var _revive_target: PlayerCombat = null
+var revive_progress := 0.0 # 0..1 on the current revive channel (HUD)
+var _being_revived_by: PlayerCombat = null
+
+func regen_enabled() -> bool:
+	return health_mode == TryHardsSettings.HEALTH_REGEN \
+		or health_mode == TryHardsSettings.HEALTH_BOTH
+
+func plates_enabled() -> bool:
+	return health_mode == TryHardsSettings.HEALTH_PLATES \
+		or health_mode == TryHardsSettings.HEALTH_BOTH
+
+## Apply the settings health mode + spawn armour/plates for it.
+## Called on spawn/respawn and when the setting changes mid-match
+## (armour is topped to the mode's spawn state only on respawn;
+## a mid-match switch keeps current armour, grants carried plates
+## so PLATES is usable immediately).
+func set_health_mode(mode: int, fresh_spawn: bool = false) -> void:
+	health_mode = clampi(mode, TryHardsSettings.HEALTH_REGEN, TryHardsSettings.HEALTH_OFF)
+	if plates_enabled():
+		if fresh_spawn:
+			armor = PLATE_ARMOR
+			plates_carried = 2
+		elif plates_carried <= 0 and armor <= 0.0:
+			plates_carried = 2
+	else:
+		armor = 0.0
+		plates_carried = 0
+		_plate_channel = -1.0
+	armor_changed.emit(armor, plates_carried)
+
+func pickup_plate() -> bool:
+	if not plates_enabled() or is_dead or plates_carried >= MAX_PLATES_CARRIED:
+		return false
+	plates_carried += 1
+	armor_changed.emit(armor, plates_carried)
+	return true
+
+## Start plating up (channel). Returns false when it cannot start.
+func use_plate() -> bool:
+	if not plates_enabled() or is_dead or is_downed or _plate_channel >= 0.0:
+		return false
+	if plates_carried <= 0 or armor >= MAX_ARMOR:
+		return false
+	_plate_channel = PLATE_USE_SECS
+	return true
+
+func plate_channel_frac() -> float:
+	return 0.0 if _plate_channel < 0.0 else 1.0 - _plate_channel / PLATE_USE_SECS
+
+## Can this combat revive `target` right now (alive, in range,
+## teammate or training-medic exception)?
+func can_revive(target: PlayerCombat) -> bool:
+	if target == null or target == self or is_dead or is_downed:
+		return false
+	if not target.is_downed or target.is_dead:
+		return false
+	if global_position.distance_to(target.global_position) > REVIVE_RANGE_M:
+		return false
+	return revive_eligible(target)
+
+## Team/medic eligibility ignoring range (bot medic pathing).
+func revive_eligible(target: PlayerCombat) -> bool:
+	if target == null or target == self or is_dead or is_downed:
+		return false
+	if not target.is_downed or target.is_dead:
+		return false
+	if team_id != 0 and team_id == target.team_id:
+		return true
+	# Training exceptions (no TDM yet): a bot medic revives the
+	# local player, and the local player may revive a downed bot.
+	if is_bot_medic and target.is_local_player:
+		return true
+	if is_local_player and not target.is_local_player:
+		return true
+	return false
+
+## Nearest downed combatant this combat could revive, or null.
+func revive_candidate() -> PlayerCombat:
+	if not is_inside_tree():
+		return null
+	var best: PlayerCombat = null
+	var best_d := REVIVE_RANGE_M
+	for node in get_tree().get_nodes_in_group("combatants"):
+		var c := node as PlayerCombat
+		if c != null and can_revive(c):
+			var d := global_position.distance_to(c.global_position)
+			if d < best_d:
+				best_d = d
+				best = c
+	return best
+
+## Hold-to-revive tick: call every frame USE is held (player) or
+## the bot brain channels. Progress resets when the channel breaks.
+func revive_tick(delta: float) -> bool:
+	var target := revive_candidate()
+	if target == null:
+		revive_progress = 0.0
+		_revive_target = null
+		return false
+	if target != _revive_target:
+		_revive_target = target
+		revive_progress = 0.0
+	target._being_revived_by = self
+	revive_progress += delta / REVIVE_SECS
+	if revive_progress >= 1.0:
+		revive_progress = 0.0
+		_revive_target = null
+		target.complete_revive()
+		return true
+	return false
+
+func complete_revive() -> void:
+	if not is_downed or is_dead:
+		return
+	is_downed = false
+	bleed_left = 0.0
+	_being_revived_by = null
+	health = REVIVE_HEALTH
+	_since_damage = 0.0 # regen delay restarts from revive
+	if movement != null:
+		movement.revive()
+	health_changed.emit(health)
+	revived.emit()
+
+## Net mirror entry points (server-authoritative LAN health).
+func force_downed(bleed_secs: float = BLEED_SECS) -> void:
+	if is_dead or is_downed:
+		return
+	_enter_downed()
+	bleed_left = bleed_secs
+
+func force_revived(new_health: float) -> void:
+	is_downed = false
+	bleed_left = 0.0
+	health = clampf(new_health, 1.0, GameConfig.MAX_HEALTH)
+	if movement != null:
+		movement.revive()
+	health_changed.emit(health)
+	revived.emit()
+
+func force_die() -> void:
+	if not is_dead:
+		_die()
+
+func _enter_downed() -> void:
+	is_downed = true
+	bleed_left = BLEED_SECS
+	health = 0.0
+	_plate_channel = -1.0
+	_burst_remaining = 0
+	_cancel_reload()
+	if is_ads:
+		toggle_ads(false)
+	if movement != null:
+		movement.enter_downed()
+	health_changed.emit(health)
+	downed.emit()
 var kills := 0
 var deaths := 0
 var shots := 0
@@ -105,6 +304,9 @@ func make_snapshot(time: float) -> PlayerSnapshot:
 	snap.weapon_state = weapon_state
 	snap.ads = is_ads
 	snap.alive = not is_dead
+	snap.health = int(health)
+	snap.armor = int(armor)
+	snap.downed = is_downed
 	snap.outfit_id = loadout.outfit_id if loadout != null else "default"
 	if movement != null:
 		snap.position = movement.global_position
@@ -280,6 +482,8 @@ var _burst_cooldown := 0.0
 var _since_last_shot := 99.0
 
 func _ready() -> void:
+	add_to_group("combatants")
+	set_health_mode(shared_health_mode, true)
 	ammo_in_mag = current_gun().mag_size
 	reserve_ammo = current_gun().reserve_cap
 	fire_mode = current_gun().default_fire_mode()
@@ -383,6 +587,7 @@ func _process(delta: float) -> void:
 	if weapon_state == WeaponState.FIRING and not _trigger_held and _burst_remaining <= 0:
 		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
 	_update_sprint_lowered()
+	_tick_health(delta)
 	if is_dead:
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
@@ -429,7 +634,7 @@ func _weapon_locked_by_movement() -> bool:
 func can_fire() -> bool:
 	if weapon_state != WeaponState.READY and weapon_state != WeaponState.FIRING:
 		return false
-	return not is_dead and _sprint_out_timer <= 0.0 and _yy_fire_delay <= 0.0 \
+	return not is_dead and not is_downed and _sprint_out_timer <= 0.0 and _yy_fire_delay <= 0.0 \
 		and ammo_in_mag > 0 \
 		and not _weapon_locked_by_movement() \
 		and movement.state != PlayerMovement.State.SPRINT \
@@ -482,6 +687,16 @@ func _physics_process(_delta: float) -> void:
 	if frame.was_released(InputFrame.Btn.GRENADE) and _grenade_press_tick >= 0:
 		throw_grenade(float(frame.tick - _grenade_press_tick) / 60.0)
 		_grenade_press_tick = -1
+	# USE (Phase 4): hold near a downed teammate = revive channel;
+	# tap with no revive target = plate up.
+	if frame.is_held(InputFrame.Btn.USE) and not is_dead and not is_downed:
+		if revive_candidate() != null:
+			revive_tick(1.0 / 60.0)
+		elif frame.was_pressed(InputFrame.Btn.USE):
+			use_plate()
+	elif revive_progress > 0.0:
+		revive_progress = 0.0
+		_revive_target = null
 
 func start_inspect() -> void:
 	if is_dead or is_ads or _weapon_locked_by_movement():
@@ -717,13 +932,36 @@ func _play_shot_effects(origin: Vector3, dir: Vector3, end: Vector3, result: Dic
 			var flesh: bool = String(result.get("surface", "")) == "flesh"
 			effects.hit_spark(result["position"], result["normal"],
 				flesh, String(result.get("zone", "")) == "head")
-			if not flesh:
+			if flesh:
+				# Blood on the body + splatter on the wall behind.
+				var body_node: Node3D = null
+				var col: Object = result.get("collider")
+				if col is Hitbox:
+					body_node = (col as Hitbox).owner_body as Node3D
+				elif col is Node3D:
+					body_node = col as Node3D
+				effects.blood_decal(result["position"], result["normal"], body_node)
+				_blood_on_wall_behind(result["position"], dir)
+			else:
 				effects.impact_decal(result["position"], result["normal"])
 	# Surface impact sound (metal/concrete/wood/dirt + ricochet),
 	# positional with sound-travel delay. Flesh = hit sound only.
 	if bool(result.get("hit", false)) and String(result.get("surface", "")) != "flesh":
 		AudioManager.play_bullet_impact(String(result.get("surface", "concrete")),
 			result["position"], result["normal"], dir)
+
+## Wall blood splatter: raycast past the victim for the surface
+## behind them; no wall within 3 m = no decal (never floating).
+func _blood_on_wall_behind(at: Vector3, dir: Vector3) -> void:
+	if effects == null or not is_inside_tree():
+		return
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(at + dir * 0.3, at + dir * 3.0)
+	query.collision_mask = 1 # world only
+	query.collide_with_areas = false
+	var hit := space.intersect_ray(query)
+	if not hit.is_empty():
+		effects.blood_decal(hit["position"], hit["normal"])
 
 func _apply_shot_result(result: Dictionary) -> void:
 	if not bool(result.get("hit", false)):
@@ -1049,6 +1287,42 @@ func throw_grenade(hold_secs: float) -> void:
 	if grenades == 0 and weapon_state != WeaponState.RELOADING:
 		swap_weapon()
 
+## Regen / plate channel / bleed tick (Phase 4). Public so tests
+## and the bot brain can step it deterministically.
+func tick_health(delta: float) -> void:
+	_tick_health(delta)
+
+func _tick_health(delta: float) -> void:
+	if delta <= 0.0 or is_dead:
+		return
+	_since_damage += delta
+	if is_downed:
+		if server_health_authority:
+			return # server bleed clock broadcasts the state
+		# Bleeding: timer runs unless a revive channel is active
+		# on us this frame (reviver sets _being_revived_by; it is
+		# cleared here each tick so a broken channel resumes bleed).
+		if _being_revived_by == null:
+			bleed_left -= delta
+		_being_revived_by = null
+		if bleed_left <= 0.0:
+			bleed_left = 0.0
+			_die()
+		return
+	if _plate_channel >= 0.0:
+		_plate_channel -= delta
+		if _plate_channel <= 0.0:
+			_plate_channel = -1.0
+			if plates_carried > 0:
+				plates_carried -= 1
+				armor = minf(MAX_ARMOR, armor + PLATE_ARMOR)
+				armor_changed.emit(armor, plates_carried)
+				plate_used.emit()
+	if regen_enabled() and not server_health_authority and health > 0.0 and health < GameConfig.MAX_HEALTH \
+			and _since_damage >= REGEN_DELAY_SECS:
+		health = minf(GameConfig.MAX_HEALTH, health + REGEN_RATE * delta)
+		health_changed.emit(health)
+
 var _last_hit_from := Vector3.ZERO
 var _last_hit_headshot := false
 func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.ZERO) -> bool:
@@ -1058,7 +1332,27 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 		return false
 	if is_dead:
 		return false
-	health -= amount
+	if amount > 0.0:
+		_since_damage = 0.0 # regen delay + plate channel interrupt
+		_plate_channel = -1.0
+	if is_downed:
+		# Finishing damage burns the bleed timer down fast.
+		if amount > 0.0:
+			bleed_left -= amount * 0.15
+			damage_taken.emit(amount, _from_pos)
+			if bleed_left <= 0.0:
+				bleed_left = 0.0
+				_die()
+				return true
+		return false
+	# Armour absorbs first (plates modes); overflow hits health.
+	var remaining := amount
+	if armor > 0.0 and remaining > 0.0:
+		var absorbed := minf(armor, remaining)
+		armor -= absorbed
+		remaining -= absorbed
+		armor_changed.emit(armor, plates_carried)
+	health -= remaining
 	health = maxf(health, 0.0)
 	health_changed.emit(health)
 	if amount > 0.0:
@@ -1069,6 +1363,9 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 	if character_anim != null and character_anim.has_method("play_flinch"):
 		character_anim.play_flinch(clampf(amount / 25.0, 0.3, 1.5))
 	if health <= 0.0:
+		if can_be_downed and amount < DOWNED_OVERKILL:
+			_enter_downed()
+			return false # downed, not killed: no kill credit yet
 		_die()
 		return true
 	return false
@@ -1094,10 +1391,29 @@ func _camera_flinch(amount: float, from_pos: Vector3) -> void:
 	rig.rotation.x += deg_to_rad(kick * 0.7)
 	rig.rotation.y += deg_to_rad(kick * 0.45 * side)
 
+## Death drops one carried plate as a world pickup (plates modes).
+func _drop_plate_pickup() -> void:
+	if not plates_enabled() or plates_carried <= 0 or not is_inside_tree():
+		return
+	plates_carried -= 1
+	var pickup := ArmourPlatePickup.new()
+	pickup.one_shot = true
+	var parent: Node = get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	if parent == null:
+		return
+	parent.add_child(pickup)
+	pickup.global_position = global_position + Vector3.UP * 0.5
+
 func _die() -> void:
 	cancel_inspect()
 	is_dead = true
+	is_downed = false
+	bleed_left = 0.0
+	_plate_channel = -1.0
 	health = 0.0
+	_drop_plate_pickup()
 	deaths += 1
 	_cancel_reload()
 	_burst_remaining = 0
@@ -1110,7 +1426,10 @@ func _die() -> void:
 
 func _respawn() -> void:
 	is_dead = false
+	is_downed = false
+	bleed_left = 0.0
 	health = GameConfig.MAX_HEALTH
+	set_health_mode(health_mode, true)
 	grenades = 1
 	grenades_changed.emit(grenades)
 	is_ads = false

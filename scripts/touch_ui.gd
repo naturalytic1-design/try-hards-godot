@@ -122,6 +122,10 @@ const BTN_LAYOUT := {
 	"PRONE": [Vector2(540.0, 80.0), Vector2(150.0, 150.0), true],
 	# THROW (split quick-throw) sits left of RLD, clear of PRONE.
 	"THROW": [Vector2(700.0, 80.0), Vector2(120.0, 120.0), false],
+	# USE (Phase 4): context hold - revive a downed teammate /
+	# plate up. Conditional: shown in plates modes or near a
+	# downed revivable combatant. Free middle slot left of SPRINT.
+	"USE": [Vector2(120.0, 80.0), Vector2(130.0, 130.0), true],
 }
 
 var movement: PlayerMovement
@@ -185,6 +189,7 @@ var _crouch_physical := false
 var _crouch_held := false # mirror of _crouch_physical (tests/tools read it)
 var _crouch_toggled := false
 var _prone_physical := false
+var _use_held := false # USE button (Phase 4 revive/plate)
 var _prone_toggled := false
 var _sprint_toggled := false # dedicated SPRINT button: tap on / tap off
 var _pending_pressed := 0 # tap-button edges since the last tick (KNIFE/RLD/SWAP)
@@ -257,6 +262,12 @@ var minimap: Minimap # radar top-left, HUD-editor movable (MINIMAP key); main fe
 var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed by the MatchController's kill_feed signal (via kill_feed_add) — the single feed source.
 var effects: EffectsManager = null # set by main.gd; kill-confirm banner on a confirmed kill.
 var _damage_flash: ColorRect
+var _armor_bar: ColorRect
+var _armor_label: Label
+var _downed_label: Label
+var _lowhp_vignette: TextureRect
+var _heartbeat_left := 0.0
+var _lowhp_t := 0.0
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
 var _hud_root: Control
 
@@ -317,6 +328,7 @@ func rebuild_hud() -> void:
 	_crouch_toggled = false
 	_prone_physical = false
 	_prone_toggled = false
+	_use_held = false
 	_pending_pressed = 0
 	_pending_look = Vector2.ZERO
 	_pending_previewed = Vector2.ZERO
@@ -414,10 +426,70 @@ func _process(delta: float) -> void:
 	# movement.stamina 0..1. Amber while tac sprint is available,
 	# red below the 0.5 lockout-release line — the pool must refill
 	# past half before tac sprint engages again.
+	_tick_low_hp(delta)
 	if _stamina_bar != null and movement != null:
 		var frac: float = clampf(movement.stamina, 0.0, 1.0)
 		_stamina_bar.size.x = 220.0 * _scale * frac
 		_stamina_bar.color = Color(0.95, 0.75, 0.2) if frac >= GameConfig.TAC_STAMINA_LOCKOUT_RELEASE else Color(0.9, 0.25, 0.2)
+
+## Low-HP feedback (Phase 4): below 35 HP (or downed) the screen
+## desaturates, a dark-red vignette pulses, and a heartbeat plays
+## faster as HP falls. Above the threshold everything restores.
+## Also refreshes armour bar / downed banner / USE visibility.
+func _tick_low_hp(delta: float) -> void:
+	_lowhp_t += delta
+	if combat == null:
+		return
+	# Armour + plates HUD.
+	if _armor_bar != null:
+		var plates_on := combat.plates_enabled()
+		_armor_bar.visible = plates_on
+		if plates_on:
+			_armor_bar.size.x = 220.0 * _scale * clampf(combat.armor / PlayerCombat.MAX_ARMOR, 0.0, 1.0)
+	if _armor_label != null:
+		_armor_label.visible = combat.plates_enabled()
+		if combat.plates_enabled():
+			_armor_label.text = "PLATES x%d" % combat.plates_carried \
+				+ ("  PLATING %d%%" % int(combat.plate_channel_frac() * 100.0) if combat.plate_channel_frac() > 0.0 else "")
+	# Downed banner + revive prompt.
+	if _downed_label != null:
+		if combat.is_downed:
+			_downed_label.visible = true
+			_downed_label.text = "DOWNED - BLEEDING OUT %ds" % int(ceil(combat.bleed_left))
+		elif combat.revive_candidate() != null:
+			_downed_label.visible = true
+			_downed_label.text = "HOLD USE TO REVIVE %d%%" % int(combat.revive_progress * 100.0)
+		else:
+			_downed_label.visible = false
+	# LAN revive heartbeat while USE held near a downed teammate.
+	if _use_held:
+		var patient := _lan_downed_nearby()
+		if patient != null:
+			var net := get_tree().get_first_node_in_group("tryhards_net_manager")
+			if net != null:
+				net.request_revive_hold(patient.peer_id)
+	# USE button follows context (revive target appearing etc).
+	var use_btn: Button = _hud_buttons.get("USE")
+	if use_btn != null and not hud_edit_mode:
+		use_btn.visible = _use_button_wanted()
+	# Low-HP pulse/desat/heartbeat.
+	var frac := clampf(combat.health / GameConfig.MAX_HEALTH, 0.0, 1.0)
+	var amount := 0.0
+	if combat.is_downed:
+		amount = 1.0
+	elif not combat.is_dead and frac < 0.35:
+		amount = 1.0 - frac / 0.35
+	GraphicsAAA.set_low_hp_desaturation(amount * 0.85)
+	if _lowhp_vignette != null:
+		var pulse := 0.65 + 0.35 * sin(_lowhp_t * lerpf(4.0, 9.0, amount))
+		_lowhp_vignette.modulate = Color(1, 1, 1, amount * 0.75 * pulse)
+	if amount > 0.0 and not combat.is_dead:
+		_heartbeat_left -= delta
+		if _heartbeat_left <= 0.0:
+			AudioManager.play_heartbeat(amount)
+			_heartbeat_left = lerpf(1.05, 0.55, amount)
+	else:
+		_heartbeat_left = 0.0
 
 func _scale_factor() -> float:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -677,6 +749,16 @@ func _build_hud() -> void:
 	_damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_damage_flash)
+	# Low-HP vignette (Phase 4): dark-red edges, transparent
+	# centre, alpha pulses with the heartbeat in _process.
+	_lowhp_vignette = TextureRect.new()
+	_lowhp_vignette.name = "LowHpVignette"
+	_lowhp_vignette.texture = _make_vignette_texture()
+	_lowhp_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_lowhp_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+	_lowhp_vignette.modulate = Color(1, 1, 1, 0)
+	_lowhp_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_lowhp_vignette)
 
 	# Match-start hint (round-3 F3): the opening was a shooting gallery
 	# — all four bots 5-12 m ahead, so nothing asked the player to move
@@ -757,6 +839,23 @@ func _build_hud() -> void:
 	_health_bar.size = Vector2(220.0, 14.0) * _scale
 	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bar)
+	# Armour bar (Phase 4, plates modes): steel-blue fill above
+	# health, plates-carried count beside it. Hidden in REGEN/OFF.
+	_armor_bar = ColorRect.new()
+	_armor_bar.name = "ArmorBar"
+	_armor_bar.color = Color(0.35, 0.55, 0.85)
+	_armor_bar.position = _to_screen(Vector2(-110.0, -468.0))
+	_armor_bar.size = Vector2(0.0, 10.0) * _scale
+	_armor_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_armor_bar)
+	_armor_label = _make_label("", Vector2(120.0, -472.0), Vector2(220.0, 24.0), 24)
+	_armor_label.name = "ArmorLabel"
+	_armor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# Downed banner (Phase 4): bleed timer / revive prompt.
+	_downed_label = _make_label("", Vector2(-500.0, -215.0), Vector2(1000.0, 60.0), 44)
+	_downed_label.name = "DownedLabel"
+	_downed_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.25))
+	_downed_label.visible = false
 	# Tac-sprint stamina (BUILD 11, Stream A): the shared tac+slide
 	# pool (GameConfig.TAC_STAMINA_SECS = 3 s) as a bar under the
 	# health bar, same track/fill pattern as health. The COD
@@ -958,6 +1057,21 @@ static func _make_lean_texture(side: int) -> ImageTexture:
 	_lean_textures[side] = tex
 	return tex
 
+static var _vignette_texture: ImageTexture = null
+static func _make_vignette_texture() -> ImageTexture:
+	if _vignette_texture != null:
+		return _vignette_texture
+	var w := 256
+	var h := 144
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var d := Vector2(float(x) / w - 0.5, float(y) / h - 0.5).length() * 2.0
+			var a := clampf((d - 0.55) / 0.45, 0.0, 1.0)
+			img.set_pixel(x, y, Color(0.45, 0.02, 0.02, a * a))
+	_vignette_texture = ImageTexture.create_from_image(img)
+	return _vignette_texture
+
 func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -1077,6 +1191,9 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 				else:
 					_lean_held_r = false
 				_refresh_lean_buttons())
+		"USE":
+			btn.button_down.connect(func() -> void: _use_held = true)
+			btn.button_up.connect(func() -> void: _use_held = false)
 		"SPRINT":
 			# Tap-toggle sprint (Patrick 2026-12-15): tap once =
 			# sprint on, tap again = sprint off. Fires on
@@ -1443,11 +1560,39 @@ func prone_bit() -> bool:
 
 ## Conditional Phase 2 buttons: visible only when enabled, except
 ## in HUD edit mode where all are shown so they can be placed.
+## USE shows when it can do something: plates modes (plate up)
+## or a downed revivable combatant in range.
+func _use_button_wanted() -> bool:
+	if settings != null and settings.health_mode in [TryHardsSettings.HEALTH_PLATES, TryHardsSettings.HEALTH_BOTH]:
+		return true
+	if combat != null and combat.revive_candidate() != null:
+		return true
+	return _lan_downed_nearby() != null
+
+## Nearest downed LAN puppet in revive range, or null.
+func _lan_downed_nearby() -> PlayerSync:
+	if combat == null or not is_inside_tree():
+		return null
+	var net := get_tree().get_first_node_in_group("tryhards_net_manager")
+	if net == null or not net.is_in_match():
+		return null
+	var best: PlayerSync = null
+	var best_d := PlayerCombat.REVIVE_RANGE_M + 0.9
+	for node in net.get_node("Players").get_children():
+		var sync := node as PlayerSync
+		if sync != null and not sync.is_local and sync.is_downed:
+			var d := combat.global_position.distance_to(sync.global_position)
+			if d < best_d:
+				best_d = d
+				best = sync
+	return best
+
 func _refresh_conditional_buttons() -> void:
 	var show := {
 		"FIRE_L": settings != null and settings.left_fire,
 		"PRONE": settings != null and not settings.hide_prone,
 		"THROW": settings != null and settings.split_throw,
+		"USE": _use_button_wanted(),
 	}
 	for key in show:
 		var b: Button = _hud_buttons.get(key)
@@ -1949,6 +2094,8 @@ func _physics_process(_delta: float) -> void:
 	buttons |= fire_ads_bits()
 	if _grenade_held:
 		buttons |= InputFrame.Btn.GRENADE
+	if _use_held or Input.is_physical_key_pressed(KEY_F):
+		buttons |= InputFrame.Btn.USE
 	# Lean/peek (Phase 1): HUD LEAN_L/LEAN_R buttons (tap/hold from
 	# settings) + keyboard Z/X, resolved in lean_side(). Bots/net
 	# carry the same frame bits. Inspect is INSP + I key below.

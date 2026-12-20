@@ -250,6 +250,7 @@ func play_shot_gun(stream: AudioStream, pitch: float) -> void:
 	var p := _shot_players[_shot_next]
 	_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
 	p.stream = use_stream
+	p.volume_db = 0.0 # heartbeat borrows this pool at low volume
 	p.pitch_scale = pitch * randf_range(0.97, 1.03)
 	p.play()
 	# Transient crack layer (Patrick 2026-12-20 gun feel): a short
@@ -294,6 +295,46 @@ var _dry_fire_stream: AudioStreamWAV = null
 
 ## Dry-fire click on an empty trigger pull (§4). Synthesised in code
 ## (original, no asset): a 40 ms decaying noise/tone click.
+var _heartbeat_stream: AudioStreamWAV = null
+var heartbeat_count := 0 # tests/diagnostics
+
+## Low-HP heartbeat (Phase 4): synthesised lub-dub (original, no
+## asset), intensity 0..1 scales volume. TouchUI times the beats
+## (faster as HP falls / while downed).
+func play_heartbeat(intensity: float = 0.5) -> void:
+	last_action = "heartbeat"
+	heartbeat_count += 1
+	if _audio_disabled:
+		return
+	if _heartbeat_stream == null:
+		_heartbeat_stream = _make_heartbeat_stream()
+	var p := _shot_players[_shot_next]
+	_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
+	p.stream = _heartbeat_stream
+	p.volume_db = lerpf(-16.0, -5.0, clampf(intensity, 0.0, 1.0))
+	p.pitch_scale = lerpf(0.92, 1.08, clampf(intensity, 0.0, 1.0))
+	p.play()
+
+static func _make_heartbeat_stream() -> AudioStreamWAV:
+	var rate := 22050
+	var frames := int(rate * 0.42)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	for i in frames:
+		var t := float(i) / rate
+		# Lub at 0s, dub at 0.16s: low sine thumps, fast decay.
+		var lub := sin(TAU * 58.0 * t) * exp(-t * 22.0)
+		var t2 := maxf(t - 0.16, 0.0)
+		var dub := sin(TAU * 49.0 * t2) * exp(-t2 * 26.0) * 0.75 if t >= 0.16 else 0.0
+		var v := clampf((lub + dub) * 0.9, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	return stream
+
 func play_dry_fire() -> void:
 	last_action = "dry_fire"
 	if _audio_disabled:

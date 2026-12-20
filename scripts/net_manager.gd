@@ -172,6 +172,11 @@ var player_name := "Player"
 ## the server-side spawn-protection check: the host's controller is
 ## the authority and tracks every rostered player's protection.
 var match_controller: MatchController = null
+## Health mode ruling the match (Phase 4): host's setting, set by
+## main._apply_settings. Server regen/bleed/revive/plates follow
+## it; clients mirror broadcasts.
+var health_mode := TryHardsSettings.HEALTH_REGEN
+var _health_broadcast_t := 0.0
 
 ## peer_id -> {peer_id, name, position: Vector3, yaw, pitch, health, kills}
 var _players: Dictionary = {}
@@ -220,6 +225,8 @@ func _process(delta: float) -> void:
 		_prune_stale_hosts()
 	if state == NetState.OFFLINE:
 		return
+	if is_server():
+		_tick_server_health(delta)
 	_state_send_t += delta
 	if _state_send_t >= 1.0 / STATE_SEND_HZ:
 		_state_send_t = 0.0
@@ -336,6 +343,8 @@ func register_local_player(movement: PlayerMovement, combat: PlayerCombat) -> vo
 	if _combat != null:
 		_combat.health_changed.connect(_on_local_health_changed)
 		_combat.respawned.connect(_on_local_respawned)
+		if not _combat.plate_used.is_connected(_on_local_plate_used):
+			_combat.plate_used.connect(_on_local_plate_used)
 		# BUILD 13 Stream V: every weapon swap broadcasts the draw, so
 		# the other phone plays the third-person draw-from-the-back
 		# instead of the gun appearing in the hands.
@@ -477,6 +486,10 @@ func _register_self() -> void:
 		"peer_id": local_peer_id(), "name": player_name,
 		"position": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0,
 		"health": GameConfig.MAX_HEALTH, "kills": 0,
+		"armor": 0.0, "plates": 0, "downed": false, "bleed_left": 0.0,
+		"last_damage_msec": -100000, "last_attacker": 0,
+		"revive_progress": 0.0, "revive_by": 0, "revive_heartbeat_msec": -100000,
+		"last_plate_msec": -100000, "team": 1,
 		"weapon_kind": _combat.current_weapon if _combat != null \
 			else WeaponDefs.WeaponKind.AK,
 		# Movement validation baseline (server): last validated
@@ -519,6 +532,10 @@ func _add_remote_player(peer_id: int, p_name: String) -> PlayerSync:
 			"peer_id": peer_id, "name": p_name,
 			"position": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0,
 			"health": GameConfig.MAX_HEALTH, "kills": 0,
+			"armor": 0.0, "plates": 0, "downed": false, "bleed_left": 0.0,
+			"last_damage_msec": -100000, "last_attacker": 0,
+			"revive_progress": 0.0, "revive_by": 0, "revive_heartbeat_msec": -100000,
+			"last_plate_msec": -100000, "team": 1,
 			# Server-tracked equipped gun (state/swap packets update
 			# it); damage validation caps to THIS gun, never to a
 			# kind named in the damage claim itself.
@@ -772,7 +789,7 @@ func _server_accept_state(peer_id: int, pos: Vector3, yaw: float,
 	if not pos.is_finite() or is_nan(yaw) or is_inf(yaw) \
 			or is_nan(pitch) or is_inf(pitch):
 		return {"ok": false, "position": baseline, "reason": "bad_geometry"}
-	if float(entry["health"]) <= 0.0:
+	if float(entry["health"]) <= 0.0 and not bool(entry.get("downed", false)):
 		entry["pending_respawn_position"] = pos
 		entry["pending_respawn_yaw"] = yaw
 		entry["pending_respawn_pitch"] = pitch
@@ -994,8 +1011,8 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 		return reject.call("unknown_target")
 	var target_entry: Dictionary = _players[target_peer_id]
 	var shooter_entry: Dictionary = _players[shooter_peer_id]
-	if float(target_entry["health"]) <= 0.0:
-		return reject.call("target_dead")
+	if float(target_entry["health"]) <= 0.0 and not bool(target_entry.get("downed", false)):
+		return reject.call("target_dead") # downed targets can be finished
 	var controller_id := "local" if target_peer_id == local_peer_id() \
 		else str(target_peer_id)
 	if match_controller != null \
@@ -1224,6 +1241,142 @@ func _world_occluded(from: Vector3, to: Vector3, shooter_peer_id: int) -> bool:
 	return not hit.is_empty() and from.distance_to(hit["position"]) \
 		< from.distance_to(to) - 0.4
 
+func _regen_on() -> bool:
+	return health_mode == TryHardsSettings.HEALTH_REGEN \
+		or health_mode == TryHardsSettings.HEALTH_BOTH
+
+func _plates_on() -> bool:
+	return health_mode == TryHardsSettings.HEALTH_PLATES \
+		or health_mode == TryHardsSettings.HEALTH_BOTH
+
+## Spawn health state for an entry (respawn / match start).
+func _reset_entry_health(entry: Dictionary) -> void:
+	entry["health"] = GameConfig.MAX_HEALTH
+	entry["armor"] = PlayerCombat.PLATE_ARMOR if _plates_on() else 0.0
+	entry["plates"] = 2 if _plates_on() else 0
+	entry["downed"] = false
+	entry["bleed_left"] = 0.0
+	entry["revive_progress"] = 0.0
+	entry["revive_by"] = 0
+	entry["last_damage_msec"] = -100000
+
+func _broadcast_health_state(peer_id: int, killed: bool = false, shooter: int = 0) -> void:
+	if not _players.has(peer_id):
+		return
+	var entry: Dictionary = _players[peer_id]
+	var hp := float(entry["health"])
+	var node: Node = _players_root.get_node_or_null(str(peer_id))
+	if node != null:
+		(node as PlayerSync).rpc("_rpc_health_state", hp, float(entry.get("armor", 0.0)),
+			bool(entry.get("downed", false)), killed, shooter)
+		(node as PlayerSync).apply_remote_health(hp, killed, shooter,
+			float(entry.get("armor", 0.0)), bool(entry.get("downed", false)))
+	else:
+		player_health_updated.emit(peer_id, hp)
+
+## Server health tick: regen, bleed-out, revive channels.
+func _tick_server_health(delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	_health_broadcast_t += delta
+	var periodic := _health_broadcast_t >= 0.5
+	if periodic:
+		_health_broadcast_t = 0.0
+	for peer_id in _players.keys():
+		var entry: Dictionary = _players[peer_id]
+		var hp := float(entry["health"])
+		if bool(entry.get("downed", false)):
+			var reviver: int = int(entry.get("revive_by", 0))
+			var channel_live := reviver != 0 and _players.has(reviver) \
+				and float((_players[reviver] as Dictionary)["health"]) > 0.0 \
+				and not bool((_players[reviver] as Dictionary).get("downed", false)) \
+				and now - int(entry.get("revive_heartbeat_msec", -100000)) < 600 \
+				and (entry["position"] as Vector3).distance_to(
+					(_players[reviver] as Dictionary)["position"]) <= 3.5
+			if channel_live:
+				entry["revive_progress"] = float(entry.get("revive_progress", 0.0)) \
+					+ delta / PlayerCombat.REVIVE_SECS
+				if float(entry["revive_progress"]) >= 1.0:
+					entry["downed"] = false
+					entry["bleed_left"] = 0.0
+					entry["revive_progress"] = 0.0
+					entry["revive_by"] = 0
+					entry["health"] = PlayerCombat.REVIVE_HEALTH
+					entry["last_damage_msec"] = now
+					_broadcast_health_state(peer_id)
+					continue
+			else:
+				entry["revive_progress"] = 0.0
+				entry["revive_by"] = 0
+				entry["bleed_left"] = float(entry.get("bleed_left", 0.0)) - delta
+				if float(entry["bleed_left"]) <= 0.0:
+					entry["downed"] = false
+					entry["bleed_left"] = 0.0
+					_credit_kill(int(entry.get("last_attacker", 0)), peer_id)
+					_broadcast_health_state(peer_id, true, int(entry.get("last_attacker", 0)))
+					continue
+			if periodic:
+				_broadcast_health_state(peer_id)
+		elif hp > 0.0 and hp < GameConfig.MAX_HEALTH and _regen_on() \
+				and now - int(entry.get("last_damage_msec", -100000)) >= int(PlayerCombat.REGEN_DELAY_SECS * 1000.0):
+			entry["health"] = minf(GameConfig.MAX_HEALTH, hp + PlayerCombat.REGEN_RATE * delta)
+			if periodic or float(entry["health"]) >= GameConfig.MAX_HEALTH:
+				_broadcast_health_state(peer_id)
+
+func _credit_kill(shooter_peer_id: int, victim_peer_id: int) -> void:
+	if shooter_peer_id != 0 and shooter_peer_id != victim_peer_id and _players.has(shooter_peer_id):
+		var shooter_entry: Dictionary = _players[shooter_peer_id]
+		shooter_entry["kills"] = int(shooter_entry["kills"]) + 1
+		_broadcast_score(shooter_peer_id, int(shooter_entry["kills"]))
+		pvp_kill.emit(shooter_peer_id, victim_peer_id)
+
+## Client USE heartbeat near a downed teammate (server validates).
+func _handle_revive_hold(reviver_peer_id: int, target_peer_id: int) -> bool:
+	if not _players.has(reviver_peer_id) or not _players.has(target_peer_id):
+		return false
+	var reviver: Dictionary = _players[reviver_peer_id]
+	var target: Dictionary = _players[target_peer_id]
+	if float(reviver["health"]) <= 0.0 or bool(reviver.get("downed", false)):
+		return false
+	if not bool(target.get("downed", false)):
+		return false
+	if int(reviver.get("team", 1)) != int(target.get("team", 1)):
+		return false
+	if (reviver["position"] as Vector3).distance_to(target["position"]) > 3.5:
+		return false
+	target["revive_by"] = reviver_peer_id
+	target["revive_heartbeat_msec"] = Time.get_ticks_msec()
+	return true
+
+## Local player revive heartbeat (host direct / client RPC).
+func request_revive_hold(target_peer_id: int) -> void:
+	if not is_in_match() or _local_sync == null:
+		return
+	if is_server():
+		_handle_revive_hold(local_peer_id(), target_peer_id)
+	elif _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_local_sync.rpc_id(1, "_rpc_revive_hold", target_peer_id)
+
+## Plate channel finished claim (bounded trust, rate-limited).
+func _handle_plate_used(peer_id: int) -> bool:
+	if not _plates_on() or not _players.has(peer_id):
+		return false
+	var entry: Dictionary = _players[peer_id]
+	var now := Time.get_ticks_msec()
+	if float(entry["health"]) <= 0.0 or bool(entry.get("downed", false)):
+		return false
+	if float(entry.get("armor", 0.0)) >= PlayerCombat.MAX_ARMOR:
+		return false
+	if int(entry.get("plates", 0)) <= 0:
+		return false
+	if now - int(entry.get("last_plate_msec", -100000)) < int(PlayerCombat.PLATE_USE_SECS * 1000.0):
+		return false
+	entry["last_plate_msec"] = now
+	entry["plates"] = int(entry["plates"]) - 1
+	entry["armor"] = minf(PlayerCombat.MAX_ARMOR,
+		float(entry.get("armor", 0.0)) + PlayerCombat.PLATE_ARMOR)
+	_broadcast_health_state(peer_id)
+	return true
+
 ## Server-only TRUSTED application of already-validated damage to a
 ## registry entry, broadcast the result. Not an RPC: client claims
 ## reach this only through _handle_damage_request's validation.
@@ -1242,27 +1395,39 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 	if match_controller != null and match_controller.is_spawn_protected(controller_id):
 		return false
 	var entry: Dictionary = _players[target_peer_id]
-	var hp: float = float(entry["health"]) - damage
-	hp = maxf(hp, 0.0)
-	entry["health"] = hp
-	var killed := hp <= 0.0
-	if killed and shooter_peer_id != target_peer_id and _players.has(shooter_peer_id):
-		var shooter_entry: Dictionary = _players[shooter_peer_id]
-		shooter_entry["kills"] = int(shooter_entry["kills"]) + 1
-		_broadcast_score(shooter_peer_id, int(shooter_entry["kills"]))
-		# Server-authoritative kill event (host only): the lead records
-		# remote-vs-remote kills from this signal.
-		pvp_kill.emit(shooter_peer_id, target_peer_id)
-	# Tell every peer the target's new health (the target mirrors it
-	# into its local combat; the shooter gets its hit confirmation).
-	# rpc() does not invoke locally, so the server's own copy of the
-	# node is updated by a direct call (which also emits the signal).
-	var target_node: Node = _players_root.get_node_or_null(str(target_peer_id))
-	if target_node != null:
-		(target_node as PlayerSync).rpc("_rpc_health", hp, killed, shooter_peer_id)
-		(target_node as PlayerSync).apply_remote_health(hp, killed, shooter_peer_id)
+	entry["last_damage_msec"] = Time.get_ticks_msec()
+	if shooter_peer_id != 0:
+		entry["last_attacker"] = shooter_peer_id
+	var killed := false
+	if bool(entry.get("downed", false)):
+		# Finishing damage burns the bleed timer.
+		entry["bleed_left"] = float(entry.get("bleed_left", 0.0)) - damage * 0.15
+		if float(entry["bleed_left"]) <= 0.0:
+			entry["downed"] = false
+			entry["bleed_left"] = 0.0
+			killed = true
 	else:
-		player_health_updated.emit(target_peer_id, hp)
+		var remaining := damage
+		var armor_now := float(entry.get("armor", 0.0))
+		if armor_now > 0.0 and remaining > 0.0:
+			var absorbed := minf(armor_now, remaining)
+			entry["armor"] = armor_now - absorbed
+			remaining -= absorbed
+		var hp: float = maxf(float(entry["health"]) - remaining, 0.0)
+		entry["health"] = hp
+		if hp <= 0.0:
+			# Downed instead of dead when a teammate can revive
+			# (2+ players) and the hit is not massive overkill.
+			if _players.size() >= 3 and damage < PlayerCombat.DOWNED_OVERKILL: # 1v1 FFA: no reviver exists, instant kill
+				entry["downed"] = true
+				entry["bleed_left"] = PlayerCombat.BLEED_SECS
+				entry["revive_progress"] = 0.0
+				entry["revive_by"] = 0
+			else:
+				killed = true
+	if killed:
+		_credit_kill(shooter_peer_id, target_peer_id)
+	_broadcast_health_state(target_peer_id, killed, shooter_peer_id)
 	# Hit confirmation goes to the shooter only (hitmarker + score feed).
 	# The confirmation names the victim (0 when the shot did not kill)
 	# so the client records the kill from the server's id, not from a
@@ -1270,9 +1435,9 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 	if shooter_peer_id != local_peer_id():
 		var shooter_node: Node = _players_root.get_node_or_null(str(shooter_peer_id))
 		if shooter_node != null and multiplayer.get_peers().has(shooter_peer_id):
-			(shooter_node as PlayerSync).rpc_id(shooter_peer_id, "_rpc_hit_confirmed", damage, headshot, killed, target_peer_id)
+			(shooter_node as PlayerSync).rpc_id(shooter_peer_id, "_rpc_hit_confirmed", damage, headshot, killed, target_peer_id if killed else 0)
 	else:
-		remote_hit_confirmed.emit(damage, headshot, killed, target_peer_id)
+		remote_hit_confirmed.emit(damage, headshot, killed, target_peer_id if killed else 0)
 	return killed
 
 func _broadcast_score(peer_id: int, kills: int) -> void:
@@ -1320,7 +1485,7 @@ func _handle_respawned(peer_id: int, now_msec: int = -1) -> bool:
 	if not _players.has(peer_id):
 		return false
 	var entry: Dictionary = _players[peer_id]
-	if float(entry["health"]) > 0.0:
+	if float(entry["health"]) > 0.0 or bool(entry.get("downed", false)):
 		return false
 	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
 	entry["grenade_available"] = true
@@ -1342,13 +1507,13 @@ func _handle_respawned(peer_id: int, now_msec: int = -1) -> bool:
 func _server_set_health(peer_id: int, hp: float) -> void:
 	if not _players.has(peer_id):
 		return
-	(_players[peer_id] as Dictionary)["health"] = hp
-	var node: Node = _players_root.get_node_or_null(str(peer_id))
-	if node != null:
-		(node as PlayerSync).rpc("_rpc_health", hp, false, 0)
-		(node as PlayerSync).apply_remote_health(hp, false, 0)
+	var entry: Dictionary = _players[peer_id]
+	if hp >= GameConfig.MAX_HEALTH:
+		_reset_entry_health(entry)
 	else:
-		player_health_updated.emit(peer_id, hp)
+		entry["health"] = hp
+		entry["last_damage_msec"] = Time.get_ticks_msec()
+	_broadcast_health_state(peer_id)
 
 # --- local combat watchers (grenade self-damage, respawn) ---
 
@@ -1359,10 +1524,20 @@ func _on_local_health_changed(new_health: float) -> void:
 	# are ignored here, or the mirror would echo back forever.
 	if not is_in_match() or _local_sync == null or _local_sync._applying_server_health:
 		return
+	if _combat != null and _combat.is_downed:
+		return # server owns the downed/bleed state
 	if is_server():
 		_server_set_health(local_peer_id(), new_health)
 	elif _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_local_sync.rpc_id(1, "_rpc_report_health", new_health)
+
+func _on_local_plate_used() -> void:
+	if not is_in_match() or _local_sync == null:
+		return
+	if is_server():
+		_handle_plate_used(local_peer_id())
+	elif _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_local_sync.rpc_id(1, "_rpc_plate_used")
 
 func _on_local_respawned() -> void:
 	if not is_in_match() or _local_sync == null:

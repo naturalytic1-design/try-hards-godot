@@ -85,6 +85,8 @@ const TRACER_POOL_SIZE := 6
 const DEATH_POOL_SIZE := 4
 const SMOKE_POOL_SIZE := 4
 const DECAL_POOL_SIZE := 24
+const BLOOD_DECAL_POOL_SIZE := 32 # Phase 4: body + wall blood, capped pool
+const BLOOD_DECAL_LIFETIME := 12.0
 const CASING_POOL_SIZE := 16
 const PROJECTILE_POOL_SIZE := 8
 const DECAL_LIFETIME := 6.0
@@ -122,6 +124,9 @@ var _smoke_next := 0
 var _decal_pool: Array[MeshInstance3D] = []
 var _decal_timers: Array[float] = []
 var _decal_next := 0
+var _blood_pool: Array[MeshInstance3D] = []
+var _blood_timers: Array[float] = []
+var _blood_next := 0
 var _casing_pool: Array[MeshInstance3D] = []
 var _casing_vel: Array[Vector3] = []
 var _casing_spin: Array[Vector3] = []
@@ -168,6 +173,7 @@ func _ready() -> void:
 	_build_death_pool()
 	_build_smoke_pool()
 	_build_decal_pool()
+	_build_blood_pool()
 	_build_casing_pool()
 	_build_projectile_pool()
 	_build_kill_confirm()
@@ -265,6 +271,11 @@ func _process(delta: float) -> void:
 			_decal_timers[i] -= delta
 			if _decal_timers[i] <= 0.0:
 				_deactivate(_decal_pool[i])
+	for i in _blood_pool.size():
+		if _blood_timers[i] > 0.0:
+			_blood_timers[i] -= delta
+			if _blood_timers[i] <= 0.0:
+				_release_blood(i)
 	for i in _casing_pool.size():
 		if _casing_timers[i] > 0.0:
 			_casing_timers[i] -= delta
@@ -469,6 +480,44 @@ func impact_decal(at: Vector3, normal: Vector3) -> void:
 	_decal_timers[idx] = DECAL_LIFETIME
 	_wake()
 
+## --- 7b. Blood decal (Phase 4): dark-red blotch on body or wall.
+## Pooled + capped (BLOOD_DECAL_POOL_SIZE, oldest reused). Body
+## decals reparent onto the victim body so they ride the rig;
+## wall decals sit on the surface behind the victim. Never yellow.
+func blood_decal(at: Vector3, normal: Vector3, body: Node3D = null) -> void:
+	if _blood_pool.is_empty():
+		return
+	var idx: int = _blood_next
+	_blood_next = (_blood_next + 1) % BLOOD_DECAL_POOL_SIZE
+	var d := _blood_pool[idx]
+	if d.get_parent() != self:
+		d.reparent(self, false)
+	var n: Vector3 = normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	d.global_transform = Transform3D(_basis_along(n), at + n * 0.015)
+	d.rotate_object_local(Vector3.FORWARD, randf() * TAU)
+	var sc: float = randf_range(0.9, 1.6)
+	d.scale = Vector3(sc, sc, sc)
+	if body != null and is_instance_valid(body):
+		d.reparent(body, true) # keep world transform, ride the body
+	_activate(d)
+	_blood_timers[idx] = BLOOD_DECAL_LIFETIME
+	_wake()
+
+func active_blood_decals() -> int:
+	var n := 0
+	for t in _blood_timers:
+		if t > 0.0:
+			n += 1
+	return n
+
+func _release_blood(idx: int) -> void:
+	var d := _blood_pool[idx]
+	_deactivate(d)
+	if d.get_parent() != self and is_inside_tree():
+		d.reparent(self, false)
+
 ## --- 8. Shell casing: pooled brass, ejected from EjectPort (§4) ---
 func eject_casing(at: Vector3, right: Vector3, up: Vector3) -> void:
 	if _graphics_level == 0: # CODM low cut: shell drop off
@@ -554,6 +603,7 @@ func pool_sizes() -> Dictionary:
 		"tracer": _tracers.size(), "death": _death_pool.size(),
 		"smoke": _smoke_pool.size(), "decal": _decal_pool.size(),
 		"casing": _casing_pool.size(), "projectile": _projectile_pool.size(),
+		"blood": _blood_pool.size(),
 	}
 
 ## --- Introspection (tests + probes; also the no-GPU-particles proof) ---
@@ -922,6 +972,45 @@ func _build_decal_pool() -> void:
 		_decal_pool.append(d)
 		_decal_timers.append(0.0)
 
+
+func _build_blood_pool() -> void:
+	# Irregular dark-red blotch: radial falloff broken by noise
+	# blobs so it never reads as a stamped circle. Original,
+	# generated in code.
+	var size := 64
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var blobs: Array = []
+	for i in 7:
+		blobs.append([rng.randf_range(14.0, 50.0), rng.randf_range(14.0, 50.0),
+			rng.randf_range(7.0, 17.0)])
+	for y in size:
+		for x in size:
+			var a := 0.0
+			for b in blobs:
+				var dist := Vector2(x - float(b[0]), y - float(b[1])).length()
+				a = maxf(a, clampf(1.0 - dist / float(b[2]), 0.0, 1.0))
+			img.set_pixel(x, y, Color(0.32, 0.02, 0.02, a * a * 0.92))
+	var tex := ImageTexture.create_from_image(img)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = tex
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.30, 0.30)
+	quad.material = mat
+	for i in BLOOD_DECAL_POOL_SIZE:
+		var d := MeshInstance3D.new()
+		d.name = "BloodDecal%d" % i
+		d.mesh = quad
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(d)
+		_deactivate(d)
+		allocated_nodes += 1
+		_blood_pool.append(d)
+		_blood_timers.append(0.0)
 
 func _build_casing_pool() -> void:
 	var mat := StandardMaterial3D.new()

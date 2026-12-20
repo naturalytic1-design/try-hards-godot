@@ -39,6 +39,7 @@ var alive := true
 var ammo := 0 # rounds in magazine (§8 replicated set)
 var health := 100
 var armor := 0
+var downed := false # Phase 4: bleeding out, revivable
 
 func duplicate_snapshot() -> PlayerSnapshot:
 	var s := PlayerSnapshot.new()
@@ -61,6 +62,7 @@ func duplicate_snapshot() -> PlayerSnapshot:
 	s.ammo = ammo
 	s.health = health
 	s.armor = armor
+	s.downed = downed
 	return s
 
 ## Interpolated copy between a (older) and b (newer) at t in 0..1.
@@ -87,7 +89,7 @@ func to_dict() -> Dictionary:
 		"move_dir": move_dir,
 		"ads": ads, "lean": lean, "ladder_dir": ladder_dir,
 		"outfit_id": outfit_id, "alive": alive,
-		"ammo": ammo, "health": health, "armor": armor,
+		"ammo": ammo, "health": health, "armor": armor, "downed": downed,
 	}
 
 static func from_dict(d: Dictionary) -> PlayerSnapshot:
@@ -111,6 +113,7 @@ static func from_dict(d: Dictionary) -> PlayerSnapshot:
 	s.ammo = int(d.get("ammo", 0))
 	s.health = int(d.get("health", 100))
 	s.armor = int(d.get("armor", 0))
+	s.downed = bool(d.get("downed", false))
 	return s
 
 ## §6 interpolation buffer. Feed push() as snapshots arrive (any

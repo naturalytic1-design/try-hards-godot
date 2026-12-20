@@ -148,6 +148,18 @@ var gyro_deadzone := 0.02 # rad/s, = FeelGyroAim's old fixed deadzone
 var gyro_calibration := Vector3.ZERO # still-device offset captured by calibration, subtracted before deadzone
 var ads_fov_sync := false # OFF (current): ADS world FOV fixed 55. ON: ADS FOV scales with hip FOV at the 55/90 ratio
 var profile_slots: Array = [{}, {}, {}] # 3 layout+sens snapshots (snapshot_dict form); {} = empty
+# Health system (Patrick 2026-12-20 Phase 4): REGEN (default,
+# CODM-style delay+rate) / PLATES (BS-style armour plates, no
+# regen) / BOTH / OFF (no healing at all). Regen is the default
+# because it needs no pickups or inventory to work in every mode
+# (training, LAN, bots) and matches the CODM side of the game;
+# plates are opt-in depth. Downed/bleed/revive ride on top in
+# every mode where a reviver exists (see PlayerCombat).
+const HEALTH_REGEN := 0
+const HEALTH_PLATES := 1
+const HEALTH_BOTH := 2
+const HEALTH_OFF := 3
+var health_mode := HEALTH_REGEN
 
 ## Apply an assist tier preset to the magnet/slowdown/snap values.
 ## BEGINNER keeps the pre-tier defaults exactly (no feel change for
@@ -229,6 +241,7 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 		clampf(float(cfg.get_value("gyro", "cal_y", 0.0)), -1.0, 1.0),
 		clampf(float(cfg.get_value("gyro", "cal_z", 0.0)), -1.0, 1.0))
 	s.ads_fov_sync = bool(cfg.get_value("controls", "ads_fov_sync", false))
+	s.health_mode = clampi(int(cfg.get_value("health", "mode", HEALTH_REGEN)), HEALTH_REGEN, HEALTH_OFF)
 	for i in 3:
 		var slot: Variant = cfg.get_value("profiles", "slot_%d" % i, {})
 		s.profile_slots[i] = slot.duplicate(true) if slot is Dictionary else {}
@@ -316,6 +329,7 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("gyro", "cal_y", gyro_calibration.y)
 	cfg.set_value("gyro", "cal_z", gyro_calibration.z)
 	cfg.set_value("controls", "ads_fov_sync", ads_fov_sync)
+	cfg.set_value("health", "mode", health_mode)
 	for i in 3:
 		cfg.set_value("profiles", "slot_%d" % i, profile_slots[i] if i < profile_slots.size() else {})
 	cfg.save(path)
@@ -351,7 +365,7 @@ func snapshot_dict() -> Dictionary:
 		"sprint_sensitivity": sprint_sensitivity,
 		"reload_interrupts_ads": reload_interrupts_ads,
 		"accel_curve": accel_curve, "accel_strength": accel_strength,
-		"ads_fov_sync": ads_fov_sync,
+		"ads_fov_sync": ads_fov_sync, "health_mode": health_mode,
 		"sprint_assist": sprint_assist, "mantle_assist": mantle_assist,
 		"crouch_assist": crouch_assist, "corner_slice": corner_slice,
 	}
@@ -446,6 +460,7 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 	if d.has("accel_curve"): accel_curve = clampi(int(d["accel_curve"]), ACCEL_FIXED, ACCEL_DISTANCE)
 	if d.has("accel_strength"): accel_strength = clampf(float(d["accel_strength"]), 0.0, 2.0)
 	if d.has("ads_fov_sync"): ads_fov_sync = bool(d["ads_fov_sync"])
+	if d.has("health_mode"): health_mode = clampi(int(d["health_mode"]), HEALTH_REGEN, HEALTH_OFF)
 	if d.has("sprint_assist"): sprint_assist = bool(d["sprint_assist"])
 	if d.has("mantle_assist"): mantle_assist = bool(d["mantle_assist"])
 	if d.has("crouch_assist"): crouch_assist = bool(d["crouch_assist"])

@@ -201,8 +201,10 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(120, 264))
 	_add_toggle(vp, scale, "perf_overlay", "PERF OVERLAY", Vector2(360, 264))
 	# Blood Strike hit-feel toggles (Patrick 2026-12-20).
-	_add_toggle(vp, scale, "damage_accumulated", "DMG STACK", Vector2(-120, 328))
-	_add_toggle(vp, scale, "haptics", "HAPTICS", Vector2(120, 328))
+	_add_toggle(vp, scale, "damage_accumulated", "DMG STACK", Vector2(-360, 328))
+	_add_toggle(vp, scale, "haptics", "HAPTICS", Vector2(-120, 328))
+	_add_toggle(vp, scale, "health_mode", "HEALTH", Vector2(120, 328))
+	_add_toggle(vp, scale, "ads_fov_sync_main", "ADS FOV SYNC", Vector2(360, 328))
 	_refresh_toggles()
 
 	# Feel stream: HUD layout editing lives in TouchUI (drag to move,
@@ -216,7 +218,7 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	close.pressed.connect(_on_close_pressed)
 
 func _add_toggle(vp: Viewport, scale: float, key: String, text: String, ref_pos: Vector2) -> void:
-	var b := TryHardsUiKit.centred_button(_root, vp, scale, text, ref_pos, Vector2(210, 56), 26, false)
+	var b := TryHardsUiKit.centred_button(_root, vp, scale, text, ref_pos, Vector2(210, 56), 22, false) # 22: HEALTH: PLATES fits
 	b.pressed.connect(func() -> void: _on_toggle_pressed(key))
 	_toggle_buttons[key] = b
 
@@ -244,6 +246,10 @@ func _on_toggle_pressed(key: String) -> void:
 			settings.corner_slice = not settings.corner_slice
 		"perf_overlay":
 			settings.perf_overlay = not settings.perf_overlay
+		"health_mode":
+			settings.health_mode = (settings.health_mode + 1) % 4
+		"ads_fov_sync_main":
+			settings.ads_fov_sync = not settings.ads_fov_sync
 	_refresh_toggles()
 	_emit_changed()
 
@@ -329,6 +335,11 @@ func _refresh_toggles() -> void:
 				on = settings.corner_slice
 			"perf_overlay":
 				on = settings.perf_overlay
+			"health_mode":
+				on = settings.health_mode != TryHardsSettings.HEALTH_OFF
+				(_toggle_buttons[key] as Button).text = "HEALTH: " + ["REGEN", "PLATES", "BOTH", "OFF"][settings.health_mode]
+			"ads_fov_sync_main":
+				on = settings.ads_fov_sync
 		_set_selected(_toggle_buttons[key], on)
 
 ## SENS page: per-scope sensitivity (9 scopes) + camera / firing.

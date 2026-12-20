@@ -28,6 +28,18 @@ static var _probe: ReflectionProbe
 ## level (fragment cost: triplanar = 3 samples per map per pixel).
 static var _pbr_registry: Array = []
 
+## Low-HP desaturation (Phase 4): amount 0 = normal grade
+## (saturation 1.10), 1 = near-grey (0.30). TouchUI drives it
+## from health; environment adjustment is free on Compatibility.
+static var _low_hp_amount := 0.0
+static func set_low_hp_desaturation(amount: float) -> void:
+	_low_hp_amount = clampf(amount, 0.0, 1.0)
+	if _env != null:
+		_env.adjustment_saturation = lerpf(1.10, 0.30, _low_hp_amount)
+
+static func low_hp_desaturation() -> float:
+	return _low_hp_amount
+
 static func register_pbr_material(mat: StandardMaterial3D) -> void:
 	for e in _pbr_registry:
 		if e["mat"] == mat:

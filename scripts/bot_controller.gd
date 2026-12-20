@@ -363,6 +363,11 @@ func _ready() -> void:
 		combat.tracer_pool = tracer_pool
 		add_child(combat)
 	combat.health = _health_fallback
+	# Phase 4: bots share the health system - downed in a match
+	# (player/fellow bot can revive), team 2, medic for the player.
+	combat.team_id = 2
+	combat.is_bot_medic = true
+	combat.can_be_downed = true
 	combat.died.connect(_on_combat_died)
 	combat.respawned.connect(_on_combat_respawned)
 	combat.damage_taken.connect(_on_damage_taken)
@@ -553,7 +558,7 @@ func _perceive(delta: float) -> void:
 			entry["visible"] = false
 			continue
 		var opp_combat := entry["combat"] as PlayerCombat
-		if opp_combat != null and opp_combat.is_dead:
+		if opp_combat != null and (opp_combat.is_dead or opp_combat.is_downed):
 			entry["visible"] = false
 			entry["recognized"] = false
 			entry["progress"] = 0.0
@@ -737,6 +742,68 @@ func _stance_for_state() -> int:
 		_:
 			return PlayerSnapshot.Stance.STAND
 
+static var _medic_claim: Dictionary = {} # target instance id -> bot roster id
+
+## Phase 4 health brain: downed crawl toward help, medic revive
+## (one claimed bot per downed combatant, fellow bot or the local
+## player), plate up when safe. Returns a frame when health owns
+## this tick, else null for the normal brain.
+func _health_think(delta: float) -> InputFrame:
+	if combat.is_downed:
+		# Crawl toward the nearest opponent body (help is that way).
+		var dest := global_position
+		var best_d := INF
+		for entry in _opponents:
+			var body := entry["body"] as Node3D
+			if body != null and is_instance_valid(body):
+				var d := global_position.distance_to(body.global_position)
+				if d < best_d:
+					best_d = d
+					dest = body.global_position
+		return _frame_toward(dest, 0.8, 0, delta)
+	# Medic: nearest downed eligible combatant within 30 m.
+	var patient: PlayerCombat = null
+	var patient_d := 30.0
+	for entry in _opponents:
+		var oc := entry["combat"] as PlayerCombat
+		if oc != null and combat.revive_eligible(oc):
+			var d := global_position.distance_to(oc.global_position)
+			if d < patient_d:
+				patient_d = d
+				patient = oc
+	if patient != null:
+		var key := patient.get_instance_id()
+		var claim: String = String(_medic_claim.get(key, ""))
+		if claim == "" or claim == roster_id:
+			_medic_claim[key] = roster_id
+			if patient_d <= 2.2:
+				return _frame_toward(patient.global_position, 0.0,
+					InputFrame.Btn.USE, delta)
+			return _frame_toward(patient.global_position, 1.0,
+				InputFrame.Btn.SPRINT if patient_d > 12.0 else 0, delta)
+	else:
+		# Release stale claims we hold.
+		for key in _medic_claim.keys():
+			if String(_medic_claim[key]) == roster_id:
+				_medic_claim.erase(key)
+	# Plate up when armour is broken and nobody is shooting at us.
+	if combat.plates_enabled() and combat.armor < PlayerCombat.PLATE_ARMOR \
+			and combat.plates_carried > 0 and not _los_cached:
+		combat.use_plate()
+	return null
+
+## Frame moving/looking toward a world point (health brain).
+func _frame_toward(dest: Vector3, mag: float, buttons: int, delta: float) -> InputFrame:
+	var to := dest - global_position
+	to.y = 0.0
+	var move := Vector2.ZERO
+	if mag > 0.0 and to.length() > 0.3:
+		var local := Basis(Vector3.UP, -aim_yaw()) * to.normalized()
+		move = Vector2(local.x, -local.z) * mag
+	var turn := deg_to_rad(float(difficulty["turn_rate_deg"])) * delta
+	var yaw_err := wrapf(_yaw_to(dest) - aim_yaw(), -PI, PI)
+	return _make_frame(move, Vector2(-clampf(yaw_err, -turn, turn), 0.0), buttons, 0)
+
 ## Decide this tick's frame. Reads only perception-cached facts
 ## and sim state; writes only the returned InputFrame.
 func _think(delta: float) -> InputFrame:
@@ -750,6 +817,9 @@ func _think(delta: float) -> InputFrame:
 	_seeking = false
 	if combat.is_dead:
 		return _make_frame(Vector2.ZERO, Vector2.ZERO, 0, 0)
+	var health_frame := _health_think(delta)
+	if health_frame != null:
+		return health_frame
 	_perceive(delta)
 	_tick_memory(delta)
 	_cover_cooldown = maxf(0.0, _cover_cooldown - delta)

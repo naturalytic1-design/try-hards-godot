@@ -19,7 +19,7 @@ class_name FeelHudLayout
 extends RefCounted
 
 const KNOWN_BUTTONS: Array[String] = [
-	"FIRE", "JUMP", "ADS", "CROUCH", "KNIFE", "RLD", "SWAP", "NADES", "SPRINT", "LEAN_L", "LEAN_R", "FIRE_L", "PRONE", "THROW", "JOYSTICK", "MINIMAP", "PING",
+	"FIRE", "JUMP", "ADS", "CROUCH", "KNIFE", "RLD", "SWAP", "NADES", "SPRINT", "LEAN_L", "LEAN_R", "FIRE_L", "PRONE", "THROW", "USE", "JOYSTICK", "MINIMAP", "PING",
 ]
 const DEFAULT_JOYSTICK_POS := Vector2(-780.0, 360.0) # TouchUI._stick_base_pos
 

@@ -46,6 +46,8 @@ var is_local := false
 var net_manager: TryHardsNetManager = null
 
 var health := GameConfig.MAX_HEALTH
+var armor := 0.0 # Phase 4 server mirror
+var is_downed := false # Phase 4: bleeding, revivable (visible, prone)
 var kills := 0
 
 ## Set while mirroring a server health update into the local combat, so
@@ -170,7 +172,8 @@ func _process(delta: float) -> void:
 			snap.move_dir = _target_move_dir
 			snap.speed = _target_speed
 			snap.stance = stance_for_state(_target_movement_state)
-			snap.alive = health > 0.0
+			snap.alive = health > 0.0 or is_downed
+			snap.downed = is_downed
 			_push_snapshot(snap)
 	var sample := _buffer.sample(_clock)
 	if sample == null:
@@ -272,9 +275,13 @@ static func stance_for_state(movement_state: int) -> int:
 func _drive_from_snapshot(sample: PlayerSnapshot, prev_pos: Vector3, delta: float) -> void:
 	if character_anim == null:
 		return
-	if health <= 0.0:
+	if health <= 0.0 and not is_downed:
 		character_anim.drive_remote(0.0, CharacterAnimation.RemoteState.DEAD)
 		return
+	if is_downed:
+		# Downed crawl reads as prone; speed from snapshot.
+		sample.movement_state = CharacterAnimation.RemoteState.PRONE
+		sample.stance = PlayerSnapshot.Stance.PRONE
 	# Speed: replicated when present (>= 0; a replicated 0 is a
 	# stationary prone/crouch, not missing data), else derived from
 	# the interpolated movement.
@@ -477,30 +484,40 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 
 ## Apply a server health update (mirror into the local combat when this
 ## node is the local player; hide/disable dead remote puppets).
-func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int) -> void:
-	var was_alive := health > 0.0
+func apply_remote_health(new_health: float, killed: bool, _shooter_peer_id: int,
+		new_armor: float = -1.0, new_downed: bool = false) -> void:
+	var was_alive := health > 0.0 or is_downed
 	health = new_health
+	if new_armor >= 0.0:
+		armor = new_armor
+	is_downed = new_downed and not killed
 	if is_local and net_manager != null and net_manager._combat != null:
 		var combat: PlayerCombat = net_manager._combat
 		_applying_server_health = true
-		combat.health = new_health
-		combat.health_changed.emit(new_health)
+		combat.server_health_authority = true
+		if new_armor >= 0.0:
+			combat.armor = new_armor
+			combat.armor_changed.emit(combat.armor, combat.plates_carried)
+		if is_downed and not combat.is_downed and not combat.is_dead:
+			combat.health = 0.0
+			combat.force_downed()
+		elif not is_downed and combat.is_downed and not killed and new_health > 0.0:
+			combat.force_revived(new_health)
+		else:
+			combat.health = new_health
+			combat.health_changed.emit(new_health)
 		if killed and not combat.is_dead:
-			# Name the killer BEFORE driving the death flow: the
-			# MatchController credits the kill to the last attacker
-			# recorded via record_damage, and died fires synchronously
-			# inside apply_damage(0.0) below.
 			killed_by.emit(_shooter_peer_id)
-			# Drive the standard death/respawn flow (deaths+1, respawn timer).
-			combat.apply_damage(0.0, false, Vector3.ZERO)
+			combat.force_die()
 		_applying_server_health = false
-	if not is_local and was_alive and new_health <= 0.0:
+	if not is_local and was_alive and new_health <= 0.0 and not is_downed:
 		_teleport_pending = true # respawn lands elsewhere: reset buffer
-	visible = new_health > 0.0
+	# Downed stays visible + hittable (finishing / revive target).
+	visible = new_health > 0.0 or is_downed
 	if _shape != null:
-		_shape.disabled = new_health <= 0.0
+		_shape.disabled = new_health <= 0.0 and not is_downed
 	if world_model != null and world_model.hitboxes != null:
-		world_model.hitboxes.set_active(new_health > 0.0)
+		world_model.hitboxes.set_active(new_health > 0.0 or is_downed)
 	if net_manager != null:
 		net_manager.player_health_updated.emit(peer_id, new_health)
 
@@ -624,6 +641,37 @@ func _rpc_health(new_health: float, killed: bool, shooter_peer_id: int) -> void:
 	if sender != 0 and sender != 1:
 		return
 	apply_remote_health(new_health, killed, shooter_peer_id)
+
+## Server -> all: full health state (Phase 4 armour/downed).
+@rpc("any_peer", "reliable")
+func _rpc_health_state(new_health: float, new_armor: float, new_downed: bool,
+		killed: bool, shooter_peer_id: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	apply_remote_health(new_health, killed, shooter_peer_id, new_armor, new_downed)
+
+## Client -> server: USE held near downed <target_peer_id> (revive
+## heartbeat; server validates range/team/alive and channels).
+@rpc("any_peer", "reliable")
+func _rpc_revive_hold(target_peer_id: int) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		return
+	net_manager._handle_revive_hold(sender, target_peer_id)
+
+## Client -> server: my plate channel finished (bounded trust:
+## server checks mode/armour/rate before granting armour).
+@rpc("any_peer", "reliable")
+func _rpc_plate_used() -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		return
+	net_manager._handle_plate_used(sender)
 
 ## Server -> all: peer <peer_id> has <new_kills> kills.
 @rpc("any_peer", "reliable")
