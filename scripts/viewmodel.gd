@@ -150,6 +150,9 @@ const SLIDE_CANT_YAW := 0.12
 const SLIDE_CANT_DIP := 0.03
 const CANT_SPRING_STIFFNESS := 90.0
 const CANT_SPRING_DAMPING := 12.0
+## Sway spring: critically damped channels in _update_sway
+## (WeaponPoseSystem.spring_critical_v3, omega 10 look / 12 move;
+## mech-sway-spring omega-18 total spring deduplicated at merge).
 ## SNAPPY ADS: spring stiffness 500, damping 31 (zeta ~0.69, ~4.6%
 ## overshoot, settles ~0.26 s; 90% in ~0.10 s).
 const ADS_SPRING_STIFFNESS := 500.0
