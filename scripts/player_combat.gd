@@ -678,6 +678,7 @@ var _reload_released := false
 var _reload_ammo_snapshot := 0 # exact mag state if interrupted pre-seat
 var _draw_timer := 0.0
 var _melee_timer := 0.0
+var _slide_melee_queued: Dictionary = {} # {damage, secs, stab} waiting for full slide/contact or exit
 var _yy_cooldown := 0.0
 var _yy_fire_delay := 0.0
 var _sprint_out_timer := 0.0
@@ -812,6 +813,7 @@ func _process(delta: float) -> void:
 	tick_flash_stun(delta)
 	tick_cook(delta)
 	_tick_pending_melee(delta)
+	_tick_slide_melee_queue()
 	_lunge_cooldown = maxf(0.0, _lunge_cooldown - delta)
 	_tick_health(delta)
 	if is_dead:
@@ -1508,6 +1510,36 @@ func knife_stab() -> void:
 func _start_melee(damage: float, secs: float, stab: bool) -> void:
 	if _melee_timer > 0.0 or not _apply_action_cancel("melee"):
 		return
+	# Slide-melee timing (FpvUpperLayers gate): knife pressed in
+	# slide entry queues — hit + swing fire together at full
+	# slide/contact or slide exit. Legs/slide never touched.
+	if movement != null and not FpvUpperLayers.melee_gate_open(
+			movement.is_sliding, movement.slide_progress):
+		_slide_melee_queued = {"damage": damage, "secs": secs, "stab": stab}
+		_melee_timer = secs # cooldown from press: no double-queue
+		return
+	_execute_melee(damage, secs, stab)
+
+
+func _tick_slide_melee_queue() -> void:
+	if _slide_melee_queued.is_empty() or is_dead or is_downed:
+		if is_dead or is_downed:
+			_slide_melee_queued = {}
+		return
+	var sliding := movement != null and movement.is_sliding
+	var progress := movement.slide_progress if movement != null else 1.0
+	if FpvUpperLayers.melee_gate_open(sliding, progress):
+		var q := _slide_melee_queued
+		_slide_melee_queued = {}
+		_execute_melee(float(q["damage"]), float(q["secs"]), bool(q["stab"]))
+
+
+func is_slide_melee_queued() -> bool:
+	return not _slide_melee_queued.is_empty()
+
+
+func _execute_melee(damage: float, secs: float, stab: bool) -> void:
+	cancel_inspect()
 	_melee_timer = secs
 	if viewmodel != null and viewmodel.has_method("play_melee"):
 		viewmodel.play_melee(secs)
