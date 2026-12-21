@@ -356,23 +356,23 @@ func _build() -> void:
 	preview_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# --- Attachments (primary): seven gunsmith slot cards ---
-	TryHardsUiKit.section_header(_root, vp, scale, "ATTACHMENTS — PRIMARY  ·  TAP A SLOT TO CYCLE", Vector2(grid_x0 + 8.0, 192), 30)
+	TryHardsUiKit.section_header(_root, vp, scale, "ATTACHMENTS — PRIMARY  ·  TAP A SLOT TO CYCLE", Vector2(grid_x0 + 8.0, 184), 30)
 	var chip_w := (grid_w - 6.0 * 14.0) / 7.0
 	for i in AttachmentDefs.SLOTS.size():
 		var slot: String = AttachmentDefs.SLOTS[i]
 		var cx := grid_x0 + chip_w / 2.0 + i * (chip_w + 14.0)
-		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(cx, 250), Vector2(chip_w, 104), 26, false)
+		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(cx, 256), Vector2(chip_w, 96), 26, false)
 		sb.name = "Slot_%s" % slot
 		sb.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 		sb.pressed.connect(_on_slot_pressed.bind(slot))
 		_slot_buttons[slot] = sb
-		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(SLOT_TITLES.get(slot, slot.to_upper())), Vector2(cx, 216), Vector2(chip_w - 12.0, 28), 22, COL_CYAN, true)
+		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(SLOT_TITLES.get(slot, slot.to_upper())), Vector2(cx, 224), Vector2(chip_w - 12.0, 28), 22, COL_CYAN, true)
 		slot_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_title_labels[slot] = slot_lbl
-		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 246), Vector2(chip_w - 12.0, 36), 28, TryHardsUiKit.COL_INK, true)
+		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 252), Vector2(chip_w - 12.0, 36), 28, TryHardsUiKit.COL_INK, true)
 		val_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_value_labels[slot] = val_lbl
-		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 280), Vector2(chip_w - 14.0, 40), 17, Color(0.66, 0.70, 0.76))
+		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 284), Vector2(chip_w - 14.0, 36), 17, Color(0.66, 0.70, 0.76))
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_desc_labels[slot] = desc_lbl
@@ -399,7 +399,7 @@ func _build() -> void:
 	stats_plate.name = "StatsPlate"
 	stats_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	TryHardsUiKit.accent_bar(_root, scale, Vector2(grid_x0 + 5.0, 442), Vector2(10, 116))
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 520.0) / 2.0 + 16.0, 420), Vector2(grid_w - 560.0, 62), 26, Color(0.88, 0.90, 0.94))
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 520.0) / 2.0 + 16.0, 410), Vector2(grid_w - 560.0, 56), 26, Color(0.88, 0.90, 0.94))
 	_stats_label.name = "StatsLabel"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -410,13 +410,13 @@ func _build() -> void:
 		var stat_name: String = STAT_NAMES[i]
 		var bx := grid_x0 + 28.0 + i * bar_col_w
 		var bl := TryHardsUiKit.centred_label(_root, vp, scale,
-			stat_name, Vector2(bx + bar_col_w / 2.0 - 14.0, 464),
+			stat_name, Vector2(bx + bar_col_w / 2.0 - 14.0, 454),
 			Vector2(bar_col_w - 16.0, 26), 20, TryHardsUiKit.COL_MUTE, true)
 		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var bar := StatBar.new()
 		bar.name = "StatBar_%s" % stat_name.replace(" ", "_")
 		bar.set_anchors_preset(Control.PRESET_CENTER)
-		bar.position = Vector2(bx, 480.0) * scale
+		bar.position = Vector2(bx, 468.0) * scale
 		bar.size = Vector2(bar_col_w - 28.0, 13) * scale
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_root.add_child(bar)

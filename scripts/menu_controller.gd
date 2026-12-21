@@ -506,10 +506,10 @@ func _rebuild_menu() -> void:
 		for m in TryHardsProgress.missions_for_day(TryHardsProgress.today()):
 			var d: Dictionary = m
 			mission_lines.append("%s   0/%d" % [String(d["name"]).to_upper(), int(d["target"])])
-	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(rx - 20.0, 166), Vector2(460, 104), 27, Color(0.82, 0.85, 0.90))
+	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(rx - 20.0, 160), Vector2(460, 104), 27, Color(0.82, 0.85, 0.90))
 	mission_label.name = "MissionList"
 	mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	mission_label.add_theme_constant_override("line_spacing", int(16 * scale))
+	mission_label.add_theme_constant_override("line_spacing", int(8 * scale))
 	mission_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# Bottom-right: big deploy, label follows selected mode.
