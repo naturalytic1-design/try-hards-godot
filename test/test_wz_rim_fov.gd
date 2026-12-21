@@ -20,7 +20,7 @@ func test_tpv_rim_on_slot_material() -> void:
 
 func _movement(state: int, speed: float, want_tac: bool) -> PlayerMovement:
 	var m := PlayerMovement.new()
-	autofree(m)
+	add_child_autofree(m)
 	m.state = state
 	m.speed = speed
 	m._want_tac = want_tac
