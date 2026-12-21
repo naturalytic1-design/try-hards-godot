@@ -148,9 +148,12 @@ regression compared before/after the data-driven refactor.
   pathed (centre platform ends at platform edge ~2.9 m, bots
   steer the last metres); team/FFA spawn logic + snapshot
   map_id round-trip; lobby select_map signal/clamp.
-- Perf: 16 merged draws / 49,372 tris (budget ≤16 / <80k).
-  Map 1 unchanged: 14 draws / 35,076 tris, identical to the
-  pre-refactor baseline measured in this worktree.
+- Perf: 16 merged draws / 54,784 tris in a full-import tree
+  (budget ≤16 / <80k; wave-3 merge re-measure — this worktree
+  had not imported the Iron Rift GLB dressing, so it read
+  16 / 49,372 with sandbags+jersey absent; the concrete
+  tint-bake family added at merge holds 16 with them loaded).
+  Map 1 in the same tree: 14 draws / 40,752 tris.
 - Regression: bo6-map + arena-neon + minimap suites 32/32 with
   the dock suite; match-controller 30/32 and lobby failures are
   the same pre-existing fresh-worktree import-cache failures as

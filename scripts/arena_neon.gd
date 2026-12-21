@@ -405,7 +405,7 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 			# 0 rust + 3 orange keep the rust albedo; cool tints desat.
 			_mats.append(_steel_mat(TINTS[ti], ti != 0 and ti != 3))
 		_mats.append(_pbr_mat("planks", Color(1.25, 1.08, 0.88), 0.55, 0.9, 0.0)) # crate: weathered wood
-		_mats.append(_pbr_mat("concrete", Color(0.88, 0.86, 0.82), 0.35, 0.92, 0.0)) # barrier: stained concrete
+		_mats.append(_concrete_mat(Color(0.88, 0.86, 0.82))) # barrier: stained concrete
 	return _mats[clampi(i, 0, _mats.size() - 1)]
 
 static var _shadow: StandardMaterial3D
@@ -418,7 +418,16 @@ static func _shadow_mat() -> StandardMaterial3D:
 	return _shadow
 
 static func _concrete_mat(tint: Color) -> StandardMaterial3D:
-	return _pbr_mat("concrete", tint, 0.20, 0.92, 0.0, 0.5)
+	# One concrete family (barriers / walls / apron): same PBR set,
+	# tints baked into vertex colours by the static merge (steel
+	# pattern), so the family costs one draw per shadow flag even
+	# with the Iron Rift GLB dressing loaded (wave-3 merge fix:
+	# Dry Dock measured 18 draws vs the 16 budget in a full-import
+	# tree; the map2 worker's tree had not imported the GLBs).
+	# Shared uv/normal params keep the merged material deterministic.
+	var mat := _pbr_mat("concrete", tint, 0.35, 0.92, 0.0, 0.5)
+	mat.set_meta("tint_bake_group", "concrete")
+	return mat
 
 static var _ground: StandardMaterial3D
 static func _ground_mat() -> StandardMaterial3D:
