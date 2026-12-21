@@ -59,6 +59,16 @@
 ## one box per layout entry. Navmesh pre-baked
 ## (resources/neon_navmesh.tres — regenerate with
 ## tools/regen_neon_navmesh.gd after any LAYOUT change).
+##
+## Second map (BO6 wave 3, 2026-12-21): the builder is data-driven.
+## build_arena(parent, def) takes a MapCatalog definition (layout,
+## bounds, markings, signs, ladders, navmesh); an empty def is this
+## yard, byte-for-byte the shipped behaviour, so every existing
+## caller/test is untouched. "Dry Dock" (warehouse hall / crane
+## apron / alley) is defined in scripts/map_catalog.gd; see
+## docs/map2-dry-dock-dec21.md. New visual kinds on the same CC0
+## materials: cladding (ribbed steel wall), wall, roof, pillar,
+## beam, platform (diamond plate), awning, pipe, strip (emissive).
 class_name ArenaNeon
 extends Node3D
 const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
@@ -182,15 +192,29 @@ const TINTS: Array[Color] = [
 
 var _built := false
 var _footprints: Array = []
+## Map definition (MapCatalog.def); {} = this yard (map 1 default).
+var map_def: Dictionary = {}
+var _layout: Array = LAYOUT
+var _bounds := Vector2(BOUNDS_HALF_X, BOUNDS_HALF_Z)
+var _perimeter_h := 3.2
+var _navmesh_path := NAVMESH_PATH
+## The map most recently built: static spawn queries
+## (random_spawn / get_spawn_points, called from combat/movement/
+## bots) answer for the map actually in the world.
+static var active_def: Dictionary = {}
 static var _container_mesh: ArrayMesh
 static var _mats: Array = []
 
 static func get_spawn_points() -> Array[Vector3]:
-	return SPAWNS.duplicate()
+	var spawns: Array = active_def.get("spawns", SPAWNS)
+	var out: Array[Vector3] = []
+	for sp in spawns:
+		out.append(sp)
+	return out
 
 static func get_spawn_yaws() -> Array[float]:
 	var yaws: Array[float] = []
-	for s in SPAWNS:
+	for s in get_spawn_points():
 		var d: Vector3 = -s
 		d.y = 0.0
 		d = d.normalized()
@@ -198,13 +222,15 @@ static func get_spawn_yaws() -> Array[float]:
 	return yaws
 
 static func random_spawn() -> Vector3:
+	var spawns := get_spawn_points()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = PLACEMENT_SEED + Time.get_ticks_msec() % 997
-	return SPAWNS[rng.randi_range(0, SPAWNS.size() - 1)]
+	return spawns[rng.randi_range(0, spawns.size() - 1)]
 
-static func build_arena(parent: Node) -> ArenaNeon:
+static func build_arena(parent: Node, def: Dictionary = {}) -> ArenaNeon:
 	var arena := ArenaNeon.new()
 	arena.name = "ArenaNeon"
+	arena.map_def = def
 	parent.add_child(arena)
 	arena.build()
 	return arena
@@ -216,6 +242,11 @@ func build() -> void:
 	if _built:
 		return
 	_built = true
+	active_def = map_def
+	_layout = map_def.get("layout", LAYOUT)
+	_bounds = map_def.get("bounds", Vector2(BOUNDS_HALF_X, BOUNDS_HALF_Z))
+	_perimeter_h = float(map_def.get("perimeter_h", 3.2))
+	_navmesh_path = String(map_def.get("navmesh_path", NAVMESH_PATH))
 	var root := Node3D.new()
 	root.name = "ArenaNeon"
 	add_child(root)
@@ -223,7 +254,7 @@ func build() -> void:
 	_add_layout(root)
 	_add_perimeter(root)
 	_add_skyline(root)
-	_add_ladder(root)
+	_add_ladders(root)
 	_add_signage(root)
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
@@ -248,7 +279,9 @@ func build() -> void:
 ## table; convert LAYOUT (Godot) into that encoding.
 func _gi_blocks() -> Array:
 	var out: Array = []
-	for b in LAYOUT:
+	for b in _layout:
+		if not bool(b.get("gi", true)):
+			continue
 		var pos: Vector3 = b["pos"]
 		var size: Vector3 = b["size"]
 		out.append({
@@ -263,9 +296,9 @@ func _bake_navmesh(root: Node3D) -> void:
 	var region := NavigationRegion3D.new()
 	region.name = "NavRegion"
 	root.add_child(region)
-	var nav := ResourceLoader.load(NAVMESH_PATH, "NavigationMesh") as NavigationMesh
+	var nav := ResourceLoader.load(_navmesh_path, "NavigationMesh") as NavigationMesh
 	if nav == null or nav.get_polygon_count() == 0:
-		push_error("[ArenaNeon] pre-baked navmesh missing/empty at %s — baking from colliders" % NAVMESH_PATH)
+		push_error("[ArenaNeon] pre-baked navmesh missing/empty at %s — baking from colliders" % _navmesh_path)
 		nav = NavigationMesh.new()
 		nav.cell_size = 0.3
 		nav.cell_height = 0.25
@@ -322,7 +355,13 @@ static func _pbr_mat(set_name: String, tint: Color, uv_scale: float, rough: floa
 	GraphicsAAA.register_pbr_material(mat)
 	return mat
 
+static var _steel_cache: Dictionary = {}
 static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
+	# Cached by tint: skyline crane / ladders / fence steel share one
+	# material (and one merged draw) instead of one per call site.
+	var cache_key := "%s|%s" % [tint, desat]
+	if _steel_cache.has(cache_key):
+		return _steel_cache[cache_key]
 	# Rusty painted metal: rust streaks, grime, chipped paint. Cool
 	# tints (blue/green/teal/grey) use a desaturated derivative of
 	# the same CC0 diff (assets/textures/container_desat_512.jpg):
@@ -339,7 +378,26 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 	# mesh shares one material (6 tints + crane + ladder = 8 draws
 	# per shadow flag before, 1 after).
 	mat.set_meta("tint_bake_group", "steel_desat" if desat else "steel")
+	_steel_cache[cache_key] = mat
 	return mat
+
+static var _diamond: StandardMaterial3D
+static func _diamond_mat() -> StandardMaterial3D:
+	# Diamond tread plate (CC0 Poly Haven set already in repo):
+	# dock platform top on Dry Dock.
+	if _diamond == null:
+		_diamond = _pbr_mat("diamond", Color(0.92, 0.94, 0.96), 0.5, 0.55, 0.35, 0.9)
+	return _diamond
+
+static var _strip: StandardMaterial3D
+static func _strip_mat() -> StandardMaterial3D:
+	# Interior light strips: unshaded cool white (never yellow),
+	# no dynamic light cost.
+	if _strip == null:
+		_strip = StandardMaterial3D.new()
+		_strip.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_strip.albedo_color = Color(0.88, 0.94, 1.0)
+	return _strip
 
 static func _tint_mat(i: int) -> StandardMaterial3D:
 	if _mats.is_empty():
@@ -453,6 +511,7 @@ func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float
 	_footprints.append({
 		"rect": Rect2(pos.x - ex, pos.z - ez, ex * 2.0, ez * 2.0),
 		"top_y": pos.y + size.y / 2.0,
+		"bottom_y": pos.y - size.y / 2.0,
 		"kind": kind,
 		"rot_deg": rot_deg,
 		"half": Vector2(hx, hz),
@@ -487,9 +546,9 @@ func _mesh_instance(root: Node3D, node_name: String, mesh: Mesh, mat: Material, 
 	return mi
 
 func _add_ground(root: Node3D) -> void:
-	_add_box_body(root, "Floor", Vector3(0, -0.41, 0), Vector3(BOUNDS_HALF_X * 2.0, 0.82, BOUNDS_HALF_Z * 2.0), 0.0)
+	_add_box_body(root, "Floor", Vector3(0, -0.41, 0), Vector3(_bounds.x * 2.0, 0.82, _bounds.y * 2.0), 0.0)
 	var ground := PlaneMesh.new()
-	ground.size = Vector2(BOUNDS_HALF_X * 2.0, BOUNDS_HALF_Z * 2.0)
+	ground.size = Vector2(_bounds.x * 2.0, _bounds.y * 2.0)
 	_mesh_instance(root, "Ground", ground, _ground_mat(), Vector3.ZERO, 0.0)
 	var apron := PlaneMesh.new()
 	apron.size = Vector2(220, 160)
@@ -510,36 +569,46 @@ func _add_ground(root: Node3D) -> void:
 	rust.albedo_color = Color(0.72, 0.30, 0.20, 0.17)
 	var blue := paint.duplicate() as StandardMaterial3D
 	blue.albedo_color = Color(0.20, 0.40, 0.80, 0.17)
-	for spec in [
-		[Vector3(0, 0.015, -10.0), Vector2(50, 0.18), paint],
-		[Vector3(0, 0.015, 10.0), Vector2(50, 0.18), paint],
-		[Vector3(-15.0, 0.015, 0), Vector2(0.18, 28), cyan],
-		[Vector3(15.0, 0.015, 0), Vector2(0.18, 28), cyan],
-		[Vector3(0, 0.012, -4.5), Vector2(16, 0.18), cyan],
-		[Vector3(0, 0.012, 4.5), Vector2(16, 0.18), cyan],
-		[Vector3(-24.6, 0.010, 0), Vector2(6.4, 34), rust],
-		[Vector3(24.6, 0.010, 0), Vector2(6.4, 34), blue],
-	]:
+	var paint_mats := {"white": paint, "cyan": cyan, "rust": rust, "blue": blue}
+	var marking_specs: Array = []
+	if map_def.has("markings"):
+		for m in map_def["markings"]:
+			marking_specs.append([m[0], m[1], paint_mats[String(m[2])]])
+	else:
+		marking_specs = [
+			[Vector3(0, 0.015, -10.0), Vector2(50, 0.18), paint],
+			[Vector3(0, 0.015, 10.0), Vector2(50, 0.18), paint],
+			[Vector3(-15.0, 0.015, 0), Vector2(0.18, 28), cyan],
+			[Vector3(15.0, 0.015, 0), Vector2(0.18, 28), cyan],
+			[Vector3(0, 0.012, -4.5), Vector2(16, 0.18), cyan],
+			[Vector3(0, 0.012, 4.5), Vector2(16, 0.18), cyan],
+			[Vector3(-24.6, 0.010, 0), Vector2(6.4, 34), rust],
+			[Vector3(24.6, 0.010, 0), Vector2(6.4, 34), blue],
+		]
+	for spec in marking_specs:
 		var line := PlaneMesh.new()
 		line.size = spec[1]
 		var mi := _mesh_instance(root, "Marking", line, spec[2], spec[0], 0.0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _add_layout(root: Node3D) -> void:
-	for b in LAYOUT:
+	for b in _layout:
 		var pos: Vector3 = b["pos"]
 		var size: Vector3 = b["size"]
 		var rot := float(b.get("rot", 0.0))
 		var surf := "concrete"
 		match String(b["visual"]):
-			"container", "tunnel_wall", "tunnel_roof", "barrel":
+			"container", "tunnel_wall", "tunnel_roof", "barrel", \
+					"cladding", "roof", "pillar", "beam", "platform", \
+					"awning", "pipe", "strip":
 				surf = "metal"
 			"crate":
 				surf = "wood"
-			"barrier":
+			"barrier", "wall":
 				surf = "concrete"
 		_add_box_body(root, String(b["name"]), pos, size, rot, surf)
 		_record_footprint(pos, size, String(b["kind"]), rot)
+		_footprints[_footprints.size() - 1]["minimap"] = bool(b.get("minimap", true))
 		var visual := String(b["visual"])
 		var tint := int(b.get("tint", 0))
 		match visual:
@@ -577,16 +646,248 @@ func _add_layout(root: Node3D) -> void:
 				cyl.radial_segments = 14
 				for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15), Vector3(0.0, 0, 0.35)]:
 					_mesh_instance(root, String(b["name"]) + "Mesh", cyl, _tint_mat(tint), pos + off, rot)
+			"cladding":
+				_cladding_visual(root, b)
+			"wall":
+				var wbox := BoxMesh.new()
+				wbox.size = size
+				_mesh_instance(root, String(b["name"]) + "Mesh", wbox, _tint_mat(7), pos, rot)
+				var cap := BoxMesh.new()
+				cap.size = Vector3(size.x + 0.1, 0.14, size.z + 0.14)
+				_mesh_instance(root, String(b["name"]) + "Cap", cap, _tint_mat(7),
+					pos + Vector3(0, size.y / 2.0 - 0.02, 0), rot)
+			"roof":
+				_roof_visual(root, b)
+			"pillar":
+				_pillar_visual(root, b)
+			"beam":
+				_beam_visual(root, b)
+			"platform":
+				_platform_visual(root, b)
+			"awning":
+				_awning_visual(root, b)
+			"pipe":
+				_pipe_visual(root, b)
+			"strip":
+				var housing := BoxMesh.new()
+				housing.size = Vector3(size.x, 0.08, size.z + 0.18)
+				_mesh_instance(root, String(b["name"]) + "Housing", housing,
+					_tint_mat(4), pos + Vector3(0, 0.07, 0), rot)
+				var tube := BoxMesh.new()
+				tube.size = Vector3(size.x - 0.2, 0.06, size.z)
+				var tube_mi := _mesh_instance(root, String(b["name"]) + "Mesh",
+					tube, _strip_mat(), pos - Vector3(0, 0.02, 0), rot)
+				tube_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Ribbed steel wall (warehouse/shed cladding, base screens):
+## corrugation ribs on both faces, cap rail, concrete plinth.
+## Same painted-steel PBR + tints as containers — a wall you can
+## call out by colour, never a flat slab.
+func _cladding_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var mat := _tint_mat(int(b.get("tint", 4)))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	var ribs := maxi(2, int(size.x / 1.05))
+	var rib := BoxMesh.new()
+	rib.size = Vector3(0.16, size.y - 0.1, 0.1)
+	for i in ribs:
+		var lx := -size.x / 2.0 + size.x * (float(i) + 0.5) / float(ribs)
+		for side in [1.0, -1.0]:
+			var at: Vector3 = pos + basis_y * Vector3(lx, 0.0, side * (size.z / 2.0 + 0.02))
+			_mesh_instance(root, String(b["name"]) + "Rib", rib, mat, at, rot)
+	var cap := BoxMesh.new()
+	cap.size = Vector3(size.x + 0.1, 0.16, size.z + 0.16)
+	_mesh_instance(root, String(b["name"]) + "Cap", cap, mat,
+		pos + Vector3(0, size.y / 2.0 - 0.03, 0), rot)
+	if pos.y - size.y / 2.0 < 0.5:
+		var plinth := BoxMesh.new()
+		plinth.size = Vector3(size.x + 0.08, 0.36, size.z + 0.14)
+		_mesh_instance(root, String(b["name"]) + "Plinth", plinth, _tint_mat(7),
+			pos + Vector3(0, -size.y / 2.0 + 0.18, 0), rot)
+
+## Warehouse roof slab: steel deck, standing seams, fascia edges.
+func _roof_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var mat := _tint_mat(int(b.get("tint", 4)))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	var seams := maxi(2, int(size.z / 1.4))
+	var seam := BoxMesh.new()
+	seam.size = Vector3(size.x - 0.1, 0.09, 0.16)
+	for i in seams:
+		var lz := -size.z / 2.0 + size.z * (float(i) + 0.5) / float(seams)
+		var at: Vector3 = pos + basis_y * Vector3(0.0, size.y / 2.0 + 0.03, lz)
+		_mesh_instance(root, String(b["name"]) + "Seam", seam, mat, at, rot)
+	for side in [1.0, -1.0]:
+		var fascia := BoxMesh.new()
+		fascia.size = Vector3(size.x + 0.06, 0.4, 0.1)
+		var at: Vector3 = pos + basis_y * Vector3(0.0, -0.04, side * (size.z / 2.0 + 0.02))
+		_mesh_instance(root, String(b["name"]) + "Fascia", fascia, mat, at, rot)
+
+## Column (hall pillar / crane leg / awning post): steel shaft,
+## concrete base plate, capital plate.
+func _pillar_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var mat := _tint_mat(int(b.get("tint", 4)))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
+	if pos.y - size.y / 2.0 < 0.5:
+		var base := BoxMesh.new()
+		base.size = Vector3(size.x + 0.5, 0.18, size.z + 0.5)
+		_mesh_instance(root, String(b["name"]) + "Base", base, _tint_mat(7),
+			pos + Vector3(0, -size.y / 2.0 + 0.09, 0), rot)
+	var capital := BoxMesh.new()
+	capital.size = Vector3(size.x + 0.34, 0.22, size.z + 0.34)
+	_mesh_instance(root, String(b["name"]) + "Capital", capital, mat,
+		pos + Vector3(0, size.y / 2.0 - 0.11, 0), rot)
+
+## Steel beam; long beams (crane bridge/rails) get a walkway plate
+## + handrails so the gantry reads as built structure.
+func _beam_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var mat := _tint_mat(int(b.get("tint", 4)))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
+	var length := maxf(size.x, size.z)
+	if length < 6.0:
+		return
+	var along_z := size.z > size.x
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	var walk := BoxMesh.new()
+	walk.size = Vector3(1.5, 0.08, length) if along_z else Vector3(length, 0.08, 1.5)
+	_mesh_instance(root, String(b["name"]) + "Walkway", walk, _diamond_mat(),
+		pos + Vector3(0, size.y / 2.0 + 0.04, 0), rot)
+	for side in [1.0, -1.0]:
+		var rail := BoxMesh.new()
+		rail.size = Vector3(0.06, 0.06, length) if along_z else Vector3(length, 0.06, 0.06)
+		var off := Vector3(side * 0.72, size.y / 2.0 + 0.95, 0.0) if along_z \
+			else Vector3(0.0, size.y / 2.0 + 0.95, side * 0.72)
+		_mesh_instance(root, String(b["name"]) + "Rail", rail, mat,
+			pos + basis_y * off, rot)
+		var posts := maxi(2, int(length / 2.2))
+		var post := BoxMesh.new()
+		post.size = Vector3(0.06, 0.95, 0.06)
+		for i in posts + 1:
+			var t := -length / 2.0 + length * float(i) / float(posts)
+			var poff := Vector3(side * 0.72, size.y / 2.0 + 0.48, t) if along_z \
+				else Vector3(t, size.y / 2.0 + 0.48, side * 0.72)
+			_mesh_instance(root, String(b["name"]) + "RailPost", post, mat,
+				pos + basis_y * poff, rot)
+
+## Diamond-plate dock platform with orange steel edge trim.
+func _platform_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, _diamond_mat(), pos, rot)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	var trim_mat := _tint_mat(3)
+	for side in [1.0, -1.0]:
+		var trim := BoxMesh.new()
+		trim.size = Vector3(size.x + 0.08, 0.12, 0.14)
+		var at: Vector3 = pos + basis_y * Vector3(0.0, size.y / 2.0 - 0.04,
+			side * (size.z / 2.0 + 0.02))
+		_mesh_instance(root, String(b["name"]) + "Trim", trim, trim_mat, at, rot)
+		var trim2 := BoxMesh.new()
+		trim2.size = Vector3(0.14, 0.12, size.z + 0.08)
+		var at2: Vector3 = pos + basis_y * Vector3(side * (size.x / 2.0 + 0.02),
+			size.y / 2.0 - 0.04, 0.0)
+		_mesh_instance(root, String(b["name"]) + "Trim", trim2, trim_mat, at2, rot)
+
+## Shed awning: sloped-look slab (flat collision), front edge beam,
+## diagonal struts back to the wall, top seams.
+func _awning_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var mat := _tint_mat(int(b.get("tint", 5)))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	var edge := BoxMesh.new()
+	edge.size = Vector3(size.x, 0.3, 0.12)
+	_mesh_instance(root, String(b["name"]) + "Edge", edge, mat,
+		pos + basis_y * Vector3(0.0, -0.12, size.z / 2.0), rot)
+	var struts := maxi(2, int(size.x / 2.4))
+	var strut := BoxMesh.new()
+	strut.size = Vector3(0.08, 1.9, 0.08)
+	for i in struts:
+		var lx := -size.x / 2.0 + size.x * (float(i) + 0.5) / float(struts)
+		var at: Vector3 = pos + basis_y * Vector3(lx, -0.62, -size.z / 2.0 + 0.55)
+		var mi := _mesh_instance(root, String(b["name"]) + "Strut", strut, mat, at, rot)
+		mi.rotation = Vector3(deg_to_rad(42.0), deg_to_rad(rot), 0.0)
+
+## Overhead pipe run along local z: barrel, flange rings, valve
+## wheel on a stem.
+func _pipe_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var mat := _tint_mat(int(b.get("tint", 5)))
+	var radius := size.x / 2.0
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = size.z
+	cyl.radial_segments = 16
+	var mi := _mesh_instance(root, String(b["name"]) + "Mesh", cyl, mat, pos, rot)
+	mi.rotation = Vector3(deg_to_rad(90.0), deg_to_rad(rot), 0.0)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	var flange := TorusMesh.new()
+	flange.inner_radius = radius - 0.03
+	flange.outer_radius = radius + 0.1
+	flange.rings = 18
+	flange.ring_segments = 6
+	for lz in [-size.z / 4.0, 0.0, size.z / 4.0]:
+		var at: Vector3 = pos + basis_y * Vector3(0.0, 0.0, lz)
+		var f := _mesh_instance(root, String(b["name"]) + "Flange", flange, mat, at, rot)
+		f.rotation = Vector3(deg_to_rad(90.0), deg_to_rad(rot), 0.0)
+	var stem := CylinderMesh.new()
+	stem.top_radius = 0.05
+	stem.bottom_radius = 0.05
+	stem.height = 0.5
+	stem.radial_segments = 8
+	var stem_at: Vector3 = pos + basis_y * Vector3(radius + 0.2, 0.1, size.z / 4.0)
+	var stem_mi := _mesh_instance(root, String(b["name"]) + "ValveStem", stem,
+		_tint_mat(3), stem_at, rot)
+	stem_mi.rotation = Vector3(0.0, deg_to_rad(rot), deg_to_rad(90.0))
+	var wheel := TorusMesh.new()
+	wheel.inner_radius = 0.16
+	wheel.outer_radius = 0.22
+	wheel.rings = 16
+	wheel.ring_segments = 6
+	var wheel_at: Vector3 = pos + basis_y * Vector3(radius + 0.48, 0.1, size.z / 4.0)
+	var wheel_mi := _mesh_instance(root, String(b["name"]) + "ValveWheel", wheel,
+		_tint_mat(3), wheel_at, rot)
+	wheel_mi.rotation = Vector3(0.0, deg_to_rad(rot) + deg_to_rad(90.0), 0.0)
 
 ## Visible perimeter: concrete wall + collision at the bounds.
 func _add_perimeter(root: Node3D) -> void:
-	var h := 3.2
+	var h := _perimeter_h
 	var t := 0.6
 	var specs := [
-		["WallN", Vector3(0, h / 2, -BOUNDS_HALF_Z - t / 2), Vector3(BOUNDS_HALF_X * 2 + t * 2, h, t)],
-		["WallS", Vector3(0, h / 2, BOUNDS_HALF_Z + t / 2), Vector3(BOUNDS_HALF_X * 2 + t * 2, h, t)],
-		["WallW", Vector3(-BOUNDS_HALF_X - t / 2, h / 2, 0), Vector3(t, h, BOUNDS_HALF_Z * 2)],
-		["WallE", Vector3(BOUNDS_HALF_X + t / 2, h / 2, 0), Vector3(t, h, BOUNDS_HALF_Z * 2)],
+		["WallN", Vector3(0, h / 2, -_bounds.y - t / 2), Vector3(_bounds.x * 2 + t * 2, h, t)],
+		["WallS", Vector3(0, h / 2, _bounds.y + t / 2), Vector3(_bounds.x * 2 + t * 2, h, t)],
+		["WallW", Vector3(-_bounds.x - t / 2, h / 2, 0), Vector3(t, h, _bounds.y * 2)],
+		["WallE", Vector3(_bounds.x + t / 2, h / 2, 0), Vector3(t, h, _bounds.y * 2)],
 	]
 	# B2: ONE shared perimeter material — _concrete_mat() per wall
 	# made 4 identical materials = 4 merged draws for one look.
@@ -629,9 +930,11 @@ func _add_skyline(root: Node3D) -> void:
 	# Iron Rift cranes/props skyline dressing (outside walls, no
 	# collision). No procedural fallback if a GLB fails to load.
 	IronRiftDressing.add_skyline(root)
-	var crane_mat := _steel_mat(Color(0.70, 0.78, 0.88))
+	var crane_mat := _steel_mat(Color(0.60, 0.64, 0.70))
 	# Yard light poles inside the walls (visual only).
-	for p in [Vector3(-24, 0, -16), Vector3(24, 0, -16), Vector3(-24, 0, 16), Vector3(24, 0, 16)]:
+	var poles: Array = map_def.get("light_poles",
+		[Vector3(-24, 0, -16), Vector3(24, 0, -16), Vector3(-24, 0, 16), Vector3(24, 0, 16)])
+	for p in poles:
 		# BO6 pass: poles had no collision — players walked through
 		# them at the flank spawns. Thin body, navmesh includes it.
 		_add_box_body(root, "LightPoleBody", p + Vector3(0, 3.5, 0), Vector3(0.22, 7.0, 0.22), 0.0, "metal")
@@ -645,27 +948,36 @@ func _add_skyline(root: Node3D) -> void:
 		head.size = Vector3(0.9, 0.18, 0.4)
 		_mesh_instance(root, "LightHead", head, crane_mat, p + Vector3(0, 7.05, 0), 0.0)
 
-## Ladder onto the centre tunnel roof (2.9 m top; mantle cap is
-## 2.2 m, so the ladder is the intended way up, crates the mantle
-## way). South face of the tunnel, east of centre.
-func _add_ladder(root: Node3D) -> void:
-	var ladder := LadderVolume.create(
+## Ladders from the map def: [volume pos, volume size, climb_dir,
+## visual base pos, visual height, visual rot_y]. Default is map 1's
+## tunnel-roof ladder (2.9 m top; mantle cap is 2.2 m, so the
+## ladder is the intended way up, crates the mantle way).
+func _add_ladders(root: Node3D) -> void:
+	var ladders: Array = map_def.get("ladders", [[
 		Vector3(2.6, 1.45, 1.95), Vector3(1.0, 2.9, 0.9),
-		Vector3(0.0, 0.0, -1.0))
-	ladder.name = "LadderCentreRoof"
-	root.add_child(ladder)
+		Vector3(0.0, 0.0, -1.0), Vector3(2.6, 0.0, 1.62), 2.9, 0.0]])
 	var rail_mat := _steel_mat(Color(0.60, 0.64, 0.70))
-	for dx in [-0.3, 0.3]:
-		var rail := BoxMesh.new()
-		rail.size = Vector3(0.06, 2.9, 0.06)
-		_mesh_instance(root, "LadderRail", rail, rail_mat, Vector3(2.6 + dx, 1.45, 1.62), 0.0)
-	var rung_y := 0.3
-	while rung_y < 2.85:
-		var rung := BoxMesh.new()
-		rung.size = Vector3(0.66, 0.05, 0.05)
-		var mi := _mesh_instance(root, "LadderRung", rung, rail_mat, Vector3(2.6, rung_y, 1.62), 0.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		rung_y += 0.35
+	for spec in ladders:
+		var ladder := LadderVolume.create(spec[0], spec[1], spec[2])
+		ladder.name = "Ladder"
+		root.add_child(ladder)
+		var base: Vector3 = spec[3]
+		var height := float(spec[4])
+		var rot := float(spec[5])
+		var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+		for dx in [-0.3, 0.3]:
+			var rail := BoxMesh.new()
+			rail.size = Vector3(0.06, height, 0.06)
+			_mesh_instance(root, "LadderRail", rail, rail_mat,
+				base + basis_y * Vector3(dx, height / 2.0, 0.0), rot)
+		var rung_y := 0.3
+		while rung_y < height - 0.05:
+			var rung := BoxMesh.new()
+			rung.size = Vector3(0.66, 0.05, 0.05)
+			var mi := _mesh_instance(root, "LadderRung", rung, rail_mat,
+				base + basis_y * Vector3(0.0, rung_y, 0.0), rot)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			rung_y += 0.35
 
 # --- Signage / decals / prop detail (map visual pass 2026-12-21) -----
 ## Design reference: generated yard still (docs/map-visual-dec21.md) —
@@ -785,7 +1097,7 @@ func _side_decals(root: Node3D, b: Dictionary, region_name: String,
 
 func _add_signage(root: Node3D) -> void:
 	var codes := ["code_a", "code_b", "code_c"]
-	for b in LAYOUT:
+	for b in _layout:
 		var visual := String(b["visual"])
 		var pos: Vector3 = b["pos"]
 		var size: Vector3 = b["size"]
@@ -814,6 +1126,20 @@ func _add_signage(root: Node3D) -> void:
 				_crate_battens(root, b)
 			"barrel":
 				_barrel_detail(root, b)
+			"cladding":
+				# Unit code + hazard base band, same language as
+				# containers; elevated cladding (firewalls) skips
+				# the ground band.
+				var code: String = codes[abs(hash(String(b["name"]))) % 3]
+				if size.x >= 4.0:
+					_side_decals(root, b, code, minf(size.x * 0.5, 3.2),
+						pos.y + size.y * 0.22, -size.x * 0.18)
+				if pos.y - size.y / 2.0 < 0.5:
+					_side_decals(root, b, "hazard", size.x * 0.94,
+						pos.y - size.y / 2.0 + 0.62, 0.0, 0.34)
+			"platform":
+				_side_decals(root, b, "hazard", size.x * 0.96,
+					pos.y + 0.02, 0.0, 0.3)
 	_wall_signs(root)
 	_ground_decals(root)
 	_perimeter_detail(root)
@@ -822,10 +1148,14 @@ func _add_signage(root: Node3D) -> void:
 ## KEEP CLEAR painted on the yard wall). Rotational pairs so neither
 ## base reads richer than the other.
 func _wall_signs(root: Node3D) -> void:
-	var zn := -BOUNDS_HALF_Z + 0.03
-	var zs := BOUNDS_HALF_Z - 0.03
-	var xw := -BOUNDS_HALF_X + 0.03
-	var xe := BOUNDS_HALF_X - 0.03
+	if map_def.has("wall_signs"):
+		for spec in map_def["wall_signs"]:
+			_add_decal(root, String(spec[0]), spec[1], float(spec[2]), float(spec[3]))
+		return
+	var zn := -_bounds.y + 0.03
+	var zs := _bounds.y - 0.03
+	var xw := -_bounds.x + 0.03
+	var xe := _bounds.x - 0.03
 	_add_decal(root, "sector", Vector3(-8.0, 2.05, zn), 0.0, 5.2)
 	_add_decal(root, "keepclear", Vector3(10.0, 1.85, zn), 0.0, 2.5)
 	_add_decal(root, "poster", Vector3(19.0, 1.7, zn), 0.0, 1.35)
@@ -840,6 +1170,11 @@ func _wall_signs(root: Node3D) -> void:
 ## Worn ground paint + grime: bay numbers at lane mouths, chevrons
 ## pointing into the connectors, oil stains where barrels/crates sit.
 func _ground_decals(root: Node3D) -> void:
+	if map_def.has("ground_decals"):
+		for spec in map_def["ground_decals"]:
+			_add_decal(root, String(spec[0]), spec[1], float(spec[2]),
+				float(spec[3]), 0.0, false, true)
+		return
 	_add_decal(root, "ground07", Vector3(-9.5, 0.03, 0.0), 90.0, 3.0, 0.0, false, true)
 	_add_decal(root, "ground12", Vector3(9.5, 0.03, 0.0), -90.0, 3.0, 0.0, false, true)
 	_add_decal(root, "ground12", Vector3(6.0, 0.03, -14.0), 90.0, 2.6, 0.0, false, true)
@@ -909,13 +1244,13 @@ func _barrel_detail(root: Node3D, b: Dictionary) -> void:
 ## base. Existing materials only — merged, no new draws.
 func _perimeter_detail(root: Node3D) -> void:
 	var cap_mat := _tint_mat(7) # barrier concrete, already merged
-	var steel := _steel_mat(Color(0.55, 0.60, 0.66))
-	var h := 3.2
+	var steel := _steel_mat(Color(0.60, 0.64, 0.70))
+	var h := _perimeter_h
 	var specs := [
-		[Vector3(0, h + 0.06, -BOUNDS_HALF_Z - 0.3), Vector3(BOUNDS_HALF_X * 2 + 1.4, 0.12, 0.85)],
-		[Vector3(0, h + 0.06, BOUNDS_HALF_Z + 0.3), Vector3(BOUNDS_HALF_X * 2 + 1.4, 0.12, 0.85)],
-		[Vector3(-BOUNDS_HALF_X - 0.3, h + 0.06, 0), Vector3(0.85, 0.12, BOUNDS_HALF_Z * 2 + 0.6)],
-		[Vector3(BOUNDS_HALF_X + 0.3, h + 0.06, 0), Vector3(0.85, 0.12, BOUNDS_HALF_Z * 2 + 0.6)],
+		[Vector3(0, h + 0.06, -_bounds.y - 0.3), Vector3(_bounds.x * 2 + 1.4, 0.12, 0.85)],
+		[Vector3(0, h + 0.06, _bounds.y + 0.3), Vector3(_bounds.x * 2 + 1.4, 0.12, 0.85)],
+		[Vector3(-_bounds.x - 0.3, h + 0.06, 0), Vector3(0.85, 0.12, _bounds.y * 2 + 0.6)],
+		[Vector3(_bounds.x + 0.3, h + 0.06, 0), Vector3(0.85, 0.12, _bounds.y * 2 + 0.6)],
 	]
 	for spec in specs:
 		var box := BoxMesh.new()
@@ -925,35 +1260,50 @@ func _perimeter_detail(root: Node3D) -> void:
 	# Fence posts every 4 m on the wall centre line + two rails.
 	var post := BoxMesh.new()
 	post.size = Vector3(0.09, 1.25, 0.09)
-	for x in range(-28, 29, 4):
-		for zside in [-BOUNDS_HALF_Z - 0.3, BOUNDS_HALF_Z + 0.3]:
+	for x in range(-int(_bounds.x), int(_bounds.x) + 1, 4):
+		for zside in [-_bounds.y - 0.3, _bounds.y + 0.3]:
 			var mi := _mesh_instance(root, "FencePost", post, steel,
 				Vector3(float(x), h + 0.62, zside), 0.0)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for z in range(-16, 17, 4):
-		for xside in [-BOUNDS_HALF_X - 0.3, BOUNDS_HALF_X + 0.3]:
+	for z in range(-int(_bounds.y) + 2, int(_bounds.y) - 1, 4):
+		for xside in [-_bounds.x - 0.3, _bounds.x + 0.3]:
 			var mi := _mesh_instance(root, "FencePost", post, steel,
 				Vector3(xside, h + 0.62, float(z)), 0.0)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for ry in [h + 0.55, h + 1.18]:
 		for spec in [
-				[Vector3(0, ry, -BOUNDS_HALF_Z - 0.3), Vector3(BOUNDS_HALF_X * 2 + 0.6, 0.05, 0.05)],
-				[Vector3(0, ry, BOUNDS_HALF_Z + 0.3), Vector3(BOUNDS_HALF_X * 2 + 0.6, 0.05, 0.05)],
-				[Vector3(-BOUNDS_HALF_X - 0.3, ry, 0), Vector3(0.05, 0.05, BOUNDS_HALF_Z * 2 + 0.6)],
-				[Vector3(BOUNDS_HALF_X + 0.3, ry, 0), Vector3(0.05, 0.05, BOUNDS_HALF_Z * 2 + 0.6)]]:
+				[Vector3(0, ry, -_bounds.y - 0.3), Vector3(_bounds.x * 2 + 0.6, 0.05, 0.05)],
+				[Vector3(0, ry, _bounds.y + 0.3), Vector3(_bounds.x * 2 + 0.6, 0.05, 0.05)],
+				[Vector3(-_bounds.x - 0.3, ry, 0), Vector3(0.05, 0.05, _bounds.y * 2 + 0.6)],
+				[Vector3(_bounds.x + 0.3, ry, 0), Vector3(0.05, 0.05, _bounds.y * 2 + 0.6)]]:
 			var rail := BoxMesh.new()
 			rail.size = spec[1]
 			var mi := _mesh_instance(root, "FenceRail", rail, steel, spec[0], 0.0)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Pilasters on the inner faces: panel rhythm so the long
+	# perimeter walls read as built concrete, not one flat slab.
+	# Same cap material, merged — no new draw.
+	var pil := BoxMesh.new()
+	pil.size = Vector3(0.34, h, 0.14)
+	for x in range(-int(_bounds.x) + 4, int(_bounds.x), 8):
+		for zside in [-_bounds.y + 0.07, _bounds.y - 0.07]:
+			var pmi := _mesh_instance(root, "WallPilaster", pil, cap_mat,
+				Vector3(float(x), h / 2.0, zside), 0.0)
+			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for z in range(-int(_bounds.y) + 4, int(_bounds.y), 8):
+		for xside in [-_bounds.x + 0.07, _bounds.x - 0.07]:
+			var pmi := _mesh_instance(root, "WallPilaster", pil, cap_mat,
+				Vector3(xside, h / 2.0, float(z)), 90.0)
+			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Grime band where wall meets asphalt (blend decal, stretched oil).
-	_add_decal(root, "oil", Vector3(0, 0.32, -BOUNDS_HALF_Z + 0.02), 0.0,
-		BOUNDS_HALF_X * 2.0, 0.64, true)
-	_add_decal(root, "oil", Vector3(0, 0.32, BOUNDS_HALF_Z - 0.02), 180.0,
-		BOUNDS_HALF_X * 2.0, 0.64, true)
-	_add_decal(root, "oil", Vector3(-BOUNDS_HALF_X + 0.02, 0.32, 0), 90.0,
-		BOUNDS_HALF_Z * 2.0, 0.64, true)
-	_add_decal(root, "oil", Vector3(BOUNDS_HALF_X - 0.02, 0.32, 0), -90.0,
-		BOUNDS_HALF_Z * 2.0, 0.64, true)
+	_add_decal(root, "oil", Vector3(0, 0.32, -_bounds.y + 0.02), 0.0,
+		_bounds.x * 2.0, 0.64, true)
+	_add_decal(root, "oil", Vector3(0, 0.32, _bounds.y - 0.02), 180.0,
+		_bounds.x * 2.0, 0.64, true)
+	_add_decal(root, "oil", Vector3(-_bounds.x + 0.02, 0.32, 0), 90.0,
+		_bounds.y * 2.0, 0.64, true)
+	_add_decal(root, "oil", Vector3(_bounds.x - 0.02, 0.32, 0), -90.0,
+		_bounds.y * 2.0, 0.64, true)
 
 ## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
 ## draw calls of individual containers/ribs/barrels/skyline stacks
