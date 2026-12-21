@@ -316,6 +316,16 @@ func record_match_result(stats: Dictionary) -> Dictionary:
 	for lvl in range(level_before + 1, level_after + 1):
 		if RANK_TITLES.has(lvl):
 			unlocks.append("LV %d — %s" % [lvl, String(RANK_TITLES[lvl])])
+	# Weapon camos unlock on weapon level (BO6 wave 3): announce the
+	# crossing in the same unlock list the match-end screen renders.
+	var camos_unlocked: Array = []
+	if weapon_kind >= 0:
+		for camo_id in WeaponCamo.newly_unlocked(
+				weapon_level_before, weapon_level(weapon_kind)):
+			camos_unlocked.append(camo_id)
+			unlocks.append("CAMO LV %d — %s" % [
+				WeaponCamo.unlock_level(camo_id),
+				String(WeaponCamo.by_id(camo_id)["name"])])
 
 	save()
 	return {
@@ -330,6 +340,7 @@ func record_match_result(stats: Dictionary) -> Dictionary:
 		"weapon_xp_gained": weapon_xp_gained,
 		"weapon_level_before": weapon_level_before,
 		"weapon_level_after": weapon_level(weapon_kind) if weapon_kind >= 0 else 0,
+		"camos_unlocked": camos_unlocked,
 	}
 
 func _roll_mission_day(day: String) -> void:

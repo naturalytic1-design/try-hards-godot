@@ -1329,6 +1329,21 @@ func _build_library(viewmodel_id: String = "car15") -> AnimationLibrary:
 	return lib
 
 
+## Every gun MeshInstance3D across all built weapon roots (model +
+## mag/charge part rigs), arms excluded — the camo apply target
+## (BO6 wave 3). All guns, not just the visible one, so a swap
+## never flashes the previous gun's finish.
+func gun_meshes() -> Array:
+	var out: Array = []
+	for id in _weapon_roots:
+		var entry: Dictionary = _weapon_roots[id]
+		for key in ["root", "mag", "charge"]:
+			var node := entry.get(key) as Node
+			if node != null:
+				out.append_array(WeaponCamo.meshes_under(node))
+	return out
+
+
 func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 	if not _weapon_roots.has(viewmodel_id):
 		push_warning("[FpvBsRig] unknown weapon viewmodel: " + viewmodel_id)

@@ -99,6 +99,8 @@ var _gyro_invert_buttons: Array[Button] = []
 var _brightness_label: Label
 var _reset_button: Button
 var _reset_armed := false # two-tap confirm for factory reset
+var _weapon_fov_label: Label # BO6 wave 3 SENS page
+var _preset_buttons: Array[Button] = [] # BO6 wave 3 PROFILES page
 
 func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
 	settings = p_settings
@@ -147,6 +149,8 @@ func _build() -> void:
 		_gyro_invert_buttons.clear()
 		_reset_button = null
 		_reset_armed = false
+		_weapon_fov_label = null
+		_preset_buttons.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_root = Control.new()
@@ -426,6 +430,14 @@ func _build_sens(vp: Viewport, scale: float) -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "INVERT LOOK Y", Vector2(60, y), Vector2(320, 36), 28)
 	_invert_y_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(380, y), Vector2(240, 52), 28, false)
 	_invert_y_button.pressed.connect(_on_invert_y_pressed)
+	y += 52.0
+	# Weapon FOV (BO6 wave 3, CODM parity): gun-only FOV, world FOV
+	# untouched. 69 = shipped framing.
+	var wfov := _compact_row(vp, scale, "", y,
+		TryHardsSettings.WEAPON_FOV_MIN, TryHardsSettings.WEAPON_FOV_MAX,
+		1.0, settings.weapon_fov)
+	_weapon_fov_label = wfov["label"]
+	(wfov["slider"] as HSlider).value_changed.connect(_on_weapon_fov_changed)
 	_refresh_sens_labels()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
@@ -447,6 +459,8 @@ func _refresh_sens_labels() -> void:
 		_set_selected(_curve_button, settings.accel_curve != TryHardsSettings.ACCEL_FIXED)
 	if _curve_strength_label != null and is_instance_valid(_curve_strength_label):
 		_curve_strength_label.text = "CURVE STRENGTH  %.2f" % settings.accel_strength
+	if _weapon_fov_label != null and is_instance_valid(_weapon_fov_label):
+		_weapon_fov_label.text = "WEAPON FOV  %d" % int(round(settings.weapon_fov))
 	if _ads_sync_button != null and is_instance_valid(_ads_sync_button):
 		_ads_sync_button.text = "ON" if settings.ads_fov_sync else "OFF"
 		_set_selected(_ads_sync_button, settings.ads_fov_sync)
@@ -483,6 +497,12 @@ func _on_vertical_sens_changed(value: float) -> void:
 
 func _on_invert_y_pressed() -> void:
 	settings.invert_look_y = not settings.invert_look_y
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_weapon_fov_changed(value: float) -> void:
+	settings.weapon_fov = clampf(value, TryHardsSettings.WEAPON_FOV_MIN,
+		TryHardsSettings.WEAPON_FOV_MAX)
 	_refresh_sens_labels()
 	_emit_changed()
 
@@ -918,11 +938,32 @@ func _build_profile(vp: Viewport, scale: float) -> void:
 	_reset_button = TryHardsUiKit.centred_button(_root, vp, scale,
 		"RESET ALL SETTINGS", Vector2(0, y + 292.0), Vector2(520, 64), 28, false)
 	_reset_button.pressed.connect(_on_reset_pressed)
+	# Layout presets (BO6 wave 3, CODM parity): finger-count
+	# arrangements. Applying replaces the custom layout — save a
+	# slot first to keep a hand-tuned one.
+	TryHardsUiKit.centred_label(_root, vp, scale,
+		"LAYOUT PRESET (REPLACES CUSTOM LAYOUT)", Vector2(0, y + 348.0),
+		Vector2(1100, 36), 26)
+	for i in FeelHudLayout.PRESET_NAMES.size():
+		var preset := i
+		var pb := TryHardsUiKit.centred_button(_root, vp, scale,
+			FeelHudLayout.PRESET_NAMES[i], Vector2(-495 + i * 330, y + 384.0),
+			Vector2(310, 48), 26, false)
+		pb.pressed.connect(func() -> void: _on_preset_pressed(preset))
+		_preset_buttons.append(pb)
 	_refresh_profile()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
+func _on_preset_pressed(preset: int) -> void:
+	settings.apply_layout_preset(preset)
+	_profile_say("LAYOUT: %s APPLIED" % FeelHudLayout.PRESET_NAMES[preset])
+	_refresh_profile()
+	_emit_changed()
+
 func _refresh_profile() -> void:
+	for i in _preset_buttons.size():
+		_set_selected(_preset_buttons[i], settings.layout_preset == i)
 	for i in _slot_labels.size():
 		_slot_labels[i].text = "SLOT %d  %s" % [i + 1, "SAVED" if settings.slot_occupied(i) else "EMPTY"]
 
@@ -1043,6 +1084,7 @@ func _build_hud(vp: Viewport, scale: float) -> void:
 		["crosshair_color_idx", "COLOUR"], ["crosshair_dot", "CENTRE DOT"],
 		["crosshair_outline", "OUTLINE"], ["hitmarker_style", "HITMARKER"],
 		["damage_number_style", "DMG NUMBERS"],
+		["minimap_rotate", "MINIMAP"],
 	]
 	var y := -262.0
 	for row in cycle_rows:
@@ -1054,7 +1096,7 @@ func _build_hud(vp: Viewport, scale: float) -> void:
 			Vector2(200, y), Vector2(360, 56), 26, false)
 		b.pressed.connect(func() -> void: _on_hud_cycle(key))
 		_hud_buttons[key] = b
-		y += 68.0
+		y += 60.0
 	var slider_rows: Array = [
 		["crosshair_size", 0.5, 2.0, 0.05, settings.crosshair_size],
 		["crosshair_gap", 0.0, 12.0, 0.5, settings.crosshair_gap],
@@ -1069,7 +1111,7 @@ func _build_hud(vp: Viewport, scale: float) -> void:
 		_hud_labels[key2] = r["label"]
 		(r["slider"] as HSlider).value_changed.connect(
 			func(v: float) -> void: _on_hud_slider(key2, v))
-		y += 58.0
+		y += 52.0
 	_refresh_hud()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, y + 36.0), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
@@ -1088,6 +1130,8 @@ func _on_hud_cycle(key: String) -> void:
 		"damage_number_style":
 			settings.set_damage_number_style(
 				(settings.damage_number_style + 1) % 3)
+		"minimap_rotate":
+			settings.minimap_rotate = not settings.minimap_rotate
 	_refresh_hud()
 	_emit_changed()
 
@@ -1110,6 +1154,8 @@ func _refresh_hud() -> void:
 				b.text = ["CLASSIC", "X ONLY", "PLUS", "OFF"][settings.hitmarker_style]
 			"damage_number_style":
 				b.text = ["ACCUMULATED", "CLASSIC", "OFF"][settings.damage_number_style]
+			"minimap_rotate":
+				b.text = "ROTATE" if settings.minimap_rotate else "NORTH-UP"
 	if _hud_labels.has("crosshair_size"):
 		(_hud_labels["crosshair_size"] as Label).text = "SIZE  %.2fx" % settings.crosshair_size
 	if _hud_labels.has("crosshair_gap"):

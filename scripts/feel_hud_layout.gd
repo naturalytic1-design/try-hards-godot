@@ -160,3 +160,56 @@ static func from_dict(data: Dictionary) -> FeelHudLayout:
 			float((o as Dictionary).get("scale", 1.0)),
 			float((o as Dictionary).get("opacity", 1.0)))
 	return layout
+
+
+## --- Layout presets (BO6 wave 3, CODM parity) -------------------
+## CODM ships finger-count layout presets; ours are our own
+## arrangements of the existing buttons (mechanism only, no copied
+## layout). A preset is a full override set: applying one replaces
+## the custom layout (profile slots are the recovery path, and the
+## HUD editor can still drag anything afterwards). STANDARD clears
+## overrides = the exact shipped layout.
+const PRESET_STANDARD := 0
+const PRESET_THUMB := 1 # 2-finger: big thumb-arc cluster, low
+const PRESET_CLAW := 2 # 3-finger: fire/jump/ads raised for index
+const PRESET_PRO := 3 # 4-finger: claw + lean top-left, compact
+const PRESET_NAMES: Array[String] = ["STANDARD", "THUMB 2F", "CLAW 3F", "PRO 4F"]
+
+static func preset_overrides(preset: int) -> Dictionary:
+	# name -> [pos, scale, opacity]; positions centre-relative ref
+	# space like BTN_LAYOUT (negative y = upper half).
+	match clampi(preset, PRESET_STANDARD, PRESET_PRO):
+		PRESET_THUMB:
+			return {
+				"FIRE": [Vector2(720, 300), 1.15, 1.0],
+				"JUMP": [Vector2(470, 330), 1.1, 1.0],
+				"ADS": [Vector2(760, 90), 1.1, 1.0],
+				"CROUCH": [Vector2(500, 110), 1.1, 1.0],
+				"JOYSTICK": [Vector2(-720, 320), 1.1, 1.0],
+			}
+		PRESET_CLAW:
+			return {
+				"FIRE": [Vector2(800, -430), 0.95, 0.95],
+				"JUMP": [Vector2(560, -430), 0.95, 0.95],
+				"ADS": [Vector2(800, -220), 1.0, 1.0],
+				"CROUCH": [Vector2(560, -220), 1.0, 1.0],
+				"FIRE_L": [Vector2(-800, -430), 0.95, 0.95],
+			}
+		PRESET_PRO:
+			return {
+				"FIRE": [Vector2(820, -440), 0.9, 0.9],
+				"JUMP": [Vector2(600, -440), 0.9, 0.9],
+				"ADS": [Vector2(820, -240), 0.95, 0.95],
+				"CROUCH": [Vector2(600, -240), 0.95, 0.95],
+				"FIRE_L": [Vector2(-820, -440), 0.9, 0.9],
+				"LEAN_L": [Vector2(-600, -440), 0.9, 0.9],
+				"LEAN_R": [Vector2(-600, -300), 0.9, 0.9],
+				"MINIMAP": [Vector2(-780, -360), 0.85, 0.9],
+			}
+		_:
+			return {}
+
+## Does this preset want the left FIRE button shown? Claw/pro put a
+## fire button under the left index finger (CODM 3/4-finger style).
+static func preset_wants_left_fire(preset: int) -> bool:
+	return preset == PRESET_CLAW or preset == PRESET_PRO

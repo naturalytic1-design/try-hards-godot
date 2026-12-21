@@ -918,6 +918,8 @@ func _build_hud() -> void:
 	minimap.position = _to_screen(mm_rect["pos"]) - (mm_rect["size"] as Vector2) * _scale / 2.0
 	minimap.size = (mm_rect["size"] as Vector2) * _scale
 	minimap.modulate = Color(1, 1, 1, float(mm_rect["opacity"]))
+	if settings != null:
+		minimap.rotate_with_player = settings.minimap_rotate
 	_hud_root.add_child(minimap)
 	# Ping button beside minimap, also HUD-editor movable (PING key).
 	var ping_rect: Dictionary = hud_layout.button_rect("PING")
@@ -1521,6 +1523,8 @@ func apply_feel_settings(s: TryHardsSettings) -> void:
 			s.crosshair_opacity, s.crosshair_thickness)
 	if damage_numbers != null:
 		damage_numbers.size_scale = s.damage_number_size
+	if minimap != null:
+		minimap.rotate_with_player = s.minimap_rotate
 
 ## Current scope key for the per-scope sensitivity / gyro resolvers.
 ## ADS wins (the "ads" slider); hipfire is "standard". The other

@@ -76,6 +76,10 @@ var _perk_buttons: Dictionary = {} # perk id -> Button
 var _stats_label: Label
 var _equipment_button: Button # Phase 6 equipment cycle
 var _progression_label: Label # meta strip: level/XP/weapon level/missions
+var _camo_buttons: Dictionary = {} # camo id -> Button (primary weapon)
+var _camo_label: Label
+var _camo_target_secondary := false # camo row edits primary/secondary
+var _camo_target_button: Button
 
 func setup(p_loadout: Loadout, p_progress: TryHardsProgress = null) -> void:
 	loadout = p_loadout
@@ -121,6 +125,7 @@ func _build() -> void:
 		_secondary_buttons.clear()
 		_slot_buttons.clear()
 		_perk_buttons.clear()
+		_camo_buttons.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_root = Control.new()
@@ -169,25 +174,41 @@ func _build() -> void:
 		pb.pressed.connect(_on_perk_pressed.bind(pid))
 		_perk_buttons[pid] = pb
 
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 182), Vector2(900, 96), 24)
+	# Weapon camo (BO6 wave 3): finish row for the primary gun.
+	# Locked finishes show their weapon-level requirement and refuse
+	# selection; swatch colour is the finish itself (dark, no yellow).
+	_camo_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, 140), Vector2(1200, 36), 28)
+	_camo_label.name = "CamoLabel"
+	_camo_target_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(800, 132), Vector2(230, 40), 22, false)
+	_camo_target_button.name = "CamoTargetButton"
+	_camo_target_button.pressed.connect(_on_camo_target_pressed)
+	for i in WeaponCamo.CAMOS.size():
+		var camo: Dictionary = WeaponCamo.CAMOS[i]
+		var camo_id := String(camo["id"])
+		var cb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(-720 + i * 240, 182), Vector2(228, 56), 20, false)
+		cb.name = "Camo_%s" % camo_id
+		cb.pressed.connect(_on_camo_pressed.bind(camo_id))
+		_camo_buttons[camo_id] = cb
+
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 248), Vector2(900, 80), 24)
 	_stats_label.name = "StatsLabel"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	# Equipment (Phase 6): cycle FRAG/FLASH/SMOKE/STUN with the
 	# spawn count each carries.
-	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(520, 208), Vector2(360, 72), 28, false)
+	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(520, 248), Vector2(360, 72), 28, false)
 	_equipment_button.name = "EquipmentButton"
 	_equipment_button.pressed.connect(_on_equipment_pressed)
 
-	_progression_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, 300), Vector2(1700, 76), 25, TryHardsUiKit.COL_OK)
+	_progression_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, 318), Vector2(1700, 68), 25, TryHardsUiKit.COL_OK)
 	_progression_label.name = "ProgressionLabel"
 
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(-260, 380), Vector2(300, 80), 44, false)
 	close.name = "CloseButton"
 	close.pressed.connect(hide_loadout)
 
-	var deploy := TryHardsUiKit.centred_button(_root, vp, scale, "DEPLOY — TRAINING", Vector2(200, 380), Vector2(560, 90), 44)
+	var deploy := TryHardsUiKit.centred_button(_root, vp, scale, "DEPLOY — TRAINING", Vector2(200, 424), Vector2(560, 90), 44)
 	deploy.name = "DeployButton"
 	deploy.pressed.connect(_on_deploy_pressed)
 
@@ -211,6 +232,7 @@ func _refresh_all() -> void:
 			Grenade.name_for_kind(loadout.equipment_kind),
 			Grenade.SPAWN_COUNTS[loadout.equipment_kind]]
 		_set_selected(_equipment_button, loadout.equipment_kind != Grenade.Kind.FRAG)
+	_refresh_camos()
 	_refresh_stats()
 	_refresh_progression()
 
@@ -258,6 +280,61 @@ func _set_selected(b: Button, selected: bool) -> void:
 	normal.bg_color = Color(1.0, 0.30, 0.0, 0.95) if selected else Color(0.15, 0.18, 0.22, 0.9)
 	normal.set_corner_radius_all(10)
 	b.add_theme_stylebox_override("normal", normal)
+
+## Camo row state: swatch background = the finish, orange border =
+## worn, dim + "LV n" = locked on this weapon. The label names the
+## worn finish and the next unlock for the primary gun.
+func _refresh_camos() -> void:
+	if _camo_label == null:
+		return
+	var kind := loadout.secondary_kind if _camo_target_secondary \
+		else loadout.primary_kind
+	var lvl := progress.weapon_level(kind) if progress != null else 1
+	var worn := loadout.camo_for(kind)
+	if _camo_target_button != null:
+		_camo_target_button.text = "FOR: %s" % (
+			"SECONDARY" if _camo_target_secondary else "PRIMARY")
+	for camo in WeaponCamo.CAMOS:
+		var camo_id := String(camo["id"])
+		var b: Button = _camo_buttons.get(camo_id)
+		if b == null:
+			continue
+		var unlocked := WeaponCamo.is_unlocked_for_level(lvl, camo_id)
+		b.text = String(camo["name"]) if unlocked \
+			else "%s\nLV %d" % [String(camo["name"]), int(camo["unlock_level"])]
+		var style := StyleBoxFlat.new()
+		var swatch: Color = camo["swatch"]
+		style.bg_color = swatch if unlocked else swatch.darkened(0.55)
+		style.set_corner_radius_all(10)
+		style.set_border_width_all(4 if camo_id == worn else 1)
+		style.border_color = Color(1.0, 0.30, 0.0) if camo_id == worn \
+			else Color(0.45, 0.50, 0.55, 0.8)
+		b.add_theme_stylebox_override("normal", style)
+		b.add_theme_stylebox_override("hover", style)
+		b.add_theme_stylebox_override("pressed", style)
+		b.modulate = Color(1, 1, 1, 1.0 if unlocked else 0.55)
+	var next_camo := WeaponCamo.next_locked(lvl)
+	var next_txt := "  ·  NEXT: %s AT %s LV %d" % [
+		String(next_camo["name"]),
+		String(WEAPON_NAMES.get(kind, "GUN")),
+		int(next_camo["unlock_level"])] if not next_camo.is_empty() \
+		else "  ·  ALL CAMOS UNLOCKED"
+	_camo_label.text = "CAMO — %s%s" % [
+		String(WeaponCamo.by_id(worn)["name"]), next_txt]
+
+func _on_camo_target_pressed() -> void:
+	_camo_target_secondary = not _camo_target_secondary
+	_refresh_camos()
+
+func _on_camo_pressed(camo_id: String) -> void:
+	var kind := loadout.secondary_kind if _camo_target_secondary \
+		else loadout.primary_kind
+	var lvl := progress.weapon_level(kind) if progress != null else 1
+	if not WeaponCamo.is_unlocked_for_level(lvl, camo_id):
+		return # locked: requirement is on the button, no fake equip
+	if loadout.set_camo(kind, camo_id):
+		_refresh_all()
+		loadout_changed.emit(loadout)
 
 func _on_primary_pressed(kind: int) -> void:
 	if loadout.set_primary(kind):

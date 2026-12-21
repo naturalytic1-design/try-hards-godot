@@ -359,6 +359,10 @@ var _grip_strength := 0.9
 const TPS_HOLD := preload("res://scripts/tps_weapon_hold.gd")
 var _tps_weapon_id := ""
 var _tps_models := {} # profile_id -> Node3D under WeaponGripOffset
+## Weapon camo (BO6 wave 3): finish worn by THIS body's TPS gun.
+## Only the local player's body gets a non-matte id (main wires it
+## from the loadout); bots/remotes stay matte — no fake progression.
+var _tps_camo_id := WeaponCamo.DEFAULT_ID
 # Shared TPS gun PackedScenes (Patrick 2026-12-17 swap stutter):
 # every body used to ResourceLoader.load the GLB on first swap to
 # that gun; the scene resource is immutable, cache it once.
@@ -1607,6 +1611,7 @@ func set_tps_weapon(gun_id: String) -> bool:
 	if generic != null:
 		generic.visible = false
 	_tps_weapon_id = gun_id
+	_apply_tps_camo()
 	_fore_marker_pos = prof["foregrip_pos"]
 	_fore_contact_pos = prof["fore_contact_pos"]
 	_muzzle_marker_pos = prof["muzzle_pos"]
@@ -1620,6 +1625,21 @@ func set_tps_weapon(gun_id: String) -> bool:
 
 func tps_weapon_id() -> String:
 	return _tps_weapon_id
+
+## Set this body's gun finish and dress every built TPS model
+## (merged mesh is shared, material overrides are per-instance, so
+## other bodies are untouched). Matte restores originals exactly.
+func set_tps_camo(camo_id: String) -> void:
+	_tps_camo_id = camo_id if WeaponCamo.is_valid_id(camo_id) \
+		else WeaponCamo.DEFAULT_ID
+	_apply_tps_camo()
+
+func tps_camo_id() -> String:
+	return _tps_camo_id
+
+func _apply_tps_camo() -> void:
+	for id in _tps_models:
+		WeaponCamo.apply_to_root(_tps_models[id], _tps_camo_id)
 
 ## Visible TPS gun model node (tests/captures), or null on generic.
 func tps_weapon_model() -> Node3D:

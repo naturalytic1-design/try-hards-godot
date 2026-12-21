@@ -231,6 +231,29 @@ var damage_number_style := DMG_ACCUMULATED
 var damage_number_size := 1.0 # 0.6-1.6 font scale
 var crosshair_opacity := 1.0 # 0.2-1.0 idle+hit mark alpha
 var crosshair_thickness := 1.0 # 0.5-2.0 tick width scale
+# BO6 wave 3 settings completeness (CODM parity). Defaults are the
+# exact pre-wave behaviour: weapon FOV 69 = viewmodel VM_FOV,
+# minimap north-up, standard layout preset.
+const WEAPON_FOV_MIN := 55.0
+const WEAPON_FOV_MAX := 85.0
+var weapon_fov := 69.0 # gun-only FOV (CODM "weapon FOV"), ADS keeps -17 step
+var minimap_rotate := false # false north-up (current) / true rotate with player
+var layout_preset := FeelHudLayout.PRESET_STANDARD # last applied preset id
+
+## Apply a finger-count layout preset: replaces the custom HUD
+## layout with the preset's overrides and shows/hides left FIRE to
+## match. STANDARD restores the shipped layout exactly. Profile
+## slots remain the recovery path for a hand-tuned layout.
+func apply_layout_preset(preset: int) -> void:
+	layout_preset = clampi(preset, FeelHudLayout.PRESET_STANDARD,
+		FeelHudLayout.PRESET_PRO)
+	var layout := FeelHudLayout.new()
+	var spec := FeelHudLayout.preset_overrides(layout_preset)
+	for name in spec:
+		var row: Array = spec[name]
+		layout.set_button(String(name), row[0], float(row[1]), float(row[2]))
+	hud_layout = layout.to_dict()
+	left_fire = FeelHudLayout.preset_wants_left_fire(layout_preset)
 
 func crosshair_color() -> Color:
 	return CROSSHAIR_COLORS[clampi(crosshair_color_idx, 0,
@@ -367,6 +390,9 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.damage_number_size = clampf(float(cfg.get_value("hud", "damage_number_size", 1.0)), 0.6, 1.6)
 	s.crosshair_opacity = clampf(float(cfg.get_value("hud", "crosshair_opacity", 1.0)), 0.2, 1.0)
 	s.crosshair_thickness = clampf(float(cfg.get_value("hud", "crosshair_thickness", 1.0)), 0.5, 2.0)
+	s.weapon_fov = clampf(float(cfg.get_value("controls", "weapon_fov", 69.0)), WEAPON_FOV_MIN, WEAPON_FOV_MAX)
+	s.minimap_rotate = bool(cfg.get_value("hud", "minimap_rotate", false))
+	s.layout_preset = clampi(int(cfg.get_value("hud", "layout_preset", 0)), 0, 3)
 	if cfg.has_section_key("hud", "damage_number_style"):
 		s.set_damage_number_style(int(cfg.get_value("hud", "damage_number_style", DMG_ACCUMULATED)))
 	else:
@@ -524,6 +550,9 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("hud", "damage_number_size", damage_number_size)
 	cfg.set_value("hud", "crosshair_opacity", crosshair_opacity)
 	cfg.set_value("hud", "crosshair_thickness", crosshair_thickness)
+	cfg.set_value("controls", "weapon_fov", weapon_fov)
+	cfg.set_value("hud", "minimap_rotate", minimap_rotate)
+	cfg.set_value("hud", "layout_preset", layout_preset)
 	for i in 3:
 		cfg.set_value("profiles", "slot_%d" % i, profile_slots[i] if i < profile_slots.size() else {})
 	cfg.save(path)
@@ -577,6 +606,8 @@ func snapshot_dict() -> Dictionary:
 		"damage_number_size": damage_number_size,
 		"crosshair_opacity": crosshair_opacity,
 		"crosshair_thickness": crosshair_thickness,
+		"weapon_fov": weapon_fov, "minimap_rotate": minimap_rotate,
+		"layout_preset": layout_preset,
 		"sprint_assist": sprint_assist, "mantle_assist": mantle_assist,
 		"crouch_assist": crouch_assist, "corner_slice": corner_slice,
 	}
@@ -606,7 +637,8 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"health_mode", "shake_intensity", "suppression_intensity",
 		"equipment_type", "crosshair_color_idx", "crosshair_size",
 		"crosshair_gap", "hitmarker_style", "damage_number_style",
-		"damage_number_size", "crosshair_opacity", "crosshair_thickness"]
+		"damage_number_size", "crosshair_opacity", "crosshair_thickness",
+		"weapon_fov", "layout_preset"]
 	for key in num_keys:
 		if d.has(key) and (not _is_num(d[key]) or is_nan(float(d[key])) or is_inf(float(d[key]))):
 			return false
@@ -616,7 +648,7 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"ads_fov_sync", "sprint_assist", "mantle_assist", "crouch_assist",
 		"corner_slice", "arc_preview", "killcam_enabled",
 		"crosshair_dot", "crosshair_outline", "invert_look_y",
-		"gyro_invert_x", "gyro_invert_y"]
+		"gyro_invert_x", "gyro_invert_y", "minimap_rotate"]
 	for key in bool_keys:
 		if d.has(key) and typeof(d[key]) != TYPE_BOOL:
 			return false
@@ -702,6 +734,9 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 	if d.has("mantle_assist"): mantle_assist = bool(d["mantle_assist"])
 	if d.has("crouch_assist"): crouch_assist = bool(d["crouch_assist"])
 	if d.has("corner_slice"): corner_slice = bool(d["corner_slice"])
+	if d.has("weapon_fov"): weapon_fov = clampf(float(d["weapon_fov"]), WEAPON_FOV_MIN, WEAPON_FOV_MAX)
+	if d.has("minimap_rotate"): minimap_rotate = bool(d["minimap_rotate"])
+	if d.has("layout_preset"): layout_preset = clampi(int(d["layout_preset"]), 0, 3)
 	return true
 
 func slot_occupied(i: int) -> bool:

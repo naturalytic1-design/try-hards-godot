@@ -385,8 +385,15 @@ var _vm_fov_applied := -1.0
 ## VM_FOV_ADS by the (clamped) ADS blend — the same value the
 ## shader uniform carries. All projection/measurement code must
 ## use this, not the hip constant, or ADS readings are wrong.
+## Weapon FOV setting (BO6 wave 3, CODM parity): >= 0 replaces the
+## hip VM_FOV; ADS keeps the same 17-degree magnification step
+## (69 -> 52 default), so the default is the exact old framing.
+var weapon_fov_override := -1.0
+
 func current_vm_fov() -> float:
-	return lerpf(VM_FOV, VM_FOV_ADS, clampf(_ads_blend, 0.0, 1.0))
+	var hip_vm: float = weapon_fov_override if weapon_fov_override > 0.0 else VM_FOV
+	return lerpf(hip_vm, hip_vm - (VM_FOV - VM_FOV_ADS),
+		clampf(_ads_blend, 0.0, 1.0))
 const VM_DEPTH_SCALE := 0.5
 const VM_FOV_SHADER_PATH := "res://shaders/viewmodel_fov.gdshader"
 # Muzzle tip in the SMG gun's rest geometry (skeleton space).
@@ -444,6 +451,11 @@ var _weapon: WeaponResource
 ## by WeaponKind (set by Main at match start). A swap prefers the
 ## tuned resource for that weapon and falls back to the stock .tres.
 var tuned_resources: Dictionary = {}
+## Weapon camos (BO6 wave 3): kind -> camo id, set by main from the
+## loadout at match start; applied on every weapon shape change so
+## primary/secondary each wear their own finish. Empty = matte.
+var camo_by_kind: Dictionary = {}
+var _camo_applied_id := WeaponCamo.DEFAULT_ID
 var hip_fov_override := -1.0 # Depth 2 settings: >= 0 wins over the feel preset's hip_fov
 var ads_fov_sync := false # Phase 3: ON scales ADS FOV with hip FOV (55/90 ratio)
 
@@ -2936,7 +2948,30 @@ func _build_mega_ak() -> void:
 	_mega_ak.visible = false
 
 
+## Dress every FPV gun surface in this weapon kind's camo. BS-rig
+## gun meshes already carry the viewmodel shader (uniforms only);
+## AK74U / fallback guns swap materials via WeaponCamo (arms and
+## optic glass are name-filtered out). Matte restores exactly.
+func apply_camo_for_kind(kind: int) -> void:
+	var camo_id := String(camo_by_kind.get(kind, WeaponCamo.DEFAULT_ID))
+	_camo_applied_id = camo_id
+	if _bs_rig != null:
+		WeaponCamo.apply_to_meshes(_bs_rig.gun_meshes(), camo_id,
+			current_vm_fov())
+	if _ak_rig != null:
+		WeaponCamo.apply_to_root(_ak_rig, camo_id)
+	if _mega_ak != null:
+		WeaponCamo.apply_to_root(_mega_ak, camo_id)
+	if _procedural_root != null:
+		WeaponCamo.apply_to_root(_procedural_root, camo_id)
+	if _smg_rig != null:
+		WeaponCamo.apply_to_root(_smg_rig, camo_id, current_vm_fov())
+
+func camo_applied_id() -> String:
+	return _camo_applied_id
+
 func _apply_weapon_shape(res: WeaponResource) -> void:
+	apply_camo_for_kind(res.weapon_id)
 	# Per-weapon viewmodels (step 1): the BS rig builds each
 	# GunData gun's real model; switching shows that gun (AK =
 	# Mega AK, MP5 = CAR-15, Glock = Madson D9, 1911 = Colt

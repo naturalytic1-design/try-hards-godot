@@ -303,6 +303,7 @@ func _wire_match() -> void:
 	_menu.match_abandoned.connect(_on_match_abandoned)
 	_menu.match_controller_owns_match = true
 	_combat.kill_attributed.connect(_on_local_kill_attributed)
+	_combat.weapon_changed.connect(_apply_tps_camo)
 	_combat.died.connect(_on_local_died)
 	_combat.respawned.connect(_on_local_respawned)
 	_match_controller.kill_feed.connect(_on_kill_feed)
@@ -384,11 +385,40 @@ func _apply_loadout() -> void:
 	_combat.apply_loadout(loadout)
 	if _movement != null and _movement.world_model != null:
 		_movement.world_model.apply_outfit_by_id(loadout.outfit_id)
+	# Weapon camos (BO6 wave 3): per-kind finishes, unlock-gated
+	# against real weapon levels — a locked selection (tampered
+	# save, reset progress) falls back to matte, never dresses free.
+	_camo_loadout = loadout
+	if _viewmodel != null:
+		_viewmodel.camo_by_kind = _unlocked_camo_map(loadout)
+	_apply_tps_camo(_combat.current_weapon)
 	if _viewmodel != null:
 		_viewmodel.tuned_resources = _combat.tuned_resources.duplicate()
 		var res: WeaponResource = _combat.tuned_resources.get(_combat.current_weapon, null)
 		if res != null:
 			_viewmodel.set_weapon(res)
+
+var _camo_loadout: Loadout # last applied loadout (camo lookup on swap)
+
+## kind -> camo id for every camo the player has actually unlocked
+## on that weapon (progress is the menu's TryHardsProgress).
+func _unlocked_camo_map(loadout: Loadout) -> Dictionary:
+	var out := {}
+	var progress: TryHardsProgress = _menu.progress if _menu != null else null
+	for kind in loadout.camos:
+		var camo_id := String(loadout.camos[kind])
+		var lvl := progress.weapon_level(int(kind)) if progress != null else 1
+		if WeaponCamo.is_unlocked_for_level(lvl, camo_id):
+			out[int(kind)] = camo_id
+	return out
+
+func _apply_tps_camo(kind: int) -> void:
+	if _movement == null or _movement.world_model == null \
+			or _camo_loadout == null:
+		return
+	var camo_id := String(_unlocked_camo_map(_camo_loadout).get(
+		kind, WeaponCamo.DEFAULT_ID))
+	_movement.world_model.set_weapon_camo(camo_id)
 
 func _on_match_abandoned() -> void:
 	_match_controller.quit_to_home()
@@ -1045,6 +1075,8 @@ func _apply_settings() -> void:
 		_viewmodel.hip_fov_override = _settings.hip_fov
 	if _viewmodel != null and "ads_fov_sync" in _viewmodel:
 		_viewmodel.ads_fov_sync = _settings.ads_fov_sync
+	if _viewmodel != null and "weapon_fov_override" in _viewmodel:
+		_viewmodel.weapon_fov_override = _settings.weapon_fov
 	# Intelligent Movement assists + corner slice (Patrick 2026-12-19).
 	if _movement != null:
 		_movement.sprint_assist = _settings.sprint_assist

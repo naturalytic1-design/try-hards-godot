@@ -66,6 +66,27 @@ var _self_yaw := 0.0
 func set_self_yaw(yaw: float) -> void:
 	_self_yaw = yaw
 
+## Rotate-with-player (BO6 wave 3, CODM parity): false = north-up
+## (the shipped behaviour, byte-identical drawing); true = the map
+## rotates so the player's facing is always up. Settings-owned;
+## TouchUI applies it from TryHardsSettings.minimap_rotate.
+var rotate_with_player := false:
+	set(value):
+		rotate_with_player = value
+		queue_redraw()
+
+## Screen-space rotation applied to map points in rotate mode.
+## Facing dir north-up is (-sin yaw, -cos yaw); rotating points by
+## +yaw brings that dir to straight up (verified in tests).
+func map_rotation() -> float:
+	return _self_yaw if rotate_with_player else 0.0
+
+func _rotated(pt: Vector2) -> Vector2:
+	var a := map_rotation()
+	if a == 0.0:
+		return pt
+	return size / 2.0 + (pt - size / 2.0).rotated(a)
+
 ## Firing reveals you: enemy blip shows (and refreshes) for secs.
 func reveal(id: String, secs: float = REVEAL_SECS) -> void:
 	if _actors.has(id):
@@ -119,11 +140,17 @@ func add_ping(world_pos: Vector3, label: String = "") -> void:
 func ping_count() -> int:
 	return _pings.size()
 
-## World (x,z) -> minimap px. North (-z) is up, east (+x) right.
-func world_to_map(world_pos: Vector3) -> Vector2:
+## World (x,z) -> minimap px, north-up (no rotation). North (-z)
+## is up, east (+x) right. UAV bearing math uses this form: the
+## sweep is north-referenced regardless of display rotation.
+func world_to_map_north(world_pos: Vector3) -> Vector2:
 	var u := clampf((world_pos.x + ArenaNeon.BOUNDS_HALF_X) / (2.0 * ArenaNeon.BOUNDS_HALF_X), 0.0, 1.0)
 	var v := clampf((world_pos.z + ArenaNeon.BOUNDS_HALF_Z) / (2.0 * ArenaNeon.BOUNDS_HALF_Z), 0.0, 1.0)
 	return Vector2(u * size.x, v * size.y)
+
+## World (x,z) -> minimap px as drawn (rotation applied).
+func world_to_map(world_pos: Vector3) -> Vector2:
+	return _rotated(world_to_map_north(world_pos))
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -138,7 +165,7 @@ func _process(delta: float) -> void:
 			var node: Node = a.get("node")
 			if node == null or not is_instance_valid(node):
 				continue
-			var at := world_to_map((node as Node3D).global_position)
+			var at := world_to_map_north((node as Node3D).global_position)
 			var rel := at - size / 2.0
 			if rel.length() < 4.0:
 				continue
@@ -162,13 +189,24 @@ func _process(delta: float) -> void:
 func _blip() -> float:
 	return maxf(5.0, size.x * 0.02)
 
+## Axis-aligned map rect as a (possibly rotated) polygon.
+func _draw_map_rect(rect: Rect2, col: Color) -> void:
+	if map_rotation() == 0.0:
+		draw_rect(rect, col)
+		return
+	var pts := PackedVector2Array()
+	for corner in [rect.position, rect.position + Vector2(rect.size.x, 0),
+			rect.position + rect.size, rect.position + Vector2(0, rect.size.y)]:
+		pts.append(_rotated(corner))
+	draw_colored_polygon(pts, col)
+
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_rect(rect, Color(0.02, 0.05, 0.09, 0.72))
 	# Base identity tints (match the yard ground paint).
 	var base_w := 6.4 / (2.0 * ArenaNeon.BOUNDS_HALF_X) * size.x
-	draw_rect(Rect2(0, 0, base_w, size.y), Color(0.80, 0.32, 0.20, 0.20))
-	draw_rect(Rect2(size.x - base_w, 0, base_w, size.y), Color(0.20, 0.42, 0.85, 0.20))
+	_draw_map_rect(Rect2(0, 0, base_w, size.y), Color(0.80, 0.32, 0.20, 0.20))
+	_draw_map_rect(Rect2(size.x - base_w, 0, base_w, size.y), Color(0.20, 0.42, 0.85, 0.20))
 	# Cover footprints by height (BO6 pass): tall = solid, low =
 	# dim (crouch cover), overhead = outlined high ground. The old
 	# single orange made a 1.0 m barrier read like a container.
@@ -186,8 +224,9 @@ func _draw() -> void:
 		var pts := PackedVector2Array()
 		for corner in [Vector2(-w, -h), Vector2(w, -h), Vector2(w, h), Vector2(-w, h)]:
 			# Map y is +z (south), so a Godot +Y rotation reads
-			# mirrored on the map: rotate by -rot.
-			pts.append(centre + (corner / 2.0).rotated(-rot))
+			# mirrored on the map: rotate by -rot. Display rotation
+			# (rotate-with-player) turns the whole footprint.
+			pts.append(centre + (corner / 2.0).rotated(-rot + map_rotation()))
 		if overhead:
 			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), col, 2.0)
 		else:
@@ -198,10 +237,10 @@ func _draw() -> void:
 		var radius := size.length() / 2.0
 		var wedge := PackedVector2Array([centre])
 		for i in 13:
-			var ang := _sweep_angle - 0.55 + 0.55 * float(i) / 12.0
+			var ang := _sweep_angle + map_rotation() - 0.55 + 0.55 * float(i) / 12.0
 			wedge.append(centre + Vector2(sin(ang), -cos(ang)) * radius)
 		draw_colored_polygon(wedge, Color(0.0, 0.90, 1.0, 0.10))
-		draw_line(centre, centre + Vector2(sin(_sweep_angle), -cos(_sweep_angle)) * radius,
+		draw_line(centre, centre + Vector2(sin(_sweep_angle + map_rotation()), -cos(_sweep_angle + map_rotation())) * radius,
 			Color(0.0, 0.90, 1.0, 0.75), 2.0)
 	draw_rect(rect, Color(0.0, 0.90, 1.0, 1.0) if _uav_active else Color(0.4, 0.85, 1.0, 0.9),
 		false, 3.0 if _uav_active else 2.0)
@@ -209,8 +248,11 @@ func _draw() -> void:
 		draw_string(get_theme_default_font(), Vector2(8.0, 20.0),
 			"ADV UAV" if _uav_advanced else "UAV",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.0, 0.90, 1.0, 1.0))
-	# North marker.
-	draw_string(get_theme_default_font(), Vector2(size.x / 2.0 - 5.0, 16.0), "N",
+	# North marker (rides the map rotation in rotate mode).
+	var north_at := _rotated(Vector2(size.x / 2.0, 12.0))
+	north_at.x = clampf(north_at.x, 8.0, size.x - 14.0)
+	north_at.y = clampf(north_at.y, 14.0, size.y - 6.0)
+	draw_string(get_theme_default_font(), north_at + Vector2(-5.0, 4.0), "N",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.7, 0.95, 1.0, 0.95))
 	# Pings: pulsing cyan diamonds.
 	for p in _pings:
@@ -234,7 +276,7 @@ func _draw() -> void:
 				var dir := Vector2(sin(_self_yaw), -cos(_self_yaw))
 				# Godot forward for yaw: (-sin(yaw), -cos(yaw)) in xz;
 				# map x=east, y=south, so screen dir = (-sin, -cos)... 
-				dir = Vector2(-sin(_self_yaw), -cos(_self_yaw))
+				dir = Vector2(-sin(_self_yaw), -cos(_self_yaw)).rotated(map_rotation())
 				var side := Vector2(-dir.y, dir.x)
 				var pts := PackedVector2Array([
 					at + dir * _blip() * 1.8, at - dir * _blip() * 1.1 + side * _blip(),
@@ -254,5 +296,5 @@ func _draw() -> void:
 				if _uav_active and _uav_advanced:
 					# facing tick: advanced UAV shows where they look
 					var yaw := (node as Node3D).global_rotation.y
-					var dir := Vector2(-sin(yaw), -cos(yaw))
+					var dir := Vector2(-sin(yaw), -cos(yaw)).rotated(map_rotation())
 					draw_line(at, at + dir * _blip() * 2.2, Color(1.0, 0.2, 0.15, 1.0), 2.5)

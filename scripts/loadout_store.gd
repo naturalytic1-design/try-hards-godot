@@ -22,6 +22,7 @@ static func save(loadout: Loadout) -> bool:
 	# 2026-12-21): the equipment choice reset to FRAG every restart.
 	cfg.set_value("loadout", "outfit_id", String(d["outfit_id"]))
 	cfg.set_value("loadout", "equipment", int(d["equipment"]))
+	cfg.set_value("loadout", "camos", JSON.stringify(d["camos"]))
 	return cfg.save(PATH) == OK
 
 ## Load the saved loadout, or the default when the file is missing,
@@ -38,6 +39,7 @@ static func load() -> Loadout:
 		"perks": [],
 		"outfit_id": String(cfg.get_value("loadout", "outfit_id", "default")),
 		"equipment": int(cfg.get_value("loadout", "equipment", Grenade.Kind.FRAG)),
+		"camos": {},
 	}
 	# Instance API, not JSON.parse_string: the static call prints an
 	# engine error on bad JSON, and a corrupt save must load silently.
@@ -47,6 +49,9 @@ static func load() -> Loadout:
 	var perks_parsed: Variant = _parse_json(String(cfg.get_value("loadout", "perks", "[]")))
 	if perks_parsed is Array:
 		d["perks"] = perks_parsed
+	var camos_parsed: Variant = _parse_json(String(cfg.get_value("loadout", "camos", "{}")))
+	if camos_parsed is Dictionary:
+		d["camos"] = camos_parsed
 	return Loadout.from_dict(d)
 
 ## Silent JSON parse: bad input returns null with no engine error
