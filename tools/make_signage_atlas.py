@@ -15,7 +15,7 @@ W = H = 1024
 img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 d = ImageDraw.Draw(img)
 rng = random.Random(20261221)
-WHITE = (238, 236, 228, 235)
+WHITE = (232, 229, 218, 188)  # visual2: faded stencil paint, not fresh white
 CHAR = (32, 33, 36, 255)
 RED = (178, 34, 28, 255)
 
@@ -27,10 +27,12 @@ def text(x, y, s, size, fill=WHITE, anchor="la", spacing=0, bold=True):
            stroke_width=0)
 
 def code_block(x, y, prefix, number, check):
-    text(x + 28, y + 10, prefix, 78)
-    text(x + 28, y + 88, f"{number}  {check}", 72)
-    text(x + 28, y + 162, "MAX GROSS 30480 KG   TARE 2180 KG", 33,
-         (238, 236, 228, 205))
+    # visual2: smaller, lower-alpha unit codes (reference codes are
+    # modest stencils, not billboards).
+    text(x + 30, y + 16, prefix, 54)
+    text(x + 30, y + 76, f"{number}  {check}", 50)
+    text(x + 30, y + 134, "MAX GROSS 30480 KG   TARE 2180 KG", 25,
+         (232, 229, 218, 148))
 
 code_block(0, 0, "THCU", "482913", "7")
 code_block(512, 0, "BEAU", "774310", "9")
@@ -38,12 +40,12 @@ code_block(0, 256, "EGLU", "221768", "5")
 
 # Hazard band: off-white / charcoal diagonal (no yellow, house rule).
 hx, hy, hw, hh = 512, 256, 512, 96
-haz = Image.new("RGBA", (hw, hh), CHAR)
+haz = Image.new("RGBA", (hw, hh), (54, 55, 57, 235))  # visual2: muted charcoal
 hd = ImageDraw.Draw(haz)
 for i in range(-2, 14):
     x0 = i * 64
     hd.polygon([(x0, hh), (x0 + 32, hh), (x0 + 32 + hh, 0),
-                (x0 + hh, 0)], fill=(232, 230, 222, 255))
+                (x0 + hh, 0)], fill=(196, 193, 182, 235))  # visual2: dirty off-white, low contrast
 img.alpha_composite(haz, (hx, hy))
 d = ImageDraw.Draw(img)
 
@@ -83,18 +85,25 @@ text(gx + gw // 2, gy + 148, "AUTHORIZED VEHICLES ONLY", 27,
      (28, 29, 32, 230), anchor="ma")
 
 # Ground numbers, big worn paint.
-text(128, 648, "07", 230, (240, 238, 230, 225), anchor="ma")
-text(384, 648, "12", 230, (240, 238, 230, 225), anchor="ma")
+text(128, 648, "07", 230, (236, 233, 224, 158), anchor="ma")
+text(384, 648, "12", 230, (236, 233, 224, 158), anchor="ma")
 
 # Oil / grime blotch: layered soft ellipses.
 oil = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
 od = ImageDraw.Draw(oil)
-for i in range(18):
-    cx, cy = 128 + rng.gauss(0, 42), 128 + rng.gauss(0, 42)
-    r = rng.uniform(18, 74)
+# visual2 iter2: sparse, broken, mid-dark — iter1 rendered as solid
+# black puddle blobs (alpha-scissor makes any solid core read flat).
+for i in range(16):
+    cx, cy = 128 + rng.gauss(0, 52), 128 + rng.gauss(0, 52)
+    r = rng.uniform(14, 52)
     od.ellipse([cx - r, cy - r * 0.7, cx + r, cy + r * 0.7],
-               fill=(40, 40, 42, rng.randint(16, 40)))
-oil = oil.filter(ImageFilter.GaussianBlur(12))
+               fill=(92, 86, 76, rng.randint(38, 78)))  # dirt-grey, not black
+for i in range(5):
+    cx, cy = 128 + rng.gauss(0, 30), 128 + rng.gauss(0, 30)
+    r = rng.uniform(10, 30)
+    od.ellipse([cx - r, cy - r * 0.65, cx + r, cy + r * 0.65],
+               fill=(76, 71, 63, rng.randint(70, 108)))
+oil = oil.filter(ImageFilter.GaussianBlur(9))
 img.alpha_composite(oil, (512, 640))
 d = ImageDraw.Draw(img)
 
@@ -109,8 +118,8 @@ text(px + pw // 2, py + 182, "WEAR PPE IN YARD", 32, anchor="ma")
 text(px + pw // 2, py + 216, "REPORT DAMAGE", 32, anchor="ma")
 
 # Crate stencil.
-text(24, 902, "07  LOT 07", 64, (240, 238, 230, 220))
-text(24, 966, "THIS SIDE UP", 40, (240, 238, 230, 200))
+text(24, 902, "07  LOT 07", 56, (236, 233, 224, 172))
+text(24, 966, "THIS SIDE UP", 36, (236, 233, 224, 155))
 d.polygon([(330, 966), (352, 918), (374, 966)], fill=(240, 238, 230, 210))
 
 # Barrel label.
@@ -126,12 +135,12 @@ ax, ay = 704, 896
 for i in range(3):
     x0 = ax + 30 + i * 92
     d.polygon([(x0, ay + 24), (x0 + 52, ay + 64), (x0, ay + 104),
-               (x0 + 26, ay + 64)], fill=(240, 238, 230, 220))
+               (x0 + 26, ay + 64)], fill=(236, 233, 224, 150))
 
 # Weathering: speckle-erase + vertical streaks, seeded, whole atlas
 # (plates get chipped too, like the reference yard).
 pxls = img.load()
-for _ in range(26000):
+for _ in range(42000):  # visual2: heavier chipping everywhere
     x, y = rng.randrange(W), rng.randrange(H)
     r, g, b, a = pxls[x, y]
     if a > 0:
@@ -143,6 +152,24 @@ for _ in range(240):
         r, g, b, a = pxls[x, yy]
         if a > 0:
             pxls[x, yy] = (r, g, b, max(0, a - 70))
+
+# visual2: hazard strip + codes get a second, heavier wear pass so
+# the thin tunnel strip reads as old paint, never a cartoon band.
+for _ in range(9000):
+    x = rng.randrange(512, 1024); y = rng.randrange(256, 352)
+    r, g, b, a = pxls[x, y]
+    if a > 0:
+        pxls[x, y] = (r, g, b, max(0, a - rng.randint(110, 255)))
+for _ in range(26000):  # punch holes in oil so it breaks up
+    x = rng.randrange(512, 768); y = rng.randrange(640, 896)
+    r, g, b, a = pxls[x, y]
+    if a > 0:
+        pxls[x, y] = (r, g, b, max(0, a - rng.randint(80, 255)))
+for _ in range(7000):
+    x = rng.randrange(0, 1024); y = rng.randrange(0, 448)
+    r, g, b, a = pxls[x, y]
+    if a > 0:
+        pxls[x, y] = (r, g, b, max(0, a - rng.randint(90, 255)))
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 img.save(OUT, optimize=True)
