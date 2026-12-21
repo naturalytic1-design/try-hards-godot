@@ -11,13 +11,21 @@ const VIEWS := [
 	["spawn_west", Vector3(-25.5, 1.7, 6.0), Vector3(0.0, 1.4, -2.0)],
 	["tunnel_mouth", Vector3(-7.5, 1.7, 3.5), Vector3(4.0, 1.5, 0.0)],
 	["overview", Vector3(-30.0, 17.0, 24.0), Vector3(4.0, 0.0, -2.0)],
+	# visual3: eye-level container ends (door hardware / back ribs).
+	["door_end", Vector3(12.0, 1.7, -7.6), Vector3(12.0, 1.25, -3.05)],
+	["door_close", Vector3(10.6, 1.7, -5.0), Vector3(12.0, 1.15, -3.05)],
+	["back_end", Vector3(-12.0, 1.7, 7.6), Vector3(-12.0, 1.25, 3.05)],
+	["door_rust", Vector3(0.6, 1.7, 7.0), Vector3(-3.95, 1.25, 7.0)],
 ]
 
 func _ready() -> void:
 	var tag := "shot"
+	var only: Array = []
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		tag = args[0]
+	if args.size() > 1:
+		only = args[1].split(",")
 	get_window().size = Vector2i(1600, 900)
 	DirAccess.make_dir_recursive_absolute(
 		ProjectSettings.globalize_path("res://out/map-visual"))
@@ -32,6 +40,8 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	for view in VIEWS:
+		if not only.is_empty() and not only.has(view[0]):
+			continue
 		cam.position = view[1]
 		cam.look_at(view[2], Vector3.UP)
 		for i in 8:

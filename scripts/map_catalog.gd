@@ -319,23 +319,27 @@ static func _dry_dock_def() -> Dictionary:
 			[Vector3(-24.6, 0.010, 0), Vector2(6.4, 34), "rust"],
 			[Vector3(24.6, 0.010, 0), Vector2(6.4, 34), "blue"]],
 		# Wall signs: [region, pos, rot_y, width] on the signage atlas.
+		# visual3: signs reseated into pilaster bays (pilasters every
+		# 4 m from -26 / -16, seam at h*0.58=2.55) and proud of the
+		# pilaster/rib faces - the old spots were sliced by both and
+		# the 5.2 m SECTOR read as a billboard (map1 datum is 3.8 m).
 		"wall_signs": [
-			["sector", Vector3(-6.5, 2.7, -8.28), 0.0, 5.2],
-			["keepclear", Vector3(6.5, 2.3, -8.28), 0.0, 2.5],
-			["harbor", Vector3(17.8, 2.3, -8.28), 0.0, 2.1],
-			["noentry", Vector3(-17.8, 2.3, -8.28), 0.0, 2.1],
-			["sector", Vector3(6.5, 2.7, 8.28), 180.0, 5.2],
-			["keepclear", Vector3(-6.5, 2.3, 8.28), 180.0, 2.5],
-			["harbor", Vector3(-17.8, 2.3, 8.28), 180.0, 2.1],
-			["poster", Vector3(17.8, 2.1, 8.28), 180.0, 1.35],
-			["sector", Vector3(0.0, 2.7, -17.97), 0.0, 5.2],
-			["poster", Vector3(-14.0, 2.1, -17.97), 0.0, 1.35],
-			["poster", Vector3(14.0, 2.1, -17.97), 0.0, 1.35],
-			["keepclear", Vector3(0.0, 2.3, 17.97), 180.0, 2.5],
-			["noentry", Vector3(-14.0, 2.3, 17.97), 180.0, 2.1],
-			["noentry", Vector3(14.0, 2.3, 17.97), 180.0, 2.1],
-			["harbor", Vector3(-27.97, 2.3, 0.0), 90.0, 2.1],
-			["harbor", Vector3(27.97, 2.3, 0.0), -90.0, 2.1]],
+			["sector", Vector3(-8.0, 2.25, -8.22), 0.0, 3.8],
+			["keepclear", Vector3(8.0, 2.0, -8.22), 0.0, 1.9],
+			["harbor", Vector3(16.0, 2.0, -8.22), 0.0, 1.7],
+			["noentry", Vector3(-16.0, 2.0, -8.22), 0.0, 1.7],
+			["sector", Vector3(8.0, 2.25, 8.22), 180.0, 3.8],
+			["keepclear", Vector3(-8.0, 2.0, 8.22), 180.0, 1.9],
+			["harbor", Vector3(-16.0, 2.0, 8.22), 180.0, 1.7],
+			["harbor", Vector3(16.0, 2.0, 8.22), 180.0, 1.7],
+			["sector", Vector3(0.0, 2.25, -17.88), 0.0, 3.8],
+			["keepclear", Vector3(-12.0, 2.0, -17.88), 0.0, 1.9],
+			["harbor", Vector3(12.0, 2.0, -17.88), 0.0, 1.7],
+			["keepclear", Vector3(0.0, 2.0, 17.88), 180.0, 1.9],
+			["noentry", Vector3(-12.0, 2.0, 17.88), 180.0, 1.7],
+			["noentry", Vector3(12.0, 2.0, 17.88), 180.0, 1.7],
+			["harbor", Vector3(-27.88, 2.0, -2.0), 90.0, 1.7],
+			["harbor", Vector3(27.88, 2.0, 2.0), -90.0, 1.7]],
 		# Ground decals: [region, pos, rot_y, width] laid flat.
 		"ground_decals": [
 			["ground07", Vector3(-16.0, 0.03, 0.0), 90.0, 3.0],

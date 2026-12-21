@@ -185,16 +185,24 @@ const LAYOUT: Array = [
 ## reference yard — faded rust, dull blue, grey-green, charcoal.
 ## The lifted BO6 tints read cartoon teal/orange in Patrick's render.
 const TINTS: Array[Color] = [
-	Color(0.88, 0.74, 0.68), # faded rust red (west identity)
-	Color(0.56, 0.68, 0.82), # dull shipping blue (east identity)
-	Color(0.56, 0.64, 0.56), # grey-green
-	Color(0.66, 0.54, 0.43), # weathered brown-grey (was orange/tan)
-	Color(0.70, 0.72, 0.74), # charcoal grey
-	Color(0.50, 0.60, 0.60), # slate teal-grey (was saturated teal)
+	Color(0.95, 0.62, 0.52), # faded rust red (west identity)
+	# visual3: cool tints lifted — shadow sides read near-black
+	# navy in the redo3 frames, hiding door detail and enemies.
+	# Real-model panel + tan desat albedo washed the old tints to
+	# khaki, so saturation is up across the board.
+	Color(0.55, 0.72, 1.05), # dull shipping blue (east identity)
+	Color(0.48, 0.68, 0.50), # grey-green
+	Color(0.42, 0.55, 0.78), # slate blue-grey (was brown-grey/tan)
+	Color(0.36, 0.48, 0.70), # charcoal blue-grey
+	Color(0.38, 0.68, 0.70), # slate teal
 ]
 
 var _built := false
 var _footprints: Array = []
+## Paint-family soft-stain materials, created in _add_ground and
+## reused by _ground_decals / barrier washes (same merged draw).
+var _stain_mat: StandardMaterial3D
+var _wash_mat: StandardMaterial3D
 ## Map definition (MapCatalog.def); {} = this yard (map 1 default).
 var map_def: Dictionary = {}
 var _layout: Array = LAYOUT
@@ -206,6 +214,7 @@ var _navmesh_path := NAVMESH_PATH
 ## bots) answer for the map actually in the world.
 static var active_def: Dictionary = {}
 static var _container_mesh: ArrayMesh
+static var _container_mesh_far: ArrayMesh
 static var _mats: Array = []
 
 static func get_spawn_points() -> Array[Vector3]:
@@ -258,6 +267,7 @@ func build() -> void:
 	_add_perimeter(root)
 	_add_skyline(root)
 	_add_backdrop(root)
+	_add_cc0_dressing(root)
 	_add_ladders(root)
 	_add_signage(root)
 	var sun := DirectionalLight3D.new()
@@ -272,9 +282,24 @@ func build() -> void:
 	fill.name = "SkyFill"
 	fill.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(145.0), 0.0)
 	fill.light_color = Color(0.62, 0.74, 0.95)
-	fill.light_energy = 1.00 # coordinator merge pass: shadow sides crushed with darkened tints; still no shadow cost
+	fill.light_energy = 1.35 # visual3: shadow sides still near-black navy in redo3; fill is shadowless/near-free
 	fill.shadow_enabled = false
 	root.add_child(fill)
+	if int(map_def.get("id", 0)) == 1:
+		# visual3 Dry Dock lighting: 4.4 m walls + roofed hall put
+		# far more of this map in shade than the open yard - east
+		# screens/alley wall rendered near-black navy and the hall
+		# ceiling a black void at yard fill levels. Stronger sky
+		# fill + a weak upward ground-bounce (no shadows, two
+		# shadowless directionals are near-free on the 2019 phone).
+		fill.light_energy = 1.45
+		var bounce := DirectionalLight3D.new()
+		bounce.name = "GroundBounce"
+		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
+		bounce.light_color = Color(0.72, 0.66, 0.56)
+		bounce.light_energy = 0.42
+		bounce.shadow_enabled = false
+		root.add_child(bounce)
 	GraphicsAAA.add_static_gi(root, _gi_blocks())
 	_merge_static(root)
 	_bake_navmesh(root)
@@ -285,6 +310,13 @@ func _gi_blocks() -> Array:
 	var out: Array = []
 	for b in _layout:
 		if not bool(b.get("gi", true)):
+			continue
+		# visual3 Dry Dock: roof/awning/cladding/beam/pipe/strip
+		# footprints stamped giant hard-edged chevrons across the
+		# hall floor, alley and spawn aprons (their hulls are the
+		# whole lane). Cover blocks keep their baked shadows.
+		if int(map_def.get("id", 0)) == 1 and String(b["visual"]) in \
+				["roof", "awning", "cladding", "beam", "pipe", "strip"]:
 			continue
 		var pos: Vector3 = b["pos"]
 		var size: Vector3 = b["size"]
@@ -371,7 +403,7 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 	# the same CC0 diff (assets/textures/container_desat_512.jpg):
 	# multiplying blue over rust-brown albedo only ever made grey,
 	# so east-base "shipping blue" never read blue in frame.
-	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08)
+	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08, 0.35) # visual3: texture normal ribs zebra-striped sunlit sides; vertex rib shading carries now
 	if desat:
 		var alb := _tex("res://assets/textures/container_desat_512.jpg")
 		if alb != null:
@@ -400,7 +432,7 @@ static func _strip_mat() -> StandardMaterial3D:
 	if _strip == null:
 		_strip = StandardMaterial3D.new()
 		_strip.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_strip.albedo_color = Color(0.88, 0.94, 1.0)
+		_strip.albedo_color = Color(0.74, 0.80, 0.86) # visual3: full-white tubes blew out as bars
 	return _strip
 
 static func _tint_mat(i: int) -> StandardMaterial3D:
@@ -408,7 +440,7 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 		for ti in TINTS.size():
 			# 0 rust keeps the rust albedo; every other tint desat.
 			_mats.append(_steel_mat(TINTS[ti], ti != 0))
-		_mats.append(_pbr_mat("planks", Color(0.86, 0.75, 0.62), 0.55, 0.9, 0.0)) # crate: weathered wood
+		_mats.append(_pbr_mat("planks", Color(0.63, 0.61, 0.57), 0.55, 0.9, 0.0)) # crate: weathered wood
 		# visual2: stained GREY concrete (was tan — centre barrier
 		# read as a sand block). Shared by caps/pilasters/walls.
 		_mats.append(_concrete_mat(Color(0.34, 0.40, 0.52))) # cool tint cancels warm concrete albedo -> grey # barrier: stained concrete
@@ -438,26 +470,328 @@ static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 static var _ground: StandardMaterial3D
 static func _ground_mat() -> StandardMaterial3D:
 	if _ground == null:
-		# visual2: DARK cracked asphalt (reference). The old tint
-		# washed to flat lavender-grey; finer uv + stronger normal
-		# so aggregate/cracks read at eye height.
-		_ground = _pbr_mat("asphalt", Color(0.63, 0.62, 0.61), 0.30, 0.94, 0.0, 0.85) # coordinator merge pass: 0.43 read near-black under new grade
-		# Desaturated derivative of the same CC0 asphalt: the source
-		# diff is red-brown and tint alone kept the yard floor rusty
-		# red against the reference's grey asphalt (2026-12-21).
-		var alb := _tex("res://assets/textures/asphalt_desat_512.jpg")
-		if alb != null:
-			_ground.albedo_texture = alb
+		# visual3 asset pivot (Patrick: assets problem, not AAA
+		# tuning): the old ground was Asphalt 03 desaturated to
+		# 512 — measured albedo std 0.019, i.e. a flat sheet no
+		# tint/vertex trick can save. Replaced with real CC0
+		# Poly Haven sets (licence verified polyhaven.com/license,
+		# CC0 1.0; see CREDITS.md):
+		# - Base: Road Damaged by Dimitrios Savva (cracked,
+		#   patchy, pothole-worn; large features survive the
+		#   aniso-2 grazing-angle mip blur that erased Asphalt
+		#   02's thin cracks in v3ground2/3) diff+normal at 1024
+		#   (ground fills half the screen — signage-atlas class
+		#   exception to the 512 world cap, ETC2+mips ~2.0 MB,
+		#   Low tier mip-bias halves it), rough 512. Diff is a
+		#   desaturated/contrast derivative (mean 0.23).
+		# - Detail: Asphalt 07 by Charlotte Baglioni (fine
+		#   granular aggregate) 512 normal on UV2 at ~1.1 m tile
+		#   + base self-mix to break tile repetition.
+		# Large-scale variation stays vertex colour on the grid.
+		_ground = StandardMaterial3D.new()
+		_ground.albedo_color = Color(0.92, 0.96, 1.05)
+		_ground.albedo_texture = _tex(
+			"res://assets/textures/polyhaven/road_damaged_diff_1k.jpg")
+		_ground.normal_enabled = true
+		_ground.normal_texture = _tex(
+			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
+		_ground.normal_scale = 1.3
+		_ground.roughness = 0.96
+		_ground.roughness_texture = _tex(
+			"res://assets/textures/polyhaven/road_damaged_rough_512.jpg")
+		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		_ground.metallic = 0.0
 		_ground.metallic_specular = 0.38
+		_ground.uv1_triplanar = true
+		_ground.uv1_world_triplanar = true
+		_ground.uv1_scale = Vector3.ONE * 0.23 # ~4.3 m tile (native 2.2 m; large features survive mip/aniso-2)
+		_ground.detail_enabled = true
+		# detail_albedo MUST be set: MIX with none mixes toward
+		# white. Self-mix at the ~1.1 m UV2 tile breaks base
+		# repetition; detail normal adds aggregate relief.
+		_ground.detail_albedo = _ground.albedo_texture
+		# Mask = rough map scaled: detail mixes in with the
+		# base's own wear variation.
+		_ground.detail_mask = _tex(
+			"res://assets/textures/polyhaven/road_damaged_detail_mask_512.jpg")
+		_ground.detail_normal = _tex(
+			"res://assets/textures/polyhaven/asphalt_07_nor_gl_512.jpg")
+		# detail_blend_mode defaults to MIX (0)
+		_ground.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+		# Grid UVs are world/56, so 52 repeats = ~1.1 m detail tile.
+		_ground.uv2_scale = Vector3(52.0, 52.0, 52.0)
+		_ground.texture_filter = \
+			BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		GraphicsAAA.register_pbr_material(_ground)
+		_ground.set_meta("tint_bake_group", "ground")
 	return _ground
+
+## Deterministic value noise (build-time only) for large-scale
+## ground albedo variation. Rotationally symmetrised by the
+## caller so neither base reads richer than the other.
+static func _vnoise(p: Vector2) -> float:
+	var ip := Vector2(floor(p.x), floor(p.y))
+	var fp := p - ip
+	var u := fp * fp * (Vector2(3.0, 3.0) - 2.0 * fp)
+	var h := func(q: Vector2) -> float:
+		var s := sin(q.dot(Vector2(127.1, 311.7))) * 43758.5453
+		return s - floor(s)
+	return lerpf(lerpf(h.call(ip), h.call(ip + Vector2(1, 0)), u.x),
+		lerpf(h.call(ip + Vector2(0, 1)), h.call(ip + Vector2(1, 1)), u.x), u.y)
+
+static func _ground_variation(p: Vector2) -> Color:
+	# Three octaves of broad tonal drift (damp patches, dusty
+	# patches, repair history) — the reference yard floor is
+	# never one value for more than a few metres.
+	var n := 0.0
+	for oct in [[16.0, 0.16], [8.0, 0.10], [4.0, 0.06]]:
+		var q: Vector2 = p / float(oct[0])
+		n += ((_vnoise(q) + _vnoise(-q)) * 0.5 - 0.5) * 2.0 * float(oct[1])
+	# Traffic polish: lane centres slightly darker/cooler.
+	for lane_z in [0.0, -10.0, 10.0]:
+		n -= 0.05 * exp(-pow((p.y - lane_z) / 2.6, 2.0))
+	var v := clampf(1.0 + n, 0.68, 1.22)
+	# Hue drift with the same field: bright = warm dust,
+	# dark = cool damp. Keeps variation from reading as
+	# a grey checkerboard.
+	var warm := clampf(n * 1.6, -0.07, 0.07)
+	return Color(v * (1.0 + warm), v, v * (1.0 - warm * 1.2), 1.0)
+
+## Subdivided ground plane carrying _ground_variation in vertex
+## colours (multiplied over the asphalt PBR by the tint-bake
+## merge). 2 m cells inside the arena (~1k tris), coarser on
+## the apron. World-triplanar UVs make the uv channel moot.
+static func _ground_grid_mesh(size: Vector2, cell: float) -> ArrayMesh:
+	var nx := maxi(1, int(round(size.x / cell)))
+	var nz := maxi(1, int(round(size.y / cell)))
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for iz in nz + 1:
+		for ix in nx + 1:
+			var x := -size.x * 0.5 + size.x * float(ix) / float(nx)
+			var z := -size.y * 0.5 + size.y * float(iz) / float(nz)
+			verts.append(Vector3(x, 0.0, z))
+			normals.append(Vector3.UP)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(_ground_variation(Vector2(x, z)))
+			uvs.append(Vector2(x, z) / 56.0) # world-proportional: uniform detail tile
+	for iz in nz:
+		for ix in nx:
+			var a := iz * (nx + 1) + ix
+			var b := a + 1
+			var c := a + nx + 1
+			var d := c + 1
+			index.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+## Soft-edged ground stain: irregular disc whose vertex alpha
+## falls centre -> rim (1 / 0.55 / 0.18 / 0), replacing the
+## alpha-scissor atlas oil speckle (hard black dots in redo4).
+## Paint-family material supplies colour+peak alpha; the merge
+## multiplies tint by these vertex colours, same one draw.
+static var _stain_meshes: Dictionary = {}
+static func _soft_stain_mesh(variant: int) -> ArrayMesh:
+	if _stain_meshes.has(variant):
+		return _stain_meshes[variant]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7101 + variant * 131
+	var segs := 18
+	var rings := [[0.42, 0.92], [0.72, 0.52], [1.0, 0.0]]
+	var jitter: Array[float] = []
+	for i in segs:
+		jitter.append(rng.randf_range(0.78, 1.12))
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	verts.append(Vector3.ZERO)
+	normals.append(Vector3.UP)
+	tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+	colors.append(Color(1, 1, 1, 1.0))
+	uvs.append(Vector2(0.5, 0.5))
+	for r in rings.size():
+		for i in segs:
+			var ang := TAU * float(i) / float(segs)
+			# Jitter fades toward the centre so rings never cross.
+			var rad: float = rings[r][0] * lerpf(1.0, jitter[i], 0.35 + 0.65 * rings[r][0])
+			verts.append(Vector3(cos(ang) * rad, 0.0, sin(ang) * rad))
+			normals.append(Vector3.UP)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(Color(1, 1, 1, rings[r][1]))
+			uvs.append(Vector2(0.5, 0.5))
+	for i in segs:
+		var j := (i + 1) % segs
+		index.append_array(PackedInt32Array([0, 1 + i, 1 + j]))
+		for r in rings.size() - 1:
+			var a := 1 + r * segs + i
+			var b := 1 + r * segs + j
+			var c := a + segs
+			var d := b + segs
+			index.append_array(PackedInt32Array([a, c, d, a, d, b]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_stain_meshes[variant] = mesh
+	return mesh
+
+## Unit soft strip (length X, width Z, both -0.5..0.5) with
+## vertex alpha fading across the width and at both ends:
+## dirt washes and worn paint dashes without a hard rectangle
+## edge anywhere. `end_fade` 0 = ends stay, 1 = fully worn ends.
+static var _strip_meshes: Dictionary = {}
+static func _soft_strip_mesh(end_fade: float) -> ArrayMesh:
+	var key := int(end_fade * 100.0)
+	if _strip_meshes.has(key):
+		return _strip_meshes[key]
+	var xs := [-0.5, -0.38, 0.0, 0.38, 0.5]
+	var xa := [1.0 - end_fade, 1.0, 1.0, 1.0, 1.0 - end_fade]
+	var zs := [-0.5, -0.28, 0.0, 0.28, 0.5]
+	var za := [0.0, 0.72, 1.0, 0.72, 0.0]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for iz in zs.size():
+		for ix in xs.size():
+			verts.append(Vector3(xs[ix], 0.0, zs[iz]))
+			normals.append(Vector3.UP)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(Color(1, 1, 1, xa[ix] * za[iz]))
+			uvs.append(Vector2(xs[ix] + 0.5, zs[iz] + 0.5))
+	for iz in zs.size() - 1:
+		for ix in xs.size() - 1:
+			var a := iz * xs.size() + ix
+			var b := a + 1
+			var c := a + xs.size()
+			var d := c + 1
+			index.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_strip_meshes[key] = mesh
+	return mesh
+
+## Unit vertical grime wash (XY, facing +Z): vertex alpha full
+## at the base, fading to zero at the top and both ends.
+## Replaces stretched atlas-oil speckle on barrier faces and
+## the perimeter plinth.
+static var _wash_mesh: ArrayMesh
+static func _soft_wash_mesh() -> ArrayMesh:
+	if _wash_mesh != null:
+		return _wash_mesh
+	var xs := [-0.5, -0.42, 0.0, 0.42, 0.5]
+	var xa := [0.0, 1.0, 1.0, 1.0, 0.0]
+	var ys := [-0.5, -0.18, 0.18, 0.5]
+	var ya := [1.0, 0.62, 0.24, 0.0]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for iy in ys.size():
+		for ix in xs.size():
+			verts.append(Vector3(xs[ix], ys[iy], 0.0))
+			normals.append(Vector3.BACK)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(Color(1, 1, 1, xa[ix] * ya[iy]))
+			uvs.append(Vector2(xs[ix] + 0.5, ys[iy] + 0.5))
+	for iy in ys.size() - 1:
+		for ix in xs.size() - 1:
+			var a := iy * xs.size() + ix
+			var b := a + 1
+			var c := a + xs.size()
+			var d := c + 1
+			index.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	_wash_mesh = ArrayMesh.new()
+	_wash_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return _wash_mesh
+
+func _add_soft_wash(root: Node3D, pos: Vector3, rot_y: float,
+		width: float, height: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = "GrimeWash"
+	mi.mesh = _soft_wash_mesh()
+	mi.set_surface_override_material(0, _wash_mat)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	mi.rotation.y = deg_to_rad(rot_y)
+	mi.scale = Vector3(width, height, 1.0)
+	root.add_child(mi)
 
 # --- Container geometry ---------------------------------------------
 ## One shared corrugated container mesh, unit size 6.1 x 2.6 x 2.44
-## centred at origin: ribbed long sides, door end with locking bars,
-## corrugated back end, corner posts, top rails. ~350 tris.
-static func container_mesh() -> ArrayMesh:
-	if _container_mesh != null:
+## centred at origin: ribbed long sides, twin door end with locking
+## rods / handles / hinges / end frame / corner castings,
+## corrugated back end, corner posts, side rails.
+##
+## visual3 (2026-12-21): the ends read as flat slabs in the redo3
+## frames — the old locking bars shared the door panel's exact
+## tint and the corrugation slopes carried flat side normals, so
+## no light ever modelled the ribs. Detail is baked vertex colour
+## (the static merge multiplies tint x vertex colour, so rods can
+## read galvanised-bright and seams near-black inside the SAME
+## merged steel draw — zero new draws, no new texture) plus true
+## slope normals on every corrugation face. `detailed=false` is
+## the backdrop-row variant: same shell/normals/colours, no door
+## hardware (42 instances behind the walls never show an end).
+static func container_mesh(detailed: bool = true) -> ArrayMesh:
+	if detailed and _container_mesh != null:
 		return _container_mesh
+	if not detailed and _container_mesh_far != null:
+		return _container_mesh_far
+	# Vertex-colour palette (multiplied by the per-instance tint).
+	var c_shell := Color(1.04, 1.04, 1.04)
+	var c_valley := Color(0.82, 0.82, 0.84) # corrugation valley AO
+	var c_roof := Color(0.88, 0.88, 0.88)
+	var c_frame := Color(0.42, 0.42, 0.45) # posts / rails / end frame
+	var c_door_a := Color(1.14, 1.14, 1.15)
+	var c_door_b := Color(1.22, 1.22, 1.23) # twin doors never match
+	var c_channel := Color(0.78, 0.78, 0.80) # pressed door channels
+	var c_seam := Color(0.26, 0.26, 0.28) # centre door seam / gaps
+	var c_rod := Color(2.10, 2.13, 2.20) # galvanised locking rods
+	var c_hinge := Color(1.20, 1.20, 1.24)
+	var c_casting := Color(0.46, 0.46, 0.49) # corner castings
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var L := 3.05
@@ -471,39 +805,90 @@ static func container_mesh() -> ArrayMesh:
 			var xm := (x0 + x1) * 0.5
 			var zo: float = side * W
 			var zi: float = side * (W - 0.07)
-			_quad(st, Vector3(x0, -H, zo), Vector3(xm, -H, zi), Vector3(xm, H, zi), Vector3(x0, H, zo), Vector3(0, 0, side))
-			_quad(st, Vector3(xm, -H, zi), Vector3(x1, -H, zo), Vector3(x1, H, zo), Vector3(xm, H, zi), Vector3(0, 0, side))
-	_quad(st, Vector3(-L, H, -W), Vector3(L, H, -W), Vector3(L, H + 0.03, 0), Vector3(-L, H + 0.03, 0), Vector3.UP)
-	_quad(st, Vector3(-L, H + 0.03, 0), Vector3(L, H + 0.03, 0), Vector3(L, H, W), Vector3(-L, H, W), Vector3.UP)
-	_quad(st, Vector3(-L, -H, W), Vector3(L, -H, W), Vector3(L, -H, -W), Vector3(-L, -H, -W), Vector3.DOWN)
+			# True slope normals: one face catches the sun/fill,
+			# the other falls off — that alternation IS the rib read.
+			var dx := xm - x0
+			var n_in := Vector3(0.012 * side, 0, dx * side).normalized()
+			var n_out := Vector3(-0.012 * side, 0, dx * side).normalized()
+			_quad(st, Vector3(x0, -H, zo), Vector3(xm, -H, zi), Vector3(xm, H, zi), Vector3(x0, H, zo), n_in, c_shell)
+			_quad(st, Vector3(xm, -H, zi), Vector3(x1, -H, zo), Vector3(x1, H, zo), Vector3(xm, H, zi), n_out, c_valley)
+	_quad(st, Vector3(-L, H, -W), Vector3(L, H, -W), Vector3(L, H + 0.03, 0), Vector3(-L, H + 0.03, 0), Vector3.UP, c_roof)
+	_quad(st, Vector3(-L, H + 0.03, 0), Vector3(L, H + 0.03, 0), Vector3(L, H, W), Vector3(-L, H, W), Vector3.UP, c_roof)
+	_quad(st, Vector3(-L, -H, W), Vector3(L, -H, W), Vector3(L, -H, -W), Vector3(-L, -H, -W), Vector3.DOWN, c_seam)
+	# Corrugated back end (-X), same slope-normal treatment.
 	var eribs := 8
 	for i in eribs:
 		var z0 := -W + 2.0 * W * float(i) / eribs
 		var z1 := -W + 2.0 * W * float(i + 1) / eribs
 		var zm := (z0 + z1) * 0.5
-		_quad(st, Vector3(-L, -H, z0), Vector3(-L + 0.07, -H, zm), Vector3(-L + 0.07, H, zm), Vector3(-L, H, z0), Vector3.LEFT)
-		_quad(st, Vector3(-L + 0.07, -H, zm), Vector3(-L, -H, z1), Vector3(-L, H, z1), Vector3(-L + 0.07, H, zm), Vector3.LEFT)
-	_quad(st, Vector3(L - 0.03, -H, -W), Vector3(L - 0.03, -H, W), Vector3(L - 0.03, H, W), Vector3(L - 0.03, H, -W), Vector3.RIGHT)
-	for bz in [-0.85, -0.30, 0.30, 0.85]:
-		_box(st, Vector3(L + 0.01, 0, bz), Vector3(0.07, 2.0 * H - 0.15, 0.07))
-	_box(st, Vector3(L + 0.01, 0, 0.0), Vector3(0.05, 2.0 * H - 0.1, 0.05))
+		var dz := zm - z0
+		var n_a := Vector3(-dz, 0, -0.012).normalized()
+		var n_b := Vector3(-dz, 0, 0.012).normalized()
+		_quad(st, Vector3(-L, -H, z0), Vector3(-L + 0.07, -H, zm), Vector3(-L + 0.07, H, zm), Vector3(-L, H, z0), n_a, c_shell)
+		_quad(st, Vector3(-L + 0.07, -H, zm), Vector3(-L, -H, z1), Vector3(-L, H, z1), Vector3(-L + 0.07, H, zm), n_b, c_valley)
+	# Twin door panels (+X), slightly recessed inside the end frame.
+	var dx_face := L - 0.05
+	_quad(st, Vector3(dx_face, -H + 0.10, -W + 0.10), Vector3(dx_face, -H + 0.10, -0.015), Vector3(dx_face, H - 0.10, -0.015), Vector3(dx_face, H - 0.10, -W + 0.10), Vector3.RIGHT, c_door_a)
+	_quad(st, Vector3(dx_face, -H + 0.10, 0.015), Vector3(dx_face, -H + 0.10, W - 0.10), Vector3(dx_face, H - 0.10, W - 0.10), Vector3(dx_face, H - 0.10, 0.015), Vector3.RIGHT, c_door_b)
+	# Dark reveal behind/around the doors (frame shadow gap).
+	_quad(st, Vector3(L - 0.09, -H, -W), Vector3(L - 0.09, -H, W), Vector3(L - 0.09, H, W), Vector3(L - 0.09, H, -W), Vector3.RIGHT, c_seam)
+	# Corner posts + side rails (both variants: silhouette).
 	for cx in [-L, L]:
 		for cz in [-W, W]:
-			_box(st, Vector3(cx, 0, cz), Vector3(0.16, 2.0 * H + 0.04, 0.16))
+			_box(st, Vector3(cx, 0, cz), Vector3(0.16, 2.0 * H + 0.04, 0.16), c_frame)
 	for cz in [-W, W]:
-		_box(st, Vector3(0, H - 0.02, cz), Vector3(2.0 * L, 0.14, 0.12))
-		_box(st, Vector3(0, -H + 0.02, cz), Vector3(2.0 * L, 0.14, 0.12))
+		_box(st, Vector3(0, H - 0.02, cz), Vector3(2.0 * L, 0.14, 0.12), c_frame)
+		_box(st, Vector3(0, -H + 0.02, cz), Vector3(2.0 * L, 0.14, 0.12), c_frame)
+	if detailed:
+		# End frames: header + sill on both ends.
+		for ex in [L, -L]:
+			_box(st, Vector3(ex, H - 0.07, 0), Vector3(0.14, 0.18, 2.0 * W), c_frame)
+			_box(st, Vector3(ex, -H + 0.07, 0), Vector3(0.14, 0.18, 2.0 * W), c_frame)
+		# Pressed vertical channels on each door (front quads only).
+		for cz in [-0.92, -0.58, -0.20, 0.20, 0.58, 0.92]:
+			var chx := dx_face + 0.012
+			_quad(st, Vector3(chx, -H + 0.16, cz - 0.055), Vector3(chx, -H + 0.16, cz + 0.055), Vector3(chx, H - 0.16, cz + 0.055), Vector3(chx, H - 0.16, cz - 0.055), Vector3.RIGHT, c_channel)
+		# Centre seam strip.
+		_quad(st, Vector3(dx_face + 0.015, -H + 0.10, -0.022), Vector3(dx_face + 0.015, -H + 0.10, 0.022), Vector3(dx_face + 0.015, H - 0.10, 0.022), Vector3(dx_face + 0.015, H - 0.10, -0.022), Vector3.RIGHT, c_seam)
+		# Four locking rods + cam keepers + handles.
+		for bz in [-0.85, -0.30, 0.30, 0.85]:
+			_box(st, Vector3(L + 0.005, 0, bz), Vector3(0.06, 2.0 * H - 0.12, 0.06), c_rod)
+			for ky in [-H + 0.20, H - 0.20]:
+				_quad(st, Vector3(L + 0.04, ky - 0.07, bz - 0.06), Vector3(L + 0.04, ky - 0.07, bz + 0.06), Vector3(L + 0.04, ky + 0.07, bz + 0.06), Vector3(L + 0.04, ky + 0.07, bz - 0.06), Vector3.RIGHT, c_hinge)
+			# Handle lever at waist height, pointing at the seam,
+			# seated in a dark retainer pocket quad.
+			var dir: float = -signf(float(bz))
+			_quad(st, Vector3(dx_face + 0.02, -0.42, bz - 0.10), Vector3(dx_face + 0.02, -0.42, bz + 0.10), Vector3(dx_face + 0.02, -0.08, bz + 0.10), Vector3(dx_face + 0.02, -0.08, bz - 0.10), Vector3.RIGHT, c_seam)
+			_box(st, Vector3(L + 0.03, -0.25, bz + dir * 0.13), Vector3(0.045, 0.045, 0.30), c_rod)
+		# Hinges: three per door on the outer edges.
+		for hz in [-W + 0.07, W - 0.07]:
+			for hy in [-0.88, 0.0, 0.88]:
+				_box(st, Vector3(L + 0.01, hy, hz), Vector3(0.09, 0.18, 0.12), c_hinge)
+		# Corner castings (8) with dark twistlock holes on the
+		# two end faces.
+		for cx in [-L, L]:
+			for cy in [-H + 0.02, H - 0.02]:
+				for cz in [-W + 0.02, W - 0.02]:
+					_box(st, Vector3(cx, cy, cz), Vector3(0.20, 0.18, 0.20), c_casting)
+					var hx: float = float(cx) + signf(float(cx)) * 0.105
+					var hn: Vector3 = Vector3.RIGHT if float(cx) > 0.0 else Vector3.LEFT
+					_quad(st, Vector3(hx, cy - 0.045, cz - 0.045), Vector3(hx, cy - 0.045, cz + 0.045), Vector3(hx, cy + 0.045, cz + 0.045), Vector3(hx, cy + 0.045, cz - 0.045), hn, c_seam)
 	st.generate_tangents()
-	_container_mesh = st.commit()
-	return _container_mesh
+	var mesh := st.commit()
+	if detailed:
+		_container_mesh = mesh
+	else:
+		_container_mesh_far = mesh
+	return mesh
 
-static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color = Color.WHITE) -> void:
 	for v in [a, b, c, a, c, d]:
 		st.set_normal(n)
+		st.set_color(col)
 		st.set_uv(Vector2(v.x + v.z, v.y))
 		st.add_vertex(v)
 
-static func _box(st: SurfaceTool, centre: Vector3, size: Vector3) -> void:
+static func _box(st: SurfaceTool, centre: Vector3, size: Vector3, col: Color = Color.WHITE) -> void:
 	var h := size * 0.5
 	var faces := [
 		[Vector3(1, 0, 0), [Vector3(h.x, -h.y, -h.z), Vector3(h.x, -h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(h.x, h.y, -h.z)]],
@@ -516,7 +901,93 @@ static func _box(st: SurfaceTool, centre: Vector3, size: Vector3) -> void:
 	for f in faces:
 		var n: Vector3 = f[0]
 		var vs: Array = f[1]
-		_quad(st, centre + vs[0], centre + vs[1], centre + vs[2], centre + vs[3], n)
+		_quad(st, centre + vs[0], centre + vs[1], centre + vs[2], centre + vs[3], n, col)
+
+# --- Real container model (visual3 pivot, Patrick 2026-12-21) -------
+## "Shipping Container 6 m" by 3dassets.dev, CC0 1.0, decimated in
+## Blender (tools/build_container_model.py) to ~800 tris near /
+## ~330 far, split panel vs hardware. Panel takes the tinted steel
+## PBR (per-instance tint identity); hardware (castings, rails,
+## locking rods, handles, hinges) is vertex-coloured under one
+## shared material. Both feed the static merge: panel joins the
+## existing steel draws, hardware adds one draw per shadow flag.
+## Procedural container_mesh() stays as load-failure fallback.
+const CONTAINER_MODEL := "res://assets/props/container-6m.glb"
+const CONTAINER_MODEL_FAR := "res://assets/props/container-6m-far.glb"
+static var _container_parts: Dictionary = {}
+static var _hardware_mat: StandardMaterial3D
+
+static func _hardware_material() -> StandardMaterial3D:
+	if _hardware_mat == null:
+		_hardware_mat = StandardMaterial3D.new()
+		_hardware_mat.vertex_color_use_as_albedo = true
+		_hardware_mat.roughness = 0.48
+		_hardware_mat.metallic = 0.25
+		_hardware_mat.metallic_specular = 0.65
+	return _hardware_mat
+
+## [{mesh, hardware}] for the LOD, or [] if the GLB is unavailable.
+static func container_model_parts(detailed: bool) -> Array:
+	var key := "near" if detailed else "far"
+	if _container_parts.has(key):
+		return _container_parts[key]
+	var parts: Array = []
+	var path := CONTAINER_MODEL if detailed else CONTAINER_MODEL_FAR
+	var scene: PackedScene = load(path) if FileAccess.file_exists(path + ".import") else null
+	if scene == null and FileAccess.file_exists(path):
+		# Unimported source tree (fresh worktree): parse the GLB
+		# directly. Exported packs take the imported-scene path.
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_buffer(FileAccess.get_file_as_bytes(path), "", state) == OK:
+			scene = PackedScene.new()
+			scene.pack(doc.generate_scene(state))
+	if scene != null:
+		var inst := scene.instantiate()
+		for node in inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := node as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			# Bake the GLB node transform (Blender Z-up conversion)
+			# into the mesh: placement code owns position/rotation.
+			var xf := mi.transform
+			var parent := mi.get_parent()
+			while parent != null:
+				if parent is Node3D:
+					xf = (parent as Node3D).transform * xf
+				parent = parent.get_parent()
+			var baked := ArrayMesh.new()
+			for surf in mi.mesh.get_surface_count():
+				var tool := SurfaceTool.new()
+				tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+				tool.append_from(mi.mesh, surf, xf)
+				var committed := tool.commit()
+				if committed != null and committed.get_surface_count() > 0:
+					baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+						committed.surface_get_arrays(0))
+			parts.append({"mesh": baked,
+				"hardware": String(mi.name).begins_with("hardware")})
+		inst.free()
+	_container_parts[key] = parts
+	return parts
+
+## Place one real-model container (panel tinted, hardware shared).
+## Falls back to the procedural mesh if the model failed to load.
+func _add_container(root: Node3D, node_name: String, pos: Vector3,
+		rot_deg: float, scl: Vector3, tint: int, detailed: bool,
+		shadow: bool = true) -> void:
+	var parts := container_model_parts(detailed)
+	if parts.is_empty():
+		var mi := _mesh_instance(root, node_name, container_mesh(detailed),
+			_tint_mat(tint), pos, rot_deg, scl)
+		if not shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return
+	for part in parts:
+		var mat: Material = _hardware_material() if part["hardware"] else _tint_mat(tint)
+		var mi := _mesh_instance(root, node_name, part["mesh"], mat, pos, rot_deg, scl)
+		if not shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # --- Build pieces ----------------------------------------------------
 func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float) -> void:
@@ -564,31 +1035,45 @@ func _mesh_instance(root: Node3D, node_name: String, mesh: Mesh, mat: Material, 
 
 func _add_ground(root: Node3D) -> void:
 	_add_box_body(root, "Floor", Vector3(0, -0.41, 0), Vector3(_bounds.x * 2.0, 0.82, _bounds.y * 2.0), 0.0)
-	var ground := PlaneMesh.new()
-	ground.size = Vector2(_bounds.x * 2.0, _bounds.y * 2.0)
-	_mesh_instance(root, "Ground", ground, _ground_mat(), Vector3.ZERO, 0.0)
-	var apron := PlaneMesh.new()
-	apron.size = Vector2(220, 160)
-	# visual2: apron darkened toward the yard asphalt so the world
-	# outside the walls is not a pale tan void (overview defect).
-	var apron_mi := _mesh_instance(root, "Apron", apron, _concrete_mat(Color(0.26, 0.29, 0.35)), Vector3(0, -0.05, 0), 0.0)
+	# visual3: subdivided grid with large-scale vertex-colour
+	# albedo variation instead of one flat plane (flat brown-grey
+	# sheet in redo4). Apron gets the same field at coarse cells
+	# so the overview outside the walls is not a flat slab.
+	var ground_mi := _mesh_instance(root, "Ground",
+		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 2.0),
+		_ground_mat(), Vector3.ZERO, 0.0)
+	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Apron shares the asphalt ground material (same merged
+	# draw): the yard surface continues past the walls instead
+	# of ending at a flat concrete slab in overview.
+	var apron_mi := _mesh_instance(root, "Apron",
+		_ground_grid_mesh(Vector2(220, 160), 8.0),
+		_ground_mat(), Vector3(0, -0.05, 0), 0.0)
 	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# visual2: worn OFF-WHITE painted lines only. Cyan connector
 	# guides and the pink/blue base slabs are GONE (Patrick render).
 	# Low roughness on the whole paint family = cheap sun/sky sheen
 	# on the dark tar/puddle patches below, same tint-bake draw.
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.82, 0.80, 0.74, 0.34)
+	paint.albedo_color = Color(0.85, 0.83, 0.77, 0.52)
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.roughness = 0.52
 	paint.metallic_specular = 0.45
 	paint.set_meta("tint_bake_group", "paint") # markings merge to 1 draw
 	var paint_faint := paint.duplicate() as StandardMaterial3D
-	paint_faint.albedo_color = Color(0.80, 0.78, 0.72, 0.20)
+	paint_faint.albedo_color = Color(0.82, 0.80, 0.74, 0.32)
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.09, 0.09, 0.09, 0.34) # tar repair / puddle-dark
+	tar.albedo_color = Color(0.07, 0.07, 0.08, 0.55) # tar repair / puddle-dark (vertex alpha softens rim)
 	var dirt := paint.duplicate() as StandardMaterial3D
-	dirt.albedo_color = Color(0.16, 0.14, 0.11, 0.42) # gravel/dirt wash
+	dirt.albedo_color = Color(0.16, 0.14, 0.11, 0.46) # gravel/dirt wash
+	# visual3 soft stains (replace atlas oil speckle everywhere):
+	# near-black oil with a long falloff, and a weaker dirt wash
+	# for under-box grounding. Peak alphas are higher than the
+	# old flat values because vertex alpha now does the fading.
+	_stain_mat = paint.duplicate() as StandardMaterial3D
+	_stain_mat.albedo_color = Color(0.05, 0.045, 0.04, 0.62)
+	_wash_mat = paint.duplicate() as StandardMaterial3D
+	_wash_mat.albedo_color = Color(0.12, 0.10, 0.08, 0.40)
 	# Legacy colour keys from map defs (Dry Dock): cyan/rust/blue
 	# must never reach the screen again — remap/drop them here so
 	# no map-catalog edit is needed for the visual rule.
@@ -629,11 +1114,12 @@ func _add_ground(root: Node3D) -> void:
 		while t < length / 2.0 - 0.4:
 			var dash := minf(rng.randf_range(2.2, 3.8), length / 2.0 - t)
 			if rng.randf() > 0.16: # missing dash = worn through
-				var line := PlaneMesh.new()
-				line.size = Vector2(dash, width) if along_x else Vector2(width, dash)
+				# visual3: soft strip, alpha worn at both ends and
+				# feathered across — no hard rectangle dash ends.
 				var at := centre + (Vector3(t + dash / 2.0, 0, 0) if along_x else Vector3(0, 0, t + dash / 2.0))
 				var mat: Material = spec[2] if rng.randf() > 0.35 else paint_faint
-				var mi := _mesh_instance(root, "Marking", line, mat, at, 0.0)
+				var mi := _mesh_instance(root, "Marking", _soft_strip_mesh(0.85), mat, at,
+					0.0 if along_x else 90.0, Vector3(dash, 1.0, width * 1.7))
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			t += dash + rng.randf_range(0.7, 1.6)
 	# Large-scale breakup: tar-repair rectangles + puddle-sheen
@@ -655,32 +1141,178 @@ func _add_ground(root: Node3D) -> void:
 		[Vector3(-23.5, 0.010, -1.0), Vector2(4.2, 3.0), 5.0],
 		[Vector3(23.5, 0.010, 1.0), Vector2(4.2, 3.0), 5.0],
 	]
-	for spec in patches:
-		var patch := PlaneMesh.new()
-		patch.size = spec[1]
-		var mi := _mesh_instance(root, "TarPatch", patch, tar, spec[0], spec[2])
+	for i in patches.size():
+		var spec: Array = patches[i]
+		# visual3: irregular soft-rim stain instead of a tar
+		# rectangle (rectangular edge showed at glancing sun).
+		var mi := _mesh_instance(root, "TarPatch", _soft_stain_mesh(i % 3), tar,
+			spec[0], spec[2],
+			Vector3(spec[1].x * 0.58, 1.0, spec[1].y * 0.62))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Gravel/dirt wash along all four wall bases (broken strips,
-	# never a clean straight edge).
+	# Gravel/dirt wash along all four wall bases (broken soft
+	# strips, never a clean straight edge).
 	for side in [-1.0, 1.0]:
 		var t2 := -_bounds.x + 1.0
 		while t2 < _bounds.x - 2.0:
 			var seg := rng.randf_range(3.0, 6.0)
-			var strip := PlaneMesh.new()
-			strip.size = Vector2(seg, rng.randf_range(0.9, 1.7))
-			var mi := _mesh_instance(root, "DirtEdge", strip, dirt,
-				Vector3(t2 + seg / 2.0, 0.009, side * (_bounds.y - 0.75)), rng.randf_range(-2.0, 2.0))
+			var mi := _mesh_instance(root, "DirtEdge", _soft_strip_mesh(0.7), dirt,
+				Vector3(t2 + seg / 2.0, 0.009, side * (_bounds.y - 0.75)),
+				rng.randf_range(-2.0, 2.0),
+				Vector3(seg, 1.0, rng.randf_range(1.4, 2.4)))
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			t2 += seg + rng.randf_range(0.2, 1.2)
 		var t3 := -_bounds.y + 1.0
 		while t3 < _bounds.y - 2.0:
 			var seg := rng.randf_range(3.0, 6.0)
-			var strip := PlaneMesh.new()
-			strip.size = Vector2(rng.randf_range(0.9, 1.7), seg)
-			var mi := _mesh_instance(root, "DirtEdge", strip, dirt,
-				Vector3(side * (_bounds.x - 0.75), 0.009, t3 + seg / 2.0), rng.randf_range(-2.0, 2.0))
+			var mi := _mesh_instance(root, "DirtEdge", _soft_strip_mesh(0.7), dirt,
+				Vector3(side * (_bounds.x - 0.75), 0.009, t3 + seg / 2.0),
+				90.0 + rng.randf_range(-2.0, 2.0),
+				Vector3(seg, 1.0, rng.randf_range(1.4, 2.4)))
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			t3 += seg + rng.randf_range(0.2, 1.2)
+
+# --- CC0 asset cover (visual3 Dry Dock pivot, Patrick 2026-12-21) --
+## Real modelled props replace boxy procedural cover on Dry Dock:
+## Zombie Quarantine Streets (3DAssets.dev, CC0 1.0, licence in
+## assets/props/zombie-quarantine-streets/README.md + CREDITS.md).
+## The pack is flat-colour with a shared 7-colour palette; palette
+## roles are remapped onto the existing Poly Haven PBR tint-bake
+## families, so modelled silhouettes get photographic materials
+## and the merged draw count does not move. Load pattern copied
+## from arena_pvp.gd (PackedScene first for exported packs, raw
+## GLB fallback, static template cache). Design/licence record:
+## docs/visual3-drydock-cc0-dec21.md.
+const CC0_DIR := "res://assets/props/zombie-quarantine-streets/"
+const CC0_CONTAINER := CC0_DIR + "zombie-quarantine-streets-shipping-container-barricade-f9f58463.glb"
+const CC0_CRATE := CC0_DIR + "zombie-quarantine-streets-sealed-supply-crate-e2af1a24.glb"
+const CC0_DRUMS := CC0_DIR + "zombie-quarantine-streets-fuel-drum-pair-8591f276.glb"
+const CC0_JERSEY := CC0_DIR + "zombie-quarantine-streets-concrete-jersey-barrier-fe81cf2f.glb"
+const CC0_GENERATOR := CC0_DIR + "zombie-quarantine-streets-diesel-generator-b63e7795.glb"
+const CC0_REEL := CC0_DIR + "zombie-quarantine-streets-empty-cable-reel-aabe27c2.glb"
+const CC0_SANDBAG := CC0_DIR + "zombie-quarantine-streets-sandbag-wall-6c08585c.glb"
+const CC0_PLATES := CC0_DIR + "zombie-quarantine-streets-stacked-road-plates-ff335a1c.glb"
+const CC0_BOOTH := CC0_DIR + "zombie-quarantine-streets-guard-booth-0f9d35d9.glb"
+const CC0_TOWER := CC0_DIR + "zombie-quarantine-streets-searchlight-tower-a4ecd9f5.glb"
+static var _cc0_templates: Dictionary = {}
+
+static func _cc0_template(path: String) -> Dictionary:
+	if _cc0_templates.has(path):
+		return _cc0_templates[path]
+	var scene: Node3D = null
+	if ResourceLoader.exists(path, "PackedScene"):
+		var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
+		if packed != null:
+			scene = packed.instantiate() as Node3D
+	if scene == null:
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(path, state) == OK:
+			scene = doc.generate_scene(state) as Node3D
+	if scene == null:
+		push_error("[ArenaNeon] CC0 GLB failed to load: %s" % path)
+		_cc0_templates[path] = {}
+		return {}
+	var aabb := AABB()
+	var first := true
+	for m in scene.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		var t := Transform3D.IDENTITY
+		var n := mi as Node3D
+		while n != null and n != scene:
+			t = n.transform * t
+			n = n.get_parent() as Node3D
+		var ga: AABB = t * mi.get_aabb()
+		aabb = ga if first else aabb.merge(ga)
+		first = false
+	var entry := {"scene": scene, "aabb": aabb}
+	_cc0_templates[path] = entry
+	return entry
+
+## Palette-role material for a CC0 surface: the pack's slate is the
+## primary (caller-chosen identity material); every other palette
+## colour maps to a fixed muted PBR family member.
+func _cc0_role_mat(col: Color, primary: Material) -> Material:
+	# Nearest palette colour (exact is_equal_approx never matched:
+	# GLB linear->sRGB conversion shifts the 4th decimal, cc0b).
+	var palette := [
+		[Color(0.5838, 0.6343, 0.5371), primary], # green-grey body
+		[Color(0.4366, 0.4956, 0.5169), _tint_mat(4)], # slate frame
+		[Color(0.821, 0.7152, 0.41), _tint_mat(3)], # tan accent
+		[Color(0.65, 0.5657, 0.4614), _tint_mat(6)], # brown planks
+		[Color(0.7484, 0.7484, 0.7152), _tint_mat(7)], # light concrete
+		[Color(0.865, 0.865, 0.8095), _tint_mat(4)], # cream
+	]
+	var best: Material = _tint_mat(5)
+	var best_d := 1e9
+	for entry in palette:
+		var pc: Color = entry[0]
+		var d := Vector3(col.r - pc.r, col.g - pc.g, col.b - pc.b).length()
+		if d < best_d:
+			best_d = d
+			best = entry[1]
+	return best
+
+## Place a CC0 prop fitted to `size` (centred on pos, base at
+## pos.y - size.y/2), materials remapped, merged by _merge_static
+## like all layout cover. Returns false if the GLB failed so the
+## caller keeps the procedural visual (never a hole in cover).
+func _cc0_prop(root: Node3D, node_name: String, path: String,
+		pos: Vector3, size: Vector3, rot_deg: float,
+		primary: Material, shadow_off: bool = false) -> bool:
+	var entry := _cc0_template(path)
+	if entry.is_empty():
+		return false
+	var aabb: AABB = entry["aabb"]
+	var inst := (entry["scene"] as Node3D).duplicate() as Node3D
+	inst.name = node_name
+	var scl := Vector3(size.x / aabb.size.x, size.y / aabb.size.y,
+		size.z / aabb.size.z)
+	inst.scale = scl
+	inst.rotation.y = deg_to_rad(rot_deg)
+	var centre_off := Basis(Vector3.UP, deg_to_rad(rot_deg)) * Vector3(
+		aabb.get_center().x * scl.x, 0.0, aabb.get_center().z * scl.z)
+	inst.position = Vector3(pos.x - centre_off.x,
+		pos.y - size.y / 2.0 - aabb.position.y * scl.y,
+		pos.z - centre_off.z)
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			if shadow_off else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		for surf in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(surf) as StandardMaterial3D
+			if mat != null:
+				mi.set_surface_override_material(surf,
+					_cc0_role_mat(mat.albedo_color, primary))
+	root.add_child(inst)
+	return true
+
+## Dry Dock CC0 dressing: mirrored pairs in dead pockets (visual
+## only, no collision/footprint/navmesh change), plus guard
+## booths/searchlight towers outside the walls in the backdrop.
+func _add_cc0_dressing(root: Node3D) -> void:
+	if int(map_def.get("id", 0)) != 1:
+		return
+	var props := [
+		[CC0_GENERATOR, Vector3(-19.0, 0.9, -16.6), Vector3(1.8, 1.8, 1.0), 0.0, 2],
+		[CC0_GENERATOR, Vector3(19.0, 0.9, -16.6), Vector3(1.8, 1.8, 1.0), 180.0, 2],
+		[CC0_REEL, Vector3(-19.0, 0.4, 16.7), Vector3(1.4, 0.8, 1.33), 20.0, 3],
+		[CC0_REEL, Vector3(19.0, 0.4, 16.7), Vector3(1.4, 0.8, 1.33), 200.0, 3],
+		[CC0_SANDBAG, Vector3(-6.8, 0.38, -7.6), Vector3(2.98, 0.75, 0.45), 0.0, 2],
+		[CC0_SANDBAG, Vector3(6.8, 0.38, 7.6), Vector3(2.98, 0.75, 0.45), 180.0, 2],
+		[CC0_PLATES, Vector3(-23.5, 0.16, 3.4), Vector3(2.18, 0.32, 1.5), 90.0, 4],
+		[CC0_PLATES, Vector3(23.5, 0.16, -3.4), Vector3(2.18, 0.32, 1.5), 270.0, 4],
+	]
+	for spec in props:
+		_cc0_prop(root, "CC0Dressing", spec[0], spec[1], spec[2],
+			spec[3], _tint_mat(int(spec[4])))
+	# Outside the walls: real booths/towers in the backdrop ring.
+	for side in [-1.0, 1.0]:
+		_cc0_prop(root, "CC0Booth", CC0_BOOTH,
+			Vector3(side * 32.5, 1.45, -6.0), Vector3(2.3, 2.9, 2.3),
+			-90.0 * side, _tint_mat(4), true)
+		_cc0_prop(root, "CC0Tower", CC0_TOWER,
+			Vector3(side * 32.5, 2.8, 10.0), Vector3(2.0, 5.6, 2.0),
+			0.0, _tint_mat(4), true)
 
 func _add_layout(root: Node3D) -> void:
 	for b in _layout:
@@ -704,39 +1336,52 @@ func _add_layout(root: Node3D) -> void:
 		var tint := int(b.get("tint", 0))
 		match visual:
 			"container":
-				var scl := Vector3(size.x / 6.1, size.y / 2.6, size.z / 2.44)
-				_mesh_instance(root, String(b["name"]) + "Mesh", container_mesh(), _tint_mat(tint), pos, rot, scl)
+				# visual3: Dry Dock CC0 barricade; map1 real 6m model.
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_CONTAINER, pos,
+						size, rot, _tint_mat(tint)):
+					pass
+				else:
+					var scl := Vector3(size.x / 6.1, size.y / 2.6, size.z / 2.44)
+					_add_container(root, String(b["name"]) + "Mesh", pos, rot, scl, tint, true)
 			"tunnel_wall", "tunnel_roof":
+				# visual3: muted tunnel rust — tint 0 over the rust
+				# albedo read saturated orange-red (redo3 tunnel
+				# mouth). Grey-brown tint over the same albedo keeps
+				# the rust identity, drops the saturation. Same
+				# tint-bake group, so no new merged draw.
+				var tmat := _steel_mat(Color(0.58, 0.64, 0.64), false)
 				var box := BoxMesh.new()
 				box.size = size
-				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(tint), pos, rot)
+				_mesh_instance(root, String(b["name"]) + "Mesh", box, tmat, pos, rot)
 				if visual == "tunnel_wall":
 					for i in range(-3, 4):
 						var rib := BoxMesh.new()
 						rib.size = Vector3(0.14, size.y, 0.34)
-						_mesh_instance(root, "TunnelRib", rib, _tint_mat(tint), pos + Vector3(float(i) * 1.05, 0, 0), rot)
+						_mesh_instance(root, "TunnelRib", rib, tmat, pos + Vector3(float(i) * 1.05, 0, 0), rot)
 			"crate":
-				var box := BoxMesh.new()
-				box.size = size
-				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(6), pos, rot)
-				# BO6 pass: lid plank flush with the collision top.
-				# The old stacked lid rendered to 1.71 m over a 1.1 m
-				# collision box — shots passed through visible wood.
-				var lid := BoxMesh.new()
-				lid.size = Vector3(size.x * 0.82, 0.12, size.z * 0.82)
-				_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6), pos + Vector3(0, size.y * 0.5 - 0.06, 0), rot)
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_CRATE, pos, size,
+						rot, _tint_mat(6)):
+					pass
+				else:
+					_crate_box_visual(root, b)
 			"barrier":
-				var box := BoxMesh.new()
-				box.size = size
-				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(7), pos, rot)
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_JERSEY, pos, size,
+						rot, _tint_mat(7)):
+					pass
+				else:
+					var box := BoxMesh.new()
+					box.size = size
+					_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(7), pos, rot)
 			"barrel":
-				var cyl := CylinderMesh.new()
-				cyl.top_radius = 0.30
-				cyl.bottom_radius = 0.30
-				cyl.height = 0.9
-				cyl.radial_segments = 14
-				for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15), Vector3(0.0, 0, 0.35)]:
-					_mesh_instance(root, String(b["name"]) + "Mesh", cyl, _tint_mat(tint), pos + off, rot)
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_DRUMS, pos, size,
+						rot, _tint_mat(3 if tint == 0 else 5)):
+					pass
+				else:
+					_barrel_cyl_visual(root, b)
 			"cladding":
 				_cladding_visual(root, b)
 			"wall":
@@ -761,14 +1406,44 @@ func _add_layout(root: Node3D) -> void:
 				_pipe_visual(root, b)
 			"strip":
 				var housing := BoxMesh.new()
-				housing.size = Vector3(size.x, 0.08, size.z + 0.18)
+				housing.size = Vector3(size.x + 0.15, 0.1, size.z + 0.34)
 				_mesh_instance(root, String(b["name"]) + "Housing", housing,
 					_tint_mat(4), pos + Vector3(0, 0.07, 0), rot)
 				var tube := BoxMesh.new()
-				tube.size = Vector3(size.x - 0.2, 0.06, size.z)
+				tube.size = Vector3(size.x - 0.1, 0.07, size.z + 0.22)
 				var tube_mi := _mesh_instance(root, String(b["name"]) + "Mesh",
 					tube, _strip_mat(), pos - Vector3(0, 0.02, 0), rot)
 				tube_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Procedural drums (map 1 + CC0 fallback): three cylinders in
+## brown-grey/slate, not saturated rust-orange/navy paint.
+func _barrel_cyl_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var rot := float(b.get("rot", 0.0))
+	var tint := int(b.get("tint", 0))
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.30
+	cyl.bottom_radius = 0.30
+	cyl.height = 0.9
+	cyl.radial_segments = 14
+	var drum_mat := _tint_mat(3 if tint == 0 else 5)
+	for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15),
+			Vector3(0.0, 0, 0.35)]:
+		_mesh_instance(root, String(b["name"]) + "Mesh", cyl, drum_mat,
+			pos + off, rot)
+
+## Procedural crate (map 1 + CC0 fallback): box + flush lid.
+func _crate_box_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(6), pos, rot)
+	var lid := BoxMesh.new()
+	lid.size = Vector3(size.x * 0.82, 0.12, size.z * 0.82)
+	_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6),
+		pos + Vector3(0, size.y * 0.5 - 0.06, 0), rot)
 
 ## Ribbed steel wall (warehouse/shed cladding, base screens):
 ## corrugation ribs on both faces, cap rail, concrete plinth.
@@ -795,6 +1470,27 @@ func _cladding_visual(root: Node3D, b: Dictionary) -> void:
 	cap.size = Vector3(size.x + 0.1, 0.16, size.z + 0.16)
 	_mesh_instance(root, String(b["name"]) + "Cap", cap, mat,
 		pos + Vector3(0, size.y / 2.0 - 0.03, 0), rot)
+	# visual3 warehouse detail: horizontal girt rails + kick plate
+	# on both faces in charcoal steel. Shade-side cladding (east
+	# screens, alley shed) read as one flat navy slab; the girts
+	# catch the sky fill and give the wall a built rhythm.
+	var girt_mat := _tint_mat(4)
+	for gy in [-size.y * 0.18, size.y * 0.22]:
+		for side in [1.0, -1.0]:
+			var girt := BoxMesh.new()
+			girt.size = Vector3(size.x - 0.05, 0.14, 0.07)
+			var gat: Vector3 = pos + basis_y * Vector3(0.0, gy,
+				side * (size.z / 2.0 + 0.06))
+			_mesh_instance(root, String(b["name"]) + "Girt", girt,
+				girt_mat, gat, rot)
+	if size.y > 3.0:
+		for side in [1.0, -1.0]:
+			var kick := BoxMesh.new()
+			kick.size = Vector3(size.x - 0.05, 0.5, 0.05)
+			var kat: Vector3 = pos + basis_y * Vector3(0.0,
+				-size.y / 2.0 + 0.55, side * (size.z / 2.0 + 0.045))
+			_mesh_instance(root, String(b["name"]) + "Kick", kick,
+				girt_mat, kat, rot)
 	if pos.y - size.y / 2.0 < 0.5:
 		var plinth := BoxMesh.new()
 		plinth.size = Vector3(size.x + 0.08, 0.36, size.z + 0.14)
@@ -806,7 +1502,9 @@ func _roof_visual(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var size: Vector3 = b["size"]
 	var rot := float(b.get("rot", 0.0))
-	var mat := _tint_mat(int(b.get("tint", 4)))
+	# visual3: weathered grey steel deck (layout tint 2 grey-green
+	# rendered pale streaky mint on top and a black void below).
+	var mat := _steel_mat(Color(0.34, 0.39, 0.46), true)
 	var box := BoxMesh.new()
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
@@ -822,7 +1520,42 @@ func _roof_visual(root: Node3D, b: Dictionary) -> void:
 		var fascia := BoxMesh.new()
 		fascia.size = Vector3(size.x + 0.06, 0.4, 0.1)
 		var at: Vector3 = pos + basis_y * Vector3(0.0, -0.04, side * (size.z / 2.0 + 0.02))
-		_mesh_instance(root, String(b["name"]) + "Fascia", fascia, mat, at, rot)
+		_mesh_instance(root, String(b["name"]) + "Fascia", fascia,
+			_tint_mat(4), at, rot)
+	# visual3 hall ceiling: light-grey underside panel + purlin
+	# beams + two extra light-strip rows. The bare slab underside
+	# was a pure-black void over the whole hall lane; purlins and
+	# strips give it structure at zero new draws (steel_desat /
+	# strip families already merge).
+	var under := BoxMesh.new()
+	under.size = Vector3(size.x - 0.1, 0.05, size.z - 0.1)
+	_mesh_instance(root, String(b["name"]) + "Ceiling", under,
+		_steel_mat(Color(0.80, 0.83, 0.86), true),
+		pos + Vector3(0, -size.y / 2.0 - 0.01, 0), rot)
+	var purlins := maxi(2, int(size.x / 2.3))
+	for i in purlins + 1:
+		var lx := -size.x / 2.0 + size.x * float(i) / float(purlins)
+		var purlin := BoxMesh.new()
+		purlin.size = Vector3(0.16, 0.3, size.z - 0.15)
+		_mesh_instance(root, String(b["name"]) + "Purlin", purlin,
+			_concrete_mat(Color(0.34, 0.38, 0.46)),
+			pos + basis_y * Vector3(lx, -size.y / 2.0 - 0.16, 0.0), rot)
+	for lz in [-size.z * 0.28, size.z * 0.28]:
+		# Segmented fixtures with gaps, not one continuous bar.
+		var fixtures := maxi(2, int(size.x / 4.6))
+		for fi in fixtures:
+			var lx := -size.x / 2.0 + size.x * (float(fi) + 0.5) / float(fixtures)
+			var housing := BoxMesh.new()
+			housing.size = Vector3(3.1, 0.09, 0.58)
+			_mesh_instance(root, String(b["name"]) + "StripHousing",
+				housing, _tint_mat(4),
+				pos + basis_y * Vector3(lx, -size.y / 2.0 - 0.3, lz), rot)
+			var tube := BoxMesh.new()
+			tube.size = Vector3(2.9, 0.06, 0.4)
+			var tube_mi := _mesh_instance(root,
+				String(b["name"]) + "StripTube", tube, _strip_mat(),
+				pos + basis_y * Vector3(lx, -size.y / 2.0 - 0.36, lz), rot)
+			tube_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Column (hall pillar / crane leg / awning post): steel shaft,
 ## concrete base plate, capital plate.
@@ -830,7 +1563,9 @@ func _pillar_visual(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var size: Vector3 = b["size"]
 	var rot := float(b.get("rot", 0.0))
-	var mat := _tint_mat(int(b.get("tint", 4)))
+	# visual3: cast-concrete columns (hall pillars, crane legs,
+	# roller posts) - tint-4 steel streak albedo read as tan timber.
+	var mat := _concrete_mat(Color(0.45, 0.49, 0.57))
 	var box := BoxMesh.new()
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
@@ -850,7 +1585,11 @@ func _beam_visual(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var size: Vector3 = b["size"]
 	var rot := float(b.get("rot", 0.0))
-	var mat := _tint_mat(int(b.get("tint", 4)))
+	# visual3: long beams (gantry crane bridge/rails) galvanised
+	# steel; layout tint 3 brown-grey read as rusty timber. Short
+	# beams (roller lintels) keep their base-identity tint.
+	var mat := _steel_mat(Color(0.56, 0.61, 0.68), true) \
+		if maxf(size.x, size.z) >= 6.0 else _tint_mat(int(b.get("tint", 4)))
 	var box := BoxMesh.new()
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
@@ -913,6 +1652,13 @@ func _awning_visual(root: Node3D, b: Dictionary) -> void:
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	# visual3: light underside so awnings are not black slabs
+	# from the alley floor (same treatment as the hall ceiling).
+	var under := BoxMesh.new()
+	under.size = Vector3(size.x - 0.08, 0.04, size.z - 0.08)
+	_mesh_instance(root, String(b["name"]) + "Underside", under,
+		_steel_mat(Color(0.72, 0.75, 0.78), true),
+		pos + Vector3(0, -size.y / 2.0 - 0.01, 0), rot)
 	var edge := BoxMesh.new()
 	edge.size = Vector3(size.x, 0.3, 0.12)
 	_mesh_instance(root, String(b["name"]) + "Edge", edge, mat,
@@ -987,7 +1733,7 @@ func _add_perimeter(root: Node3D) -> void:
 	# This blue-weighted tint lands the albedo at neutral weathered
 	# grey (~85,88,90) like the reference yard wall; the warm sun
 	# re-warms it in frame without turning it sand-coloured.
-	var wall_mat := _concrete_mat(Color(0.38, 0.46, 0.62)) # coordinator: rendered cream-tan at 0.52/0.60/0.78
+	var wall_mat := _concrete_mat(Color(0.52, 0.56, 0.66)) # visual3: shade face was navy void at 0.38/0.46/0.62 # coordinator: rendered cream-tan at 0.52/0.60/0.78
 	for spec in specs:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
@@ -1192,6 +1938,14 @@ func _add_signage(root: Node3D) -> void:
 				var code: String = codes[abs(hash(String(b["name"]))) % 3]
 				var w := minf(size.x * 0.40, 2.3)
 				_side_decals(root, b, code, w, pos.y + 0.52, -size.x * 0.20)
+				# visual3: door-end data plate between the inner
+				# and outer locking rods (real doors carry the
+				# CSC plate there) — one merged signage quad.
+				var rot := float(b.get("rot", 0.0))
+				var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+				var plate_at: Vector3 = pos + basis_y * Vector3(size.x / 2.0 - 0.015, 0.0, 0.575)
+				plate_at.y = pos.y + 0.58
+				_add_decal(root, "code_c", plate_at, rot + 90.0, 0.52)
 			"tunnel_wall":
 				var outer := signf(pos.z)
 				_add_decal(root, "code_a",
@@ -1203,13 +1957,24 @@ func _add_signage(root: Node3D) -> void:
 						Vector3(mx, 0.16, pos.z + outer * 0.16),
 						0.0 if outer > 0.0 else 180.0, 1.15, 0.13)
 			"barrier":
-				# No hazard band: oil/grime wash at the base only.
-				_side_decals(root, b, "oil", size.x * 0.80, 0.24, 0.0, 0.42)
+				# No hazard band: soft grime wash at the base only
+				# (visual3 vertex-alpha; atlas oil speckled blue).
+				var brot := float(b.get("rot", 0.0))
+				var bbasis := Basis(Vector3.UP, deg_to_rad(brot))
+				for side in [1.0, -1.0]:
+					var at: Vector3 = pos + bbasis * Vector3(0.0, 0.0,
+						side * (size.z / 2.0 + 0.03))
+					at.y = 0.26
+					_add_soft_wash(root, at,
+						brot + (0.0 if side > 0.0 else 180.0),
+						size.x * 0.94, 0.52)
 			"crate":
-				_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
-				_crate_battens(root, b)
+				if int(map_def.get("id", 0)) != 1:
+					_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
+					_crate_battens(root, b) # CC0 crate has its own lid/latches
 			"barrel":
-				_barrel_detail(root, b)
+				if int(map_def.get("id", 0)) != 1:
+					_barrel_detail(root, b) # CC0 drums are ribbed already
 			"cladding":
 				# Smaller unit code, no hazard band (visual2).
 				var code: String = codes[abs(hash(String(b["name"]))) % 3]
@@ -1255,8 +2020,16 @@ func _wall_signs(root: Node3D) -> void:
 func _ground_decals(root: Node3D) -> void:
 	if map_def.has("ground_decals"):
 		for spec in map_def["ground_decals"]:
-			_add_decal(root, String(spec[0]), spec[1], float(spec[2]),
-				float(spec[3]), 0.0, false, true)
+			if String(spec[0]) == "oil":
+				# Dry Dock inherits the soft stain (no speckle).
+				var d := float(spec[3]) * 1.25
+				var mi := _mesh_instance(root, "OilStain",
+					_soft_stain_mesh(1), _stain_mat, spec[1],
+					float(spec[2]), Vector3(d * 0.5, 1.0, d * 0.36))
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				_add_decal(root, String(spec[0]), spec[1], float(spec[2]),
+					float(spec[3]), 0.0, false, true)
 		return
 	_add_decal(root, "ground07", Vector3(-9.5, 0.03, 0.0), 90.0, 3.0, 0.0, false, true)
 	_add_decal(root, "ground12", Vector3(9.5, 0.03, 0.0), -90.0, 3.0, 0.0, false, true)
@@ -1282,12 +2055,18 @@ func _ground_decals(root: Node3D) -> void:
 	]
 	for i in oil_spots.size():
 		var spot: Vector3 = oil_spots[i]
-		_add_decal(root, "oil", spot,
+		# visual3: soft oil stain (vertex-alpha falloff), larger
+		# and elliptical — the atlas speckle read as gravel dots.
+		var d := 2.7 + float(i % 4) * 0.45
+		var mi := _mesh_instance(root, "OilStain", _soft_stain_mesh(i % 3),
+			_stain_mat, spot,
 			float(int(spot.x * 7.0 + spot.z * 13.0) % 180),
-			1.8 + float(i % 4) * 0.35, 0.0, true, true) # coordinator: 4m speckle read as gravel blob
+			Vector3(d * 0.5, 1.0, d * 0.36))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Dirt/contact wash under every ground-level container and
-	# barrier: grounds the boxes on the asphalt (baked contact,
-	# no dynamic shadows) and breaks the clean footprint edge.
+	# barrier: soft stain peeking past the footprint, grounding
+	# the boxes on the asphalt (baked contact ring in
+	# GraphicsAAA does the tight seam; this is the broad dirt).
 	for b in _layout:
 		var visual := String(b["visual"])
 		if visual != "container" and visual != "barrier":
@@ -1297,8 +2076,11 @@ func _ground_decals(root: Node3D) -> void:
 		if pos.y - size.y / 2.0 > 0.3:
 			continue # stacked boxes get no ground wash
 		var rot := float(b.get("rot", 0.0))
-		_add_decal(root, "oil", Vector3(pos.x, 0.021, pos.z), rot,
-			size.x * 0.94, size.z + 0.4, true, true)
+		var mi := _mesh_instance(root, "GroundWash",
+			_soft_stain_mesh(abs(hash(String(b["name"]))) % 3), _wash_mat,
+			Vector3(pos.x, 0.013, pos.z), rot,
+			Vector3(size.x * 0.56, 1.0, (size.z + 1.1) * 0.5))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Crate edge battens: thin wood strips on the top rim + corners so
 ## crates read as built boxes, not textured cubes. Existing wood
@@ -1331,6 +2113,7 @@ func _crate_battens(root: Node3D, b: Dictionary) -> void:
 func _barrel_detail(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var tint := int(b.get("tint", 0))
+	tint = 3 if tint == 0 else 5 # visual3 drum palette (see layout)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.285
 	ring.outer_radius = 0.325
@@ -1421,10 +2204,13 @@ func _bd_shadow(root: Node3D, pos: Vector3, size: Vector2,
 ## Deterministic muted tint pick for backdrop stacks: mostly grey/
 ## green/rust/blue, teal/orange rare — never the saturated scatter
 ## of the old skyline. Index is a pure function of position+level.
-func _bd_tint(pos: Vector3, level: int) -> StandardMaterial3D:
+func _bd_tint_index(pos: Vector3, level: int) -> int:
 	var pattern := [4, 4, 0, 4, 1, 4, 2, 4, 0, 4, 1, 4, 4, 2, 4, 0]
 	var idx := absi(int(pos.x * 3.0 + pos.z * 7.0) + level * 5) % pattern.size()
-	return _tint_mat(pattern[idx])
+	return pattern[idx]
+
+func _bd_tint(pos: Vector3, level: int) -> StandardMaterial3D:
+	return _tint_mat(_bd_tint_index(pos, level))
 
 ## One stack bay: contact shadow + `height` containers. real_mesh
 ## uses the corrugated container mesh (row A, seen over the wall);
@@ -1435,9 +2221,8 @@ func _bd_stack(root: Node3D, pos: Vector3, rot_deg: float, height: int,
 	for level in height:
 		var at := pos + Vector3(0, 1.3 + float(level) * 2.6, 0)
 		if real_mesh:
-			var mi := _mesh_instance(root, "BackdropStack", container_mesh(),
-				_bd_tint(pos, level), at, rot_deg)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_add_container(root, "BackdropStack", at, rot_deg, Vector3.ONE,
+				_bd_tint_index(pos, level), false, false)
 		else:
 			_bd_box(root, "BackdropStack", at, Vector3(6.1, 2.6, 2.44),
 				_bd_tint(pos, level), rot_deg)
@@ -1516,7 +2301,7 @@ func _add_backdrop(root: Node3D) -> void:
 	_bd_warehouse(root, Vector3(-12, 0, bz + 23.0), 180.0, Vector3(40, 8, 12))
 	_bd_warehouse(root, Vector3(bx + 19.0, 0, 6), -90.0, Vector3(34, 8.5, 12))
 	_bd_warehouse(root, Vector3(-bx - 20.0, 0, -14), 90.0, Vector3(28, 7, 11))
-	var far_mat := _concrete_mat(Color(0.32, 0.37, 0.47))
+	var far_mat := _concrete_mat(Color(0.41, 0.45, 0.53))
 	for spec in [
 			[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
 			[Vector3(2, 9, -64), Vector3(30, 18, 12)],
@@ -1548,9 +2333,9 @@ func _add_backdrop(root: Node3D) -> void:
 func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 		size: Vector3) -> void:
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
-	var wall_mat := _concrete_mat(Color(0.44, 0.50, 0.64))
-	var roof_mat := _steel_mat(Color(0.34, 0.38, 0.44), true)
-	var door_mat := _steel_mat(Color(0.30, 0.34, 0.40), true)
+	var wall_mat := _concrete_mat(Color(0.51, 0.56, 0.67))
+	var roof_mat := _steel_mat(Color(0.42, 0.46, 0.52), true)
+	var door_mat := _steel_mat(Color(0.40, 0.45, 0.52), true)
 	_bd_shadow(root, pos + Vector3(0, 0.015, 0),
 		Vector2(size.x + 3.0, size.z + 3.0), rot_deg)
 	_bd_box(root, "Warehouse", pos + Vector3(0, size.y / 2.0, 0), size,
@@ -1582,6 +2367,32 @@ func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 	var win_at: Vector3 = pos + basis_y * Vector3(0, size.y - 1.1, size.z / 2.0 + 0.05)
 	_bd_box(root, "WarehouseWindows", win_at, Vector3(size.x * 0.9, 0.9, 0.1),
 		door_mat, rot_deg)
+	# visual3 warehouse detail: pilaster rhythm + roller-door slats
+	# + window mullions, so the backdrop blocks read as built sheds
+	# from the roof/overview instead of flat slabs. Existing
+	# concrete/steel families, shadow OFF - no new draws.
+	var pil_mat := _concrete_mat(Color(0.58, 0.62, 0.70))
+	var bays := maxi(3, int(size.x / 5.5))
+	for i in bays + 1:
+		var lx := -size.x / 2.0 + size.x * float(i) / float(bays)
+		var pil_at: Vector3 = pos + basis_y * Vector3(lx, size.y / 2.0,
+			size.z / 2.0 + 0.09)
+		_bd_box(root, "WarehousePilaster", pil_at,
+			Vector3(0.55, size.y, 0.18), pil_mat, rot_deg)
+	for i in doors:
+		var lx := -size.x / 2.0 + size.x * (float(i) + 0.5) / float(doors)
+		for slat in 5:
+			var slat_at: Vector3 = pos + basis_y * Vector3(lx,
+				0.7 + float(slat) * 0.95, size.z / 2.0 + 0.14)
+			_bd_box(root, "WarehouseDoorSlat", slat_at,
+				Vector3(4.6, 0.09, 0.05), pil_mat, rot_deg)
+	var mullions := maxi(4, int(size.x / 3.0))
+	for i in mullions + 1:
+		var lx := -size.x * 0.45 + size.x * 0.9 * float(i) / float(mullions)
+		var mull_at: Vector3 = pos + basis_y * Vector3(lx, size.y - 1.1,
+			size.z / 2.0 + 0.11)
+		_bd_box(root, "WarehouseMullion", mull_at,
+			Vector3(0.14, 0.9, 0.06), pil_mat, rot_deg)
 
 ## Original gantry crane from merged boxes/beams: four legs with
 ## X-braced sides, portal beams, truss boom toward the yard
@@ -1686,10 +2497,9 @@ func _bd_crane(root: Node3D, centre: Vector3, toward: float, s: float,
 		centre + Vector3(0, spreader_y, trolley_z),
 		Vector3(6.2 * s, 0.45, 2.4 * s), accent)
 	if loaded:
-		var load := _mesh_instance(root, "CraneLoad", container_mesh(),
-			_tint_mat(2),
-			centre + Vector3(0, spreader_y - 1.55, trolley_z), 0.0)
-		load.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_container(root, "CraneLoad",
+			centre + Vector3(0, spreader_y - 1.55, trolley_z), 0.0,
+			Vector3.ONE, 2, true, false)
 
 ## Tall yard light mast outside the walls: tapered pole, head frame
 ## with four lamp housings. Steel family, shadow OFF.
@@ -1847,7 +2657,7 @@ func _perimeter_detail(root: Node3D) -> void:
 	# Tints are blue-weighted to cancel the warm concrete albedo
 	# (see _add_perimeter): cap reads light grey, plinth near-black
 	# grime, seam a dark panel line.
-	var cap_mat := _concrete_mat(Color(0.68, 0.76, 0.98))
+	var cap_mat := _concrete_mat(Color(0.63, 0.69, 0.84))
 	var grime_mat := _concrete_mat(Color(0.34, 0.37, 0.44))
 	var steel := _steel_mat(Color(0.55, 0.60, 0.68), true)
 	var h := _perimeter_h
@@ -1945,16 +2755,32 @@ func _perimeter_detail(root: Node3D) -> void:
 		_bd_box(root, "FenceRail", Vector3(0, ry, bz + 0.3), Vector3(bx * 2 + 0.6, 0.045, 0.045), steel)
 		_bd_box(root, "FenceRail", Vector3(-bx - 0.3, ry, 0), Vector3(0.045, 0.045, bz * 2 + 0.6), steel)
 		_bd_box(root, "FenceRail", Vector3(bx + 0.3, ry, 0), Vector3(0.045, 0.045, bz * 2 + 0.6), steel)
-	# Oil/grime streaks bleeding down from the plinth line (the
-	# plinth covers the old base band; this sits just above it).
-	_add_decal(root, "oil", Vector3(0, 0.88, -bz + 0.02), 0.0,
-		bx * 2.0, 0.52, true)
-	_add_decal(root, "oil", Vector3(0, 0.88, bz - 0.02), 180.0,
-		bx * 2.0, 0.52, true)
-	_add_decal(root, "oil", Vector3(-bx + 0.02, 0.88, 0), 90.0,
-		bz * 2.0, 0.52, true)
-	_add_decal(root, "oil", Vector3(bx - 0.02, 0.88, 0), -90.0,
-		bz * 2.0, 0.52, true)
+	# Grime wash bleeding up from the plinth line (the plinth
+	# covers the old base band; this sits just above it).
+	# visual3: segmented soft washes — one 56 m stretched atlas
+	# oil quad speckled; segments also break the uniform band.
+	for seg_i in 8:
+		var fx2 := -bx + (float(seg_i) + 0.5) * (bx * 2.0 / 8.0)
+		_add_soft_wash(root, Vector3(fx2, 0.88, -bz + 0.02), 0.0,
+			bx * 2.0 / 8.0 + 0.6, 0.62)
+		_add_soft_wash(root, Vector3(-fx2, 0.88, bz - 0.02), 180.0,
+			bx * 2.0 / 8.0 + 0.6, 0.62)
+	for seg_i in 6:
+		var fz2 := -bz + (float(seg_i) + 0.5) * (bz * 2.0 / 6.0)
+		_add_soft_wash(root, Vector3(-bx + 0.02, 0.88, fz2), 90.0,
+			bz * 2.0 / 6.0 + 0.6, 0.62)
+		_add_soft_wash(root, Vector3(bx - 0.02, 0.88, -fz2), -90.0,
+			bz * 2.0 / 6.0 + 0.6, 0.62)
+	if int(map_def.get("id", 0)) == 1:
+		# visual3 Dry Dock: 4.4 m walls need a second panel seam
+		# or the alley/hall faces read as one flat slab (map1's
+		# 3.2 m wall does not).
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "WallSeamLow", Vector3(0, h * 0.30,
+				side * (bz - 0.02)), Vector3(bx * 2 + 0.6, 0.06, 0.04),
+				grime_mat)
+			_bd_box(root, "WallSeamLow", Vector3(side * (bx - 0.02),
+				h * 0.30, 0), Vector3(0.04, 0.06, bz * 2), grime_mat)
 
 ## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
 ## draw calls of individual containers/ribs/barrels/skyline stacks

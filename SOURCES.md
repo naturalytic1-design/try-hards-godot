@@ -142,9 +142,23 @@ the following third-party textures and dressing:
   (https://polyhaven.com/a/rusty_painted_metal, containers/barrels,
   desaturated derivative tinted per container), Weathered Planks
   (https://polyhaven.com/a/weathered_planks, crates), Asphalt 03
-  (https://polyhaven.com/a/asphalt_03, ground), Concrete Wall 008
+  (https://polyhaven.com/a/asphalt_03, legacy ground), Road Damaged
+  by Dimitrios Savva (https://polyhaven.com/a/road_damaged, arena ground
+  base: 1K diff/normal, 512 rough + scaled detail mask), Asphalt 07
+  by Charlotte Baglioni (https://polyhaven.com/a/asphalt_07, arena
+  ground detail: 512 normal), Concrete Wall 008
   (https://polyhaven.com/a/concrete_wall_008, barriers/perimeter),
   Metal Plate (https://polyhaven.com/a/metal_plate, diamond plate).
+- **Shipping Container 6 m** (FPS Survival Forest Outpost kit) by
+  3dassets.dev, licence **CC0 1.0 Universal**
+  (https://3dassets.dev/assets/fps-survival-forest-outpost-shipping-container-9486906f;
+  licence verified on the asset page 2026-12-21). Source vendored at
+  `assets/props/source/shipping-container-6m-3dassets-cc0.glb`
+  (11,696 tris); shipped derivatives `assets/props/container-6m.glb`
+  (~800 tris) and `container-6m-far.glb` (~330 tris) are decimated,
+  panel/hardware-split and vertex-coloured by
+  `tools/build_container_model.py` (Blender). Every layout/backdrop
+  container in the yard is this model, tinted per instance.
 - **Sky HDRI**: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal
   (Poly Haven), licence **CC0 1.0**,
   https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky; 1K,

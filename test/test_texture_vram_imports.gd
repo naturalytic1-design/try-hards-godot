@@ -106,6 +106,14 @@ func test_texture_import_caps() -> void:
 				# Capped at 1024, ETC2+mips; world mip bias still
 				# halves it on Low. Merge-coherence exception.
 				cap = 1024
+			if path.contains("road_damaged_diff_1k") \
+					or path.contains("road_damaged_nor_gl_1k"):
+				# Arena ground fills half the screen at eye height
+				# (visual3 asset pivot): 512 over a 3.6 m tile is
+				# mush where the player looks most. Diff+normal at
+				# 1024 ETC2+mips (~2.0 MB, rough/detail stay 512);
+				# world mip bias halves it on Low.
+				cap = 1024
 			var limit := _size_limit_of(FileAccess.get_file_as_string(path))
 			checked += 1
 			assert_true(limit > 0 and limit <= cap,
