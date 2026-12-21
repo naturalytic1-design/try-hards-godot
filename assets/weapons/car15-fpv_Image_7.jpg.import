@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b6u2qi0ch0wal"
-path="res://.godot/imported/car15-fpv_Image_7.jpg-0111b72d4c924d3912bd107ede662343.ctex"
+path.s3tc="res://.godot/imported/car15-fpv_Image_7.jpg-0111b72d4c924d3912bd107ede662343.s3tc.ctex"
+path.etc2="res://.godot/imported/car15-fpv_Image_7.jpg-0111b72d4c924d3912bd107ede662343.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/weapons/car15-fpv_Image_7.jpg"
-dest_files=["res://.godot/imported/car15-fpv_Image_7.jpg-0111b72d4c924d3912bd107ede662343.ctex"]
+dest_files=["res://.godot/imported/car15-fpv_Image_7.jpg-0111b72d4c924d3912bd107ede662343.s3tc.ctex", "res://.godot/imported/car15-fpv_Image_7.jpg-0111b72d4c924d3912bd107ede662343.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

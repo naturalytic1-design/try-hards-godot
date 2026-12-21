@@ -1,0 +1,71 @@
+extends GutTest
+## Mobile texture-compression gate (opt-renderer-texture, 2026-12-21).
+##
+## Floor is a low-end 2019 phone on the Compatibility renderer
+## (gl_compatibility, OpenGL ES 3.0 — see test_launch_renderer.gd).
+## GLES3 guarantees ETC2, so every 3D texture must import VRAM-compressed
+## (compress/mode=2) with ETC2/ASTC generation enabled; lossless
+## (mode=0) uploads full RGBA — 4x the VRAM and bandwidth.
+## 2D/UI textures stay lossless on purpose (crisp alpha, tiny).
+## Palette/atlas prop textures (assets/props) also stay lossless:
+## ETC2 block artifacts bleed across palette cells and they are small.
+
+const VRAM_CATEGORIES := [
+	"res://assets/weapons",
+	"res://assets/viewmodel",
+	"res://assets/characters",
+	"res://assets/textures",
+	"res://assets/sky",
+]
+const TEXTURE_EXTS := ["png", "jpg", "jpeg", "webp", "exr"]
+
+
+func _import_files_under(dir_path: String, out: Array) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		var full := dir_path + "/" + entry
+		if dir.current_is_dir():
+			_import_files_under(full, out)
+		elif entry.ends_with(".import"):
+			var src_ext := entry.trim_suffix(".import").get_extension().to_lower()
+			if TEXTURE_EXTS.has(src_ext):
+				out.append(full)
+		entry = dir.get_next()
+	dir.list_dir_end()
+
+
+func test_etc2_astc_import_enabled() -> void:
+	assert_true(
+		bool(ProjectSettings.get_setting(
+			"rendering/textures/vram_compression/import_etc2_astc")),
+		"import_etc2_astc must stay on or mode=2 textures have no ETC2 variant for Android")
+
+
+func test_3d_textures_import_vram_compressed() -> void:
+	var checked := 0
+	for category in VRAM_CATEGORIES:
+		var files: Array = []
+		_import_files_under(category, files)
+		for path in files:
+			var text := FileAccess.get_file_as_string(path)
+			checked += 1
+			assert_true(text.contains("compress/mode=2"),
+				"%s must be VRAM-compressed (compress/mode=2), not lossless RGBA" % path)
+			assert_true(text.contains("mipmaps/generate=true"),
+				"%s is a 3D texture and must generate mipmaps" % path)
+	assert_gt(checked, 60, "expected the full 3D texture set to be audited")
+
+
+func test_no_dds_sources() -> void:
+	# DDS carries desktop BC formats only; it cannot become ETC2 and
+	# would break the mobile texture path. Keep sources PNG/JPG/WebP.
+	for category in VRAM_CATEGORIES:
+		var files: Array = []
+		_import_files_under(category, files)
+		for path in files:
+			assert_false(path.to_lower().contains(".dds"),
+				"DDS source %s must be converted to PNG/JPG/WebP" % path)

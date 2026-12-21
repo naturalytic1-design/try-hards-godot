@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c5l8s5dlbr2e8"
-path="res://.godot/imported/character-mixamo-full16_NormalGL_1c41c632-fff3-4c44-b880-9c95ea64aecb.png-ffcc794485d869d4ec093e8eb922ad43.ctex"
+path.s3tc="res://.godot/imported/character-mixamo-full16_NormalGL_1c41c632-fff3-4c44-b880-9c95ea64aecb.png-ffcc794485d869d4ec093e8eb922ad43.s3tc.ctex"
+path.etc2="res://.godot/imported/character-mixamo-full16_NormalGL_1c41c632-fff3-4c44-b880-9c95ea64aecb.png-ffcc794485d869d4ec093e8eb922ad43.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "6e0de32b861661c62b67f8f4a48158fd"
@@ -14,17 +16,17 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/character-mixamo-full16_NormalGL_1c41c632-fff3-4c44-b880-9c95ea64aecb.png"
-dest_files=["res://.godot/imported/character-mixamo-full16_NormalGL_1c41c632-fff3-4c44-b880-9c95ea64aecb.png-ffcc794485d869d4ec093e8eb922ad43.ctex"]
+dest_files=["res://.godot/imported/character-mixamo-full16_NormalGL_1c41c632-fff3-4c44-b880-9c95ea64aecb.png-ffcc794485d869d4ec093e8eb922ad43.s3tc.ctex", "res://.godot/imported/character-mixamo-full16_NormalGL_1c41c632-fff3-4c44-b880-9c95ea64aecb.png-ffcc794485d869d4ec093e8eb922ad43.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

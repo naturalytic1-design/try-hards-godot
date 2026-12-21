@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dwnv2n64qtnec"
-path="res://.godot/imported/ak74u-viewmodel_11.png-bea76beb7f583529916886fa727cafa4.ctex"
+path.s3tc="res://.godot/imported/ak74u-viewmodel_11.png-bea76beb7f583529916886fa727cafa4.s3tc.ctex"
+path.etc2="res://.godot/imported/ak74u-viewmodel_11.png-bea76beb7f583529916886fa727cafa4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "40f459164c4ffc2d7c7828f0448ebf48"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/viewmodel/ak74u-viewmodel_11.png"
-dest_files=["res://.godot/imported/ak74u-viewmodel_11.png-bea76beb7f583529916886fa727cafa4.ctex"]
+dest_files=["res://.godot/imported/ak74u-viewmodel_11.png-bea76beb7f583529916886fa727cafa4.s3tc.ctex", "res://.godot/imported/ak74u-viewmodel_11.png-bea76beb7f583529916886fa727cafa4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
