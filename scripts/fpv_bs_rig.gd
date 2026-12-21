@@ -1405,6 +1405,7 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 	(hardpoints["HP_eject"] as Marker3D).position = hp_eject
 	(hardpoints["HP_barrel_base"] as Marker3D).position = Vector3(0.0, hp_tip.y, hp_tip.z * 0.35)
 	(hardpoints["HP_trigger"] as Marker3D).position = hp_trigger
+	_rebuild_gunsmith_meshes() # hardpoints moved: remount attachments
 	(hardpoints["HP_charge"] as Marker3D).position = hp_charge
 	if active:
 		_solve(0.0)
@@ -1941,6 +1942,65 @@ func set_attachment(slot: String, on: bool) -> bool:
 	attachments[slot] = on
 	return true
 
+
+## BO6 gunsmith visual attachments (2026-12-21): procedural black
+## meshes on the measured hardpoints, clear of both hand contacts
+## (foregrip forward of the support palm, laser on the handguard
+## side, optic on the sight axis). Grips/finger tracks untouched.
+## Re-applied on weapon change because hardpoints move per gun.
+var _gunsmith_ids: Dictionary = {}
+var _gunsmith_root: Node3D
+
+func apply_gunsmith_attachments(ids: Dictionary) -> void:
+	_gunsmith_ids = ids.duplicate()
+	_rebuild_gunsmith_meshes()
+
+func gunsmith_attachment_ids() -> Dictionary:
+	return _gunsmith_ids.duplicate()
+
+func _rebuild_gunsmith_meshes() -> void:
+	if gun_parts == null:
+		return
+	if _gunsmith_root != null:
+		_gunsmith_root.queue_free()
+	_gunsmith_root = Node3D.new()
+	_gunsmith_root.name = "GunsmithAttachments"
+	gun_parts.add_child(_gunsmith_root)
+	if _gunsmith_ids.is_empty():
+		return
+	var sight: Vector3 = (hardpoints["HP_sight"] as Marker3D).position
+	var tip: Vector3 = (hardpoints["HP_tip"] as Marker3D).position
+	var fore: Vector3 = (hardpoints["HP_Hand_Left_IK"] as Marker3D).position
+	var mag: Vector3 = (hardpoints["HP_mag"] as Marker3D).position
+	var charge: Vector3 = (hardpoints["HP_charge"] as Marker3D).position
+	# slot -> mount position in rig space
+	var mounts := {
+		"optic": sight,
+		"muzzle": tip,
+		"barrel": tip,
+		"laser": Vector3(0.038, tip.y - 0.012, fore.z - 0.055),
+		"grip": Vector3(0.0, fore.y - 0.018, fore.z - 0.095),
+		"ammo": mag,
+		"stock": Vector3(0.0, charge.y - 0.035, charge.z + 0.055),
+	}
+	for slot in _gunsmith_ids:
+		var att_id := String(_gunsmith_ids[slot])
+		var mesh := AttachmentMeshes.build(att_id)
+		if mesh == null:
+			continue # internal ammo etc: stats only, no fake mesh
+		mesh.position = mounts.get(slot, Vector3.ZERO)
+		_gunsmith_root.add_child(mesh)
+	# Layer/shadow only: _apply_viewmodel_layers also lifts material
+	# albedo, which would compound on our shared attachment mats.
+	var stack: Array = [_gunsmith_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			(n as MeshInstance3D).layers = 2
+			(n as MeshInstance3D).cast_shadow = \
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for c in n.get_children():
+			stack.append(c)
 
 func _collect_optic_meshes() -> void:
 	_optic_meshes.clear()

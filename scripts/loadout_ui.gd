@@ -6,7 +6,10 @@
 ## equipped gun's silhouette, tap a slot to edit it), perks and
 ## equipment; centre = the 17-gun card grid (real silhouette, name,
 ## category/damage/RPM per card) assigning to the active slot;
-## under the grid = the six attachment slots; bottom = live stats
+## under the grid = the seven attachment slots (gunsmith wave 3:
+## title/name/desc cards, laser included); bottom = live stats
+## plate with seven BO6 stat bars (stock tick, cyan gain / orange
+## loss) +
 ## plate + big DEPLOY. The old screen was two duplicated 17-button
 ## text grids with section headers overlapped by the button rows.
 ##
@@ -70,6 +73,49 @@ const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.SERVICE_PISTOL,
 ]
 
+const SLOT_TITLES := {
+	"optic": "OPTIC", "muzzle": "MUZZLE", "barrel": "BARREL",
+	"grip": "UNDERBARREL", "laser": "LASER", "ammo": "MAGAZINE",
+	"stock": "STOCK",
+}
+const COL_CYAN := Color(0.0, 0.85, 1.0)
+const STAT_NAMES := ["DAMAGE", "FIRE RATE", "RANGE", "ACCURACY",
+	"CONTROL", "MOBILITY", "HANDLING"]
+
+## One stat bar: white fill = effective, tick = stock, segment
+## between them cyan (gain) or orange (loss). Drawn, not textured.
+class StatBar:
+	extends Control
+	var stock := 0.5
+	var effective := 0.5
+	func set_values(p_stock: float, p_eff: float) -> void:
+		stock = clampf(p_stock, 0.0, 1.0)
+		effective = clampf(p_eff, 0.0, 1.0)
+		queue_redraw()
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		# Cut-corner track (clipped top-right, BO6 plate language).
+		var cut := h * 0.9
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(0, 0), Vector2(w - cut, 0), Vector2(w, h),
+			Vector2(0, h)]), Color(1, 1, 1, 0.13))
+		var lo := minf(stock, effective) * w
+		var hi := maxf(stock, effective) * w
+		if lo > 1.0:
+			draw_rect(Rect2(0, 0, lo, h), Color(0.92, 0.93, 0.95))
+		if hi - lo > 1.0:
+			draw_rect(Rect2(lo, 0, hi - lo, h),
+				Color(0.0, 0.85, 1.0) if effective > stock
+				else Color(1.0, 0.30, 0.0))
+		# Stock tick.
+		var tx := stock * w
+		draw_rect(Rect2(tx - 1.5, -3.0, 3.0, h + 6.0), Color.WHITE)
+		# Segment ticks every 10% (CoD bar read).
+		for i in range(1, 10):
+			var x := w * float(i) / 10.0
+			draw_rect(Rect2(x, 0, 1.5, h), Color(0, 0, 0, 0.35))
+
 var loadout: Loadout
 ## Meta slice: optional progression (menu passes its TryHardsProgress)
 ## for the level/XP/weapon-level/daily-missions plate. Null = hidden.
@@ -83,6 +129,8 @@ var _gun_sils: Dictionary = {} # kind -> GunSilhouette
 var _gun_tags: Dictionary = {} # kind -> Label (EQUIPPED / other slot)
 var _slot_buttons: Dictionary = {} # attachment slot -> Button
 var _slot_value_labels: Dictionary = {} # attachment slot -> Label
+var _slot_title_labels: Dictionary = {} # attachment slot -> Label
+var _slot_desc_labels: Dictionary = {} # attachment slot -> Label
 var _perk_buttons: Dictionary = {} # perk id -> Button
 var _perk_name_labels: Dictionary = {} # perk id -> Label
 var _primary_card: Button
@@ -92,7 +140,7 @@ var _equipment_button: Button
 var _progression_label: Label
 var _grid_header: Label
 var _perk_header: Label
-var _stat_bars: Array = [] # {fill: ColorRect, w: float} DMG/RPM/MAG/ADS
+var _stat_bars: Dictionary = {} # stat name -> StatBar (7 BO6 bars)
 
 func setup(p_loadout: Loadout, p_progress: TryHardsProgress = null) -> void:
 	loadout = p_loadout
@@ -158,6 +206,9 @@ func _build() -> void:
 		_gun_tags.clear()
 		_slot_buttons.clear()
 		_slot_value_labels.clear()
+		_slot_title_labels.clear()
+		_slot_desc_labels.clear()
+		_stat_bars.clear()
 		_perk_buttons.clear()
 		_perk_name_labels.clear()
 	var vp := get_viewport()
@@ -299,9 +350,9 @@ func _build() -> void:
 	preview_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	preview_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# --- Attachments (primary): six slot chips ---
-	TryHardsUiKit.section_header(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(grid_x0 + 8.0, 252), 30)
-	var chip_w := (grid_w - 5.0 * 14.0) / 6.0
+	# --- Attachments (primary): seven gunsmith slot cards ---
+	TryHardsUiKit.section_header(_root, vp, scale, "ATTACHMENTS — PRIMARY  ·  TAP A SLOT TO CYCLE", Vector2(grid_x0 + 8.0, 252), 30)
+	var chip_w := (grid_w - 6.0 * 14.0) / 7.0
 	for i in AttachmentDefs.SLOTS.size():
 		var slot: String = AttachmentDefs.SLOTS[i]
 		var cx := grid_x0 + chip_w / 2.0 + i * (chip_w + 14.0)
@@ -310,47 +361,44 @@ func _build() -> void:
 		sb.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 		sb.pressed.connect(_on_slot_pressed.bind(slot))
 		_slot_buttons[slot] = sb
-		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, slot.to_upper(), Vector2(cx, 304), Vector2(chip_w - 12.0, 30), 23, TryHardsUiKit.COL_MUTE, true)
+		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(SLOT_TITLES.get(slot, slot.to_upper())), Vector2(cx, 288), Vector2(chip_w - 12.0, 28), 22, COL_CYAN, true)
 		slot_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 342), Vector2(chip_w - 12.0, 40), 31, TryHardsUiKit.COL_INK, true)
+		_slot_title_labels[slot] = slot_lbl
+		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 318), Vector2(chip_w - 12.0, 36), 28, TryHardsUiKit.COL_INK, true)
 		val_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_value_labels[slot] = val_lbl
+		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 352), Vector2(chip_w - 14.0, 40), 17, Color(0.66, 0.70, 0.76))
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_slot_desc_labels[slot] = desc_lbl
 
 	# --- Bottom: live stats plate + DEPLOY ---
 	var stats_plate := TryHardsUiKit.panel(_root, vp, scale, Vector2(grid_x0 + (grid_w - 520.0) / 2.0, 442), Vector2(grid_w - 520.0, 116))
 	stats_plate.name = "StatsPlate"
 	stats_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	TryHardsUiKit.accent_bar(_root, scale, Vector2(grid_x0 + 5.0, 442), Vector2(10, 116))
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 520.0) / 2.0 + 16.0, 426), Vector2(grid_w - 560.0, 72), 27, Color(0.88, 0.90, 0.94))
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 520.0) / 2.0 + 16.0, 420), Vector2(grid_w - 560.0, 62), 26, Color(0.88, 0.90, 0.94))
 	_stats_label.name = "StatsLabel"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# Normalized stat bars (real tuning values, refreshed with the
-	# text): DMG / RPM / MAG / ADS speed.
-	_stat_bars.clear()
-	var bar_w := (grid_w - 560.0) / 4.0
-	for i in 4:
-		var bx := grid_x0 + 28.0 + i * bar_w
+	# Seven BO6 stat bars (gunsmith wave 3): white = effective build,
+	# tick = stock, delta segment cyan (gain) / orange (loss).
+	var bar_col_w := (grid_w - 560.0) / 7.0
+	for i in STAT_NAMES.size():
+		var stat_name: String = STAT_NAMES[i]
+		var bx := grid_x0 + 28.0 + i * bar_col_w
 		var bl := TryHardsUiKit.centred_label(_root, vp, scale,
-			["DMG", "RPM", "MAG", "ADS"][i], Vector2(bx + 34.0, 472),
-			Vector2(68, 28), 22, TryHardsUiKit.COL_MUTE, true)
-		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			stat_name, Vector2(bx + bar_col_w / 2.0 - 14.0, 464),
+			Vector2(bar_col_w - 16.0, 26), 20, TryHardsUiKit.COL_MUTE, true)
 		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var track := ColorRect.new()
-		track.color = Color(1, 1, 1, 0.14)
-		track.set_anchors_preset(Control.PRESET_CENTER)
-		track.position = Vector2(bx + 72.0, 468.0) * scale
-		track.size = Vector2(bar_w - 92.0, 9) * scale
-		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_root.add_child(track)
-		var fill := ColorRect.new()
-		fill.color = TryHardsUiKit.COL_ACCENT
-		fill.set_anchors_preset(Control.PRESET_CENTER)
-		fill.position = track.position
-		fill.size = track.size
-		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_root.add_child(fill)
-		_stat_bars.append({"fill": fill, "w": (bar_w - 92.0) * scale})
+		var bar := StatBar.new()
+		bar.name = "StatBar_%s" % stat_name.replace(" ", "_")
+		bar.set_anchors_preset(Control.PRESET_CENTER)
+		bar.position = Vector2(bx, 480.0) * scale
+		bar.size = Vector2(bar_col_w - 28.0, 13) * scale
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(bar)
+		_stat_bars[stat_name] = bar
 	var deploy := TryHardsUiKit.centred_button(_root, vp, scale, "DEPLOY", Vector2(half_w - 280.0, 442), Vector2(480, 116), 56)
 	deploy.name = "DeployButton"
 	deploy.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(1.0, 0.30, 0.0, 0.96), TryHardsUiKit.COL_ACCENT_LIGHT))
@@ -422,6 +470,8 @@ func _refresh_all() -> void:
 		var att: Dictionary = AttachmentDefs.by_id(slot, loadout.attachment_for(loadout.primary_kind, slot))
 		(_slot_buttons[slot] as Button).text = "%s: %s" % [slot.to_upper(), String(att["name"])]
 		(_slot_value_labels[slot] as Label).text = String(att["name"])
+		if _slot_desc_labels.has(slot):
+			(_slot_desc_labels[slot] as Label).text = String(att.get("desc", ""))
 		_set_selected(_slot_buttons[slot], String(att["id"]) != "none")
 	for pid in _perk_buttons:
 		var picked: bool = loadout.perks.has(pid)
@@ -460,29 +510,45 @@ func _refresh_progression() -> void:
 			int(m["target"]), " DONE" if bool(m["done"]) else ""])
 	_progression_label.text = line1 + "\nDAILY: " + "  ·  ".join(parts)
 
+## Normalized 0-1 scores for the bars, from a tuning view. Shared
+## scale across guns so swapping primary reads honestly.
+static func stat_scores(t: WeaponTuning) -> Dictionary:
+	return {
+		"DAMAGE": clampf(t.damage_close / 45.0, 0.0, 1.0),
+		"FIRE RATE": clampf(t.rpm() / 1100.0, 0.0, 1.0),
+		"RANGE": clampf(t.range_far_m / 90.0, 0.0, 1.0),
+		"ACCURACY": clampf(1.0 - t.ads_spread_deg / 0.25, 0.0, 1.0),
+		"CONTROL": clampf(1.0 - (t.recoil_vertical
+			+ t.recoil_horizontal) / 0.16, 0.0, 1.0),
+		"MOBILITY": clampf((t.move_speed_mult - 0.80) / 0.35, 0.0, 1.0),
+		"HANDLING": clampf(1.0 - t.ads_time_secs / 0.60, 0.0, 1.0),
+	}
+
 func _refresh_stats() -> void:
 	if _stats_label == null:
 		return
 	var t := loadout.effective_primary_tuning()
 	var gun := loadout.effective_gun_data(loadout.primary_kind)
+	var stock_gun := GunData.load_for_kind(loadout.primary_kind)
+	var stock_t := WeaponTuning.from_gun_data(stock_gun,
+		loadout.primary_kind) if stock_gun != null else t
+	var eff := stat_scores(t)
+	var stock := stat_scores(stock_t)
+	for stat_name in _stat_bars:
+		(_stat_bars[stat_name] as StatBar).set_values(
+			float(stock[stat_name]), float(eff[stat_name]))
 	var pellet_txt := "  •  %d PELLETS" % gun.pellet_count \
 		if gun != null and gun.pellet_count > 1 else ""
-	_stats_label.text = "%s  •  DMG %.0f / %.0f / %.0f%s  •  HEAD x%.1f  •  ADS %.2fs  •  MAG %d\nRECOIL %.3f / %.3f  •  HIP %.2f°  •  ADS %.2f°  •  RANGE %.0fm / %.0fm  •  RELOAD %.1fs  •  %d RPM" % [
-		t.weapon_name, t.damage_close, t.damage_mid, t.damage_far, pellet_txt,
-		t.head_mult, t.ads_time_secs, t.mag_size,
+	var zoom := 1.0
+	if gun != null and stock_gun != null and gun.ads_fov > 0.0:
+		zoom = stock_gun.ads_fov / gun.ads_fov
+	_stats_label.text = "%s  •  DMG %.0f / %.0f / %.0f%s  •  HEAD x%.1f  •  ADS %.2fs  •  MAG %d\nRECOIL %.3f / %.3f  •  HIP %.2f°  •  ADS %.2f°  •  RANGE %.0fm / %.0fm  •  RELOAD %.1fs  •  %d RPM  •  ZOOM x%.2f" % [
+		t.weapon_name, t.damage_close, t.damage_mid, t.damage_far,
+		pellet_txt, t.head_mult, t.ads_time_secs, t.mag_size,
 		t.recoil_vertical, t.recoil_horizontal,
 		t.hip_spread_deg, t.ads_spread_deg,
-		t.range_close_m, t.range_far_m, t.reload_secs, int(t.rpm()),
+		t.range_close_m, t.range_far_m, t.reload_secs, int(t.rpm()), zoom,
 	]
-	var ratios := [
-		clampf(t.damage_close / 92.0, 0.03, 1.0),
-		clampf(t.rpm() / 900.0, 0.03, 1.0),
-		clampf(float(t.mag_size) / 100.0, 0.03, 1.0),
-		clampf((0.48 - t.ads_time_secs) / 0.30, 0.03, 1.0),
-	]
-	for i in mini(_stat_bars.size(), ratios.size()):
-		var bar: Dictionary = _stat_bars[i]
-		(bar["fill"] as ColorRect).size.x = float(bar["w"]) * ratios[i]
 
 ## Selected = dark slab + orange border (lobby selection language),
 ## never the old full-orange fill that buried the card type.

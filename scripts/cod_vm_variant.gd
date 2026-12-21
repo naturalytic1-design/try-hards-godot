@@ -861,10 +861,21 @@ func _equip_weapon(res: Resource, with_draw := true) -> void:
 		var cat_raw: Variant = res.get("category") if res != null else null
 		var cls := _WPS.class_base_data(int(cat_raw) if cat_raw != null else 0)
 		cls["breathing_scale"] = float(cls["breathing"]) / 0.004
+		# Gunsmith sway (stock/grip/scope): ratio vs stock scales the
+		# class pose sway; stock guns read 1.0, feel unchanged.
+		var sway_raw: Variant = res.get("sway_mult") if res != null else null
+		if sway_raw != null:
+			cls["sway"] = float(cls["sway"]) * clampf(float(sway_raw), 0.3, 2.0)
 		var curve_raw: Variant = res.get("recoil_curve") if res != null else null
 		if curve_raw != null:
 			cls["recoil_curve"] = curve_raw
 		_pivot.set_weapon_pose_data(cls)
+	# Gunsmith visual attachments on the modular rig hardpoints
+	# (AK74U fallback: stats only, authored grip untouched).
+	if _mod_rig != null and not _using_ak:
+		var att_raw: Variant = res.get("attachment_ids") if res != null else null
+		_mod_rig.apply_gunsmith_attachments(
+			att_raw if att_raw is Dictionary else {})
 	if with_draw:
 		_play_draw()
 	else:

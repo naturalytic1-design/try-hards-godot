@@ -31,7 +31,8 @@ const SLOT_OPTIC := "optic"
 const SLOT_STOCK := "stock"
 const SLOT_GRIP := "grip"
 const SLOT_AMMO := "ammo"
-const SLOTS: Array[String] = [SLOT_OPTIC, SLOT_MUZZLE, SLOT_BARREL, SLOT_GRIP, SLOT_AMMO, SLOT_STOCK]
+const SLOT_LASER := "laser"
+const SLOTS: Array[String] = [SLOT_OPTIC, SLOT_MUZZLE, SLOT_BARREL, SLOT_GRIP, SLOT_LASER, SLOT_AMMO, SLOT_STOCK]
 
 ## Total-multiplier clamp per stat: [min, max]. A stat with no entry
 ## here is unclamped (only used for stats the game actually tunes).
@@ -49,6 +50,9 @@ const CAPS := {
 	"bullet_velocity": [0.80, 1.30],
 	"move_speed": [0.90, 1.15],
 	"fire_rate": [0.85, 1.20],
+	"ads_fov": [0.22, 1.05],
+	"sway": [0.40, 1.80],
+	"muzzle_flash": [0.15, 1.30],
 }
 
 ## The "none" attachment every slot starts with: no modifiers.
@@ -58,14 +62,18 @@ const ATTACHMENTS := {
 	SLOT_MUZZLE: [
 		NONE,
 		{"id": "suppressor", "name": "SUPPRESSOR",
-			"desc": "Quieter, steadier; slower to aim, shorter reach.",
-			"mods": {"recoil_vertical": 0.92, "recoil_horizontal": 0.95, "ads_time": 1.08, "range": 0.95, "bullet_velocity": 0.95}},
+			"desc": "No minimap reveal, flash cut; slower to aim, shorter reach.",
+			"flags": {"suppresses_reveal": true},
+			"mods": {"recoil_vertical": 0.92, "recoil_horizontal": 0.95, "ads_time": 1.08, "range": 0.95, "bullet_velocity": 0.95, "muzzle_flash": 0.25}},
+		{"id": "compensator", "name": "COMPENSATOR",
+			"desc": "Ports gas up; far less climb, more sideways drift.",
+			"mods": {"recoil_vertical": 0.80, "recoil_horizontal": 1.10, "spread_hip": 1.04}},
 		{"id": "muzzle_brake", "name": "MUZZLE BRAKE",
 			"desc": "Vents gas sideways; much less climb, wider hip spread.",
 			"mods": {"recoil_vertical": 0.85, "recoil_horizontal": 1.05, "spread_hip": 1.05}},
 		{"id": "flash_hider", "name": "FLASH HIDER",
 			"desc": "Hides the flash; slightly steadier ADS.",
-			"mods": {"spread_ads": 0.97, "recoil_horizontal": 0.97}},
+			"mods": {"spread_ads": 0.97, "recoil_horizontal": 0.97, "muzzle_flash": 0.40}},
 	],
 	SLOT_BARREL: [
 		NONE,
@@ -82,35 +90,38 @@ const ATTACHMENTS := {
 	SLOT_OPTIC: [
 		NONE,
 		{"id": "red_dot", "name": "RED DOT",
-			"desc": "Clearer sight picture; steadier ADS.",
-			"mods": {"spread_ads": 0.92, "ads_time": 1.03}},
+			"desc": "1.15x sight picture; steadier ADS.",
+			"mods": {"spread_ads": 0.92, "ads_time": 1.03, "ads_fov": 0.87, "sway": 0.95}},
 		{"id": "holographic", "name": "HOLOGRAPHIC",
-			"desc": "Wide sight window; steadier still, slower to raise.",
-			"mods": {"spread_ads": 0.90, "ads_time": 1.06}},
+			"desc": "Wide 1.3x window; steadier still, slower to raise.",
+			"mods": {"spread_ads": 0.90, "ads_time": 1.06, "ads_fov": 0.77, "sway": 0.92}},
 		{"id": "magnifier_2x", "name": "2X MAGNIFIER",
-			"desc": "Tightest ADS grouping; slowest to raise.",
-			"mods": {"spread_ads": 0.85, "ads_time": 1.12}},
+			"desc": "2x zoom, tight ADS grouping; slow to raise, more sway.",
+			"mods": {"spread_ads": 0.85, "ads_time": 1.12, "ads_fov": 0.50, "sway": 1.15}},
+		{"id": "scope_4x", "name": "4X SCOPE",
+			"desc": "4x zoom for range; slowest raise, heavy sway up close.",
+			"mods": {"spread_ads": 0.82, "ads_time": 1.25, "ads_fov": 0.27, "sway": 1.35, "sprint_to_fire": 1.08}},
 	],
 	SLOT_STOCK: [
 		NONE,
 		{"id": "tactical_stock", "name": "TACTICAL STOCK",
 			"desc": "Braced shoulder weld; steadier sideways, quicker to fire.",
-			"mods": {"recoil_horizontal": 0.90, "ads_time": 0.95, "sprint_to_fire": 0.95}},
+			"mods": {"recoil_horizontal": 0.90, "ads_time": 0.95, "sprint_to_fire": 0.95, "sway": 0.85}},
 		{"id": "lightweight_stock", "name": "LIGHTWEIGHT STOCK",
 			"desc": "Faster on the move and to aim; more vertical kick.",
-			"mods": {"move_speed": 1.04, "ads_time": 0.95, "recoil_vertical": 1.05}},
+			"mods": {"move_speed": 1.04, "ads_time": 0.93, "recoil_vertical": 1.05, "sway": 1.08}},
 		{"id": "heavy_stock", "name": "HEAVY STOCK",
 			"desc": "Anchors the gun; slowest on the move.",
-			"mods": {"recoil_vertical": 0.90, "recoil_horizontal": 0.90, "move_speed": 0.96}},
+			"mods": {"recoil_vertical": 0.90, "recoil_horizontal": 0.90, "move_speed": 0.96, "sway": 0.78}},
 	],
 	SLOT_GRIP: [
 		NONE,
 		{"id": "vertical_grip", "name": "VERTICAL GRIP",
 			"desc": "Pulls the muzzle down; slightly slower to aim.",
-			"mods": {"recoil_vertical": 0.88, "ads_time": 1.05}},
+			"mods": {"recoil_vertical": 0.88, "ads_time": 1.05, "sway": 0.90}},
 		{"id": "angled_grip", "name": "ANGLED GRIP",
 			"desc": "Controls sideways drift; quicker to aim.",
-			"mods": {"recoil_horizontal": 0.88, "ads_time": 0.97}},
+			"mods": {"recoil_horizontal": 0.88, "ads_time": 0.97, "sway": 0.94}},
 		{"id": "stippled_grip", "name": "STIPPLED GRIP",
 			"desc": "Faster out of sprint and to aim; a touch more drift.",
 			"mods": {"sprint_to_fire": 0.90, "ads_time": 0.97, "recoil_horizontal": 1.04}},
@@ -129,6 +140,15 @@ const ATTACHMENTS := {
 		{"id": "hollow_point", "name": "HOLLOW POINT",
 			"desc": "+8% damage up close; falls off faster at range.",
 			"mods": {"damage": 1.08, "range": 0.90, "bullet_velocity": 0.95}},
+	],
+	SLOT_LASER: [
+		NONE,
+		{"id": "laser_sight", "name": "LASER SIGHT",
+			"desc": "Tight hip-fire cone; a touch slower to aim.",
+			"mods": {"spread_hip": 0.70, "ads_time": 1.02}},
+		{"id": "tac_laser", "name": "TAC LASER",
+			"desc": "Hip cone + faster sprint-out; visible beam.",
+			"mods": {"spread_hip": 0.80, "sprint_to_fire": 0.90, "ads_time": 0.98}},
 	],
 }
 
@@ -199,3 +219,20 @@ static func total_multiplier(attachments: Array, stat: String) -> float:
 		if att is Dictionary:
 			total *= float((att as Dictionary).get("mods", {}).get(stat, 1.0))
 	return total
+
+## Which slot an attachment id belongs to ("" when unknown/none).
+static func slot_of(att_id: String) -> String:
+	for slot in SLOTS:
+		if is_valid(slot, att_id):
+			return slot
+	return ""
+
+## Merged boolean flags for an attachment list (suppressor stealth
+## etc). Later attachments win on a clash.
+static func flags_for(attachments: Array) -> Dictionary:
+	var out := {}
+	for att in attachments:
+		if att is Dictionary:
+			for k in (att as Dictionary).get("flags", {}):
+				out[k] = att["flags"][k]
+	return out

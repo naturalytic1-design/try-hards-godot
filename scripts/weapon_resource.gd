@@ -70,6 +70,15 @@ static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponResource:
 	r.bob_scale = cls["bob"] if untouched else gun.bob_scale
 	r.strafe_tilt_gain = cls["strafe"] if untouched else gun.strafe_tilt_gain
 	r.sway_amount = cls["sway"] if untouched else gun.sway_amount
+	# BO6 gunsmith: sway as a RATIO vs the stock .tres so attachment
+	# sway scales the class pose sway without changing stock feel;
+	# flash/reveal/equipped ids ride through for combat + meshes.
+	var stock := GunData.load_for_kind(kind)
+	r.sway_mult = gun.sway_amount / stock.sway_amount \
+		if stock != null and stock.sway_amount > 0.0 else 1.0
+	r.muzzle_flash_mult = gun.muzzle_flash_mult
+	r.reveal_on_fire = gun.reveal_on_fire
+	r.attachment_ids = gun.equipped_attachments.duplicate()
 	r.recoil_curve = gun.recoil_curve
 	r.recoil_decay_secs = cls["recoil_decay"] if untouched else gun.recoil_decay_secs
 	r.sprint_pose_offset = gun.sprint_pose_offset
@@ -149,6 +158,12 @@ func with_tuning(t: WeaponTuning) -> WeaponResource:
 @export var bob_scale := 1.0
 @export var strafe_tilt_gain := 1.0
 @export var sway_amount := 1.0
+## Gunsmith attachment state (2026-12-21): sway ratio vs stock,
+## muzzle-flash scale, minimap reveal, slot->id for visual meshes.
+@export var sway_mult := 1.0
+@export var muzzle_flash_mult := 1.0
+@export var reveal_on_fire := true
+var attachment_ids: Dictionary = {}
 @export var recoil_curve: Curve
 @export var recoil_decay_secs := 0.35
 @export var sprint_pose_offset := Vector3(0.0, -0.90, 0.0)
