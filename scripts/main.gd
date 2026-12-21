@@ -50,6 +50,9 @@ var _menu: MenuController
 var _touch_ui: TouchUI
 var _spawner: BotSpawner
 var _match_controller: MatchController # Play stream: match rules (timer, score, respawn, win, kill feed, bot filler).
+var _rewards: RewardLayer # Wave 3: medals / killstreaks / UAV / announcer for the local player.
+var _pending_reward_kill: Dictionary = {} # kill_attributed stash; hit_confirmed (same call stack) adds headshot
+var _uav_forwarded := "" # last UAV state pushed to HUD/minimap (uav_changed fires per-frame while live)
 var _effects: EffectsManager # Effects stream: world-space muzzle flash, hit sparks, death bursts, smoke.
 var _net_manager: TryHardsNetManager # Net stream: ENet host/join, player sync, server-authoritative damage.
 var _net_adapter: TryHardsNetAdapter # NetUI stream: translates the NetManager API into the menu's contract.
@@ -168,6 +171,27 @@ func _stage_match() -> void:
 	_match_controller.add_local_player("YOU")
 	_combat.match_controller = _match_controller
 	_combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
+	# Reward layer (Wave 3): medals/streaks/UAV/announcer. Signals
+	# forward to TouchUI (created in _stage_menu; guards cover order).
+	_rewards = RewardLayer.new()
+	_rewards.name = "RewardLayer"
+	add_child(_rewards)
+	_rewards.medal_earned.connect(func(id: String, title: String, sub: String, pts: int, tier: int) -> void:
+		if _touch_ui != null:
+			_touch_ui.reward_medal(id, title, sub, pts, tier))
+	_rewards.announcer.connect(func(text: String, sub: String) -> void:
+		if _touch_ui != null:
+			_touch_ui.reward_announcer(text, sub))
+	_rewards.score_popup.connect(func(pts: int, label: String) -> void:
+		if _touch_ui != null:
+			_touch_ui.reward_popup(pts, label))
+	_rewards.streak_ready.connect(func(_kind: String) -> void:
+		if _touch_ui != null:
+			_touch_ui.reward_set_banked(_rewards.next_banked()))
+	_rewards.streak_changed.connect(func(streak: int, next_kind: String, to_next: int) -> void:
+		if _touch_ui != null:
+			_touch_ui.reward_set_streak(streak, next_kind, to_next))
+	_rewards.uav_changed.connect(_on_rewards_uav_changed)
 	# Phase 4 health: local team 1; downed only while a reviver
 	# exists (bots in match / LAN), synced in _process.
 	_combat.team_id = 1
@@ -272,6 +296,13 @@ func _wire_match() -> void:
 	_match_controller.match_ended.connect(_on_match_ended)
 	_match_controller.respawn_ready.connect(_on_respawn_ready)
 	_match_controller.bots_needed_changed.connect(_on_bots_needed_changed)
+	_match_controller.score_changed.connect(_on_score_changed_refresh_board)
+	# hit_confirmed lands right after kill_attributed in the same call
+	# stack and carries the headshot flag the medal layer needs.
+	_combat.hit_confirmed.connect(_on_hit_confirmed_rewards)
+	if _touch_ui != null:
+		_touch_ui.scoreboard_pressed.connect(_on_scoreboard_pressed)
+		_touch_ui.streak_pill_pressed.connect(_on_streak_pill_pressed)
 
 func _on_play_started() -> void:
 	# Adaptive quality: fresh grace window per match (bot-spawn
@@ -328,10 +359,54 @@ func _on_match_abandoned() -> void:
 		_net_adapter.leave_match()
 
 func _on_local_kill_attributed(victim_id: String, weapon_kind: int) -> void:
-	_match_controller.record_kill("local", victim_id, weapon_kind)
+	if _match_controller.record_kill("local", victim_id, weapon_kind):
+		# Stash for the medal layer; _on_hit_confirmed_rewards flushes
+		# it with the headshot flag moments later in the same stack.
+		var dist := -1.0
+		if _spawner != null and _movement != null:
+			var bot := _spawner.get_bot(victim_id)
+			if bot != null:
+				dist = _movement.global_position.distance_to(bot.global_position)
+		_pending_reward_kill = {"victim_id": victim_id, "distance_m": dist}
+
+func _on_hit_confirmed_rewards(_dmg: float, head: bool, killed: bool) -> void:
+	if not killed or _pending_reward_kill.is_empty():
+		return
+	var ctx := _pending_reward_kill
+	_pending_reward_kill = {}
+	ctx["headshot"] = head
+	_rewards.on_local_kill(ctx)
+
+func _on_rewards_uav_changed(active: bool, advanced: bool, secs_left: float) -> void:
+	var state := "%s/%s" % [active, advanced]
+	if state == _uav_forwarded:
+		return # per-frame tick; HUD counts down its own copy
+	_uav_forwarded = state
+	if _touch_ui != null:
+		_touch_ui.reward_set_uav(active, advanced, secs_left)
+
+func _on_streak_pill_pressed() -> void:
+	if _rewards.call_in_streak() != "" and _touch_ui != null:
+		_touch_ui.reward_set_banked(_rewards.next_banked())
+
+func _scoreboard_timer_text() -> String:
+	var total := int(ceil(_match_controller.time_left))
+	return "%d:%02d" % [total / 60, total % 60]
+
+func _on_scoreboard_pressed() -> void:
+	if _touch_ui != null:
+		_touch_ui.toggle_scoreboard(_match_controller.get_standings(),
+			_scoreboard_timer_text(), MatchController.KILLS_TO_WIN, _rewards.streak)
+
+func _on_score_changed_refresh_board(_player_id: String, _kills: int, _deaths: int) -> void:
+	if _touch_ui != null:
+		_touch_ui.refresh_scoreboard(_match_controller.get_standings(),
+			_scoreboard_timer_text(), MatchController.KILLS_TO_WIN, _rewards.streak)
 
 func _on_local_died() -> void:
+	var killer_id := _match_controller.last_attacker_of("local")
 	_match_controller.record_death("local", WeaponDefs.WeaponKind.AK)
+	_rewards.on_local_death(killer_id)
 	# Phase 7: killer-POV replay inside the respawn wait (skip
 	# returns to the death cam; respawn is never delayed).
 	if _killcam != null and (_settings == null or _settings.killcam_enabled):
@@ -362,16 +437,28 @@ func _on_local_respawned() -> void:
 func _on_kill_feed(killer_name: String, victim_name: String, _weapon_name: String, _killer_is_bot: bool, _victim_is_bot: bool) -> void:
 	if _touch_ui != null:
 		_touch_ui.kill_feed_add(killer_name, victim_name, false)
+	# First Blood tracking for non-local kills (local kills report
+	# through on_local_kill with full context).
+	if killer_name != "YOU":
+		_rewards.on_any_kill(killer_name)
 
 func _on_match_time_changed(secs_left: float) -> void:
 	if _touch_ui != null:
 		_touch_ui.set_timer(secs_left)
 
 func _on_match_started() -> void:
+	if _touch_ui != null:
+		_touch_ui.reward_clear()
+	_uav_forwarded = ""
+	_rewards.reset_match()
 	AudioManager.play_match_start()
 	TelemetryLog.log_event("MATCH", "started")
 
 func _on_match_ended(_winner_id: String, winner_name: String, _reason: String) -> void:
+	if _touch_ui != null:
+		_touch_ui.reward_announcer(
+			"VICTORY" if winner_name == "YOU" else "DEFEAT",
+			"%s takes the match" % winner_name)
 	AudioManager.play_match_end()
 	TelemetryLog.log_event("MATCH", "ended winner=%s" % winner_name)
 	# Host only: the clients' matches end from this broadcast, not
@@ -548,6 +635,7 @@ func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victi
 		if victim_id != "":
 			_match_controller.record_kill("local", victim_id, _combat.current_weapon)
 			_combat.kills += 1 # the HUD score reads combat.kills
+			_rewards.on_local_kill({"victim_id": victim_id, "headshot": headshot})
 
 ## Host only: any score change re-broadcasts the full snapshot, so
 ## clients learn remote-vs-remote kills and the standings stay true.
@@ -671,7 +759,7 @@ func _on_ping_pressed() -> void:
 	var marker := Label3D.new()
 	marker.text = "◆ PING"
 	marker.font_size = 64
-	marker.modulate = Color(1.0, 0.85, 0.1)
+	marker.modulate = Color(0.0, 0.90, 1.0)
 	marker.outline_size = 12
 	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	marker.no_depth_test = true

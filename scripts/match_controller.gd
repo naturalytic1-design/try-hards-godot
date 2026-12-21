@@ -294,6 +294,12 @@ func is_bot(p_id: String) -> bool:
 func is_alive(p_id: String) -> bool:
 	return _players.has(p_id) and bool(_players[p_id]["alive"])
 
+## Who last damaged this player (reward layer REVENGE tracking).
+func last_attacker_of(p_id: String) -> String:
+	if not _players.has(p_id):
+		return ""
+	return String(_players[p_id].get("last_attacker_id", ""))
+
 func get_kills(p_id: String) -> int:
 	return int(_players[p_id]["kills"]) if _players.has(p_id) else 0
 
