@@ -4,14 +4,21 @@
 ## footprints from ArenaNeon.LAYOUT, self as a facing arrow, teammates always
 ## shown (blue), enemies ONLY while revealed (red) — firing reveals
 ## you for REVEAL_SECS (main connects every bot/remote combat's
-## `fired` to reveal()). Ping markers are yellow diamonds that pulse
-## and expire. Pure Control drawing, redrawn at 15 Hz; no textures,
+## `fired` to reveal()). Ping markers are cyan diamonds that pulse
+## and expire (no yellow, Patrick 2026-12-21). BO6 pass: cover
+## reads by height — tall/full cover solid, low crouch cover dim,
+## overhead high ground outlined — over rust-west / blue-east base
+## tints matching the yard paint. Pure Control drawing, 15 Hz;
 ## no placeholders. HUD-editor movable/resizable via the MINIMAP
 ## layout key (FeelHudLayout), like every other HUD element.
 class_name Minimap
 extends Control
 
 const REVEAL_SECS := 2.5 # firing reveals you this long (CODM-style)
+const PING_COLOR := Color(0.1, 0.9, 1.0, 1.0) # cyan, never yellow
+const TALL_COVER_COLOR := Color(0.92, 0.60, 0.30, 0.85) # full cover
+const LOW_COVER_COLOR := Color(0.92, 0.60, 0.30, 0.38) # crouch cover
+const HIGH_GROUND_COLOR := Color(0.55, 0.85, 1.0, 0.9) # overhead outline
 const PING_SECS := 5.0
 const REDRAW_HZ := 15.0
 
@@ -106,37 +113,46 @@ func _blip() -> float:
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_rect(rect, Color(0.02, 0.05, 0.09, 0.72))
-	# Cover footprints (solid blocks only; overhead caps walk-under).
+	# Base identity tints (match the yard ground paint).
+	var base_w := 6.4 / (2.0 * ArenaNeon.BOUNDS_HALF_X) * size.x
+	draw_rect(Rect2(0, 0, base_w, size.y), Color(0.80, 0.32, 0.20, 0.20))
+	draw_rect(Rect2(size.x - base_w, 0, base_w, size.y), Color(0.20, 0.42, 0.85, 0.20))
+	# Cover footprints by height (BO6 pass): tall = solid, low =
+	# dim (crouch cover), overhead = outlined high ground. The old
+	# single orange made a 1.0 m barrier read like a container.
 	for b in ArenaNeon.LAYOUT:
-		if String(b.get("kind", "solid")) != "solid":
-			continue
 		var c: Vector3 = b["pos"]
 		var s: Vector3 = b["size"]
 		var centre := world_to_map(Vector3(c.x, 0.0, c.z))
 		var w := s.x / (2.0 * ArenaNeon.BOUNDS_HALF_X) * size.x
 		var h := s.z / (2.0 * ArenaNeon.BOUNDS_HALF_Z) * size.y
 		var rot := deg_to_rad(float(b.get("rot", 0.0)))
-		if absf(rot) < 0.01:
-			draw_rect(Rect2(centre - Vector2(w, h) / 2.0, Vector2(w, h)),
-				Color(0.85, 0.55, 0.25, 0.55))
+		var top := c.y + s.y * 0.5
+		var overhead := String(b.get("kind", "solid")) != "solid"
+		var col := HIGH_GROUND_COLOR if overhead else \
+			(TALL_COVER_COLOR if top >= 1.7 else LOW_COVER_COLOR)
+		var pts := PackedVector2Array()
+		for corner in [Vector2(-w, -h), Vector2(w, -h), Vector2(w, h), Vector2(-w, h)]:
+			# Map y is +z (south), so a Godot +Y rotation reads
+			# mirrored on the map: rotate by -rot.
+			pts.append(centre + (corner / 2.0).rotated(-rot))
+		if overhead:
+			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), col, 2.0)
 		else:
-			var pts := PackedVector2Array()
-			for corner in [Vector2(-w, -h), Vector2(w, -h), Vector2(w, h), Vector2(-w, h)]:
-				pts.append(centre + (corner / 2.0).rotated(rot))
-			draw_colored_polygon(pts, Color(0.85, 0.55, 0.25, 0.55))
+			draw_colored_polygon(pts, col)
 	draw_rect(rect, Color(0.4, 0.85, 1.0, 0.9), false, 2.0)
 	# North marker.
 	draw_string(get_theme_default_font(), Vector2(size.x / 2.0 - 5.0, 16.0), "N",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.7, 0.95, 1.0, 0.95))
-	# Pings: pulsing yellow diamonds.
+	# Pings: pulsing cyan diamonds.
 	for p in _pings:
 		var at := world_to_map(p["pos"])
 		var pulse := 1.0 + 0.35 * sin(_time * 6.0)
 		var r := maxf(7.0, size.x * 0.026) * pulse
 		var pts := PackedVector2Array([at + Vector2(0, -r), at + Vector2(r, 0),
 			at + Vector2(0, r), at + Vector2(-r, 0), at + Vector2(0, -r)])
-		draw_polyline(pts, Color(1.0, 0.85, 0.1, 1.0), 3.0)
-		draw_circle(at, 3.0, Color(1.0, 0.85, 0.1, 1.0))
+		draw_polyline(pts, PING_COLOR, 3.0)
+		draw_circle(at, 3.0, PING_COLOR)
 	# Actors.
 	for id in _actors:
 		if not actor_visible(String(id)):
