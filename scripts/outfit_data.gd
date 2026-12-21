@@ -6,23 +6,28 @@
 ## Adding an outfit needs no code: a new .tres with slot colours
 ## (and, when a CC0/CC-BY part exists, a slot mesh scene path).
 ##
-## Honest asset state (Step 4): the UAL mannequin is ONE skinned
-## mesh. WorldModel splits it by dominant bone into real slot meshes
-## (head/torso/legs/gloves/boots), so those slots take per-outfit
-## materials today. hair_helmet and backpack have NO geometry in any
-## clean-licence asset in the repo — those slots exist in data and
-## stay empty until a part is sourced; no placeholder mesh is faked.
+## Asset state: the UAL mannequin is ONE skinned mesh. WorldModel
+## splits it by dominant bone into slot meshes (head/torso/legs/
+## gloves/boots) taking per-outfit materials. hair_helmet, vest and
+## backpack wear the code-built OperatorGear kit (no CC0 part exists
+## in the repo; Iron Rift stays banked) — vertex-coloured parts, so
+## their slot colour is a TINT multiplied over the part palette.
+## A sourced CC0 part replaces any slot via slot_mesh_paths.
 class_name OutfitData
 extends Resource
 
 ## Modular slots (§6). Order is the equip/preview order.
 const SLOTS: Array[String] = [
-	"head", "hair_helmet", "torso", "legs", "gloves", "boots", "backpack",
+	"head", "hair_helmet", "torso", "vest", "legs", "gloves", "boots", "backpack",
 ]
-## Slots with real split geometry from the mannequin today.
-const GEOMETRY_SLOTS: Array[String] = ["head", "torso", "legs", "gloves", "boots"]
-## Slots awaiting a sourced CC0/CC-BY part (data seam only).
-const EMPTY_SLOTS: Array[String] = ["hair_helmet", "backpack"]
+## Slots with real geometry on the body (split mannequin + gear kit).
+const GEOMETRY_SLOTS: Array[String] = [
+	"head", "hair_helmet", "torso", "vest", "legs", "gloves", "boots", "backpack",
+]
+## Code-built gear slots: slot colour is a tint over vertex colours.
+const GEAR_SLOTS: Array[String] = ["hair_helmet", "vest", "backpack"]
+## Slots awaiting a sourced part. None: the gear kit fills them all.
+const EMPTY_SLOTS: Array[String] = []
 
 @export var outfit_id := "default"
 @export var display_name := "Default"

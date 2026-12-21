@@ -11,5 +11,8 @@ slot_colors = {
 "gloves": Color(0.08, 0.08, 0.1, 1),
 "head": Color(0.62, 0.47, 0.36, 1),
 "legs": Color(0.1, 0.11, 0.14, 1),
+"backpack": Color(0.34, 0.37, 0.47, 1),
+"hair_helmet": Color(0.34, 0.37, 0.47, 1),
+"vest": Color(0.34, 0.37, 0.47, 1),
 "torso": Color(0.13, 0.14, 0.18, 1)
 }
