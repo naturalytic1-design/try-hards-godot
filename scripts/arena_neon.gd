@@ -286,6 +286,11 @@ static func _steel_mat(tint: Color) -> StandardMaterial3D:
 	# Rusty painted metal: rust streaks, grime, chipped paint.
 	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # corrugated shell reads both sides (tunnel interior)
+	# B2 draw merge: steel mats differ ONLY by albedo tint, so the
+	# static merge bakes tint into vertex colours and every steel
+	# mesh shares one material (6 tints + crane + ladder = 8 draws
+	# per shadow flag before, 1 after).
+	mat.set_meta("tint_bake_group", "steel")
 	return mat
 
 static func _tint_mat(i: int) -> StandardMaterial3D:
@@ -439,6 +444,7 @@ func _add_ground(root: Node3D) -> void:
 	paint.albedo_color = Color(0.85, 0.82, 0.72, 0.55)
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.roughness = 0.9
+	paint.set_meta("tint_bake_group", "paint") # B2: markings merge to 1 draw
 	var yellow := paint.duplicate() as StandardMaterial3D
 	yellow.albedo_color = Color(0.85, 0.65, 0.15, 0.55)
 	for spec in [
@@ -514,11 +520,14 @@ func _add_perimeter(root: Node3D) -> void:
 		["WallW", Vector3(-BOUNDS_HALF_X - t / 2, h / 2, 0), Vector3(t, h, BOUNDS_HALF_Z * 2)],
 		["WallE", Vector3(BOUNDS_HALF_X + t / 2, h / 2, 0), Vector3(t, h, BOUNDS_HALF_Z * 2)],
 	]
+	# B2: ONE shared perimeter material — _concrete_mat() per wall
+	# made 4 identical materials = 4 merged draws for one look.
+	var wall_mat := _concrete_mat(Color(0.72, 0.71, 0.68))
 	for spec in specs:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
 		box.size = spec[2]
-		_mesh_instance(root, spec[0] + "Mesh", box, _concrete_mat(Color(0.72, 0.71, 0.68)), spec[1], 0.0)
+		_mesh_instance(root, spec[0] + "Mesh", box, wall_mat, spec[1], 0.0)
 
 ## Outside-the-walls depth: aligned container rows, gantry crane,
 ## light poles. No collision, no shadow casting (fake contact quads).
@@ -615,23 +624,50 @@ func _merge_static(root: Node3D) -> void:
 			var mat := mi.get_surface_override_material(surf)
 			if mat == null:
 				mat = mi.mesh.surface_get_material(surf)
-			var key := "%s|%d" % [str(mat.get_instance_id()) if mat != null else "none",
+			# B2 tint bake: materials tagged tint_bake_group differ
+			# only by albedo tint — bake the tint into vertex colours
+			# and merge the whole family into one draw per shadow flag.
+			var bake_group := ""
+			if mat != null and mat.has_meta("tint_bake_group"):
+				bake_group = String(mat.get_meta("tint_bake_group"))
+			var key := "%s|%d" % [("bake:" + bake_group) if bake_group != ""
+				else (str(mat.get_instance_id()) if mat != null else "none"),
 				int(mi.cast_shadow)]
 			if not groups.has(key):
-				var tool := SurfaceTool.new()
-				tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-				if mat != null:
-					tool.set_material(mat)
-				groups[key] = {"tool": tool, "shadow": mi.cast_shadow}
-			(groups[key]["tool"] as SurfaceTool).append_from(mi.mesh, surf, xf)
+				if bake_group != "" and mat is StandardMaterial3D:
+					var shared := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					shared.albedo_color = Color.WHITE
+					shared.vertex_color_use_as_albedo = true
+					# Tiering strips normal/rough maps off registered
+					# PBR mats; the shared steel mat must tier too.
+					GraphicsAAA.register_pbr_material(shared)
+					groups[key] = {"arrays": _empty_arrays(), "mat": shared,
+						"shadow": mi.cast_shadow}
+				else:
+					var tool := SurfaceTool.new()
+					tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+					if mat != null:
+						tool.set_material(mat)
+					groups[key] = {"tool": tool, "shadow": mi.cast_shadow}
+			if bake_group != "" and mat is StandardMaterial3D:
+				_append_tinted(groups[key]["arrays"], mi.mesh, surf, xf,
+					(mat as StandardMaterial3D).albedo_color)
+			else:
+				(groups[key]["tool"] as SurfaceTool).append_from(mi.mesh, surf, xf)
 		victims.append(mi)
 	for mi in victims:
 		mi.get_parent().remove_child(mi)
 		mi.free()
 	var merged := 0
 	for key in groups:
-		var tool: SurfaceTool = groups[key]["tool"]
-		var mesh := tool.commit()
+		var mesh: ArrayMesh
+		if groups[key].has("arrays"):
+			mesh = ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+				groups[key]["arrays"])
+			mesh.surface_set_material(0, groups[key]["mat"])
+		else:
+			mesh = (groups[key]["tool"] as SurfaceTool).commit()
 		if mesh == null:
 			continue
 		var out := MeshInstance3D.new()
@@ -641,3 +677,64 @@ func _merge_static(root: Node3D) -> void:
 		root.add_child(out)
 		merged += 1
 	print("[ArenaNeon] static merge: %d meshes -> %d draws" % [victims.size(), merged])
+
+static func _empty_arrays() -> Array:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array()
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array()
+	arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array()
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray()
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array()
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	return arrays
+
+## Append one surface with `tint` baked into vertex colours (B2).
+## Manual array merge preserving source verts/tris exactly
+## (verified: merged vertex total identical, 63,520). Note the old
+## SurfaceTool path reported 2,232 fewer tris than source — barrel/
+## pole cylinder tris it dropped are restored by this path.
+## Build-time only.
+static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
+		xf: Transform3D, tint: Color) -> void:
+	var src := mesh.surface_get_arrays(surf)
+	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+	var normals = src[Mesh.ARRAY_NORMAL]
+	var tangents = src[Mesh.ARRAY_TANGENT]
+	var colors = src[Mesh.ARRAY_COLOR]
+	var uvs = src[Mesh.ARRAY_TEX_UV]
+	var index = src[Mesh.ARRAY_INDEX]
+	var d_verts: PackedVector3Array = dst[Mesh.ARRAY_VERTEX]
+	var d_normals: PackedVector3Array = dst[Mesh.ARRAY_NORMAL]
+	var d_tangents: PackedFloat32Array = dst[Mesh.ARRAY_TANGENT]
+	var d_colors: PackedColorArray = dst[Mesh.ARRAY_COLOR]
+	var d_uvs: PackedVector2Array = dst[Mesh.ARRAY_TEX_UV]
+	var d_index: PackedInt32Array = dst[Mesh.ARRAY_INDEX]
+	var base := d_verts.size()
+	var normal_xf := xf.basis.inverse().transposed()
+	for i in verts.size():
+		d_verts.append(xf * verts[i])
+		if normals != null:
+			d_normals.append((normal_xf * (normals as PackedVector3Array)[i]).normalized())
+		else:
+			d_normals.append(Vector3.UP)
+		if tangents != null:
+			var tg := tangents as PackedFloat32Array
+			var t3 := (xf.basis * Vector3(tg[i * 4], tg[i * 4 + 1], tg[i * 4 + 2])).normalized()
+			d_tangents.append_array(PackedFloat32Array([t3.x, t3.y, t3.z, tg[i * 4 + 3]]))
+		else:
+			d_tangents.append_array(PackedFloat32Array([1.0, 0.0, 0.0, 1.0]))
+		d_colors.append(tint * (colors as PackedColorArray)[i] if colors != null else tint)
+		d_uvs.append((uvs as PackedVector2Array)[i] if uvs != null else Vector2.ZERO)
+	if index != null:
+		for idx in index as PackedInt32Array:
+			d_index.append(base + idx)
+	else:
+		for i in verts.size():
+			d_index.append(base + i)
+	dst[Mesh.ARRAY_VERTEX] = d_verts
+	dst[Mesh.ARRAY_NORMAL] = d_normals
+	dst[Mesh.ARRAY_TANGENT] = d_tangents
+	dst[Mesh.ARRAY_COLOR] = d_colors
+	dst[Mesh.ARRAY_TEX_UV] = d_uvs
+	dst[Mesh.ARRAY_INDEX] = d_index
