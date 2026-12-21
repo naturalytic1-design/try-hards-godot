@@ -116,16 +116,20 @@ const KILL_CONFIRM_SECS := 1.0
 const KILL_STREAK_WINDOW_SECS := 4.0
 const KILL_MEDAL_COLOR := Color(0.0, 0.9, 1.0, 1.0)
 const KILL_HEADSHOT_COLOR := Color(1.0, 0.35, 0.15, 1.0)
-const KILL_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 
 ## Medal line for a chained-kill count ("" below a double).
+## DEDUPE (merge 2026-12-21): RewardLayer owns medal definitions,
+## points and the announcer; this banner only echoes the same
+## rapid-medal title under ELIMINATED, so names can never drift
+## (feel alone called 4 FURY / 5 FRENZY / 6 RAMPAGE; RewardLayer
+## calls them QUAD / FURY and caps the rapid chain at 5, so a
+## 6+ chain keeps showing FURY KILL). Window matches
+## RewardLayer.RAPID_WINDOW_SECS (4 s).
 static func medal_for_streak(count: int) -> String:
-	match count:
-		2: return "DOUBLE KILL"
-		3: return "TRIPLE KILL"
-		4: return "FURY KILL"
-		5: return "FRENZY KILL"
-		_: return "RAMPAGE" if count >= 6 else ""
+	if count < 2:
+		return ""
+	var id := String(RewardLayer.RAPID_MEDALS.get(mini(count, 5), ""))
+	return String(RewardLayer.MEDALS[id]["title"]) if id != "" else ""
 
 ## Next streak count: chain inside the window, else restart at 1.
 static func streak_next(prev_count: int, secs_since_last: float) -> int:
@@ -278,10 +282,10 @@ func graphics_level() -> int:
 	return _graphics_level
 
 var _kill_layer: CanvasLayer
+var _kill_root: Control
 var _kill_label: Label
-var _kill_sub_label: Label # medal / HEADSHOT second line
-var _kill_plate: ColorRect # dark scrim plate behind the banner (BO6 readability)
-var _kill_accent: ColorRect # cyan tick on the plate's left edge
+var _kill_victim: Label
+var _kill_sub_label: Label # medal / HEADSHOT second line (feel), under the UI plate
 var _kill_t := 0.0
 var _kill_streak := 0
 var _last_kill_msec := -100000
@@ -728,10 +732,12 @@ func kill_confirm(victim_name: String = "", headshot: bool = false) -> void:
 	_kill_streak = streak_next(_kill_streak,
 		float(now - _last_kill_msec) / 1000.0)
 	_last_kill_msec = now
-	_kill_label.text = "ELIMINATED" if victim_name == "" \
-		else "ELIMINATED  " + victim_name
+	_kill_label.text = "ELIMINATED"
+	_kill_victim.text = victim_name.to_upper()
+	_kill_victim.visible = victim_name != ""
 	# Second line: medal wins over HEADSHOT (rarer); a lone
-	# headshot kill still calls itself out.
+	# headshot kill still calls itself out. Medal names come from
+	# RewardLayer (single source — see medal_for_streak).
 	var medal := medal_for_streak(_kill_streak)
 	if _kill_sub_label != null:
 		_kill_sub_label.text = medal if medal != "" \
@@ -739,19 +745,14 @@ func kill_confirm(victim_name: String = "", headshot: bool = false) -> void:
 		_kill_sub_label.add_theme_color_override("font_color",
 			KILL_MEDAL_COLOR if medal != "" else KILL_HEADSHOT_COLOR)
 		_kill_sub_label.visible = _kill_sub_label.text != ""
-		_kill_sub_label.modulate = Color(1, 1, 1, 1)
+	_layout_kill_confirm()
 	_kill_t = KILL_CONFIRM_SECS
-	_activate(_kill_layer) # layer + label were process-disabled pooled
+	_activate(_kill_layer) # layer was process-disabled pooled
+	_kill_root.visible = true
 	_kill_label.visible = true
-	if _kill_plate != null:
-		_kill_plate.visible = true
-		_kill_plate.modulate = Color(1, 1, 1, 1)
-	if _kill_accent != null:
-		_kill_accent.visible = true
-		_kill_accent.modulate = Color(1, 1, 1, 1)
 	_wake()
-	_kill_label.scale = Vector2(1.3, 1.3)
-	_kill_label.modulate = Color(1, 1, 1, 1)
+	_kill_root.scale = Vector2(1.18, 1.18)
+	_kill_root.modulate = Color(1, 1, 1, 1)
 
 
 ## Current chained-kill count (tests/HUD diagnostics).
@@ -1509,63 +1510,87 @@ func _build_arc_pool() -> void:
 		_deactivate(dot)
 		_arc_dots.append(dot)
 
+## BO6/WZ kill banner: slanted black plate under the crosshair,
+## orange edge, ELIMINATED in condensed bold white, victim name in
+## cyan. Viewport-scaled (ref 1080) — the old banner was Godot's
+## default font at fixed 36 px with a red outline (debug text).
 func _build_kill_confirm() -> void:
 	_kill_layer = CanvasLayer.new()
 	_kill_layer.name = "KillConfirmLayer"
 	_kill_layer.layer = 10
 	add_child(_kill_layer)
-	_kill_plate = ColorRect.new()
-	_kill_plate.name = "KillConfirmPlate"
-	_kill_plate.color = Color(0.02, 0.03, 0.04, 0.42)
-	_kill_plate.set_anchors_preset(Control.PRESET_CENTER)
-	_kill_plate.position = Vector2(-190, 60)
-	_kill_plate.size = Vector2(380, 92)
-	_kill_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_kill_layer.add_child(_kill_plate)
-	_kill_plate.visible = false
-	_kill_accent = ColorRect.new()
-	_kill_accent.name = "KillConfirmAccent"
-	_kill_accent.color = KILL_MEDAL_COLOR
-	_kill_accent.set_anchors_preset(Control.PRESET_CENTER)
-	_kill_accent.position = Vector2(-190, 60)
-	_kill_accent.size = Vector2(5, 92)
-	_kill_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_kill_layer.add_child(_kill_accent)
-	_kill_accent.visible = false
+	_kill_root = Control.new()
+	_kill_root.name = "KillConfirmRoot"
+	_kill_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kill_layer.add_child(_kill_root)
+	var plate := KillPlate.new()
+	plate.name = "KillPlate"
+	plate.set_anchors_preset(Control.PRESET_FULL_RECT)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kill_root.add_child(plate)
+	var row := HBoxContainer.new()
+	row.name = "KillRow"
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kill_root.add_child(row)
 	_kill_label = Label.new()
 	_kill_label.name = "KillConfirm"
 	_kill_label.text = "ELIMINATED"
-	_kill_label.add_theme_font_override("font", KILL_FONT)
-	_kill_label.add_theme_font_size_override("font_size", 34)
-	# White ELIMINATED, red outline — no gold (Patrick 2026-12-17).
-	_kill_label.add_theme_color_override("font_color", Color(1, 1, 1, 1.0))
-	_kill_label.add_theme_color_override("font_outline_color", Color(0.65, 0.05, 0.05, 0.95))
-	_kill_label.add_theme_constant_override("outline_size", 8)
-	_kill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_kill_label.set_anchors_preset(Control.PRESET_CENTER)
-	_kill_label.position = Vector2(-190, 66)
-	_kill_label.size = Vector2(380, 44)
-	_kill_label.pivot_offset = Vector2(190, 22)
+	_kill_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_kill_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_kill_layer.add_child(_kill_label)
+	row.add_child(_kill_label)
+	_kill_victim = Label.new()
+	_kill_victim.name = "KillVictim"
+	_kill_victim.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_kill_victim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_kill_victim)
+	_kill_root.visible = false
 	_kill_label.visible = false
+	# Feel sub-line (medal/HEADSHOT) hangs under the UI plate,
+	# inside the root so pop/fade apply to the whole banner.
 	_kill_sub_label = Label.new()
 	_kill_sub_label.name = "KillConfirmSub"
-	_kill_sub_label.add_theme_font_override("font", KILL_FONT)
-	_kill_sub_label.add_theme_font_size_override("font_size", 28)
 	_kill_sub_label.add_theme_color_override("font_color", KILL_MEDAL_COLOR)
 	_kill_sub_label.add_theme_color_override("font_outline_color",
 		Color(0.02, 0.08, 0.10, 0.95))
 	_kill_sub_label.add_theme_constant_override("outline_size", 6)
 	_kill_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_kill_sub_label.set_anchors_preset(Control.PRESET_CENTER)
-	_kill_sub_label.position = Vector2(-190, 112)
-	_kill_sub_label.size = Vector2(380, 32)
 	_kill_sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_kill_layer.add_child(_kill_sub_label)
+	_kill_root.add_child(_kill_sub_label)
 	_kill_sub_label.visible = false
+	_layout_kill_confirm()
 	_deactivate(_kill_layer)
 
+func _layout_kill_confirm() -> void:
+	if _kill_root == null or not is_inside_tree():
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var sc := maxf(vp.y / 1080.0, 0.25)
+	var w := 600.0 * sc
+	var h := 68.0 * sc
+	_kill_root.size = Vector2(w, h)
+	_kill_root.position = Vector2(vp.x / 2.0 - w / 2.0, vp.y / 2.0 + 96.0 * sc)
+	_kill_root.pivot_offset = Vector2(w, h) / 2.0
+	var bold: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
+	var tracked := FontVariation.new()
+	tracked.base_font = bold
+	tracked.spacing_glyph = 3
+	tracked.variation_transform = Transform2D(Vector2(1, 0), Vector2(-0.10, 1), Vector2.ZERO)
+	_kill_label.add_theme_font_override("font", tracked)
+	_kill_label.add_theme_font_size_override("font_size", int(46 * sc))
+	_kill_label.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
+	var semi: Font = preload("res://fonts/BarlowCondensed-SemiBold.ttf")
+	_kill_victim.add_theme_font_override("font", semi)
+	_kill_victim.add_theme_font_size_override("font_size", int(34 * sc))
+	_kill_victim.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	var row := _kill_root.get_node("KillRow") as HBoxContainer
+	row.add_theme_constant_override("separation", int(18 * sc))
+	if _kill_sub_label != null:
+		_kill_sub_label.add_theme_font_override("font", semi)
+		_kill_sub_label.add_theme_font_size_override("font_size", int(30 * sc))
+		_kill_sub_label.position = Vector2(0, h + 2.0 * sc)
+		_kill_sub_label.size = Vector2(w, 36.0 * sc)
 
 func _update_kill_confirm(_delta: float) -> void:
 	if _kill_label == null:
@@ -1574,33 +1599,37 @@ func _update_kill_confirm(_delta: float) -> void:
 		_kill_label.visible = false
 		if _kill_sub_label != null:
 			_kill_sub_label.visible = false
-		if _kill_plate != null:
-			_kill_plate.visible = false
-		if _kill_accent != null:
-			_kill_accent.visible = false
+		_kill_root.visible = false
 		_deactivate(_kill_layer)
-		_kill_label.scale = Vector2.ONE
+		_kill_root.scale = Vector2.ONE
 		return
 	# Pop in fast, hold, fade out over the last 0.3 s.
 	var age: float = KILL_CONFIRM_SECS - _kill_t
 	var pop: float = minf(age / 0.08, 1.0)
-	_kill_label.scale = Vector2.ONE * lerpf(1.3, 1.0, pop)
+	_kill_root.scale = Vector2.ONE * lerpf(1.18, 1.0, pop)
 	var a: float = clampf(_kill_t / 0.3, 0.0, 1.0)
-	var m: Color = _kill_label.modulate
+	var m: Color = _kill_root.modulate
 	m.a = a
-	_kill_label.modulate = m
-	if _kill_sub_label != null:
-		var sm: Color = _kill_sub_label.modulate
-		sm.a = a
-		_kill_sub_label.modulate = sm
-	if _kill_plate != null:
-		var pm: Color = _kill_plate.modulate
-		pm.a = a
-		_kill_plate.modulate = pm
-	if _kill_accent != null:
-		var am: Color = _kill_accent.modulate
-		am.a = a
-		_kill_accent.modulate = am
+	_kill_root.modulate = m
+
+## Slanted plate: parallelogram, black translucent, orange leading
+## edge, hairline top. Drawn, not a rounded StyleBox.
+class KillPlate:
+	extends Control
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var slant := h * 0.42
+		var pts := PackedVector2Array([
+			Vector2(slant, 0), Vector2(w, 0),
+			Vector2(w - slant, h), Vector2(0, h)])
+		draw_colored_polygon(pts, Color(0.02, 0.025, 0.03, 0.80))
+		draw_line(pts[0], pts[1], Color(1, 1, 1, 0.28), 1.5, true)
+		draw_line(pts[3], pts[2], Color(1, 1, 1, 0.10), 1.5, true)
+		var edge := PackedVector2Array([
+			Vector2(slant, 0), Vector2(slant + h * 0.14, 0),
+			Vector2(h * 0.14, h), Vector2(0, h)])
+		draw_colored_polygon(edge, Color(1.0, 0.42, 0.04, 0.95))
 
 func _build_decal_pool() -> void:
 	# Procedural scorch texture: dark radial blotch, alpha falloff.

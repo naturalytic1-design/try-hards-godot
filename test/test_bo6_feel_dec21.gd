@@ -142,8 +142,14 @@ func test_medal_names_and_streak_window() -> void:
 	assert_eq(EffectsManager.medal_for_streak(1), "", "single kill: no medal")
 	assert_eq(EffectsManager.medal_for_streak(2), "DOUBLE KILL")
 	assert_eq(EffectsManager.medal_for_streak(3), "TRIPLE KILL")
-	assert_eq(EffectsManager.medal_for_streak(4), "FURY KILL")
-	assert_eq(EffectsManager.medal_for_streak(6), "RAMPAGE")
+	# Merge dedupe 2026-12-21: names are RewardLayer's (single
+	# source) — 4 QUAD, 5 FURY, 6+ chain keeps FURY.
+	assert_eq(EffectsManager.medal_for_streak(4), "QUAD KILL")
+	assert_eq(EffectsManager.medal_for_streak(5), "FURY KILL")
+	assert_eq(EffectsManager.medal_for_streak(6), "FURY KILL")
+	assert_eq(EffectsManager.medal_for_streak(4),
+		String(RewardLayer.MEDALS["quad_kill"]["title"]),
+		"banner medal name = RewardLayer title")
 	assert_eq(EffectsManager.streak_next(2, 3.9), 3, "inside window chains")
 	assert_eq(EffectsManager.streak_next(2, 4.1), 1, "outside window restarts")
 

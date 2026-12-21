@@ -1,6 +1,6 @@
 ## TryHardsUiKit — shared look + layout helpers for the UI stream's screens.
-## One place for the industrial-terminal look (bg #0A0A0A, panel #141414,
-## ink #EDEDED, mute #8A8A8A, accent #FF4D00, ok #39D98A) and the
+## One place for the CoD-grade look (black plates, white ink, orange
+## accent, cyan secondary — never yellow, never green) and the
 ## 1920x1080 landscape reference space every screen lays out in:
 ## scale = viewport height / 1080, positions centre-relative.
 ## Every screen rebuilds from the LIVE viewport size on size_changed
@@ -10,14 +10,20 @@
 class_name TryHardsUiKit
 extends RefCounted
 
-const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
+# Display face: condensed grotesque (BO6/WZ/CODM language). The old
+# JetBrains Mono everywhere read as a terminal — Patrick: "writing
+# trash" (2026-12-21). Mono survives only for code-like text (IPs).
+const DISPLAY_FONT: Font = preload("res://fonts/BarlowCondensed-SemiBold.ttf")
+const DISPLAY_FONT_BOLD: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
+const DISPLAY_FONT_MEDIUM: Font = preload("res://fonts/BarlowCondensed-Medium.ttf")
+const MONO_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 const COL_BG := Color(0.04, 0.04, 0.04, 0.20) # translucent: the arena shows through the menu
 const COL_PANEL := Color(0.08, 0.08, 0.08, 0.95)
 const COL_INK := Color(0.93, 0.93, 0.93)
 const COL_MUTE := Color(0.54, 0.54, 0.54)
 const COL_ACCENT := Color(1.0, 0.30, 0.0)
 const COL_ACCENT_LIGHT := Color(1.0, 0.55, 0.25)
-const COL_OK := Color(0.22, 0.85, 0.54)
+const COL_OK := Color(0.0, 0.85, 1.0) # cyan, palette-locked
 const COL_GHOST_BG := Color(0.15, 0.18, 0.22, 0.9)
 const COL_BORDER := Color(0.25, 0.28, 0.32)
 
@@ -56,7 +62,7 @@ static func centred_label(parent: Control, vp: Viewport, scale: float, text: Str
 static func button_style(bg: Color, border: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
-	s.set_corner_radius_all(12)
+	s.set_corner_radius_all(2) # BO6 plates are sharp, not app-rounded
 	s.set_border_width_all(2)
 	s.border_color = border
 	return s
@@ -91,7 +97,7 @@ static func panel(parent: Control, vp: Viewport, scale: float, ref_pos: Vector2,
 	p.size = ref_size * scale
 	var style := StyleBoxFlat.new()
 	style.bg_color = COL_PANEL
-	style.set_corner_radius_all(20)
+	style.set_corner_radius_all(3)
 	style.set_border_width_all(2)
 	style.border_color = COL_BORDER
 	p.add_theme_stylebox_override("panel", style)

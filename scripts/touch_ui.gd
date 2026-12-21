@@ -1004,12 +1004,16 @@ func _build_hud() -> void:
 	_downed_label.visible = false
 	_pickup_label = _make_label("", Vector2(-500.0, 170.0), Vector2(1000.0, 50.0), 36)
 	_pickup_label.name = "PickupLabel"
-	_pickup_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	_pickup_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.15)) # orange, never yellow
 	_pickup_label.visible = false
-	# WZ pickup list: nearby drops right-of-centre, tap row to take.
+	# WZ pickup list: anchored to the right edge (WZ/CODM), tap row
+	# to take. Rebuilt with the HUD, so the anchor tracks resize.
 	_pickup_list = PickupList.new()
 	_pickup_list.ui_scale = _scale
-	_pickup_list.position = _to_screen(Vector2(336.0, -500.0))
+	_pickup_list.position = Vector2(
+		get_viewport().get_visible_rect().size.x
+			- PickupList.PANEL_W * _scale - 28.0 * _scale,
+		_to_screen(Vector2(0.0, -500.0)).y)
 	_hud_root.add_child(_pickup_list)
 	# Tac-sprint stamina (BUILD 11, Stream A): the shared tac+slide
 	# pool (GameConfig.TAC_STAMINA_SECS = 3 s) as a bar under the

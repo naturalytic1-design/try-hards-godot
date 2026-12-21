@@ -18,14 +18,14 @@
 class_name FeelDamageNumbers
 extends CanvasLayer
 
-const DISPLAY_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
+const DISPLAY_FONT: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
 const POOL_SIZE := 8 # max live numbers; oldest is reused, never more
 const LIFETIME_SECS := 0.75 # a number lives under a second
 const RISE_PX_PER_SEC := 90.0 # floats upward while fading
 const FADE_START := 0.42 # full alpha until here, then fades out
-const NORMAL_SIZE := 32
-const HEADSHOT_SIZE := 38
-const KILL_SIZE := 46
+const NORMAL_SIZE := 42
+const HEADSHOT_SIZE := 50
+const KILL_SIZE := 60
 const COL_NORMAL := Color(1, 1, 1, 0.95)
 # Patrick 2026-12-17: no yellow/gold hit feedback. Headshot reads
 # orange-red (matches the hitmarker ticks), kill red.
@@ -56,14 +56,17 @@ const PULSE_PEAK := 1.35
 
 func _ready() -> void:
 	layer = 12 # above the HUD (layer 10), below the settings panel (30)
+	var slanted := FontVariation.new()
+	slanted.base_font = DISPLAY_FONT
+	slanted.variation_transform = Transform2D(Vector2(1, 0), Vector2(-0.12, 1), Vector2.ZERO)
 	for i in POOL_SIZE:
 		var l := Label.new()
 		l.name = "DamageNumber%d" % i
-		l.add_theme_font_override("font", DISPLAY_FONT)
+		l.add_theme_font_override("font", slanted)
 		l.add_theme_font_size_override("font_size", NORMAL_SIZE)
 		l.add_theme_color_override("font_color", COL_NORMAL)
 		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		l.add_theme_constant_override("outline_size", 6)
+		l.add_theme_constant_override("outline_size", 9)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -171,7 +171,7 @@ func test_death_burst_shows_burst_ring_and_smoke() -> void:
 func test_kill_confirm_shows_banner_and_hides() -> void:
 	_fx.kill_confirm()
 	assert_true(_fx.is_kill_confirm_visible(), "kill confirm shows")
-	var label: Label = _fx.get_node("KillConfirmLayer/KillConfirm") as Label
+	var label: Label = _fx.get_node("KillConfirmLayer/KillConfirmRoot/KillRow/KillConfirm") as Label
 	assert_eq(label.text, "ELIMINATED", "kill confirm text is ELIMINATED, not the hitmarker X")
 	assert_true(label.get_theme_color("font_color").g > 0.5 and label.get_theme_color("font_color").r > 0.9,
 		"kill confirm is white, no gold/yellow")
