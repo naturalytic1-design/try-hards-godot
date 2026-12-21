@@ -137,8 +137,9 @@ func test_world_model_slots_and_outfit() -> void:
 		assert_not_null(wm.slot_mesh(slot), "%s slot has real split geometry" % slot)
 		assert_gt(wm.slot_tri_count(slot), 50, "%s slot has triangles" % slot)
 		print("[STEP4] slot %s tris=%d" % [slot, wm.slot_tri_count(slot)])
-	for slot in OutfitData.EMPTY_SLOTS:
-		assert_null(wm.slot_mesh(slot), "%s slot empty (no sourced part, no placeholder)" % slot)
+	for slot in OutfitData.GEAR_SLOTS:
+		assert_not_null(wm.slot_mesh(slot), "%s gear slot has code-built kit geometry" % slot)
+		assert_gt(wm.slot_tri_count(slot), 800, "%s kit triangles" % slot)
 	# Outfit material applies per slot and changes with the data.
 	wm.apply_outfit_by_id("desert")
 	var desert_mat := wm.slot_mesh("torso").material_override as StandardMaterial3D

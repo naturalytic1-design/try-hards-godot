@@ -3,13 +3,14 @@
 ## viewmodel. One per character (local player, bots, remote players),
 ## built over the existing CharacterAnimation rig + AnimationTree:
 ##
-## - Modular slots (head, hair_helmet, torso, legs, gloves, boots,
-##   backpack) on the shared UAL skeleton. The mannequin is one
-##   skinned mesh, so the slot meshes are split from it by dominant
-##   bone weight — real geometry, same skin, outfit materials per
-##   slot. hair_helmet/backpack have no clean-licence geometry in
-##   the repo yet: data slots only, empty, never placeholder meshes
-##   (see OutfitData). A sourced part drops in via slot_mesh_paths.
+## - Modular slots (head, hair_helmet, torso, vest, legs, gloves,
+##   boots, backpack) on the shared UAL skeleton. The mannequin is
+##   one skinned mesh, so body slot meshes are split from it by
+##   dominant bone weight; hair_helmet/vest/backpack wear the
+##   code-built OperatorGear kit (FAST helmet, plate carrier,
+##   assault pack — no CC0 part in repo, Iron Rift banked), skinned
+##   to the same skeleton with vertex-colour part palette. A sourced
+##   part drops in via slot_mesh_paths.
 ## - Weapon on the right-hand bone (CharacterAnimation's rifle prop
 ##   BoneAttachment3D) positioned by the Grip marker; Muzzle marker
 ##   is the flash/tracer origin for remote/bot fire.
@@ -45,6 +46,8 @@
 ##   (pitch aim-offset, lean, stance, weapon, outfit).
 class_name WorldModel
 extends Node3D
+
+const OperatorGear := preload("res://scripts/operator_gear.gd")
 
 const OWN_LEGS_LAYER_BIT := 1 << 2 # render layer 3: own camera only
 const LOD_MID_DISTANCE := 18.0 # enter mid (30 Hz) past 18 m
@@ -187,6 +190,7 @@ func _build_slots() -> void:
 			mi.get_parent().add_child(slot_mi)
 			_slot_meshes[slot] = slot_mi
 		mi.visible = false
+	_build_gear_slots()
 	# Own-legs duplicates (legs + boots) on the own-legs layer.
 	if is_owner:
 		for slot in ["legs", "boots"]:
@@ -203,6 +207,34 @@ func _build_slots() -> void:
 			dup.visible = false
 			src.get_parent().add_child(dup)
 			_own_legs.append(dup)
+
+## OperatorGear kit as slot meshes on the mannequin's skin/parent,
+## so outfit materials, LOD hiding, owner shadow-only and the bot
+## merged body all treat gear exactly like body slots.
+func _build_gear_slots() -> void:
+	if _original_meshes.is_empty():
+		return
+	var src := _original_meshes[0]
+	var bind_index: Dictionary = {}
+	for i in src.skin.get_bind_count():
+		bind_index[src.skin.get_bind_name(i)] = i
+	var gear := OperatorGear.build_slot_meshes(bind_index)
+	for slot in gear:
+		var slot_mi := MeshInstance3D.new()
+		slot_mi.name = "Slot_" + String(slot)
+		slot_mi.mesh = gear[slot]
+		slot_mi.skin = src.skin
+		slot_mi.skeleton = src.skeleton
+		slot_mi.layers = 1
+		src.get_parent().add_child(slot_mi)
+		_slot_meshes[slot] = slot_mi
+
+## Total code-built gear triangles on this body (kit budget proof).
+func gear_tri_count() -> int:
+	var tris := 0
+	for slot in OutfitData.GEAR_SLOTS:
+		tris += slot_tri_count(slot)
+	return tris
 
 ## Split one skinned mesh into per-slot ArrayMeshes by dominant bone.
 static func _split_mesh(mi: MeshInstance3D) -> Dictionary:
@@ -363,7 +395,7 @@ func _build_merged_body() -> void:
 func _refresh_merged_body(outfit: OutfitData) -> void:
 	if _merged_body == null:
 		return
-	# Outfit slot-mesh scenes (hair/backpack) need the slot path.
+	# Outfit slot-mesh scenes (sourced parts) need the slot path.
 	for slot in OutfitData.SLOTS:
 		if not outfit.mesh_path_for(slot).is_empty():
 			_merged_body.visible = false
@@ -373,69 +405,106 @@ func _refresh_merged_body(outfit: OutfitData) -> void:
 	var pair: Array = _merged_body_cache.get(key, [])
 	var mesh: ArrayMesh = pair[0] if pair.size() == 2 else null
 	if mesh == null:
-		mesh = ArrayMesh.new()
-		var verts := PackedVector3Array()
-		var normals := PackedVector3Array()
-		var uvs := PackedVector2Array()
-		var colors := PackedColorArray()
-		var bones := PackedInt32Array()
-		var weights := PackedFloat32Array()
-		var indices := PackedInt32Array()
+		# Two surfaces: body slots (flat outfit colour per slot) and
+		# gear slots (baked part palette x outfit tint), so gear gets
+		# its fabric-UV material + lower roughness. Bots: 2 draws
+		# instead of 8 slot draws.
+		var groups := {"body": _empty_surface(), "gear": _empty_surface()}
 		for slot in _slot_meshes:
 			var mi: MeshInstance3D = _slot_meshes[slot]
 			if mi.mesh == null:
 				continue
-			var col: Color = outfit.color_for(slot) if outfit.has_color(slot) else Color.WHITE
+			var is_gear := OutfitData.GEAR_SLOTS.has(slot)
+			var g: Dictionary = groups["gear" if is_gear else "body"]
+			var g_verts: PackedVector3Array = g["verts"]
+			var g_normals: PackedVector3Array = g["normals"]
+			var g_uvs: PackedVector2Array = g["uvs"]
+			var g_colors: PackedColorArray = g["colors"]
+			var g_bones: PackedInt32Array = g["bones"]
+			var g_weights: PackedFloat32Array = g["weights"]
+			var g_indices: PackedInt32Array = g["indices"]
+			var tint: Color = outfit.color_for(slot) if outfit.has_color(slot) else Color.WHITE
 			for surf in mi.mesh.get_surface_count():
 				var arrays := mi.mesh.surface_get_arrays(surf)
-				var base := verts.size()
-				verts.append_array(arrays[Mesh.ARRAY_VERTEX])
+				var base: int = g_verts.size()
+				g_verts.append_array(arrays[Mesh.ARRAY_VERTEX])
 				if arrays[Mesh.ARRAY_NORMAL] != null:
-					normals.append_array(arrays[Mesh.ARRAY_NORMAL])
+					g_normals.append_array(arrays[Mesh.ARRAY_NORMAL])
 				if arrays[Mesh.ARRAY_TEX_UV] != null:
-					uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
+					g_uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
 				if arrays[Mesh.ARRAY_BONES] != null:
-					bones.append_array(arrays[Mesh.ARRAY_BONES])
+					g_bones.append_array(arrays[Mesh.ARRAY_BONES])
 				if arrays[Mesh.ARRAY_WEIGHTS] != null:
-					weights.append_array(arrays[Mesh.ARRAY_WEIGHTS])
+					g_weights.append_array(arrays[Mesh.ARRAY_WEIGHTS])
+				var src_colors: Variant = arrays[Mesh.ARRAY_COLOR]
 				for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
-					colors.append(col)
+					var baked: Color = src_colors[i] if src_colors != null and i < src_colors.size() else Color.WHITE
+					g_colors.append(baked * tint)
 				var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 				if idx.is_empty():
 					for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
-						indices.append(base + i)
+						g_indices.append(base + i)
 				else:
 					for i in idx:
-						indices.append(base + i)
-		var out: Array = []
-		out.resize(Mesh.ARRAY_MAX)
-		out[Mesh.ARRAY_VERTEX] = verts
-		out[Mesh.ARRAY_NORMAL] = normals
-		out[Mesh.ARRAY_TEX_UV] = uvs
-		out[Mesh.ARRAY_COLOR] = colors
-		out[Mesh.ARRAY_BONES] = bones
-		out[Mesh.ARRAY_WEIGHTS] = weights
-		out[Mesh.ARRAY_INDEX] = indices
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
-		var mat := StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.roughness = outfit.roughness
-		_apply_tpv_rim(mat) # bots/remotes: the body enemies read
-		mesh.surface_set_material(0, mat)
-		# Decimated twin for mid/far tiers: 13.7k tris x 20 bots
-		# is 275k prims before the map — the many-bots vertex cost.
-		var dec := _decimate_skinned(verts, normals, uvs, colors, bones, weights, indices, 0.04)
-		dec.surface_set_material(0, mat)
+						g_indices.append(base + i)
+			g["verts"] = g_verts
+			g["normals"] = g_normals
+			g["uvs"] = g_uvs
+			g["colors"] = g_colors
+			g["bones"] = g_bones
+			g["weights"] = g_weights
+			g["indices"] = g_indices
+		mesh = ArrayMesh.new()
+		var dec := ArrayMesh.new()
+		var body_mat := OperatorGear.body_material(Color.WHITE, outfit.roughness, true)
+		body_mat.vertex_color_use_as_albedo = true
+		var gear_mat := OperatorGear.gear_material(Color.WHITE, 0.62)
+		var total_tris := 0
+		var dec_tris := 0
+		for group_name in ["body", "gear"]:
+			var g: Dictionary = groups[group_name]
+			if (g["verts"] as PackedVector3Array).is_empty():
+				continue
+			var surf_idx := mesh.get_surface_count()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _surface_arrays(g))
+			mesh.surface_set_material(surf_idx, body_mat if group_name == "body" else gear_mat)
+			total_tris += (g["indices"] as PackedInt32Array).size() / 3
+			# Decimated twin for mid/far tiers: full kit x 20 bots is
+			# the many-bots vertex cost Patrick reported as slideshow.
+			var dec_surf := _decimate_skinned(g["verts"], g["normals"], g["uvs"],
+				g["colors"], g["bones"], g["weights"], g["indices"], 0.04)
+			var dec_idx := dec.get_surface_count()
+			dec.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+				dec_surf.surface_get_arrays(0))
+			dec.surface_set_material(dec_idx, body_mat if group_name == "body" else gear_mat)
+			dec_tris += (dec_surf.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 		_merged_body_cache[key] = [mesh, dec]
-		print("[MergedBody] %s tris=%d decimated=%d" % [outfit.outfit_id,
-			indices.size() / 3,
-			(dec.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3])
+		print("[MergedBody] %s tris=%d decimated=%d surfaces=%d" % [outfit.outfit_id,
+			total_tris, dec_tris, mesh.get_surface_count()])
 	_merged_body.set_meta("mesh_pair", _merged_body_cache[key])
 	_merged_body.mesh = mesh
 	_merged_body.visible = true
 	_apply_merged_tier_mesh()
 	for slot in _slot_meshes:
 		(_slot_meshes[slot] as MeshInstance3D).visible = false
+
+static func _empty_surface() -> Dictionary:
+	return {"verts": PackedVector3Array(), "normals": PackedVector3Array(),
+		"uvs": PackedVector2Array(), "colors": PackedColorArray(),
+		"bones": PackedInt32Array(), "weights": PackedFloat32Array(),
+		"indices": PackedInt32Array()}
+
+static func _surface_arrays(g: Dictionary) -> Array:
+	var out: Array = []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = g["verts"]
+	out[Mesh.ARRAY_NORMAL] = g["normals"]
+	out[Mesh.ARRAY_TEX_UV] = g["uvs"]
+	out[Mesh.ARRAY_COLOR] = g["colors"]
+	out[Mesh.ARRAY_BONES] = g["bones"]
+	out[Mesh.ARRAY_WEIGHTS] = g["weights"]
+	out[Mesh.ARRAY_INDEX] = g["indices"]
+	return out
 
 # --- Outfits ----------------------------------------------------------
 
@@ -516,10 +585,14 @@ static func _slot_material(outfit: OutfitData, slot: String) -> Material:
 	var key := outfit.outfit_id + "/" + slot
 	if _material_cache.has(key):
 		return _material_cache[key]
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = outfit.color_for(slot)
-	mat.roughness = outfit.roughness
-	_apply_tpv_rim(mat) # owner slots/own-legs + lobby preview
+	var mat: StandardMaterial3D
+	if OutfitData.GEAR_SLOTS.has(slot):
+		# Vertex-colour part palette x outfit tint, fabric weave.
+		mat = OperatorGear.gear_material(outfit.color_for(slot), 0.62)
+	else:
+		# Uniform fabric weave on cloth slots; skin stays plain.
+		mat = OperatorGear.body_material(outfit.color_for(slot),
+			outfit.roughness, slot != "head")
 	_material_cache[key] = mat
 	return mat
 

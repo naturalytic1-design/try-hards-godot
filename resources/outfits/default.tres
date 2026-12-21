@@ -9,7 +9,10 @@ display_name = "Operator"
 slot_colors = {
 "boots": Color(0.16, 0.15, 0.14, 1),
 "gloves": Color(0.2, 0.22, 0.2, 1),
-"head": Color(0.76, 0.58, 0.44, 1),
-"legs": Color(0.32, 0.36, 0.3, 1),
-"torso": Color(0.38, 0.42, 0.34, 1)
+"head": Color(0.66, 0.49, 0.37, 1),
+"legs": Color(0.25, 0.28, 0.21, 1),
+"backpack": Color(1, 1, 1, 1),
+"hair_helmet": Color(1, 1, 1, 1),
+"vest": Color(1, 1, 1, 1),
+"torso": Color(0.29, 0.33, 0.25, 1)
 }
