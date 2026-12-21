@@ -2417,6 +2417,14 @@ func _die() -> void:
 		effects.death_burst(global_position + Vector3.UP)
 	died.emit()
 
+## MatchController owns the respawn clock (flat delay, or the
+## TDM/Domination wave). Main calls this on player_died so the
+## BODY revives on the same tick the roster does, instead of the
+## flat respawn_delay_secs _die() seeded the timer with.
+func override_respawn_wait(secs: float) -> void:
+	if is_dead:
+		_respawn_timer = maxf(0.0, secs)
+
 func _respawn() -> void:
 	if _ragdoll != null and is_instance_valid(_ragdoll):
 		_ragdoll.stop()

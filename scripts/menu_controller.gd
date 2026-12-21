@@ -92,7 +92,7 @@ var _join_search_token := 0
 enum LobbyMode { TRAINING, LAN }
 var selected_mode: int = LobbyMode.TRAINING
 ## Game mode (CODM audit 2026-12-21), orthogonal to the queue:
-## FFA = shipped deathmatch; HARDPOINT = 5v5 rotating-hill
+## FFA = shipped deathmatch; HARDPOINT/TDM/DOMINATION = 5v5 team modes
 ## objective (MatchController.GameMode values). Applies to both
 ## Training (bots fill 5v5) and LAN (host fills, clients sync).
 var selected_game_mode: int = MatchController.GameMode.FFA
@@ -292,22 +292,22 @@ func _rebuild_menu() -> void:
 	_bot_count_plus.name = "BotCountPlus"
 	_bot_count_plus.pressed.connect(func() -> void: set_bot_count(selected_bot_count + 1))
 	_bot_count_row = [bots_label, _bot_count_minus, _bot_count_value, _bot_count_plus]
-	# Hardpoint replaces the stepper in Training: fixed 5v5.
+	# Team modes replace the stepper in Training: fixed 5v5.
+	# (Node name kept from the Hardpoint slice; text follows mode.)
 	_hardpoint_info = TryHardsUiKit.centred_label(_menu_root, vp, scale,
 		"5v5 · FIRST TO 150 · HILL ROTATES 60s", Vector2(-640, 70), Vector2(600, 84), 30,
 		Color(0.35, 0.85, 1.0))
 	_hardpoint_info.name = "HardpointInfo"
-	# Game-mode selector row (FFA / HARDPOINT), under queue controls.
-	var ffa_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "FFA", Vector2(-790, 190), Vector2(290, 84), 36, false)
-	ffa_btn.name = "GameModeFfa"
-	_set_button_icon(ffa_btn, "res://assets/ui/icons/target.svg", int(52 * scale))
-	ffa_btn.pressed.connect(func() -> void: select_game_mode(MatchController.GameMode.FFA))
-	_game_mode_cards[MatchController.GameMode.FFA] = ffa_btn
-	var hp_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HARDPOINT", Vector2(-490, 190), Vector2(290, 84), 32, false)
-	hp_btn.name = "GameModeHardpoint"
-	_set_button_icon(hp_btn, "res://assets/ui/icons/ads.svg", int(52 * scale))
-	hp_btn.pressed.connect(func() -> void: select_game_mode(MatchController.GameMode.HARDPOINT))
-	_game_mode_cards[MatchController.GameMode.HARDPOINT] = hp_btn
+	# Game-mode selector 2x2 grid under queue controls:
+	# FFA / TDM over HARDPOINT / DOMINATION.
+	_game_mode_button(vp, scale, MatchController.GameMode.FFA, "FFA",
+		"GameModeFfa", Vector2(-790, 162), "res://assets/ui/icons/target.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.TDM, "TDM",
+		"GameModeTdm", Vector2(-490, 162), "res://assets/ui/icons/target.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.HARDPOINT, "HARDPOINT",
+		"GameModeHardpoint", Vector2(-790, 252), "res://assets/ui/icons/ads.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.DOMINATION, "DOMINATION",
+		"GameModeDomination", Vector2(-490, 252), "res://assets/ui/icons/ads.svg")
 
 	# Bottom-left: loadout card (real selected guns), tap = gunsmith.
 	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(-640, 400), Vector2(600, 130), 34, false)
@@ -394,7 +394,15 @@ func select_mode(mode: int) -> void:
 	selected_mode = mode
 	_refresh_lobby_mode()
 
-## Select FFA / HARDPOINT (public for tests + the selector row).
+func _game_mode_button(vp: Viewport, scale: float, mode: int, text: String,
+		node_name: String, pos: Vector2, icon_path: String) -> void:
+	var btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(290, 76), 30, false)
+	btn.name = node_name
+	_set_button_icon(btn, icon_path, int(46 * scale))
+	btn.pressed.connect(func() -> void: select_game_mode(mode))
+	_game_mode_cards[mode] = btn
+
+## Select the game mode (public for tests + the selector grid).
 func select_game_mode(mode: int) -> void:
 	AudioManager.play_ui_click()
 	selected_game_mode = mode
@@ -409,11 +417,16 @@ func _refresh_lobby_mode() -> void:
 			Color(1.0, 0.75, 0.3) if selected else Color(0.45, 0.48, 0.52)))
 	for b in _lan_row:
 		b.visible = selected_mode == LobbyMode.LAN
-	var hardpoint := selected_game_mode == MatchController.GameMode.HARDPOINT
+	var team_mode := selected_game_mode != MatchController.GameMode.FFA
 	for c in _bot_count_row:
-		c.visible = selected_mode == LobbyMode.TRAINING and not hardpoint
+		c.visible = selected_mode == LobbyMode.TRAINING and not team_mode
 	if _hardpoint_info != null:
-		_hardpoint_info.visible = selected_mode == LobbyMode.TRAINING and hardpoint
+		_hardpoint_info.visible = selected_mode == LobbyMode.TRAINING and team_mode
+		_hardpoint_info.text = {
+			MatchController.GameMode.HARDPOINT: "5v5 · FIRST TO 150 · HILL ROTATES 60s",
+			MatchController.GameMode.TDM: "5v5 · FIRST TO 40 KILLS · RESPAWN WAVES",
+			MatchController.GameMode.DOMINATION: "5v5 · FIRST TO 150 · CAPTURE A B C",
+		}.get(selected_game_mode, "")
 	for mode in _game_mode_cards:
 		var card: Button = _game_mode_cards[mode]
 		var sel: bool = int(mode) == selected_game_mode

@@ -1610,15 +1610,49 @@ func _update_weapon_label() -> void:
 		var def: Dictionary = WeaponDefs.for_kind(combat.current_weapon)
 		_weapon_label.text = "%s • %s" % [str(def.get("name", "?")), "AUTO" if bool(def.get("automatic", true)) else "SEMI"]
 
-## Hardpoint HUD: team scores, hill number + rotation countdown,
-## and the hill state from the LOCAL team's perspective. Colours
-## match HardpointZone (team 1 cyan / team 2 orange-red, contested
-## white). Called throttled from main, never per frame.
+## Team-mode HUD (top-centre): team scores + the mode state from
+## the LOCAL team's perspective. Colours match the zone visuals
+## (team 1 cyan / team 2 orange-red, contested white). Domination
+## chips: [A] = ours, (A) = enemy, A = neutral, A62% = capture in
+## progress, A! = contested. TDM/Domination append the respawn
+## wave countdown. Called throttled from main, never per frame.
 func set_objective(state: Dictionary, local_team: int) -> void:
 	if _objective_label == null:
 		return
 	var t1 := int(state.get("team1_score", 0))
 	var t2 := int(state.get("team2_score", 0))
+	var mode := int(state.get("mode", MatchController.GameMode.HARDPOINT))
+	if mode == MatchController.GameMode.TDM or mode == MatchController.GameMode.DOMINATION:
+		var mine := t1 if local_team == 1 else t2
+		var theirs := t2 if local_team == 1 else t1
+		var col2 := Color(0.15, 0.85, 1.0) if mine > theirs else \
+			Color(1.0, 0.42, 0.12) if theirs > mine else Color(0.75, 0.95, 1.0)
+		var wave := int(ceil(float(state.get("respawn_wave_in", 0.0))))
+		if mode == MatchController.GameMode.TDM:
+			_objective_label.text = "TDM %d—%d  •  FIRST TO %d  •  WAVE %ds" % [
+				t1, t2, int(state.get("score_to_win", 40)), wave]
+		else:
+			var chips: Array[String] = []
+			for pt in state.get("points", []):
+				var pd: Dictionary = pt
+				var letter := String(pd.get("letter", "?"))
+				var owner := int(pd.get("owner", 0))
+				var meter := float(pd.get("meter", 0.0))
+				if bool(pd.get("contested", false)):
+					chips.append(letter + "!")
+				elif absf(meter) > 0.02 and absf(meter) < 0.98:
+					chips.append("%s%d%%" % [letter, int(round(absf(meter) * 100.0))])
+				elif owner == local_team:
+					chips.append("[%s]" % letter)
+				elif owner != 0:
+					chips.append("(%s)" % letter)
+				else:
+					chips.append(letter)
+			_objective_label.text = "DOM %d—%d  •  %s  •  WAVE %ds" % [
+				t1, t2, " ".join(chips), wave]
+		_objective_label.add_theme_color_override("font_color", col2)
+		_objective_label.visible = true
+		return
 	var hill_no := int(state.get("hill_index", 0)) + 1
 	var hill_count := int(state.get("hill_count", 5))
 	var left := int(ceil(float(state.get("hill_time_left", 0.0))))
