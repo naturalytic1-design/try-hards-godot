@@ -39,11 +39,11 @@ static func to_screen(vp: Viewport, ref_pos: Vector2, scale: float) -> Vector2:
 	var size: Vector2 = vp.get_visible_rect().size
 	return Vector2(size.x / 2.0 + ref_pos.x * scale, size.y / 2.0 + ref_pos.y * scale)
 
-static func label(text: String, font_size: int, color: Color = COL_INK) -> Label:
+static func label(text: String, font_size: int, color: Color = COL_INK, bold: bool = false) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_font_override("font", DISPLAY_FONT)
+	l.add_theme_font_override("font", DISPLAY_FONT_BOLD if bold else DISPLAY_FONT)
 	l.add_theme_color_override("font_color", color)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -51,8 +51,8 @@ static func label(text: String, font_size: int, color: Color = COL_INK) -> Label
 
 ## A centred label in reference space: ref_pos is the CENTRE of the
 ## label (not its top-left), ref_size its size; both scaled by `scale`.
-static func centred_label(parent: Control, vp: Viewport, scale: float, text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int, color: Color = COL_INK) -> Label:
-	var l := label(text, int(font_size * scale), color)
+static func centred_label(parent: Control, vp: Viewport, scale: float, text: String, ref_pos: Vector2, ref_size: Vector2, font_size: int, color: Color = COL_INK, bold: bool = false) -> Label:
+	var l := label(text, int(font_size * scale), color, bold)
 	l.set_anchors_preset(Control.PRESET_CENTER)
 	l.position = (ref_pos - ref_size / 2.0) * scale
 	l.size = ref_size * scale
@@ -67,6 +67,49 @@ static func button_style(bg: Color, border: Color) -> StyleBoxFlat:
 	s.border_color = border
 	return s
 
+## CoD card plate: dark slab, thick left accent bar (the selection
+## read), slight forward skew so cards lean into the action instead
+## of sitting like app tiles. Text/children stay unskewed.
+static func card_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(2)
+	s.set_border_width_all(2)
+	s.border_color = border
+	s.skew = Vector2(-0.045, 0.0)
+	s.content_margin_left = 22.0 # icons inset from the spine, never clipped
+	return s
+
+## Thin progress track + fill (XP bar language): returns the fill
+## rect so callers can set its width from a real ratio.
+static func progress_bar(parent: Control, vp: Viewport, scale: float, ref_pos: Vector2, ref_size: Vector2, ratio: float, fill: Color = COL_OK) -> ColorRect:
+	var track := ColorRect.new()
+	track.color = Color(1, 1, 1, 0.14)
+	track.set_anchors_preset(Control.PRESET_CENTER)
+	track.position = (ref_pos - ref_size / 2.0) * scale
+	track.size = ref_size * scale
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(track)
+	var bar := ColorRect.new()
+	bar.color = fill
+	bar.set_anchors_preset(Control.PRESET_CENTER)
+	bar.position = (ref_pos - ref_size / 2.0) * scale
+	bar.size = Vector2(ref_size.x * clampf(ratio, 0.0, 1.0), ref_size.y) * scale
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bar)
+	return bar
+
+## Solid accent bar in reference space (section ticks, card spines).
+static func accent_bar(parent: Control, scale: float, ref_pos: Vector2, ref_size: Vector2, color: Color = COL_ACCENT) -> ColorRect:
+	var bar := ColorRect.new()
+	bar.color = color
+	bar.set_anchors_preset(Control.PRESET_CENTER)
+	bar.position = (ref_pos - ref_size / 2.0) * scale
+	bar.size = ref_size * scale
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bar)
+	return bar
+
 ## A thumb-friendly button in reference space: ref_pos is the CENTRE
 ## of the button, ref_size its size (min 80 ref px tall — ~50 screen
 ## px on a 720p phone, a real thumb target).
@@ -74,7 +117,7 @@ static func centred_button(parent: Control, vp: Viewport, scale: float, text: St
 	var b := Button.new()
 	b.text = text
 	b.add_theme_font_size_override("font_size", int(font_size * scale))
-	b.add_theme_font_override("font", DISPLAY_FONT)
+	b.add_theme_font_override("font", DISPLAY_FONT_BOLD if primary else DISPLAY_FONT)
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.set_anchors_preset(Control.PRESET_CENTER)
 	b.position = (ref_pos - ref_size / 2.0) * scale

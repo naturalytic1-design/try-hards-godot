@@ -53,3 +53,24 @@ func test_lobby_character_stage_no_map_name_top_left_icons() -> void:
 		assert_not_null(b.icon, "%s has icon" % n)
 	var settings := m.find_child("SettingsButton", true, false) as Button
 	assert_eq(settings.text, "", "settings is gear icon only")
+
+func test_lobby_cod_plates_and_no_yellow() -> void:
+	var m := await _menu()
+	for n in ["TopBar", "XpBar", "MatchPlate", "MatchSummary",
+			"OperatorPlate", "MissionPlate", "MissionList",
+			"LoadoutPrimary", "LoadoutSecondary", "DeploySub"]:
+		assert_not_null(m.find_child(n, true, false), "lobby has %s" % n)
+	# Palette lock: stats line is cyan, never amber/yellow.
+	var stats := m.find_child("PlayerStats", true, false) as Label
+	var c := stats.get_theme_color("font_color")
+	assert_true(c.b > c.g and c.g > c.r, "stats cyan not yellow: %s" % c)
+	# MATCH summary + deploy sub follow the selected queue.
+	var summary := m.find_child("MatchSummary", true, false) as Label
+	assert_true(summary.text.contains("TRAINING"), "summary training: %s" % summary.text)
+	m.select_mode(MenuController.LobbyMode.LAN)
+	assert_true(summary.text.contains("LAN"), "summary lan: %s" % summary.text)
+	var sub := m.find_child("DeploySub", true, false) as Label
+	assert_true(sub.text.contains("LAN"), "deploy sub lan: %s" % sub.text)
+	# Daily missions plate lists real dealt missions with progress.
+	var missions := m.find_child("MissionList", true, false) as Label
+	assert_eq(missions.text.split("\n").size(), 3, "three daily missions")
