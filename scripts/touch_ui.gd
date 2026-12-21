@@ -443,8 +443,14 @@ func _process(delta: float) -> void:
 	_tick_equipment_overlay()
 	if _stamina_bar != null and movement != null:
 		var frac: float = clampf(movement.stamina, 0.0, 1.0)
-		_stamina_bar.size.x = 220.0 * _scale * frac
-		_stamina_bar.color = Color(0.95, 0.75, 0.2) if frac >= GameConfig.TAC_STAMINA_LOCKOUT_RELEASE else Color(0.9, 0.25, 0.2)
+		# B2: only touch the Control when the bar visibly changes
+		# (size/color writes queue a canvas redraw every frame).
+		var bar_w := 220.0 * _scale * frac
+		if absf(bar_w - _stamina_bar.size.x) > 0.5:
+			_stamina_bar.size.x = bar_w
+		var bar_col := Color(0.95, 0.75, 0.2) if frac >= GameConfig.TAC_STAMINA_LOCKOUT_RELEASE else Color(0.9, 0.25, 0.2)
+		if _stamina_bar.color != bar_col:
+			_stamina_bar.color = bar_col
 
 ## Low-HP feedback (Phase 4): below 35 HP (or downed) the screen
 ## desaturates, a dark-red vignette pulses, and a heartbeat plays

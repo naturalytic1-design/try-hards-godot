@@ -91,12 +91,11 @@ func world_to_map(world_pos: Vector3) -> Vector2:
 func _process(delta: float) -> void:
 	_time += delta
 	_redraw_acc += delta
-	# Expire pings.
-	var alive: Array = []
-	for p in _pings:
-		if _time < float(p["until"]):
-			alive.append(p)
-	_pings = alive
+	# Expire pings in place (B2: was a fresh Array allocation
+	# every _process frame, pings or not).
+	for i in range(_pings.size() - 1, -1, -1):
+		if _time >= float(_pings[i]["until"]):
+			_pings.remove_at(i)
 	if _redraw_acc >= 1.0 / REDRAW_HZ:
 		_redraw_acc = 0.0
 		queue_redraw()

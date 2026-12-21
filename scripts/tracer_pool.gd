@@ -30,7 +30,10 @@ func _ready() -> void:
 	for i in POOL_SIZE:
 		var t := MeshInstance3D.new()
 		t.mesh = mesh
-		t.material_override = mat
+		# B2: per-tracer material — the shared one made every
+		# tracer's fade write the same albedo alpha (last writer
+		# won, all tracers faded in lockstep with the oldest).
+		t.material_override = mat.duplicate()
 		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(t)
 		_deactivate(t)

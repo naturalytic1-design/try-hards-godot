@@ -149,7 +149,16 @@ var _perception_interval := PERCEPTION_INTERVAL # spawner-scaled (0.1..0.3)
 ## Perf probe counter: rays this class fires directly (fallback
 ## LOS, cover search). WorldModel counts its own LOS rays.
 static var perf_ray_count := 0
+## B2 perf probes: WorldModel tree lookups (cached after first hit
+## per body) and NavigationAgent target_position writes (each one
+## queues a path query on NavigationServer3D).
+static var perf_model_lookups := 0
+static var perf_nav_repaths := 0
+var _model_cache: Dictionary = {} # body instance id -> WorldModel
+var _ray_query: PhysicsRayQueryParameters3D = null # reused, no per-ray alloc
 var _repath_timer := 0.0
+var _nav_last_dest := Vector3.INF
+var _nav_force_timer := 0.0
 var _nav_agent: NavigationAgent3D = null
 var _using_nav := false
 var _destination := Vector3.ZERO
@@ -641,17 +650,37 @@ func _perceive(delta: float) -> void:
 ## {any, chest}: any-point visibility is perception (spec §7);
 ## chest visibility is the fire gate — seeing feet around a
 ## corner does not make chest shots land.
+## Cached WorldModel lookup (B2): perception + chest gate called
+## get_node_or_null("WorldModel") per opponent per sweep. Cache the
+## first non-null hit per body; a body whose model is added later
+## still resolves (null is never cached), a freed model re-resolves.
+func _model_for(body: Node3D) -> WorldModel:
+	var id := body.get_instance_id()
+	var cached = _model_cache.get(id)
+	if cached != null and is_instance_valid(cached):
+		return cached as WorldModel
+	perf_model_lookups += 1
+	var model := body.get_node_or_null("WorldModel") as WorldModel
+	if model != null:
+		_model_cache[id] = model
+	return model
+
 func _los_to(body: Node3D, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Dictionary:
 	# §6 three-point LOS when the target carries a WorldModel,
 	# rayed chest-first with early-out (1 ray in the open).
-	var model := body.get_node_or_null("WorldModel") as WorldModel
+	var model := _model_for(body)
 	if model != null:
 		var exclude: Array = [get_rid()]
 		if body is CollisionObject3D:
 			exclude.append((body as CollisionObject3D).get_rid())
 		return model.los_any_chest(space, eye, exclude)
 	var aim := body.global_position + Vector3.UP * 1.2
-	var query := PhysicsRayQueryParameters3D.create(eye, aim)
+	# B2: one reused query object per bot, mutated per ray.
+	if _ray_query == null:
+		_ray_query = PhysicsRayQueryParameters3D.create(eye, aim)
+	var query := _ray_query
+	query.from = eye
+	query.to = aim
 	query.collision_mask = 1 # world only; capsules don't block sight
 	var exclude: Array[RID] = [get_rid()]
 	if body is CollisionObject3D:
@@ -685,7 +714,7 @@ func _chest_ray(body: Node3D) -> bool:
 	if EffectsManager.smoke_blocks_segment(eye,
 			body.global_position + Vector3.UP * 1.2):
 		return false # smoke blocks the fire gate too (Phase 6)
-	var model := body.get_node_or_null("WorldModel") as WorldModel
+	var model := _model_for(body)
 	if model != null:
 		var exclude: Array = [get_rid()]
 		if body is CollisionObject3D:
@@ -1472,15 +1501,20 @@ func _find_cover(threat_eye: Vector3) -> bool:
 	var angles: Array[float] = []
 	for i in range(16):
 		angles.append(TAU * float(i) / 16.0 + _rng.randf_range(-0.1, 0.1))
+	# B2: one query object for the whole ring search (was one
+	# PhysicsRayQueryParameters3D allocation per candidate).
+	if _ray_query == null:
+		_ray_query = PhysicsRayQueryParameters3D.create(threat_eye, threat_eye)
+	var query := _ray_query
+	query.collision_mask = 1
+	query.exclude = [get_rid()]
 	for r in [4.0, 7.0, 10.0]:
 		for a in angles:
 			var cand := global_position + Vector3(cos(a) * r, 0.0, sin(a) * r)
 			cand.x = clampf(cand.x, -GameConfig.ARENA_HALF + 1.0, GameConfig.ARENA_HALF - 1.0)
 			cand.z = clampf(cand.z, -GameConfig.ARENA_HALF + 1.0, GameConfig.ARENA_HALF - 1.0)
-			var query := PhysicsRayQueryParameters3D.create(
-				threat_eye, cand + Vector3.UP * 0.7)
-			query.collision_mask = 1
-			query.exclude = [get_rid()]
+			query.from = threat_eye
+			query.to = cand + Vector3.UP * 0.7
 			perf_ray_count += 1
 			var hit := space.intersect_ray(query)
 			if hit.is_empty():
@@ -1507,9 +1541,20 @@ func _steer_to(dest: Vector3, delta: float) -> Vector3:
 	_using_nav = false
 	if _nav_agent != null and _nav_agent.get_navigation_map().is_valid():
 		_repath_timer -= delta
+		_nav_force_timer -= delta
 		if _repath_timer <= 0.0:
 			_repath_timer = 0.4
-			_nav_agent.target_position = dest
+			# B2: writing target_position queues a NavigationServer3D
+			# path query. A static dest (patrol/cover point) does not
+			# need re-pathing 2.5x/s per bot; repath only when the
+			# dest actually moved, plus a 2 s force-refresh so a
+			# stale/blocked path still recovers.
+			if dest.distance_squared_to(_nav_last_dest) > 0.5625 \
+					or _nav_force_timer <= 0.0:
+				_nav_force_timer = 2.0
+				_nav_last_dest = dest
+				perf_nav_repaths += 1
+				_nav_agent.target_position = dest
 		if not _nav_agent.is_navigation_finished():
 			var next := _nav_agent.get_next_path_position()
 			var step := next - global_position

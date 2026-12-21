@@ -76,6 +76,10 @@ var _tracer_pool: TracerPool
 var _perf_probe: CanvasLayer
 var _vm_viewport: SubViewport
 var _minimap_sync_acc := 0.0
+## B2: cmdline args never change at runtime — resolve once, not
+## per _process frame (get_cmdline_user_args allocates an Array).
+var _tick_debug := "--tick" in OS.get_cmdline_user_args()
+var _footstep_connect_acc := 1.0 # first scan immediate
 var _boot_args: PackedStringArray = []
 
 func _ready() -> void:
@@ -850,7 +854,12 @@ func _process(delta: float) -> void:
 		# death as before, never a 20 s bleed with no rescue.
 		_combat.can_be_downed = (_spawner != null and not _spawner.spawned_bots.is_empty()) \
 			or (_net_manager != null and _net_manager.is_in_match())
-	_connect_bot_footsteps()
+	# B2: bot footstep wiring scan at 4 Hz, not every frame (bots
+	# spawn at most every SPAWN_INTERVAL; <=0.25 s connect delay).
+	_footstep_connect_acc += delta
+	if _footstep_connect_acc >= 0.25:
+		_footstep_connect_acc = 0.0
+		_connect_bot_footsteps()
 	_minimap_sync_acc += delta
 	if _minimap_sync_acc >= 1.0 / 15.0: # minimap redraws at 15 Hz; sync no faster
 		_minimap_sync_acc = 0.0
@@ -881,7 +890,7 @@ func _process(delta: float) -> void:
 			_movement.world_model.hitboxes.set_active(
 				_combat == null or not _combat.is_dead)
 	_connect_local_sync()
-	if "--tick" in OS.get_cmdline_user_args():
+	if _tick_debug:
 		_tick_t += delta
 		if _tick_t >= 2.0:
 			_tick_t = 0.0
