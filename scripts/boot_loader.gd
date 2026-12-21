@@ -78,9 +78,10 @@ func _ready() -> void:
 	await _preload_all()
 	await _build_main_staged()
 	print("[TryHards] Boot complete in %.2fs" % ((Time.get_ticks_msec() - _t0) / 1000.0))
-	if is_low_memory():
-		# Don't pin the preload cache on low RAM; Main holds what
-		# it actually uses, the rest may be evicted under pressure.
+	if ResourcePacks.should_release_preload_cache():
+		# Don't pin the preload cache on <=4 GB devices; Main holds
+		# what it actually uses, the rest may be evicted under
+		# pressure instead of staying resident all session.
 		_loaded_refs.clear()
 	_layer.queue_free()
 

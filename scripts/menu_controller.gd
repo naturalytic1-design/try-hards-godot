@@ -296,7 +296,12 @@ func _rebuild_menu() -> void:
 	_set_button_icon(_deploy_btn, "res://assets/ui/icons/play.svg", int(64 * scale))
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
 
-	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, "v0.2.1", Vector2(830, 510), Vector2(220, 36), 24, COL_MUTE)
+	# Version comes from project settings (single source, guarded
+	# against export_presets version/name by
+	# test/test_prod_readiness_perf.gd) — never hardcode it here,
+	# it went stale at v0.2.1 while the APK shipped 0.3.1.
+	var version_text := "v" + str(ProjectSettings.get_setting("application/config/version", ""))
+	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, version_text, Vector2(830, 510), Vector2(220, 36), 24, COL_MUTE)
 	version.name = "VersionLabel"
 	_refresh_lobby_mode()
 
