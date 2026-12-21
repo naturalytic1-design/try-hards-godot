@@ -7,11 +7,12 @@ class_name WeaponDefs
 extends RefCounted
 
 ## Appended only, so saved kind ints never shift (COLT1911=5).
-## Mega wiring 2026-12-21 merge order: shotguns 6-8, then
-## snipers/marksman 9-11; later classes append after these.
+## Mega wiring 2026-12-21 merge order: shotguns 6-8, snipers/
+## marksman 9-11, LMG/SMG 12-15; later classes append after.
 enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911,
 	PUMP_SHOTGUN, MAG_SHOTGUN, SEMI_SHOTGUN,
-	CHASSIS_SNIPER, WOOD_SNIPER, BATTLE_MARKSMAN }
+	CHASSIS_SNIPER, WOOD_SNIPER, BATTLE_MARKSMAN,
+	GPMG, BULLPUP_SMG, CLASSIC_SMG, FOLDING_SMG }
 
 static var _cache: Dictionary = {}
 

@@ -34,6 +34,10 @@ Audio credits are also listed in `audio/README.md`.
   `mega-semi-shotgun.glb`; low-poly bake-first derivatives under
   5k triangles, black finish, moving pump/magazine/bolt parts split
   by `tools/process_mega_shotguns.py`).
+- **Mega GPMG / bullpup SMG / classic SMG / folding-stock SMG** from
+  the 3dassets.dev Mega Weapon Pack, CC0
+  (`assets/weapons/gpmg.glb`, `bullpup-smg.glb`, `classic-smg.glb`,
+  `folding-smg.glb`; under-5k bake-first FPV viewmodels).
 - **Rifle** by **Quaternius**, CC0
   (`assets/weapons/rifle-quaternius-zombie.glb`, third-person rifle prop).
 

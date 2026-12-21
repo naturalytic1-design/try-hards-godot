@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/fire_mp5.ogg" id="1_fire"]
+[ext_resource type="AudioStream" path="res://audio/fire_mp5_far.ogg" id="4_far"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_dry"]
+[ext_resource type="AudioStream" path="res://audio/reload_mp5.ogg" id="2_reload"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_gun"]
+[ext_resource type="Curve" path="res://resources/recoil/classic_smg_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/classic_smg_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/classic_smg_recovery.tres" id="rc_recovery"]
+
+[resource]
+script = ExtResource("3_gun")
+viewmodel_id = "classic_smg"
+gun_id = "classic_smg"
+display_name = "CLASSIC SMG"
+category = 1
+ads_fov = 55.0
+fire_modes = Array[int]([0, 1])
+rpm = 700.0
+mag_size = 32
+reload_style = "mag"
+reload_tactical_secs = 2.1
+reload_empty_secs = 2.7
+ads_time_secs = 0.27
+swap_time_secs = 0.48
+sprint_out_time_secs = 0.17
+base_damage = 9.0
+falloff_table = PackedVector2Array(0, 1, 12, 0.94, 25, 0.87, 40, 0.76, 60, 0.62, 100, 0.40)
+headshot_mult = 2.0
+penetration_depth_m = 0.08
+recoil_pattern_pitch_deg = PackedFloat32Array(0.3, 0.34, 0.36, 0.34, 0.32, 0.3, 0.28, 0.27)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.01, 0.03, 0.04, 0.03, 0.01, -0.02, -0.03, -0.02)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
+viewmodel_kick_rot = Vector3(0.04, 0.016, 0)
+hip_spread_deg = 0.45
+ads_spread_deg = 0.13
+movement_penalty_deg = 1.5
+jump_penalty_deg = 5.8
+bloom_per_shot_deg = 0.09
+move_speed_mult = 1.0
+ads_move_speed_mult = 0.55
+sway_amount = 0.9
+base_pose_pos = Vector3(0.085, -0.115, -0.42)
+base_pose_rot = Vector3(0.06, 0.18, 0.05)
+breathing_amp_m = 0.0035
+bob_scale = 1.05
+strafe_tilt_gain = 1.1
+recoil_decay_secs = 0.3
+projectile_speed_mps = 460.0
+fire_near = ExtResource("1_fire")
+fire_far = ExtResource("4_far")
+fire_pitch = 0.92
+dry_fire = ExtResource("5_dry")
+reload_steps = Array[AudioStream]([ExtResource("2_reload")])
