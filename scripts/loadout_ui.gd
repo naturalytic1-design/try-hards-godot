@@ -141,6 +141,10 @@ var _progression_label: Label
 var _grid_header: Label
 var _perk_header: Label
 var _stat_bars: Dictionary = {} # stat name -> StatBar (7 BO6 bars)
+var _camo_buttons: Dictionary = {} # camo id -> Button (primary weapon)
+var _camo_label: Label
+var _camo_target_secondary := false # camo row edits primary/secondary
+var _camo_target_button: Button
 
 func setup(p_loadout: Loadout, p_progress: TryHardsProgress = null) -> void:
 	loadout = p_loadout
@@ -211,6 +215,7 @@ func _build() -> void:
 		_stat_bars.clear()
 		_perk_buttons.clear()
 		_perk_name_labels.clear()
+		_camo_buttons.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	var half_w := TryHardsUiKit.half_width(vp, scale)
@@ -297,11 +302,11 @@ func _build() -> void:
 
 	# --- Weapon cards: 5 cols, silhouette + name + real stats ---
 	var card_w := (grid_w - 4.0 * 16.0) / 5.0
-	var card_h := 138.0
+	var card_h := 122.0
 	for i in GUN_KINDS.size():
 		var kind: int = GUN_KINDS[i]
 		var cx := grid_x0 + card_w / 2.0 + (i % 5) * (card_w + 16.0)
-		var cy := -298.0 + (i / 5) * (card_h + 16.0)
+		var cy := -306.0 + (i / 5) * (card_h + 16.0)
 		var prefix := "Primary" if active_slot == "primary" else "Secondary"
 		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(cx, cy), Vector2(card_w, card_h), 24, false)
 		b.name = "%s_%s" % [prefix, WEAPON_NAMES[kind]]
@@ -311,15 +316,15 @@ func _build() -> void:
 		var sil := GunSilhouette.new(kind)
 		sil.name = "Silhouette_%s" % WEAPON_NAMES[kind]
 		sil.set_anchors_preset(Control.PRESET_CENTER)
-		sil.position = Vector2(cx - card_w / 2.0 + 18.0, cy - 66.0) * scale
-		sil.size = Vector2(card_w - 36.0, 78) * scale
+		sil.position = Vector2(cx - card_w / 2.0 + 18.0, cy - 58.0) * scale
+		sil.size = Vector2(card_w - 36.0, 68) * scale
 		_root.add_child(sil)
 		_gun_sils[kind] = sil
-		var name_lbl := TryHardsUiKit.centred_label(_root, vp, scale, WEAPON_NAMES[kind], Vector2(cx, cy + 30.0), Vector2(card_w - 16.0, 40), 38, TryHardsUiKit.COL_INK, true)
+		var name_lbl := TryHardsUiKit.centred_label(_root, vp, scale, WEAPON_NAMES[kind], Vector2(cx, cy + 24.0), Vector2(card_w - 16.0, 40), 38, TryHardsUiKit.COL_INK, true)
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var sub_lbl := TryHardsUiKit.centred_label(_root, vp, scale, _gun_sub(kind), Vector2(cx, cy + 58.0), Vector2(card_w - 16.0, 28), 23, Color(0.66, 0.70, 0.76))
+		var sub_lbl := TryHardsUiKit.centred_label(_root, vp, scale, _gun_sub(kind), Vector2(cx, cy + 50.0), Vector2(card_w - 16.0, 28), 23, Color(0.66, 0.70, 0.76))
 		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var tag := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx - card_w / 2.0 + 66.0, cy - 54.0), Vector2(124, 28), 21, TryHardsUiKit.COL_ACCENT, true)
+		var tag := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx - card_w / 2.0 + 66.0, cy - 48.0), Vector2(124, 28), 21, TryHardsUiKit.COL_ACCENT, true)
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_gun_tags[kind] = tag
 
@@ -328,49 +333,66 @@ func _build() -> void:
 	var preview_x0 := grid_x0 + 2.0 * (card_w + 16.0)
 	var preview_w := (half_w - 40.0) - preview_x0
 	var preview := TryHardsUiKit.panel(_root, vp, scale,
-		Vector2(preview_x0 + preview_w / 2.0, 164), Vector2(preview_w, 138))
+		Vector2(preview_x0 + preview_w / 2.0, 108), Vector2(preview_w, 122))
 	preview.name = "GunPreviewPlate"
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_root, scale, Vector2(preview_x0 + 5.0, 164), Vector2(10, 138))
+	TryHardsUiKit.accent_bar(_root, scale, Vector2(preview_x0 + 5.0, 108), Vector2(10, 122))
 	var preview_sil := GunSilhouette.new(_active_kind())
 	preview_sil.name = "GunPreviewSilhouette"
 	preview_sil.ink = Color(1.0, 0.55, 0.25)
 	preview_sil.set_anchors_preset(Control.PRESET_CENTER)
-	preview_sil.position = Vector2(preview_x0 + 36.0, 104.0) * scale
-	preview_sil.size = Vector2(preview_w - 330.0, 118) * scale
+	preview_sil.position = Vector2(preview_x0 + 36.0, 56.0) * scale
+	preview_sil.size = Vector2(preview_w - 330.0, 104) * scale
 	_root.add_child(preview_sil)
 	var preview_name := TryHardsUiKit.centred_label(_root, vp, scale,
 		WEAPON_NAMES.get(_active_kind(), "?"),
-		Vector2(half_w - 190.0, 138), Vector2(280, 54), 52, TryHardsUiKit.COL_INK, true)
+		Vector2(half_w - 190.0, 84), Vector2(280, 54), 52, TryHardsUiKit.COL_INK, true)
 	preview_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	preview_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var preview_sub := TryHardsUiKit.centred_label(_root, vp, scale,
 		active_slot.to_upper() + " · " + _gun_sub(_active_kind()),
-		Vector2(half_w - 190.0, 186), Vector2(280, 34), 25, TryHardsUiKit.COL_OK, true)
+		Vector2(half_w - 190.0, 130), Vector2(280, 34), 25, TryHardsUiKit.COL_OK, true)
 	preview_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	preview_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# --- Attachments (primary): seven gunsmith slot cards ---
-	TryHardsUiKit.section_header(_root, vp, scale, "ATTACHMENTS — PRIMARY  ·  TAP A SLOT TO CYCLE", Vector2(grid_x0 + 8.0, 252), 30)
+	TryHardsUiKit.section_header(_root, vp, scale, "ATTACHMENTS — PRIMARY  ·  TAP A SLOT TO CYCLE", Vector2(grid_x0 + 8.0, 192), 30)
 	var chip_w := (grid_w - 6.0 * 14.0) / 7.0
 	for i in AttachmentDefs.SLOTS.size():
 		var slot: String = AttachmentDefs.SLOTS[i]
 		var cx := grid_x0 + chip_w / 2.0 + i * (chip_w + 14.0)
-		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(cx, 322), Vector2(chip_w, 104), 26, false)
+		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(cx, 250), Vector2(chip_w, 104), 26, false)
 		sb.name = "Slot_%s" % slot
 		sb.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 		sb.pressed.connect(_on_slot_pressed.bind(slot))
 		_slot_buttons[slot] = sb
-		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(SLOT_TITLES.get(slot, slot.to_upper())), Vector2(cx, 288), Vector2(chip_w - 12.0, 28), 22, COL_CYAN, true)
+		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(SLOT_TITLES.get(slot, slot.to_upper())), Vector2(cx, 216), Vector2(chip_w - 12.0, 28), 22, COL_CYAN, true)
 		slot_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_title_labels[slot] = slot_lbl
-		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 318), Vector2(chip_w - 12.0, 36), 28, TryHardsUiKit.COL_INK, true)
+		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 246), Vector2(chip_w - 12.0, 36), 28, TryHardsUiKit.COL_INK, true)
 		val_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_value_labels[slot] = val_lbl
-		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 352), Vector2(chip_w - 14.0, 40), 17, Color(0.66, 0.70, 0.76))
+		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 280), Vector2(chip_w - 14.0, 40), 17, Color(0.66, 0.70, 0.76))
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_desc_labels[slot] = desc_lbl
+
+	# --- Weapon camo row (BO6 wave 3): 7 finishes, locked show LV ---
+	_camo_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 260.0) / 2.0, 318), Vector2(grid_w - 280.0, 34), 25, TryHardsUiKit.COL_INK, true)
+	_camo_label.name = "CamoLabel"
+	_camo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_camo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_camo_target_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(half_w - 155.0, 318), Vector2(230, 38), 22, false)
+	_camo_target_button.name = "CamoTargetButton"
+	_camo_target_button.pressed.connect(_on_camo_target_pressed)
+	var camo_w := (grid_w - 6.0 * 12.0) / 7.0
+	for i in WeaponCamo.CAMOS.size():
+		var camo: Dictionary = WeaponCamo.CAMOS[i]
+		var camo_id := String(camo["id"])
+		var cb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(grid_x0 + camo_w / 2.0 + i * (camo_w + 12.0), 356), Vector2(camo_w, 50), 19, false)
+		cb.name = "Camo_%s" % camo_id
+		cb.pressed.connect(_on_camo_pressed.bind(camo_id))
+		_camo_buttons[camo_id] = cb
 
 	# --- Bottom: live stats plate + DEPLOY ---
 	var stats_plate := TryHardsUiKit.panel(_root, vp, scale, Vector2(grid_x0 + (grid_w - 520.0) / 2.0, 442), Vector2(grid_w - 520.0, 116))
@@ -485,6 +507,7 @@ func _refresh_all() -> void:
 			Grenade.name_for_kind(loadout.equipment_kind),
 			Grenade.SPAWN_COUNTS[loadout.equipment_kind]]
 		_set_selected(_equipment_button, loadout.equipment_kind != Grenade.Kind.FRAG)
+	_refresh_camos()
 	_refresh_stats()
 	_refresh_progression()
 
@@ -570,6 +593,61 @@ func _on_gun_pressed(kind: int) -> void:
 	# Slot cards show the equipped gun: rebuild so name/silhouette
 	# follow the pick (cheap, code-built screen).
 	_build()
+
+## Camo row state: swatch background = the finish, orange border =
+## worn, dim + "LV n" = locked on this weapon. The label names the
+## worn finish and the next unlock for the primary gun.
+func _refresh_camos() -> void:
+	if _camo_label == null:
+		return
+	var kind := loadout.secondary_kind if _camo_target_secondary \
+		else loadout.primary_kind
+	var lvl := progress.weapon_level(kind) if progress != null else 1
+	var worn := loadout.camo_for(kind)
+	if _camo_target_button != null:
+		_camo_target_button.text = "FOR: %s" % (
+			"SECONDARY" if _camo_target_secondary else "PRIMARY")
+	for camo in WeaponCamo.CAMOS:
+		var camo_id := String(camo["id"])
+		var b: Button = _camo_buttons.get(camo_id)
+		if b == null:
+			continue
+		var unlocked := WeaponCamo.is_unlocked_for_level(lvl, camo_id)
+		b.text = String(camo["name"]) if unlocked \
+			else "%s\nLV %d" % [String(camo["name"]), int(camo["unlock_level"])]
+		var style := StyleBoxFlat.new()
+		var swatch: Color = camo["swatch"]
+		style.bg_color = swatch if unlocked else swatch.darkened(0.55)
+		style.set_corner_radius_all(10)
+		style.set_border_width_all(4 if camo_id == worn else 1)
+		style.border_color = Color(1.0, 0.30, 0.0) if camo_id == worn \
+			else Color(0.45, 0.50, 0.55, 0.8)
+		b.add_theme_stylebox_override("normal", style)
+		b.add_theme_stylebox_override("hover", style)
+		b.add_theme_stylebox_override("pressed", style)
+		b.modulate = Color(1, 1, 1, 1.0 if unlocked else 0.55)
+	var next_camo := WeaponCamo.next_locked(lvl)
+	var next_txt := "  ·  NEXT: %s AT %s LV %d" % [
+		String(next_camo["name"]),
+		String(WEAPON_NAMES.get(kind, "GUN")),
+		int(next_camo["unlock_level"])] if not next_camo.is_empty() \
+		else "  ·  ALL CAMOS UNLOCKED"
+	_camo_label.text = "CAMO — %s%s" % [
+		String(WeaponCamo.by_id(worn)["name"]), next_txt]
+
+func _on_camo_target_pressed() -> void:
+	_camo_target_secondary = not _camo_target_secondary
+	_refresh_camos()
+
+func _on_camo_pressed(camo_id: String) -> void:
+	var kind := loadout.secondary_kind if _camo_target_secondary \
+		else loadout.primary_kind
+	var lvl := progress.weapon_level(kind) if progress != null else 1
+	if not WeaponCamo.is_unlocked_for_level(lvl, camo_id):
+		return # locked: requirement is on the button, no fake equip
+	if loadout.set_camo(kind, camo_id):
+		_refresh_all()
+		loadout_changed.emit(loadout)
 
 func _on_primary_pressed(kind: int) -> void:
 	if loadout.set_primary(kind):

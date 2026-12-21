@@ -524,6 +524,13 @@ static var _outfit_cache: Dictionary = {}
 static var perf_outfit_applies := 0
 var _outfit_applied_id := ""
 
+## Weapon camo passthrough (BO6 wave 3): main dresses the local
+## player's TPS gun from the loadout; bots never call this.
+func set_weapon_camo(camo_id: String) -> void:
+	if character_anim != null:
+		character_anim.set_tps_camo(camo_id)
+
+
 func apply_outfit_by_id(p_outfit_id: String) -> void:
 	if p_outfit_id == _outfit_applied_id:
 		return # already wearing it; spawn path re-applies 2-3x

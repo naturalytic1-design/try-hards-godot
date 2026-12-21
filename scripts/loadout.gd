@@ -28,6 +28,25 @@ var outfit_id := "default"
 ## Thrown equipment kind (Grenade.Kind, Phase 6): frag default
 ## preserves the old one-grenade behaviour exactly.
 var equipment_kind: int = Grenade.Kind.FRAG
+## { weapon_kind (int): camo_id (String) } — only non-matte stored
+## (BO6 wave 3). Unlock gating lives in WeaponCamo + the loadout UI;
+## the data layer only refuses unknown camo ids / non-gun kinds.
+var camos: Dictionary = {}
+
+## The camo id worn by a weapon ("matte" when none selected).
+func camo_for(kind: int) -> String:
+	return String(camos.get(kind, WeaponCamo.DEFAULT_ID))
+
+## Set (or clear with "matte") one weapon's camo. False when the
+## kind is not a gun or the id is unknown — nothing is stored then.
+func set_camo(kind: int, camo_id: String) -> bool:
+	if not is_gun_kind(kind) or not WeaponCamo.is_valid_id(camo_id):
+		return false
+	if camo_id == WeaponCamo.DEFAULT_ID:
+		camos.erase(kind)
+	else:
+		camos[kind] = camo_id
+	return true
 
 func set_equipment(p_kind: int) -> bool:
 	if not Grenade.is_valid_kind(p_kind):
@@ -173,7 +192,14 @@ func to_dict() -> Dictionary:
 		"perks": perks.duplicate(),
 		"outfit_id": outfit_id,
 		"equipment": equipment_kind,
+		"camos": _camos_to_dict(),
 	}
+
+func _camos_to_dict() -> Dictionary:
+	var out := {}
+	for kind in camos:
+		out[str(kind)] = String(camos[kind])
+	return out
 
 ## Build from a Dictionary (e.g. LoadoutStore / a save file). Unknown
 ## or invalid entries are dropped; a fully invalid dict still yields
@@ -196,6 +222,9 @@ static func from_dict(d: Dictionary) -> Loadout:
 		var per_weapon: Dictionary = att[kind_key]
 		for slot in per_weapon:
 			l.set_attachment(kind, String(slot), String(per_weapon[slot]))
+	var camo_dict: Dictionary = d.get("camos", {})
+	for kind_key in camo_dict:
+		l.set_camo(int(kind_key), String(camo_dict[kind_key]))
 	l.outfit_id = String(d.get("outfit_id", "default"))
 	l.set_equipment(int(d.get("equipment", Grenade.Kind.FRAG)))
 	var perk_list: Array = d.get("perks", [])
