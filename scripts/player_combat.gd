@@ -744,6 +744,13 @@ var _slide_melee_queued: Dictionary = {} # {damage, secs, stab} waiting for full
 var _yy_cooldown := 0.0
 var _yy_fire_delay := 0.0
 var _sprint_out_timer := 0.0
+var _sprint_was_tac := false # tac sprint-out is slower (below)
+## BO6 sprint-to-fire differential (2026-12-21): leaving regular
+## sprint costs the gun's sprint_out_time_secs; leaving TAC sprint
+## (gun fully lowered, one-handed) costs 1.6x + 40 ms — tac is a
+## rotation tool, not a free entry. Pure + testable.
+static func sprint_out_secs(base_secs: float, was_tac: bool) -> float:
+	return base_secs * 1.6 + 0.04 if was_tac else base_secs
 var _last_swap_time := -10.0
 var _respawn_timer := 0.0
 var _last_input_count := -1
@@ -914,11 +921,14 @@ func _update_sprint_lowered() -> void:
 			_apply_action_cancel(a)
 	var sprinting: bool = movement.state == PlayerMovement.State.SPRINT \
 		or movement.state == PlayerMovement.State.TAC_SPRINT
+	if sprinting:
+		_sprint_was_tac = movement.state == PlayerMovement.State.TAC_SPRINT
 	if sprinting and (weapon_state == WeaponState.READY or weapon_state == WeaponState.FIRING):
 		_burst_remaining = 0
 		_set_weapon_state(WeaponState.SPRINTING_LOWERED)
 	elif not sprinting and weapon_state == WeaponState.SPRINTING_LOWERED:
-		_sprint_out_timer = current_gun().sprint_out_time_secs
+		_sprint_out_timer = sprint_out_secs(
+			current_gun().sprint_out_time_secs, _sprint_was_tac)
 		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
 
 ## Ability arbitration (movement x weapon, FPSSample matrix):
