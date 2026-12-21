@@ -81,6 +81,12 @@ var _perf_probe: CanvasLayer
 var _vm_viewport: SubViewport
 var _minimap_sync_acc := 0.0
 var _hardpoint_zone: Node3D # HardpointZone (preloaded; new class_name may not be in a stale class cache)
+## Selected map (BO6 wave 3 second map): MapCatalog id + def, the
+## built arena node, and the pickup root (rebuilt per map).
+var _map_id: int = MapCatalog.MapId.CONTAINER_YARD
+var _map_def: Dictionary = {}
+var _arena: ArenaNeon
+var _pickups_root: Node3D
 var _dom_zones: Array[Node3D] = [] # Domination A/B/C zone visuals (same script).
 var _objective_acc := 0.0
 var _objective_broadcast_acc := 0.0
@@ -143,10 +149,48 @@ func _stage_arena() -> void:
 	_build_environment()
 
 	# Arena first: built behind the menu so PLAY has nothing to load.
-	# ArenaNeon is the PvP map (Map stream): Patrick's neon GLB map,
-	# 8 spawns. The old ArenaPvP procedural arena is kept in the repo
-	# as fallback/reference only — it is no longer loaded.
-	ArenaNeon.build_arena(self)
+	# Map 1 Container Yard at boot; the lobby MAP selector rebuilds
+	# in place on selection (and once at menu stage if the persisted
+	# selection differs), so DEPLOY never hitches. The old ArenaPvP
+	# procedural arena is kept in the repo as fallback only.
+	_apply_map(MapCatalog.MapId.CONTAINER_YARD)
+
+## Build (or rebuild) the selected map and push its data into every
+## consumer: match objectives/spawns, bot spawns, minimap, pickups,
+## player spawn. Menu-time only (lobby selection, boot, LAN client
+## applying the host snapshot before match start) — never mid-match.
+func _apply_map(map_id: int) -> void:
+	map_id = clampi(map_id, 0, MapCatalog.map_count() - 1)
+	if _arena != null and map_id == _map_id and not _map_def.is_empty():
+		return
+	_map_id = map_id
+	_map_def = MapCatalog.def(map_id)
+	if _arena != null:
+		remove_child(_arena)
+		_arena.free()
+		_arena = null
+	_arena = ArenaNeon.build_arena(self, _map_def)
+	if _match_controller != null:
+		_match_controller.set_map(_map_id, _map_def["hills"],
+			_map_def["dom_points"], _map_def["spawns"], _map_def["ffa_spawns"])
+	if _spawner != null:
+		_spawner.set_map_spawns(_map_def)
+	if _touch_ui != null and _touch_ui.minimap != null:
+		_touch_ui.minimap.set_map(_map_def)
+	_rebuild_pickups()
+	if _movement != null:
+		_place_player_at_spawn(_movement)
+	print("[Main] map applied: %s" % MapCatalog.display_name(_map_id))
+
+func _rebuild_pickups() -> void:
+	if _pickups_root != null:
+		remove_child(_pickups_root)
+		_pickups_root.free()
+	_pickups_root = Node3D.new()
+	_pickups_root.name = "Pickups"
+	add_child(_pickups_root)
+	_build_plate_pickups()
+	_build_equipment_pickups()
 
 func _stage_player() -> void:
 	# Player.
@@ -173,7 +217,8 @@ func _stage_match() -> void:
 	_match_controller = MatchController.new()
 	_match_controller.name = "MatchController"
 	add_child(_match_controller)
-	_match_controller.spawn_points = ArenaNeon.get_spawn_points()
+	_match_controller.set_map(_map_id, _map_def["hills"],
+		_map_def["dom_points"], _map_def["spawns"], _map_def["ffa_spawns"])
 	_match_controller.add_local_player("YOU")
 	_combat.match_controller = _match_controller
 	_combat.respawn_delay_secs = MatchController.RESPAWN_DELAY_SECS
@@ -218,8 +263,7 @@ func _stage_match() -> void:
 		add_child(zone)
 		_dom_zones.append(zone)
 	_killcam.replay_finished.connect(_on_killcam_finished)
-	_build_plate_pickups()
-	_build_equipment_pickups()
+	_rebuild_pickups()
 
 func _stage_bots() -> void:
 	# Bots: one template PackedScene, spawned one per frame after PLAY.
@@ -232,6 +276,7 @@ func _stage_bots() -> void:
 	_spawner.tracer_pool = _tracer_pool
 	_spawner.match_controller = _match_controller
 	_spawner.effects = _effects
+	_spawner.set_map_spawns(_map_def)
 
 func _stage_menu() -> void:
 	# Touch HUD (hidden until PLAY) + menu (built in code, overlays all).
@@ -261,6 +306,12 @@ func _stage_menu() -> void:
 	_settings_panel.setup(_settings, _apply_settings)
 	_menu.settings_panel = _settings_panel
 	_menu.settings = _settings # lobby bot-count stepper reads/persists through the shared settings
+	if _touch_ui.minimap != null:
+		_touch_ui.minimap.set_map(_map_def)
+	# Persisted MAP selection differs from the boot map: rebuild now,
+	# behind the menu, not at DEPLOY.
+	if _menu.selected_map != _map_id:
+		_apply_map(_menu.selected_map)
 	_perf_probe = PerfProbeScript.new()
 	_perf_probe.name = "PerfProbe"
 	add_child(_perf_probe)
@@ -300,6 +351,7 @@ func _stage_finish() -> void:
 ## win condition all read from it, never from combat directly.
 func _wire_match() -> void:
 	_menu.play_started.connect(_on_play_started)
+	_menu.map_selected.connect(_apply_map)
 	_menu.match_abandoned.connect(_on_match_abandoned)
 	_menu.match_controller_owns_match = true
 	_combat.kill_attributed.connect(_on_local_kill_attributed)
@@ -324,6 +376,10 @@ func _wire_match() -> void:
 		_touch_ui.streak_pill_pressed.connect(_on_streak_pill_pressed)
 
 func _on_play_started() -> void:
+	# Solo/host: the lobby MAP selection is authoritative (clients
+	# get the host's map via snapshot and never emit play_started).
+	if _menu.selected_map != _map_id:
+		_apply_map(_menu.selected_map)
 	# Adaptive quality: fresh grace window per match (bot-spawn
 	# stagger + first-render hitches must not step the level down).
 	_adaptive.reset_adaptive(_graphics_ceiling)
@@ -838,6 +894,11 @@ func _on_controller_score_changed(_player_id: String, _kills: int, _deaths: int)
 func _on_net_match_snapshot(snapshot: Dictionary) -> void:
 	if _net_manager == null or _net_manager.is_server() or _match_controller == null:
 		return
+	# Host's map first: rebuild arena/objectives before the snapshot
+	# flips us to PLAYING (set_map is ignored mid-match by design).
+	var snap_map := int(snapshot.get("map_id", _map_id))
+	if snap_map != _map_id:
+		_apply_map(snap_map)
 	var remapped := MatchController.remap_snapshot_for_client(
 		snapshot, _net_manager.local_peer_id(), _match_controller.get_player_name("local"))
 	_match_controller.apply_snapshot(remapped)
@@ -1098,32 +1159,22 @@ func _apply_settings() -> void:
 ## + centre lanes, respawning. Visible in every mode; pickup only
 ## works in PLATES/BOTH (combat.pickup_plate gates it).
 func _build_plate_pickups() -> void:
-	var spots := [
-		Vector3(-20.0, 0.0, 0.0), Vector3(20.0, 0.0, 0.0),
-		Vector3(0.0, 0.0, -14.0), Vector3(0.0, 0.0, 14.0),
-		Vector3(-10.0, 0.0, 10.0), Vector3(10.0, 0.0, -10.0),
-	]
-	for spot in spots:
+	for spot in _map_def.get("plate_spots", []):
 		var pickup := ArmourPlatePickup.new()
 		pickup.name = "PlatePickup"
-		add_child(pickup)
+		_pickups_root.add_child(pickup)
 		pickup.global_position = spot
 
 ## Equipment pickups (Phase 6): one fixed spawn per kind on the
 ## side lanes, respawning. Combat gates the take (same kind
 ## tops up, different kind only with empty hands).
 func _build_equipment_pickups() -> void:
-	var spots := {
-		Grenade.Kind.FLASH: Vector3(-16.0, 0.0, 8.0),
-		Grenade.Kind.SMOKE: Vector3(16.0, 0.0, -8.0),
-		Grenade.Kind.STUN: Vector3(0.0, 0.0, 20.0),
-		Grenade.Kind.FRAG: Vector3(0.0, 0.0, -20.0),
-	}
+	var spots: Dictionary = _map_def.get("equipment_spots", {})
 	for kind in spots:
 		var pickup := EquipmentPickup.new()
 		pickup.kind = kind
 		pickup.name = "EquipmentPickup%s" % Grenade.name_for_kind(kind)
-		add_child(pickup)
+		_pickups_root.add_child(pickup)
 		pickup.global_position = spots[kind]
 
 func _notification(what: int) -> void:
@@ -1459,11 +1510,12 @@ func _build_player() -> PlayerMovement:
 ## centre, velocity zeroed. The yaw goes on the view rig (the look
 ## input owns it from there), matching _on_local_respawned.
 func _place_player_at_spawn(player: PlayerMovement) -> void:
-	player.global_position = PLAYER_SPAWN
+	player.global_position = _map_def.get("player_spawn", PLAYER_SPAWN)
 	player.rotation = Vector3.ZERO
 	player.velocity = Vector3.ZERO
 	if player.view_rig != null:
-		player.view_rig.rotation = Vector3(0.0, PLAYER_SPAWN_YAW, 0.0)
+		player.view_rig.rotation = Vector3(0.0,
+			float(_map_def.get("player_yaw", PLAYER_SPAWN_YAW)), 0.0)
 
 func _build_viewmodel(camera: Camera3D, combat: PlayerCombat, movement: PlayerMovement) -> Node:
 	# The real viewmodel (COBRA/Jeh3no/BoomerShooter) if it exists; a

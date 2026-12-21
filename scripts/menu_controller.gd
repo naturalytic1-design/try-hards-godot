@@ -23,6 +23,7 @@ class_name MenuController
 extends Node
 
 signal play_started
+signal map_selected(map_id: int) # lobby MAP selector; main rebuilds the arena
 signal match_abandoned # the match was abandoned (pause QUIT / match-end HOME) — the lead quits the MatchController + Net from this.
 
 enum GameState { MENU, PLAYING, PAUSED } # PAUSED — the match is frozen (tree paused) and the pause panel is up.
@@ -97,6 +98,12 @@ var selected_mode: int = LobbyMode.TRAINING
 ## Training (bots fill 5v5) and LAN (host fills, clients sync).
 var selected_game_mode: int = MatchController.GameMode.FFA
 var _game_mode_cards: Dictionary = {}
+## Map selector (BO6 wave 3, 2026-12-21): MapCatalog.MapId.
+## Persisted via settings; main rebuilds the arena on map_selected
+## so DEPLOY never hitches and the LAN host's choice rides the
+## match snapshot to clients.
+var selected_map: int = MapCatalog.MapId.CONTAINER_YARD
+var _map_cards: Dictionary = {}
 var _hardpoint_info: Label
 ## Bot-count stepper (Patrick 2026-12-19): shown in Training mode
 ## where HOST/JOIN sit in LAN, 0..20 (Patrick 2026-12-19: tons of bots),
@@ -110,7 +117,9 @@ var settings: TryHardsSettings:
 		settings = value
 		if settings != null:
 			selected_bot_count = clampi(settings.training_bot_count, BOT_COUNT_MIN, BOT_COUNT_MAX)
+			selected_map = clampi(settings.selected_map, 0, MapCatalog.map_count() - 1)
 			_refresh_bot_selector()
+			_refresh_lobby_mode()
 var _bot_count_row: Array[Control] = []
 var _bot_count_value: Label
 var _bot_count_minus: Button
@@ -204,6 +213,7 @@ func _rebuild_menu() -> void:
 	_summary_label = null
 	_deploy_sub = null
 	_game_mode_cards.clear()
+	_map_cards.clear()
 	_hardpoint_info = null
 	_lan_row.clear()
 	_bot_count_row.clear()
@@ -402,13 +412,28 @@ func _rebuild_menu() -> void:
 	op_label.name = "OperatorSummary"
 	op_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	# Right-middle: MAP selector (two cards, CODM map-vote row
+	# mechanism) above today's daily missions. Missions plate
+	# shrank 252 -> 150 tall to fit the row without touching the
+	# operator stage or DEPLOY.
+	var map_header := TryHardsUiKit.centred_label(_menu_root, vp, scale, "MAP", Vector2(665, -44), Vector2(530, 36), 30, TryHardsUiKit.COL_INK, true)
+	map_header.name = "MapHeader"
+	map_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	map_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for map_id in range(MapCatalog.map_count()):
+		var card_pos := Vector2(532 if map_id == 0 else 798, 16)
+		var card := TryHardsUiKit.centred_button(_menu_root, vp, scale,
+			MapCatalog.display_name(map_id), card_pos, Vector2(255, 84), 30, false)
+		card.name = "MapCard%d" % map_id
+		card.pressed.connect(func() -> void: select_map(map_id))
+		_map_cards[map_id] = card
 	# Right-middle: today's real daily missions (progress save;
 	# fresh players see today's dealt three at 0 progress).
-	var mission_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(665, 72), Vector2(530, 252))
+	var mission_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(665, 150), Vector2(530, 150))
 	mission_plate.name = "MissionPlate"
 	mission_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(404, 72), Vector2(10, 252), TryHardsUiKit.COL_OK)
-	var mission_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DAILY MISSIONS", Vector2(665, -22), Vector2(460, 38), 32, TryHardsUiKit.COL_MUTE, true)
+	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(404, 150), Vector2(10, 150), TryHardsUiKit.COL_OK)
+	var mission_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DAILY MISSIONS", Vector2(665, 98), Vector2(460, 38), 32, TryHardsUiKit.COL_MUTE, true)
 	mission_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mission_lines: Array[String] = []
 	if progress != null:
@@ -420,7 +445,7 @@ func _rebuild_menu() -> void:
 		for m in TryHardsProgress.missions_for_day(TryHardsProgress.today()):
 			var d: Dictionary = m
 			mission_lines.append("%s   0/%d" % [String(d["name"]).to_upper(), int(d["target"])])
-	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(665, 92), Vector2(500, 180), 29, Color(0.82, 0.85, 0.90))
+	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(665, 162), Vector2(500, 110), 29, Color(0.82, 0.85, 0.90))
 	mission_label.name = "MissionList"
 	mission_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -557,6 +582,17 @@ func select_game_mode(mode: int) -> void:
 	selected_game_mode = mode
 	_refresh_lobby_mode()
 
+## Select the map (public for tests + the MAP cards): persisted at
+## once, cards + summary refreshed, main rebuilds the arena.
+func select_map(map_id: int) -> void:
+	AudioManager.play_ui_click()
+	selected_map = clampi(map_id, 0, MapCatalog.map_count() - 1)
+	if settings != null:
+		settings.selected_map = selected_map
+		settings.save()
+	_refresh_lobby_mode()
+	map_selected.emit(selected_map)
+
 func _refresh_lobby_mode() -> void:
 	for mode in _mode_cards:
 		var card: Button = _mode_cards[mode]
@@ -587,6 +623,12 @@ func _refresh_lobby_mode() -> void:
 		card.add_theme_stylebox_override("normal", TryHardsUiKit.button_style(
 			Color(0.05, 0.35, 0.55, 0.92) if sel else Color(0.08, 0.12, 0.18, 0.88),
 			Color(0.35, 0.85, 1.0) if sel else Color(0.45, 0.48, 0.52)))
+	for map_id in _map_cards:
+		var mcard: Button = _map_cards[map_id]
+		var msel: bool = int(map_id) == selected_map
+		mcard.add_theme_stylebox_override("normal", TryHardsUiKit.button_style(
+			Color(0.05, 0.35, 0.55, 0.92) if msel else Color(0.08, 0.12, 0.18, 0.88),
+			Color(0.35, 0.85, 1.0) if msel else Color(0.45, 0.48, 0.52)))
 	if _deploy_btn != null:
 		_deploy_btn.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST MATCH"
 	var game_mode_name: String = {
@@ -595,14 +637,15 @@ func _refresh_lobby_mode() -> void:
 		MatchController.GameMode.HARDPOINT: "HARDPOINT",
 		MatchController.GameMode.DOMINATION: "DOMINATION",
 	}.get(selected_game_mode, "FFA")
+	var map_name := MapCatalog.display_name(selected_map)
 	if _summary_label != null:
 		if selected_mode == LobbyMode.TRAINING:
-			_summary_label.text = "TRAINING GROUND\n%s · %s" % [game_mode_name,
-				"5v5" if team_mode else "%d BOTS" % selected_bot_count]
+			_summary_label.text = "TRAINING GROUND\n%s · %s · %s" % [game_mode_name,
+				"5v5" if team_mode else "%d BOTS" % selected_bot_count, map_name]
 		else:
-			_summary_label.text = "LAN WIFI\n%s · HOST / JOIN" % game_mode_name
+			_summary_label.text = "LAN WIFI\n%s · %s" % [game_mode_name, map_name]
 	if _deploy_sub != null:
-		_deploy_sub.text = ("TRAINING GROUND · " + game_mode_name) if selected_mode == LobbyMode.TRAINING else ("LAN WIFI · " + game_mode_name)
+		_deploy_sub.text = (("TRAINING GROUND · " + game_mode_name) if selected_mode == LobbyMode.TRAINING else ("LAN WIFI · " + game_mode_name)) + " · " + map_name
 	_refresh_bot_selector()
 
 ## Set the Training bot count (stepper taps + tests): clamped
@@ -630,7 +673,8 @@ func _refresh_bot_selector() -> void:
 		sub.text = "Bots: %d · FFA" % selected_bot_count
 	if _summary_label != null and selected_mode == LobbyMode.TRAINING \
 			and selected_game_mode == MatchController.GameMode.FFA:
-		_summary_label.text = "TRAINING GROUND\nFFA · %d BOTS" % selected_bot_count
+		_summary_label.text = "TRAINING GROUND\nFFA · %d BOTS · %s" % [
+			selected_bot_count, MapCatalog.display_name(selected_map)]
 
 func _on_deploy_pressed() -> void:
 	if selected_mode == LobbyMode.LAN:

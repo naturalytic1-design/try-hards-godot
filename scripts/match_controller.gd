@@ -238,6 +238,14 @@ var winner_name := ""
 var end_reason := "" # "kill_limit" | "time_up" | "" while playing.
 var spawn_points: Array[Vector3] = [] # Map stream: set to the new map's
 # spawn list; empty = fall back to ArenaBuilder.SPAWNS.
+## Per-map data (BO6 wave 3 second map): injected by main from
+## MapCatalog via set_map(); defaults are the Container Yard consts
+## above, so existing behaviour/tests are unchanged. map_id rides
+## the LAN snapshot so clients build the host's map.
+var map_id := 0
+var objective_hills: Array[Vector3] = HP_HILLS.duplicate()
+var objective_dom_points: Array[Vector3] = DOM_POINTS.duplicate()
+var ffa_spawn_points: Array[Vector3] = [] # FFA-only extra spawns (lane points); team modes never use them
 var game_mode: int = GameMode.FFA
 ## LAN clients apply the host snapshot; only the host (or solo)
 ## ticks hill scoring, or every peer would score its own copy.
@@ -469,26 +477,49 @@ func set_game_mode(mode: int) -> void:
 		return
 	game_mode = mode
 
+## Inject the selected map's objectives + spawns (main, from
+## MapCatalog). Safe in LOBBY/ENDED; ignored mid-match like
+## set_game_mode so a stray tap cannot move a running hill.
+func set_map(p_map_id: int, hills: Array, dom_positions: Array,
+		spawns: Array, ffa_spawns: Array) -> void:
+	if state == MatchState.PLAYING:
+		return
+	map_id = p_map_id
+	objective_hills.clear()
+	for h in hills:
+		objective_hills.append(h)
+	objective_dom_points.clear()
+	for d in dom_positions:
+		objective_dom_points.append(d)
+	spawn_points.clear()
+	for sp in spawns:
+		spawn_points.append(sp)
+	ffa_spawn_points.clear()
+	for sp in ffa_spawns:
+		ffa_spawn_points.append(sp)
+	hill_index = 0
+	_reset_dom_points()
+
 func hill_position() -> Vector3:
-	return HP_HILLS[hill_index % HP_HILLS.size()]
+	return objective_hills[hill_index % objective_hills.size()]
 
 func next_hill_position() -> Vector3:
-	return HP_HILLS[(hill_index + 1) % HP_HILLS.size()]
+	return objective_hills[(hill_index + 1) % objective_hills.size()]
 
 ## Everything the HUD + zone visuals render, one dict (all modes;
 ## mode-specific keys are inert outside their mode).
 func get_objective_state() -> Dictionary:
 	var points: Array[Dictionary] = []
-	for i in range(DOM_POINTS.size()):
+	for i in range(objective_dom_points.size()):
 		var pt: Dictionary = dom_points[i] if i < dom_points.size() else {}
 		points.append({"index": i, "letter": DOM_LETTERS[i],
-			"position": DOM_POINTS[i], "radius": DOM_POINT_RADIUS,
+			"position": objective_dom_points[i], "radius": DOM_POINT_RADIUS,
 			"owner": int(pt.get("owner", 0)),
 			"meter": float(pt.get("meter", 0.0)),
 			"contested": bool(pt.get("contested", false))})
 	return {"mode": game_mode, "team1_score": team_scores[1],
 		"team2_score": team_scores[2], "score_to_win": score_to_win(),
-		"hill_index": hill_index, "hill_count": HP_HILLS.size(),
+		"hill_index": hill_index, "hill_count": objective_hills.size(),
 		"hill_position": hill_position(),
 		"next_hill_position": next_hill_position(),
 		"hill_time_left": hill_time_left, "hill_holder": hill_holder,
@@ -521,16 +552,16 @@ func bot_objective_point(p_id: String) -> Vector3:
 		Vector3(25.5 if team == 1 else -25.5, 0.0, 0.0)
 	var attack: Array[int] = []
 	var defend: Array[int] = []
-	for i in range(DOM_POINTS.size()):
+	for i in range(objective_dom_points.size()):
 		if dom_point_owner(i) == team:
 			defend.append(i)
 		else:
 			attack.append(i)
 	var pool := attack if not attack.is_empty() else defend
 	pool.sort_custom(func(a: int, b: int) -> bool:
-		return DOM_POINTS[a].distance_squared_to(pos) \
-			< DOM_POINTS[b].distance_squared_to(pos))
-	return DOM_POINTS[pool[rank % pool.size()]]
+		return objective_dom_points[a].distance_squared_to(pos) \
+			< objective_dom_points[b].distance_squared_to(pos))
+	return objective_dom_points[pool[rank % pool.size()]]
 
 func dom_point_owner(index: int) -> int:
 	if index < 0 or index >= dom_points.size():
@@ -539,8 +570,8 @@ func dom_point_owner(index: int) -> int:
 
 func _reset_dom_points() -> void:
 	dom_points.clear()
-	for i in range(DOM_POINTS.size()):
-		var owner := DOM_START_OWNERS[i]
+	for i in range(objective_dom_points.size()):
+		var owner := DOM_START_OWNERS[i] if i < DOM_START_OWNERS.size() else 0
 		dom_points.append({"owner": owner,
 			"meter": 1.0 if owner == 1 else -1.0 if owner == 2 else 0.0,
 			"contested": false})
@@ -695,7 +726,7 @@ func _assign_teams() -> void:
 func _tick_hardpoint(delta: float) -> void:
 	hill_time_left -= delta
 	if hill_time_left <= 0.0:
-		hill_index = (hill_index + 1) % HP_HILLS.size()
+		hill_index = (hill_index + 1) % objective_hills.size()
 		hill_time_left += HP_HILL_SECS
 		_hill_score_accum = 0.0
 		hill_changed.emit(hill_index)
@@ -742,11 +773,11 @@ func _tick_hardpoint(delta: float) -> void:
 ## scoring), reaching +/-1 captures it. Owned points score +1
 ## each per DOM_SCORE_TICK_SECS.
 func _tick_domination(delta: float) -> void:
-	if dom_points.size() != DOM_POINTS.size():
+	if dom_points.size() != objective_dom_points.size():
 		_reset_dom_points()
-	for i in range(DOM_POINTS.size()):
+	for i in range(objective_dom_points.size()):
 		var pt: Dictionary = dom_points[i]
-		var centre := DOM_POINTS[i]
+		var centre := objective_dom_points[i]
 		var present := {1: 0, 2: 0}
 		for p_id in _order:
 			var rec: Dictionary = _players[p_id]
@@ -951,7 +982,11 @@ func _live_enemy_positions(except_id: String) -> Array[Vector3]:
 ## never behind the enemy. FFA (team 0) keeps the spread-out pick.
 func pick_spawn_point(avoid_positions: Array[Vector3] = [], team: int = 0) -> Vector3:
 	var candidates: Array[Vector3] = []
-	if not spawn_points.is_empty():
+	if not is_team_mode() and not ffa_spawn_points.is_empty():
+		# FFA uses the wider set (base + lane spawns); team modes
+		# below filter spawn_points to the team's base only.
+		candidates = ffa_spawn_points.duplicate()
+	elif not spawn_points.is_empty():
 		candidates = spawn_points.duplicate()
 	else:
 		for s in ArenaBuilder.SPAWNS:
@@ -1120,7 +1155,8 @@ func get_snapshot() -> Dictionary:
 			"contested": bool(pt["contested"])})
 	return {"state": state, "time_left": time_left, "winner_id": winner_id,
 		"winner_name": winner_name, "end_reason": end_reason, "players": players,
-		"game_mode": game_mode, "team1_score": team_scores[1],
+		"game_mode": game_mode, "map_id": map_id,
+		"team1_score": team_scores[1],
 		"team2_score": team_scores[2], "hill_index": hill_index,
 		"hill_time_left": hill_time_left, "hill_holder": hill_holder,
 		"hill_contested": hill_contested, "dom_points": points,
@@ -1141,6 +1177,7 @@ func apply_snapshot(d: Dictionary) -> void:
 	winner_name = String(d.get("winner_name", ""))
 	end_reason = String(d.get("end_reason", ""))
 	game_mode = int(d.get("game_mode", game_mode))
+	map_id = int(d.get("map_id", map_id))
 	team_scores = [0, int(d.get("team1_score", 0)), int(d.get("team2_score", 0))]
 	hill_index = int(d.get("hill_index", 0))
 	hill_time_left = float(d.get("hill_time_left", HP_HILL_SECS))
@@ -1151,7 +1188,7 @@ func apply_snapshot(d: Dictionary) -> void:
 	# snapshots without them keep the local reset state.
 	_elapsed = float(d.get("elapsed", _elapsed))
 	var snap_points: Array = d.get("dom_points", [])
-	if snap_points.size() == DOM_POINTS.size():
+	if snap_points.size() == objective_dom_points.size():
 		dom_points.clear()
 		for sp in snap_points:
 			var spd: Dictionary = sp
