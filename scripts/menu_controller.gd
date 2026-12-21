@@ -212,6 +212,13 @@ func _rebuild_menu() -> void:
 	_bot_count_plus = null
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
+	# Edge anchoring (BO6 wave 3): columns pin to the real screen
+	# edges (±half_w ref units: 960 at 16:9, 1200 on 20:9 phones)
+	# instead of the old fixed 16:9 positions floating in dead
+	# margins. lx = left column centre, rx = right plates centre.
+	var half_w := TryHardsUiKit.half_width(vp, scale)
+	var lx := -half_w + 340.0
+	var rx := half_w - 305.0
 	_menu_root = Control.new()
 	_menu_root.name = "MenuRoot"
 	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -225,6 +232,15 @@ func _rebuild_menu() -> void:
 	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_root.add_child(bg)
+	for i in 3:
+		var slash_bg := ColorRect.new()
+		slash_bg.color = Color(1.0, 0.30, 0.0, 0.045)
+		slash_bg.set_anchors_preset(Control.PRESET_CENTER)
+		slash_bg.position = Vector2(-260.0 + i * 190.0, -540.0) * scale
+		slash_bg.size = Vector2(54, 1080) * scale
+		slash_bg.rotation = 0.32
+		slash_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_menu_root.add_child(slash_bg)
 
 	# Character centre stage (real 3D, drag to rotate).
 	if _lobby_stage == null:
@@ -240,10 +256,14 @@ func _rebuild_menu() -> void:
 	_lobby_stage.anchor_bottom = 0.5
 	# Operator centre-right, big: the hero of the lobby (CoD read),
 	# menu column owns the left, match/deploy own the right.
-	_lobby_stage.offset_left = -300.0 * scale
-	_lobby_stage.offset_top = -424.0 * scale
-	_lobby_stage.offset_right = 600.0 * scale
-	_lobby_stage.offset_bottom = 540.0 * scale
+	# Stage sits between the columns, podium clear of the bottom
+	# edge and the gun clear of the right plates (before: podium
+	# clipped by the screen bottom, arm/gun behind MATCH plate).
+	var stage_cx := clampf(half_w - 1080.0, 40.0, 180.0)
+	_lobby_stage.offset_left = (stage_cx - 460.0) * scale
+	_lobby_stage.offset_top = -432.0 * scale
+	_lobby_stage.offset_right = (stage_cx + 460.0) * scale
+	_lobby_stage.offset_bottom = 494.0 * scale
 	if loadout != null:
 		var gun := GunData.load_for_kind(loadout.primary_kind)
 		if gun != null:
@@ -251,11 +271,11 @@ func _rebuild_menu() -> void:
 
 	# Top bar: full-bleed dark strip, orange rule under the player
 	# card. Player identity left, wordmark centre, gear right.
-	var top_bar := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(0, -482), Vector2(1980, 116))
+	var top_bar := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(0, -482), Vector2(half_w * 2.0 + 40.0, 116))
 	top_bar.name = "TopBar"
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-640, -422), Vector2(640, 5))
-	var avatar_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(-868, -482), Vector2(88, 88))
+	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-half_w + 320.0, -422), Vector2(640, 5))
+	var avatar_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(-half_w + 92.0, -482), Vector2(88, 88))
 	avatar_plate.name = "PlayerAvatarPlate"
 	avatar_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var avatar := TextureRect.new()
@@ -264,16 +284,16 @@ func _rebuild_menu() -> void:
 	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	avatar.set_anchors_preset(Control.PRESET_CENTER)
-	avatar.position = Vector2(-900, -514) * scale
+	avatar.position = Vector2(-half_w + 60.0, -514) * scale
 	avatar.size = Vector2(64, 64) * scale
 	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu_root.add_child(avatar)
-	var player := TryHardsUiKit.centred_label(_menu_root, vp, scale, local_player_name, Vector2(-610, -508), Vector2(420, 50), 48, TryHardsUiKit.COL_INK, true)
+	var player := TryHardsUiKit.centred_label(_menu_root, vp, scale, local_player_name, Vector2(-half_w + 430.0, -508), Vector2(560, 50), 48, TryHardsUiKit.COL_INK, true)
 	player.name = "PlayerCard"
 	player.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	player.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Cyan, palette-locked — the old amber read yellow (banned).
-	var stats := TryHardsUiKit.centred_label(_menu_root, vp, scale, _player_stats_text(), Vector2(-610, -470), Vector2(420, 34), 26, TryHardsUiKit.COL_OK)
+	var stats := TryHardsUiKit.centred_label(_menu_root, vp, scale, _player_stats_text(), Vector2(-half_w + 430.0, -470), Vector2(560, 34), 27, TryHardsUiKit.COL_OK)
 	stats.name = "PlayerStats"
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -281,7 +301,7 @@ func _rebuild_menu() -> void:
 	if progress != null:
 		var lp := progress.level_progress()
 		xp_ratio = float(lp.x) / float(maxi(lp.y, 1))
-	var xp_bar := TryHardsUiKit.progress_bar(_menu_root, vp, scale, Vector2(-610, -444), Vector2(420, 7), xp_ratio)
+	var xp_bar := TryHardsUiKit.progress_bar(_menu_root, vp, scale, Vector2(-half_w + 430.0, -444), Vector2(560, 7), xp_ratio)
 	xp_bar.name = "XpBar"
 
 	# Top-centre wordmark: orange slash + bold condensed.
@@ -294,121 +314,157 @@ func _rebuild_menu() -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# Top-right: settings gear icon (icon, not writing).
-	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "", Vector2(868, -482), Vector2(96, 96), 34, false)
+	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "", Vector2(half_w - 92.0, -482), Vector2(96, 96), 34, false)
 	settings_btn.name = "SettingsButton"
 	_set_button_icon(settings_btn, "res://assets/ui/icons/gear.svg", int(64 * scale))
 	settings_btn.pressed.connect(_on_settings_pressed)
 
 	# Left column header.
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-932, -372), Vector2(8, 36))
-	var mode_header := TryHardsUiKit.centred_label(_menu_root, vp, scale, "SELECT MODE", Vector2(-760, -372), Vector2(320, 42), 36, TryHardsUiKit.COL_INK, true)
+	var mode_header := TryHardsUiKit.section_header(_menu_root, vp, scale, "SELECT MODE", Vector2(lx - 292.0, -372))
 	mode_header.name = "ModeHeader"
 	mode_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	mode_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# Left: selectable mode cards with icons.
-	_mode_card(vp, scale, LobbyMode.TRAINING, "TRAINING GROUND", "Bots: %d · FFA" % selected_bot_count, Vector2(-640, -272), "res://assets/ui/icons/target.svg")
-	_mode_card(vp, scale, LobbyMode.LAN, "LAN WIFI", "Same WiFi · host / join", Vector2(-640, -124), "res://assets/ui/icons/wifi.svg")
-	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST", Vector2(-790, 0), Vector2(290, 80), 36, false)
+	_mode_card(vp, scale, LobbyMode.TRAINING, "TRAINING GROUND", "Bots: %d · FFA" % selected_bot_count, Vector2(lx, -272), "res://assets/ui/icons/target.svg")
+	_mode_card(vp, scale, LobbyMode.LAN, "LAN WIFI", "Same WiFi · host / join", Vector2(lx, -124), "res://assets/ui/icons/wifi.svg")
+	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST", Vector2(lx - 155.0, 0), Vector2(290, 80), 36, false)
 	host_btn.name = "HostButton"
 	host_btn.pressed.connect(_on_host_pressed)
-	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN", Vector2(-490, 0), Vector2(290, 80), 36, false)
+	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN", Vector2(lx + 155.0, 0), Vector2(290, 80), 36, false)
 	join_btn.name = "JoinButton"
 	join_btn.pressed.connect(_on_join_pressed)
 	_lan_row = [host_btn, join_btn]
 
 	# Training only, same row HOST/JOIN occupy in LAN: bot-count
 	# stepper [-] N [+] (Patrick 2026-12-19). Thumb targets 110x84.
-	var bots_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "BOTS", Vector2(-820, 0), Vector2(170, 80), 38)
+	var bots_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "BOTS", Vector2(lx - 215.0, 0), Vector2(170, 80), 38)
 	bots_label.name = "BotCountLabel"
-	_bot_count_minus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "-", Vector2(-665, 0), Vector2(110, 80), 48, false)
+	_bot_count_minus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "-", Vector2(lx - 60.0, 0), Vector2(110, 80), 48, false)
 	_bot_count_minus.name = "BotCountMinus"
 	_bot_count_minus.pressed.connect(func() -> void: set_bot_count(selected_bot_count - 1))
-	_bot_count_value = TryHardsUiKit.centred_label(_menu_root, vp, scale, str(selected_bot_count), Vector2(-540, 0), Vector2(120, 80), 52)
+	_bot_count_value = TryHardsUiKit.centred_label(_menu_root, vp, scale, str(selected_bot_count), Vector2(lx + 65.0, 0), Vector2(120, 80), 52)
 	_bot_count_value.name = "BotCountValue"
-	_bot_count_plus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "+", Vector2(-415, 0), Vector2(110, 80), 48, false)
+	_bot_count_plus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "+", Vector2(lx + 190.0, 0), Vector2(110, 80), 48, false)
 	_bot_count_plus.name = "BotCountPlus"
 	_bot_count_plus.pressed.connect(func() -> void: set_bot_count(selected_bot_count + 1))
 	_bot_count_row = [bots_label, _bot_count_minus, _bot_count_value, _bot_count_plus]
 	# Team modes replace the stepper in Training: fixed 5v5.
 	# (Node name kept from the Hardpoint slice; text follows mode.)
 	_hardpoint_info = TryHardsUiKit.centred_label(_menu_root, vp, scale,
-		"5v5 · FIRST TO 150 · HILL ROTATES 60s", Vector2(-640, 0), Vector2(600, 80), 30,
+		"5v5 · FIRST TO 150 · HILL ROTATES 60s", Vector2(lx, 0), Vector2(600, 80), 30,
 		Color(0.35, 0.85, 1.0))
 	_hardpoint_info.name = "HardpointInfo"
 	# Lobby header (lobby-cod) over the 2x2 game-mode grid
 	# (bo6-tdm-dom): FFA / TDM over HARDPOINT / DOMINATION.
 	# Rows compacted (64 tall, centres 130/198) so the grid
 	# clears the lobby loadout card top at y=240.
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-932, 72), Vector2(8, 36))
-	var gm_header := TryHardsUiKit.centred_label(_menu_root, vp, scale, "GAME MODE", Vector2(-760, 72), Vector2(320, 42), 36, TryHardsUiKit.COL_INK, true)
+	var gm_header := TryHardsUiKit.section_header(_menu_root, vp, scale, "GAME MODE", Vector2(lx - 292.0, 72))
 	gm_header.name = "GameModeHeader"
 	gm_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	gm_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game_mode_button(vp, scale, MatchController.GameMode.FFA, "FFA",
-		"GameModeFfa", Vector2(-790, 130), "res://assets/ui/icons/target.svg")
+		"GameModeFfa", Vector2(lx - 155.0, 130), "res://assets/ui/icons/target.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.TDM, "TDM",
-		"GameModeTdm", Vector2(-490, 130), "res://assets/ui/icons/target.svg")
+		"GameModeTdm", Vector2(lx + 155.0, 130), "res://assets/ui/icons/target.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.HARDPOINT, "HARDPOINT",
-		"GameModeHardpoint", Vector2(-790, 198), "res://assets/ui/icons/ads.svg")
+		"GameModeHardpoint", Vector2(lx - 155.0, 198), "res://assets/ui/icons/ads.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.DOMINATION, "DOMINATION",
-		"GameModeDomination", Vector2(-490, 198), "res://assets/ui/icons/ads.svg")
+		"GameModeDomination", Vector2(lx + 155.0, 198), "res://assets/ui/icons/ads.svg")
 
 	# Bottom-left: loadout card, two real slots, tap = gunsmith.
 	# Button text keeps the LOADOUT+guns contract; the visible type
 	# is overlay labels so PRIMARY/SECONDARY get their own hierarchy.
-	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(-640, 338), Vector2(600, 196), 34, false)
+	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(lx, 338), Vector2(600, 196), 34, false)
 	loadout_btn.name = "LoadoutButton"
 	loadout_btn.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 	loadout_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	loadout_btn.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(0.05, 0.07, 0.10, 0.94), Color(0.45, 0.48, 0.52)))
 	_set_button_icon(loadout_btn, "res://assets/ui/icons/loadout.svg", int(72 * scale))
 	loadout_btn.pressed.connect(_on_loadout_pressed)
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-934, 338), Vector2(10, 196))
-	var lo_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "LOADOUT", Vector2(-640, 272), Vector2(420, 40), 34, TryHardsUiKit.COL_MUTE, true)
+	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(lx - 294.0, 338), Vector2(10, 196))
+	var lo_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "LOADOUT  —  TAP TO EDIT", Vector2(lx - 60.0, 268), Vector2(460, 38), 30, TryHardsUiKit.COL_MUTE, true)
 	lo_head.name = "LoadoutHeader"
+	lo_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	lo_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var primary_name := ""
 	var secondary_name := ""
 	if loadout != null:
 		primary_name = String(WeaponDefs.for_kind(loadout.primary_kind).get("name", ""))
 		secondary_name = String(WeaponDefs.for_kind(loadout.secondary_kind).get("name", ""))
-	var lo_primary := TryHardsUiKit.centred_label(_menu_root, vp, scale, "PRIMARY   " + primary_name, Vector2(-640, 322), Vector2(520, 56), 52, TryHardsUiKit.COL_INK, true)
+	var lo_primary := TryHardsUiKit.centred_label(_menu_root, vp, scale, primary_name.to_upper(), Vector2(lx - 30.0, 322), Vector2(320, 60), 58 if primary_name.length() <= 10 else 42, TryHardsUiKit.COL_INK, true)
 	lo_primary.name = "LoadoutPrimary"
+	lo_primary.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	lo_primary.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lo_secondary := TryHardsUiKit.centred_label(_menu_root, vp, scale, "SECONDARY   " + secondary_name, Vector2(-640, 382), Vector2(520, 44), 38, Color(0.75, 0.78, 0.82))
+	var lo_secondary := TryHardsUiKit.centred_label(_menu_root, vp, scale, "SECONDARY  " + secondary_name.to_upper(), Vector2(lx - 60.0, 388), Vector2(460, 42), 34, Color(0.75, 0.78, 0.82))
 	lo_secondary.name = "LoadoutSecondary"
+	lo_secondary.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	lo_secondary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Real primary silhouette fills the card's right half (before:
+	# empty slab, tiny glyph floating at the left edge).
+	if loadout != null:
+		var sil := GunSilhouette.new(loadout.primary_kind)
+		sil.name = "LoadoutSilhouette"
+		sil.set_anchors_preset(Control.PRESET_CENTER)
+		sil.position = Vector2(lx + 8.0, 290.0) * scale
+		sil.size = Vector2(282, 100) * scale
+		_menu_root.add_child(sil)
 
 	# Right plates: queued MATCH summary + OPERATOR identity, real
 	# data only (mode/game-mode/bots, rank title, primary gun).
-	var match_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(665, -272), Vector2(530, 128))
+	var match_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(rx, -272), Vector2(530, 128))
 	match_plate.name = "MatchPlate"
 	match_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(404, -272), Vector2(10, 128), TryHardsUiKit.COL_OK)
-	var match_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "MATCH", Vector2(665, -318), Vector2(460, 34), 28, TryHardsUiKit.COL_MUTE, true)
+	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(rx - 261.0, -272), Vector2(10, 128), TryHardsUiKit.COL_OK)
+	var match_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "MATCH", Vector2(rx - 20.0, -318), Vector2(460, 34), 28, TryHardsUiKit.COL_MUTE, true)
+	match_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	match_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_summary_label = TryHardsUiKit.centred_label(_menu_root, vp, scale, "", Vector2(665, -256), Vector2(500, 76), 36, TryHardsUiKit.COL_INK, true)
+	_summary_label = TryHardsUiKit.centred_label(_menu_root, vp, scale, "", Vector2(rx - 20.0, -256), Vector2(460, 76), 36, TryHardsUiKit.COL_INK, true)
 	_summary_label.name = "MatchSummary"
+	_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_summary_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var op_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(665, -124), Vector2(530, 128))
+	var match_icon := TextureRect.new()
+	match_icon.texture = load("res://assets/ui/icons/target.svg")
+	match_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	match_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	match_icon.modulate = Color(1, 1, 1, 0.35)
+	match_icon.set_anchors_preset(Control.PRESET_CENTER)
+	match_icon.position = Vector2(rx + 150.0, -316.0) * scale
+	match_icon.size = Vector2(88, 88) * scale
+	match_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.add_child(match_icon)
+	var op_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(rx, -124), Vector2(530, 128))
 	op_plate.name = "OperatorPlate"
 	op_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(404, -124), Vector2(10, 128))
-	var op_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "OPERATOR", Vector2(665, -168), Vector2(460, 34), 28, TryHardsUiKit.COL_MUTE, true)
+	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(rx - 261.0, -124), Vector2(10, 128))
+	var op_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "OPERATOR", Vector2(rx - 20.0, -168), Vector2(460, 34), 28, TryHardsUiKit.COL_MUTE, true)
+	op_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	op_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var op_title := progress.title() if progress != null else "RECRUIT"
-	var op_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "%s  ·  %s" % [op_title, primary_name], Vector2(665, -114), Vector2(500, 72), 44, TryHardsUiKit.COL_INK, true)
+	var op_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "%s  ·  %s" % [op_title, primary_name], Vector2(rx - 20.0, -114), Vector2(460, 72), 44, TryHardsUiKit.COL_INK, true)
 	op_label.name = "OperatorSummary"
+	op_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	op_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var op_icon := TextureRect.new()
+	op_icon.texture = load("res://assets/ui/icons/avatar.svg")
+	op_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	op_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	op_icon.modulate = Color(1, 1, 1, 0.35)
+	op_icon.set_anchors_preset(Control.PRESET_CENTER)
+	op_icon.position = Vector2(rx + 150.0, -168.0) * scale
+	op_icon.size = Vector2(88, 88) * scale
+	op_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.add_child(op_icon)
 
 	# Right-middle: today's real daily missions (progress save;
 	# fresh players see today's dealt three at 0 progress).
-	var mission_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(665, 72), Vector2(530, 252))
+	var mission_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(rx, 72), Vector2(530, 252))
 	mission_plate.name = "MissionPlate"
 	mission_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(404, 72), Vector2(10, 252), TryHardsUiKit.COL_OK)
-	var mission_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DAILY MISSIONS", Vector2(665, -22), Vector2(460, 38), 32, TryHardsUiKit.COL_MUTE, true)
+	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(rx - 261.0, 72), Vector2(10, 252), TryHardsUiKit.COL_OK)
+	var mission_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DAILY MISSIONS", Vector2(rx - 20.0, -22), Vector2(460, 38), 32, TryHardsUiKit.COL_MUTE, true)
+	mission_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	mission_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mission_lines: Array[String] = []
 	if progress != null:
@@ -420,23 +476,25 @@ func _rebuild_menu() -> void:
 		for m in TryHardsProgress.missions_for_day(TryHardsProgress.today()):
 			var d: Dictionary = m
 			mission_lines.append("%s   0/%d" % [String(d["name"]).to_upper(), int(d["target"])])
-	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(665, 92), Vector2(500, 180), 29, Color(0.82, 0.85, 0.90))
+	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(rx - 20.0, 92), Vector2(460, 180), 30, Color(0.82, 0.85, 0.90))
 	mission_label.name = "MissionList"
+	mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	mission_label.add_theme_constant_override("line_spacing", int(16 * scale))
 	mission_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# Bottom-right: big deploy, label follows selected mode.
-	_deploy_btn = TryHardsUiKit.centred_button(_menu_root, vp, scale, "DEPLOY", Vector2(650, 338), Vector2(560, 196), 80)
+	_deploy_btn = TryHardsUiKit.centred_button(_menu_root, vp, scale, "DEPLOY", Vector2(rx - 15.0, 338), Vector2(560, 196), 84)
 	_deploy_btn.name = "PlayButton"
 	_set_button_icon(_deploy_btn, "res://assets/ui/icons/play.svg", int(72 * scale))
 	_deploy_btn.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(1.0, 0.30, 0.0, 0.96), TryHardsUiKit.COL_ACCENT_LIGHT))
 	_deploy_btn.add_theme_stylebox_override("hover", TryHardsUiKit.card_style(Color(1.0, 0.38, 0.05, 0.98), TryHardsUiKit.COL_ACCENT_LIGHT))
 	_deploy_btn.add_theme_stylebox_override("pressed", TryHardsUiKit.card_style(Color(0.85, 0.22, 0.0, 0.98), TryHardsUiKit.COL_ACCENT_LIGHT))
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
-	_deploy_sub = TryHardsUiKit.centred_label(_menu_root, vp, scale, "", Vector2(650, 408), Vector2(520, 36), 28, Color(1, 1, 1, 0.85), true)
+	_deploy_sub = TryHardsUiKit.centred_label(_menu_root, vp, scale, "", Vector2(rx - 15.0, 410), Vector2(520, 36), 29, Color(1, 1, 1, 0.88), true)
 	_deploy_sub.name = "DeploySub"
 	_deploy_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var drag_hint := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DRAG TO ROTATE OPERATOR", Vector2(150, 502), Vector2(520, 32), 24, Color(0.62, 0.66, 0.72))
+	var drag_hint := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DRAG TO ROTATE OPERATOR", Vector2(stage_cx, 514), Vector2(520, 32), 24, Color(0.62, 0.66, 0.72))
 	drag_hint.name = "DragHint"
 	drag_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -445,7 +503,7 @@ func _rebuild_menu() -> void:
 	# test/test_prod_readiness_perf.gd) — never hardcode it here,
 	# it went stale at v0.2.1 while the APK shipped 0.3.1.
 	var version_text := "v" + str(ProjectSettings.get_setting("application/config/version", ""))
-	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, version_text, Vector2(868, -396), Vector2(180, 32), 24, COL_MUTE)
+	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, version_text, Vector2(half_w - 92.0, -398), Vector2(180, 32), 24, COL_MUTE)
 	version.name = "VersionLabel"
 	_refresh_lobby_mode()
 
@@ -499,7 +557,7 @@ func _player_stats_text() -> String:
 	var lp := progress.level_progress()
 	var base := "LV %d %s  ·  XP %d/%d" % [progress.level(), progress.title(), lp.x, lp.y]
 	if progress.matches_played > 0:
-		base += "  ·  BEST KILLS %d  ·  %d MATCHES" % [progress.best_kills, progress.matches_played]
+		base += "  ·  BEST %d  ·  %d MATCHES" % [progress.best_kills, progress.matches_played]
 	return base
 
 func _player_card_text() -> String:
@@ -585,8 +643,10 @@ func _refresh_lobby_mode() -> void:
 		var card: Button = _game_mode_cards[mode]
 		var sel: bool = int(mode) == selected_game_mode
 		card.add_theme_stylebox_override("normal", TryHardsUiKit.button_style(
-			Color(0.05, 0.35, 0.55, 0.92) if sel else Color(0.08, 0.12, 0.18, 0.88),
-			Color(0.35, 0.85, 1.0) if sel else Color(0.45, 0.48, 0.52)))
+			Color(0.16, 0.07, 0.02, 0.96) if sel else Color(0.08, 0.12, 0.18, 0.88),
+			TryHardsUiKit.COL_ACCENT if sel else Color(0.45, 0.48, 0.52)))
+		card.add_theme_color_override("font_color",
+			Color(1.0, 0.62, 0.35) if sel else Color.WHITE)
 	if _deploy_btn != null:
 		_deploy_btn.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST MATCH"
 	var game_mode_name: String = {

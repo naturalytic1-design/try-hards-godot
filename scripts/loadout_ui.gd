@@ -1,35 +1,42 @@
-## LoadoutUI — the gunsmith / loadout screen (gap #4).
+## LoadoutUI — the gunsmith / loadout screen (gap #4; BO6 wave 3
+## visual pass 2026-12-21).
 ##
-## Standalone screen built in code like the other UI screens
-## (settings_panel.gd pattern): viewport-scaled from the live size,
-## rebuilt on size_changed, industrial-terminal look via TryHardsUiKit.
-## Pick primary / secondary (all 17 GunData guns, 9-col grid), cycle one attachment
-## per slot (barrel / optic / stock / grip / ammo) on the primary, and
-## toggle up to 2 perks. A live stats readout shows the primary's
-## effective tuning (damage bands, ADS time, recoil, spread, range,
-## mag) so the player sees what each attachment does.
+## Layout (BO6/CODM gunsmith language, edge-anchored for 20:9):
+## left column = class slots (PRIMARY / SECONDARY cards with the
+## equipped gun's silhouette, tap a slot to edit it), perks and
+## equipment; centre = the 17-gun card grid (real silhouette, name,
+## category/damage/RPM per card) assigning to the active slot;
+## under the grid = the six attachment slots; bottom = live stats
+## plate + big DEPLOY. The old screen was two duplicated 17-button
+## text grids with section headers overlapped by the button rows.
 ##
-## API for the menu (Integration Lead plugs it in after the prototype):
-##   setup(loadout) -> show_loadout() / hide_loadout()
+## API for the menu:
+##   setup(loadout, progress) -> show_loadout() / hide_loadout()
 ##   signal loadout_changed(loadout) — every selection change
 ##   signal closed — hide_loadout() after the screen was visible
-## The screen never saves: the menu owns persistence (LoadoutStore)
-## and saves on loadout_changed / closed. It runs standalone headless
-## for tests (no network, no combat needed).
+##   signal deploy_requested — DEPLOY straight into training
+## The screen never saves: the menu owns persistence (LoadoutStore).
 class_name LoadoutUI
 extends CanvasLayer
 
 signal loadout_changed(loadout: Loadout)
 signal closed
-## Patrick bug (2026-12-13): selecting a loadout gave no way into
-## training with the bots — CLOSE only returned to the home screen.
 ## DEPLOY hides this screen WITHOUT emitting closed (closed re-shows
 ## the home menu over the match) and asks the menu to start the
 ## solo bot match with this loadout equipped.
 signal deploy_requested
 
-const COL_BG := Color(0.05, 0.07, 0.09, 1.0)
-const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
+const COL_BG := Color(0.03, 0.045, 0.07, 1.0)
+const CATEGORY_NAMES := ["AR", "SMG", "LMG", "SNIPER", "SHOTGUN", "PISTOL"]
+# Short perk reads derived from PerkDefs' real descriptions.
+const PERK_SHORT := {
+	"lightweight": "+6% move speed",
+	"sleight_of_hand": "Reload 15% faster",
+	"quickdraw": "ADS + sprint-fire 10% faster",
+	"steady_aim": "Hipfire 15% tighter",
+	"toughness": "40% less aim flinch",
+	"scavenger": "Reserve ammo on kill",
+}
 
 const WEAPON_NAMES := {
 	WeaponDefs.WeaponKind.AK: "AK",
@@ -65,17 +72,27 @@ const GUN_KINDS: Array[int] = [
 
 var loadout: Loadout
 ## Meta slice: optional progression (menu passes its TryHardsProgress)
-## for the level/XP/weapon-level/daily-missions strip. Null = hidden.
+## for the level/XP/weapon-level/daily-missions plate. Null = hidden.
 var progress: TryHardsProgress
+## Which class slot the weapon grid assigns to: "primary"/"secondary".
+var active_slot := "primary"
 
 var _root: Control
-var _primary_buttons: Dictionary = {} # kind -> Button
-var _secondary_buttons: Dictionary = {} # kind -> Button
-var _slot_buttons: Dictionary = {} # slot -> Button
+var _gun_buttons: Dictionary = {} # kind -> Button (active slot's grid)
+var _gun_sils: Dictionary = {} # kind -> GunSilhouette
+var _gun_tags: Dictionary = {} # kind -> Label (EQUIPPED / other slot)
+var _slot_buttons: Dictionary = {} # attachment slot -> Button
+var _slot_value_labels: Dictionary = {} # attachment slot -> Label
 var _perk_buttons: Dictionary = {} # perk id -> Button
+var _perk_name_labels: Dictionary = {} # perk id -> Label
+var _primary_card: Button
+var _secondary_card: Button
 var _stats_label: Label
-var _equipment_button: Button # Phase 6 equipment cycle
-var _progression_label: Label # meta strip: level/XP/weapon level/missions
+var _equipment_button: Button
+var _progression_label: Label
+var _grid_header: Label
+var _perk_header: Label
+var _stat_bars: Array = [] # {fill: ColorRect, w: float} DMG/RPM/MAG/ADS
 
 func setup(p_loadout: Loadout, p_progress: TryHardsProgress = null) -> void:
 	loadout = p_loadout
@@ -97,9 +114,6 @@ func hide_loadout() -> void:
 	visible = false
 	closed.emit()
 
-## DEPLOY: straight into training with the bots, loadout equipped.
-## Deliberately does NOT emit closed — the menu's closed handler
-## re-shows the home screen, which would strand it over the match.
 func _on_deploy_pressed() -> void:
 	if not visible:
 		return
@@ -109,20 +123,50 @@ func _on_deploy_pressed() -> void:
 func current_loadout() -> Loadout:
 	return loadout
 
+## Switch the slot the grid edits (class-slot card tap + tests).
+func select_slot(slot: String) -> void:
+	if slot == active_slot:
+		return
+	active_slot = slot
+	_build()
+
 func _on_viewport_size_changed() -> void:
 	if visible:
 		_build()
+
+func _active_kind() -> int:
+	return loadout.primary_kind if active_slot == "primary" else loadout.secondary_kind
+
+func _other_kind() -> int:
+	return loadout.secondary_kind if active_slot == "primary" else loadout.primary_kind
+
+func _gun_sub(kind: int) -> String:
+	var gun := GunData.load_for_kind(kind)
+	if gun == null:
+		return ""
+	var pellets := "x%d " % gun.pellet_count if gun.pellet_count > 1 else ""
+	return "%s · DMG %s%.0f · %d RPM" % [
+		CATEGORY_NAMES[clampi(gun.category, 0, CATEGORY_NAMES.size() - 1)],
+		pellets, gun.base_damage, int(gun.rpm)]
 
 func _build() -> void:
 	if _root != null:
 		_root.queue_free()
 		_root = null
-		_primary_buttons.clear()
-		_secondary_buttons.clear()
+		_gun_buttons.clear()
+		_gun_sils.clear()
+		_gun_tags.clear()
 		_slot_buttons.clear()
+		_slot_value_labels.clear()
 		_perk_buttons.clear()
+		_perk_name_labels.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
+	var half_w := TryHardsUiKit.half_width(vp, scale)
+	var left_x := -half_w + 40.0 # left edge of the class column
+	var lcx := left_x + 260.0 # class column centre (520 wide)
+	var grid_x0 := left_x + 560.0 # weapon grid left edge
+	var grid_w := (half_w - 40.0) - grid_x0
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
@@ -130,82 +174,262 @@ func _build() -> void:
 	bg.color = COL_BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
+	# Faint diagonal slash accents, right side (lobby language).
+	for i in 3:
+		var slash := ColorRect.new()
+		slash.color = Color(1.0, 0.30, 0.0, 0.05)
+		slash.set_anchors_preset(Control.PRESET_CENTER)
+		slash.position = Vector2(half_w - 420.0 + i * 150.0, -540.0) * scale
+		slash.size = Vector2(46, 1080) * scale
+		slash.rotation = 0.32
+		slash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(slash)
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "LOADOUT", Vector2(0, -470), Vector2(600, 56), 56)
+	# --- Top bar: wordmark left, CLOSE right ---
+	var top_bar := TryHardsUiKit.panel(_root, vp, scale, Vector2(0, -488), Vector2(half_w * 2.0 + 40.0, 104))
+	top_bar.name = "LoadoutTopBar"
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	TryHardsUiKit.accent_bar(_root, scale, Vector2(left_x + 320.0, -434), Vector2(640, 5))
+	var slash_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "//", Vector2(left_x + 44.0, -488), Vector2(80, 64), 56, TryHardsUiKit.COL_ACCENT, true)
+	slash_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title := TryHardsUiKit.centred_label(_root, vp, scale, "LOADOUT", Vector2(left_x + 280.0, -488), Vector2(400, 68), 62, TryHardsUiKit.COL_INK, true)
+	title.name = "LoadoutTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(half_w - 160.0, -488), Vector2(240, 76), 38, false)
+	close.name = "CloseButton"
+	close.pressed.connect(hide_loadout)
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "PRIMARY", Vector2(0, -428), Vector2(600, 36), 30)
-	for i in GUN_KINDS.size():
-		var kind: int = GUN_KINDS[i]
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-820 + (i % 9) * 205, -394 + (i / 9) * 58), Vector2(190, 50), 24, false)
-		b.name = "Primary_%s" % WEAPON_NAMES[kind]
-		b.pressed.connect(_on_primary_pressed.bind(kind))
-		_primary_buttons[kind] = b
+	# --- Class slots (left column) ---
+	_primary_card = _slot_card(vp, scale, "primary", Vector2(lcx, -332))
+	_secondary_card = _slot_card(vp, scale, "secondary", Vector2(lcx, -148))
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "SECONDARY", Vector2(0, -258), Vector2(600, 36), 30)
-	for i in GUN_KINDS.size():
-		var kind2: int = GUN_KINDS[i]
-		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-820 + (i % 9) * 205, -226 + (i / 9) * 58), Vector2(190, 50), 24, false)
-		b2.name = "Secondary_%s" % WEAPON_NAMES[kind2]
-		b2.pressed.connect(_on_secondary_pressed.bind(kind2))
-		_secondary_buttons[kind2] = b2
-
-	TryHardsUiKit.centred_label(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(0, -112), Vector2(900, 36), 30)
-	for i in AttachmentDefs.SLOTS.size():
-		var slot: String = AttachmentDefs.SLOTS[i]
-		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(-480 + i * 240, -76), Vector2(220, 64), 26, false)
-		sb.name = "Slot_%s" % slot
-		sb.pressed.connect(_on_slot_pressed.bind(slot))
-		_slot_buttons[slot] = sb
-
-	TryHardsUiKit.centred_label(_root, vp, scale, "PERKS — PICK UP TO 2", Vector2(0, -22), Vector2(900, 36), 30)
+	# --- Perks: 2x3 chips with the real effect read ---
+	_perk_header = TryHardsUiKit.section_header(_root, vp, scale, "PERKS", Vector2(left_x + 8.0, -44), 34)
 	var perk_ids := PerkDefs.all_ids()
 	for i in perk_ids.size():
 		var pid: String = perk_ids[i]
 		var perk: Dictionary = PerkDefs.by_id(pid)
-		var row: int = i / 3
-		var col: int = i % 3
-		var pb := TryHardsUiKit.centred_button(_root, vp, scale, String(perk["name"]), Vector2(-320 + col * 320, 22 + row * 68), Vector2(280, 58), 26, false)
+		var cx := left_x + 127.0 + (i % 2) * 266.0
+		var cy := 12.0 + (i / 2) * 84.0
+		var pb := TryHardsUiKit.centred_button(_root, vp, scale, String(perk["name"]), Vector2(cx, cy), Vector2(254, 76), 26, false)
 		pb.name = "Perk_%s" % pid
+		pb.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 		pb.pressed.connect(_on_perk_pressed.bind(pid))
 		_perk_buttons[pid] = pb
+		var name_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(perk["name"]), Vector2(cx, cy - 16.0), Vector2(240, 34), 29, TryHardsUiKit.COL_INK, true)
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_perk_name_labels[pid] = name_lbl
+		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(PERK_SHORT.get(pid, "")), Vector2(cx, cy + 18.0), Vector2(240, 28), 21, Color(0.66, 0.70, 0.76))
+		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 182), Vector2(900, 96), 24)
-	_stats_label.name = "StatsLabel"
-	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-
-	# Equipment (Phase 6): cycle FRAG/FLASH/SMOKE/STUN with the
-	# spawn count each carries.
-	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(520, 208), Vector2(360, 72), 28, false)
+	# --- Equipment cycle ---
+	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(lcx, 272), Vector2(520, 92), 34, false)
 	_equipment_button.name = "EquipmentButton"
 	_equipment_button.pressed.connect(_on_equipment_pressed)
 
-	_progression_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, 300), Vector2(1700, 76), 25, TryHardsUiKit.COL_OK)
+	# --- Progression plate (level / weapon level / missions) ---
+	var prog_plate := TryHardsUiKit.panel(_root, vp, scale, Vector2(lcx, 415), Vector2(520, 170))
+	prog_plate.name = "ProgressionPlate"
+	prog_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	TryHardsUiKit.accent_bar(_root, scale, Vector2(left_x + 5.0, 415), Vector2(10, 170), TryHardsUiKit.COL_OK)
+	_progression_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(lcx + 14.0, 415), Vector2(484, 158), 24, Color(0.82, 0.88, 0.94))
 	_progression_label.name = "ProgressionLabel"
+	_progression_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_progression_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(-260, 380), Vector2(300, 80), 44, false)
-	close.name = "CloseButton"
-	close.pressed.connect(hide_loadout)
+	# --- Weapon grid header ---
+	_grid_header = TryHardsUiKit.section_header(_root, vp, scale,
+		"WEAPONS — ASSIGN TO %s" % active_slot.to_upper(),
+		Vector2(grid_x0 + 8.0, -392), 34)
+	_grid_header.size = Vector2(700, 42) * scale
 
-	var deploy := TryHardsUiKit.centred_button(_root, vp, scale, "DEPLOY — TRAINING", Vector2(200, 380), Vector2(560, 90), 44)
+	# --- Weapon cards: 5 cols, silhouette + name + real stats ---
+	var card_w := (grid_w - 4.0 * 16.0) / 5.0
+	var card_h := 138.0
+	for i in GUN_KINDS.size():
+		var kind: int = GUN_KINDS[i]
+		var cx := grid_x0 + card_w / 2.0 + (i % 5) * (card_w + 16.0)
+		var cy := -298.0 + (i / 5) * (card_h + 16.0)
+		var prefix := "Primary" if active_slot == "primary" else "Secondary"
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(cx, cy), Vector2(card_w, card_h), 24, false)
+		b.name = "%s_%s" % [prefix, WEAPON_NAMES[kind]]
+		b.add_theme_color_override("font_color", Color(1, 1, 1, 0))
+		b.pressed.connect(_on_gun_pressed.bind(kind))
+		_gun_buttons[kind] = b
+		var sil := GunSilhouette.new(kind)
+		sil.name = "Silhouette_%s" % WEAPON_NAMES[kind]
+		sil.set_anchors_preset(Control.PRESET_CENTER)
+		sil.position = Vector2(cx - card_w / 2.0 + 18.0, cy - 66.0) * scale
+		sil.size = Vector2(card_w - 36.0, 78) * scale
+		_root.add_child(sil)
+		_gun_sils[kind] = sil
+		var name_lbl := TryHardsUiKit.centred_label(_root, vp, scale, WEAPON_NAMES[kind], Vector2(cx, cy + 30.0), Vector2(card_w - 16.0, 40), 38, TryHardsUiKit.COL_INK, true)
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sub_lbl := TryHardsUiKit.centred_label(_root, vp, scale, _gun_sub(kind), Vector2(cx, cy + 58.0), Vector2(card_w - 16.0, 28), 23, Color(0.66, 0.70, 0.76))
+		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var tag := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx - card_w / 2.0 + 66.0, cy - 54.0), Vector2(124, 28), 21, TryHardsUiKit.COL_ACCENT, true)
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_gun_tags[kind] = tag
+
+	# Hero preview of the active slot's gun fills the grid's empty
+	# bottom-row cells (17 guns in a 5x4 grid) instead of dead space.
+	var preview_x0 := grid_x0 + 2.0 * (card_w + 16.0)
+	var preview_w := (half_w - 40.0) - preview_x0
+	var preview := TryHardsUiKit.panel(_root, vp, scale,
+		Vector2(preview_x0 + preview_w / 2.0, 164), Vector2(preview_w, 138))
+	preview.name = "GunPreviewPlate"
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	TryHardsUiKit.accent_bar(_root, scale, Vector2(preview_x0 + 5.0, 164), Vector2(10, 138))
+	var preview_sil := GunSilhouette.new(_active_kind())
+	preview_sil.name = "GunPreviewSilhouette"
+	preview_sil.ink = Color(1.0, 0.55, 0.25)
+	preview_sil.set_anchors_preset(Control.PRESET_CENTER)
+	preview_sil.position = Vector2(preview_x0 + 36.0, 104.0) * scale
+	preview_sil.size = Vector2(preview_w - 330.0, 118) * scale
+	_root.add_child(preview_sil)
+	var preview_name := TryHardsUiKit.centred_label(_root, vp, scale,
+		WEAPON_NAMES.get(_active_kind(), "?"),
+		Vector2(half_w - 190.0, 138), Vector2(280, 54), 52, TryHardsUiKit.COL_INK, true)
+	preview_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	preview_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var preview_sub := TryHardsUiKit.centred_label(_root, vp, scale,
+		active_slot.to_upper() + " · " + _gun_sub(_active_kind()),
+		Vector2(half_w - 190.0, 186), Vector2(280, 34), 25, TryHardsUiKit.COL_OK, true)
+	preview_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	preview_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# --- Attachments (primary): six slot chips ---
+	TryHardsUiKit.section_header(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(grid_x0 + 8.0, 252), 30)
+	var chip_w := (grid_w - 5.0 * 14.0) / 6.0
+	for i in AttachmentDefs.SLOTS.size():
+		var slot: String = AttachmentDefs.SLOTS[i]
+		var cx := grid_x0 + chip_w / 2.0 + i * (chip_w + 14.0)
+		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(cx, 322), Vector2(chip_w, 104), 26, false)
+		sb.name = "Slot_%s" % slot
+		sb.add_theme_color_override("font_color", Color(1, 1, 1, 0))
+		sb.pressed.connect(_on_slot_pressed.bind(slot))
+		_slot_buttons[slot] = sb
+		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, slot.to_upper(), Vector2(cx, 304), Vector2(chip_w - 12.0, 30), 23, TryHardsUiKit.COL_MUTE, true)
+		slot_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 342), Vector2(chip_w - 12.0, 40), 31, TryHardsUiKit.COL_INK, true)
+		val_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_slot_value_labels[slot] = val_lbl
+
+	# --- Bottom: live stats plate + DEPLOY ---
+	var stats_plate := TryHardsUiKit.panel(_root, vp, scale, Vector2(grid_x0 + (grid_w - 520.0) / 2.0, 442), Vector2(grid_w - 520.0, 116))
+	stats_plate.name = "StatsPlate"
+	stats_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	TryHardsUiKit.accent_bar(_root, scale, Vector2(grid_x0 + 5.0, 442), Vector2(10, 116))
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 520.0) / 2.0 + 16.0, 426), Vector2(grid_w - 560.0, 72), 27, Color(0.88, 0.90, 0.94))
+	_stats_label.name = "StatsLabel"
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Normalized stat bars (real tuning values, refreshed with the
+	# text): DMG / RPM / MAG / ADS speed.
+	_stat_bars.clear()
+	var bar_w := (grid_w - 560.0) / 4.0
+	for i in 4:
+		var bx := grid_x0 + 28.0 + i * bar_w
+		var bl := TryHardsUiKit.centred_label(_root, vp, scale,
+			["DMG", "RPM", "MAG", "ADS"][i], Vector2(bx + 34.0, 472),
+			Vector2(68, 28), 22, TryHardsUiKit.COL_MUTE, true)
+		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var track := ColorRect.new()
+		track.color = Color(1, 1, 1, 0.14)
+		track.set_anchors_preset(Control.PRESET_CENTER)
+		track.position = Vector2(bx + 72.0, 468.0) * scale
+		track.size = Vector2(bar_w - 92.0, 9) * scale
+		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(track)
+		var fill := ColorRect.new()
+		fill.color = TryHardsUiKit.COL_ACCENT
+		fill.set_anchors_preset(Control.PRESET_CENTER)
+		fill.position = track.position
+		fill.size = track.size
+		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(fill)
+		_stat_bars.append({"fill": fill, "w": (bar_w - 92.0) * scale})
+	var deploy := TryHardsUiKit.centred_button(_root, vp, scale, "DEPLOY", Vector2(half_w - 280.0, 442), Vector2(480, 116), 56)
 	deploy.name = "DeployButton"
+	deploy.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(1.0, 0.30, 0.0, 0.96), TryHardsUiKit.COL_ACCENT_LIGHT))
 	deploy.pressed.connect(_on_deploy_pressed)
+	var deploy_sub := TryHardsUiKit.centred_label(_root, vp, scale, "TRAINING GROUND", Vector2(half_w - 280.0, 482), Vector2(440, 30), 24, Color(1, 1, 1, 0.88), true)
+	deploy_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	_refresh_all()
 
+## One class-slot card: slot label, gun name, silhouette, stat line.
+## Tapping selects the slot the grid edits.
+func _slot_card(vp: Viewport, scale: float, slot: String, centre: Vector2) -> Button:
+	var kind := loadout.primary_kind if slot == "primary" else loadout.secondary_kind
+	var gun := GunData.load_for_kind(kind)
+	var b := TryHardsUiKit.centred_button(_root, vp, scale, slot.to_upper(), centre, Vector2(520, 168), 30, false)
+	b.name = "PrimarySlotCard" if slot == "primary" else "SecondarySlotCard"
+	b.add_theme_color_override("font_color", Color(1, 1, 1, 0))
+	b.pressed.connect(select_slot.bind(slot))
+	var head := TryHardsUiKit.centred_label(_root, vp, scale,
+		slot.to_upper() + ("  ● EDITING" if active_slot == slot else ""),
+		centre + Vector2(-110, -62), Vector2(300, 34), 27,
+		TryHardsUiKit.COL_ACCENT if active_slot == slot else TryHardsUiKit.COL_MUTE, true)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var name_lbl := TryHardsUiKit.centred_label(_root, vp, scale, WEAPON_NAMES.get(kind, "?"),
+		centre + Vector2(-110, -22), Vector2(300, 52), 50, TryHardsUiKit.COL_INK, true)
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sub := TryHardsUiKit.centred_label(_root, vp, scale, _gun_sub(kind),
+		centre + Vector2(-110, 20), Vector2(300, 30), 23, Color(0.66, 0.70, 0.76))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if gun != null:
+		var mag_lbl := TryHardsUiKit.centred_label(_root, vp, scale,
+			"MAG %d · ADS %.2fs" % [gun.mag_size, gun.ads_time_secs],
+			centre + Vector2(-110, 52), Vector2(300, 30), 23, Color(0.66, 0.70, 0.76))
+		mag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		mag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sil := GunSilhouette.new(kind)
+	sil.name = "SlotSilhouette_%s" % slot
+	sil.set_anchors_preset(Control.PRESET_CENTER)
+	sil.position = (centre + Vector2(28, -52)) * scale
+	sil.size = Vector2(222, 104) * scale
+	_root.add_child(sil)
+	return b
+
 func _refresh_all() -> void:
-	if _root == null:
+	if _root == null or loadout == null:
 		return
-	for kind in _primary_buttons:
-		_set_selected(_primary_buttons[kind], loadout.primary_kind == kind)
-	for kind in _secondary_buttons:
-		_set_selected(_secondary_buttons[kind], loadout.secondary_kind == kind)
+	for kind in _gun_buttons:
+		var equipped: bool = kind == _active_kind()
+		_set_selected(_gun_buttons[kind], equipped)
+		(_gun_sils[kind] as GunSilhouette).ink = \
+			Color(1.0, 0.55, 0.25) if equipped else Color(0.86, 0.89, 0.92)
+		var tag: Label = _gun_tags[kind]
+		if equipped:
+			tag.text = "EQUIPPED"
+			tag.add_theme_color_override("font_color", TryHardsUiKit.COL_ACCENT)
+		elif kind == _other_kind():
+			tag.text = "SECONDARY" if active_slot == "primary" else "PRIMARY"
+			tag.add_theme_color_override("font_color", TryHardsUiKit.COL_OK)
+		else:
+			tag.text = ""
+	if _primary_card != null:
+		_set_selected(_primary_card, active_slot == "primary")
+	if _secondary_card != null:
+		_set_selected(_secondary_card, active_slot == "secondary")
 	for slot in _slot_buttons:
 		var att: Dictionary = AttachmentDefs.by_id(slot, loadout.attachment_for(loadout.primary_kind, slot))
 		(_slot_buttons[slot] as Button).text = "%s: %s" % [slot.to_upper(), String(att["name"])]
+		(_slot_value_labels[slot] as Label).text = String(att["name"])
 		_set_selected(_slot_buttons[slot], String(att["id"]) != "none")
 	for pid in _perk_buttons:
-		_set_selected(_perk_buttons[pid], loadout.perks.has(pid))
+		var picked: bool = loadout.perks.has(pid)
+		_set_selected(_perk_buttons[pid], picked)
+		(_perk_name_labels[pid] as Label).add_theme_color_override("font_color",
+			Color(1.0, 0.62, 0.35) if picked else TryHardsUiKit.COL_INK)
+	if _perk_header != null:
+		_perk_header.text = "PERKS  %d/%d" % [loadout.perks.size(), PerkDefs.MAX_PERKS]
 	if _equipment_button != null:
 		_equipment_button.text = "EQUIP: %s x%d" % [
 			Grenade.name_for_kind(loadout.equipment_kind),
@@ -214,8 +438,8 @@ func _refresh_all() -> void:
 	_refresh_stats()
 	_refresh_progression()
 
-## Meta strip: player level/title + XP bar, primary weapon level,
-## next rank unlock, and today's three daily missions with progress.
+## Meta plate: player level/title + XP, primary weapon level, next
+## rank unlock, medals, and today's three daily missions.
 func _refresh_progression() -> void:
 	if _progression_label == null:
 		return
@@ -223,18 +447,16 @@ func _refresh_progression() -> void:
 		_progression_label.text = ""
 		return
 	var lp := progress.level_progress()
-	var filled := int(round(10.0 * float(lp.x) / float(maxi(lp.y, 1))))
-	var bar := "#".repeat(filled) + "-".repeat(10 - filled)
 	var nxt := TryHardsProgress.next_unlock(progress.level())
-	var next_txt := "  ·  NEXT LV %d %s" % [int(nxt["level"]), String(nxt["name"])] if not nxt.is_empty() else "  ·  MAX LEVEL"
-	var line1 := "LV %d %s  ·  XP %d/%d [%s]  ·  %s LV %d%s  ·  MEDALS %d" % [
-		progress.level(), progress.title(), lp.x, lp.y, bar,
+	var next_txt := "NEXT LV %d %s" % [int(nxt["level"]), String(nxt["name"])] if not nxt.is_empty() else "MAX LEVEL"
+	var line1 := "LV %d %s · XP %d/%d\n%s LV %d · %s · MEDALS %d" % [
+		progress.level(), progress.title(), lp.x, lp.y,
 		String(WEAPON_NAMES.get(loadout.primary_kind, "GUN")),
 		progress.weapon_level(loadout.primary_kind), next_txt,
 		progress.total_medals()]
 	var parts: Array[String] = []
 	for m in progress.daily_missions():
-		parts.append("%s %d/%d%s" % [String(m["name"]), int(m["progress"]),
+		parts.append("%s %d/%d%s" % [String(m["name"]).to_upper(), int(m["progress"]),
 			int(m["target"]), " DONE" if bool(m["done"]) else ""])
 	_progression_label.text = line1 + "\nDAILY: " + "  ·  ".join(parts)
 
@@ -252,21 +474,43 @@ func _refresh_stats() -> void:
 		t.hip_spread_deg, t.ads_spread_deg,
 		t.range_close_m, t.range_far_m, t.reload_secs, int(t.rpm()),
 	]
+	var ratios := [
+		clampf(t.damage_close / 92.0, 0.03, 1.0),
+		clampf(t.rpm() / 900.0, 0.03, 1.0),
+		clampf(float(t.mag_size) / 100.0, 0.03, 1.0),
+		clampf((0.48 - t.ads_time_secs) / 0.30, 0.03, 1.0),
+	]
+	for i in mini(_stat_bars.size(), ratios.size()):
+		var bar: Dictionary = _stat_bars[i]
+		(bar["fill"] as ColorRect).size.x = float(bar["w"]) * ratios[i]
 
+## Selected = dark slab + orange border (lobby selection language),
+## never the old full-orange fill that buried the card type.
 func _set_selected(b: Button, selected: bool) -> void:
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(1.0, 0.30, 0.0, 0.95) if selected else Color(0.15, 0.18, 0.22, 0.9)
-	normal.set_corner_radius_all(10)
-	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(
+		Color(0.16, 0.07, 0.02, 0.96) if selected else Color(0.07, 0.10, 0.14, 0.94),
+		TryHardsUiKit.COL_ACCENT if selected else Color(0.38, 0.42, 0.48)))
+	b.add_theme_stylebox_override("hover", TryHardsUiKit.card_style(
+		Color(0.20, 0.09, 0.03, 0.96) if selected else Color(0.11, 0.15, 0.20, 0.96),
+		TryHardsUiKit.COL_ACCENT if selected else Color(0.52, 0.56, 0.62)))
+	b.add_theme_stylebox_override("pressed", TryHardsUiKit.card_style(
+		Color(0.12, 0.05, 0.015, 0.98), TryHardsUiKit.COL_ACCENT))
+
+func _on_gun_pressed(kind: int) -> void:
+	if active_slot == "primary":
+		_on_primary_pressed(kind)
+	else:
+		_on_secondary_pressed(kind)
+	# Slot cards show the equipped gun: rebuild so name/silhouette
+	# follow the pick (cheap, code-built screen).
+	_build()
 
 func _on_primary_pressed(kind: int) -> void:
 	if loadout.set_primary(kind):
-		_refresh_all()
 		loadout_changed.emit(loadout)
 
 func _on_secondary_pressed(kind: int) -> void:
 	if loadout.set_secondary(kind):
-		_refresh_all()
 		loadout_changed.emit(loadout)
 
 ## Cycle one slot on the primary weapon: NONE -> first attachment ->
