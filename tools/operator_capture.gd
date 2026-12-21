@@ -29,9 +29,10 @@ func _ready() -> void:
 	body.add_child(wm)
 	wm.setup(anim, body, body, false)
 	wm.set_weapon_id("ak47")
-	print("[OPERATOR] slots=%s gear_tris=%d helmet=%d vest=%d pack=%d" % [
+	print("[OPERATOR] slots=%s gear_tris=%d helmet=%d vest=%d pack=%d body_visible=%s body_tris=%d" % [
 		wm.geometry_slots(), wm.gear_tri_count(), wm.slot_tri_count("hair_helmet"),
-		wm.slot_tri_count("vest"), wm.slot_tri_count("backpack")])
+		wm.slot_tri_count("vest"), wm.slot_tri_count("backpack"),
+		wm.body_visible(), wm.body_tri_count()])
 	_run()
 
 func _build_set() -> void:

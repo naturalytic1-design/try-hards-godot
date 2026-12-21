@@ -73,6 +73,9 @@ func test_gear_bone_influences_and_weights() -> void:
 
 func test_gear_outfit_tints_and_merged_surfaces() -> void:
 	var wm: WorldModel = _make_body()["wm"]
+	# Default outfit wears the sourced CC0 body; desert/night keep the
+	# code-built kit on the merged bot body.
+	wm.apply_outfit_by_id("desert")
 	# Bot path: merged body carries body + gear surfaces.
 	var merged := wm.merged_body()
 	assert_not_null(merged, "bot merged body built")
@@ -84,7 +87,6 @@ func test_gear_outfit_tints_and_merged_surfaces() -> void:
 	print("[OPERATOR] merged tris=%d (body+kit)" % merged_tris)
 	assert_gt(merged_tris, 13744, "merged includes kit over 13,744-tri mannequin")
 	# Gear material: vertex-colour palette x outfit tint + fabric.
-	wm.apply_outfit_by_id("desert")
 	var desert := wm.slot_mesh("vest").material_override as StandardMaterial3D
 	assert_not_null(desert, "desert vest material")
 	assert_true(desert.vertex_color_use_as_albedo, "gear part palette via vertex colours")
@@ -107,6 +109,7 @@ func test_gear_owner_shadow_only_and_far_lod() -> void:
 	# Slot-path far LOD hides helmet/pack, keeps vest silhouette.
 	owner.update_lod(0.0) # owner never LODs; use a bot for tier logic
 	var bot: WorldModel = _make_body()["wm"]
+	bot.apply_outfit_by_id("desert") # slot/merged body, not CC0 body
 	bot.merged_body().visible = false # force slot-path visibility logic
 	bot.update_lod(40.0)
 	assert_false(bot.slot_mesh("hair_helmet").visible, "far hides helmet slot")

@@ -43,6 +43,14 @@ Audio credits are also listed in `audio/README.md`.
 
 ## Character and animation
 
+- **Special Forces Soldier** by **Mint**, CC0 1.0 —
+  https://mint.gg/free-3d-models/special-forces-soldier (default
+  outfit third-person operator body, decimated + skinned to the UAL
+  rig in `assets/characters/operator-cc0/operator_body.glb`).
+- **Backpack (FPS Guns and Shooting Range)** from **3DAssets.dev**,
+  CC0 1.0 —
+  https://3dassets.dev/assets/fps-weapon-set-and-firing-range-backpack-cfdca16b
+  (operator backpack, fitted into the same body file).
 - **Universal Animation Library 1 and 2 (Standard)** by **Quaternius**,
   CC0 1.0 — character rig (`assets/characters/character-ual-standard.glb`)
   and locomotion/action clips in `assets/characters/shared_ual_libraries.res`.
