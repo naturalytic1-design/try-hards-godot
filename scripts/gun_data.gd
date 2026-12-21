@@ -40,6 +40,9 @@ const GUN_PATHS := {
 	WeaponDefs.WeaponKind.MP5: "res://resources/guns/mp5.tres",
 	WeaponDefs.WeaponKind.GLOCK: "res://resources/guns/glock.tres",
 	WeaponDefs.WeaponKind.COLT1911: "res://resources/guns/colt1911.tres",
+	WeaponDefs.WeaponKind.PUMP_SHOTGUN: "res://resources/guns/pump_shotgun.tres",
+	WeaponDefs.WeaponKind.MAG_SHOTGUN: "res://resources/guns/mag_shotgun.tres",
+	WeaponDefs.WeaponKind.SEMI_SHOTGUN: "res://resources/guns/semi_shotgun.tres",
 }
 
 static func load_for_kind(kind: int) -> GunData:
@@ -78,6 +81,16 @@ static func load_path(path: String) -> GunData:
 @export var chambered_round := false
 @export var reload_tactical_secs := 2.3
 @export var reload_empty_secs := 2.9
+## Reload style: "mag" swaps the whole magazine (seat fraction);
+## "shell" feeds one shell at a time into a tube — ammo rises per
+## shell, fire/swap/sprint-cancel keeps the shells already loaded,
+## and an empty tube needs the cycle action to chamber the first.
+@export var reload_style := "mag"
+@export var shell_reload_secs := 0.55 # per shell, shell style only
+## Manual cycle after each shot: "" (self-loading), "pump" (pump
+## shotgun forend rack OneShot; fire locked until it finishes).
+@export var cycle_action := ""
+@export var cycle_time_secs := 0.0
 @export var ads_time_secs := 0.28
 @export var swap_time_secs := 0.5
 @export var sprint_out_time_secs := 0.18
@@ -135,6 +148,14 @@ static func load_path(path: String) -> GunData:
 ## Viewmodel kick per shot (position m, rotation rad).
 @export var viewmodel_kick_pos := Vector3(0, 0, 0.02)
 @export var viewmodel_kick_rot := Vector3(0.05, 0.02, 0)
+
+@export_group("Pellets")
+## Pellets per shell (1 = single bullet). base_damage is PER PELLET;
+## each pellet resolves its own ray in ShotPipeline.resolve_pellets.
+@export var pellet_count := 1
+## Pellet cone half-angle added to the state spread, hip / ADS.
+@export var pellet_spread_hip_deg := 0.0
+@export var pellet_spread_ads_deg := 0.0
 
 @export_group("Spread")
 @export var hip_spread_deg := 0.25
@@ -385,6 +406,16 @@ func validate() -> Array[String]:
 		errors.append("rpm <= 0")
 	if mag_size <= 0:
 		errors.append("mag_size <= 0")
+	if pellet_count < 1:
+		errors.append("pellet_count < 1")
+	if reload_style not in ["mag", "shell"]:
+		errors.append("unknown reload_style: " + reload_style)
+	if reload_style == "shell" and shell_reload_secs <= 0.0:
+		errors.append("shell_reload_secs <= 0")
+	if cycle_action not in ["", "pump"]:
+		errors.append("unknown cycle_action: " + cycle_action)
+	if cycle_action != "" and cycle_time_secs <= 0.0:
+		errors.append("cycle_time_secs <= 0")
 	if reload_tactical_secs <= 0.0 or reload_empty_secs <= 0.0:
 		errors.append("reload time <= 0")
 	if base_damage <= 0.0:

@@ -461,11 +461,13 @@ func set_state_direct(pos: Vector3, yaw: float, pitch: float,
 ## locally like apply_damage. Returns killed (false in a match: the
 ## kill is confirmed async via _rpc_health).
 func report_gun_hit(amount: float, headshot: bool, origin: Vector3,
-		hit_position: Vector3, zone: String) -> bool:
+		hit_position: Vector3, zone: String,
+		pellets_hit: int = 1) -> bool:
 	if net_manager != null and net_manager.is_in_match():
 		net_manager.report_hit(peer_id, amount, headshot, {
 			"kind": "gun", "origin": origin,
-			"hit_position": hit_position, "zone": zone})
+			"hit_position": hit_position, "zone": zone,
+			"pellets_hit": pellets_hit})
 		return false
 	return apply_damage(amount, headshot, origin)
 

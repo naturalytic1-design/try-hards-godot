@@ -29,6 +29,11 @@ Audio credits are also listed in `audio/README.md`.
   (`assets/weapons/colt-1911.glb`, 1911 viewmodel).
 - **Mega AK wood-stock rifle** from the 3dassets.dev Mega Weapon Pack,
   CC0 (`assets/weapons/mega-ak-wood-stock-rifle.glb`, AK viewmodel).
+- **Mega pump / mag / semi shotguns** from the same pack, CC0
+  (`assets/weapons/mega-pump-shotgun.glb`, `mega-mag-shotgun.glb`,
+  `mega-semi-shotgun.glb`; low-poly bake-first derivatives under
+  5k triangles, black finish, moving pump/magazine/bolt parts split
+  by `tools/process_mega_shotguns.py`).
 - **Rifle** by **Quaternius**, CC0
   (`assets/weapons/rifle-quaternius-zombie.glb`, third-person rifle prop).
 

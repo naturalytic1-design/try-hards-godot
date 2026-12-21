@@ -67,6 +67,14 @@ From **Kenney** (kenney.nl) **Impact Sounds** and **Interface Sounds**,
   `reload_colt1911`: sequences layered from Kenney impact/interface
   sounds at gun-specific mag-out/mag-in/rack timings
 
+## Shotguns — original synthesis
+
+`fire_pump_shotgun`, `fire_mag_shotgun`, `fire_semi_shotgun` (plus
+`_far` variants), their `reload_*_shotgun` sequences, `pump_rack`
+and `shell_insert` are original layered synthesis (noise burst,
+body thump and mechanical clicks at per-gun timings), mono 32 kHz
+OGG Vorbis, with no third-party recording.
+
 ## Bullet impacts — original synthesis
 
 `impact_metal_a|b`, `impact_concrete_a|b`, `impact_wood_a|b`,

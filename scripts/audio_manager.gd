@@ -69,7 +69,8 @@ const AMBIENT_PATH := "res://audio/ambient.ogg"
 ## Patrick 2026-12-17: specific sound per gun/action. Real CC0 firearm
 ## recordings (Free Firearm Sound Library) + Kenney CC0 foley/interface.
 ## Sources/credits: audio/README.md + SOURCES.md.
-const GUN_IDS: Array[String] = ["ak47", "mp5", "glock", "colt1911"]
+const GUN_IDS: Array[String] = ["ak47", "mp5", "glock", "colt1911",
+	"pump_shotgun", "mag_shotgun", "semi_shotgun"]
 const ACTION_PATHS := {
 	"slide": "res://audio/slide.ogg",
 	"land_soft": "res://audio/land_soft.ogg",
@@ -81,6 +82,8 @@ const ACTION_PATHS := {
 	"kill_confirm": "res://audio/kill_confirm.ogg",
 	"damage_taken": "res://audio/damage_taken.ogg",
 	"casing": "res://audio/casing.ogg",
+	"pump_rack": "res://audio/pump_rack.ogg",
+	"shell_insert": "res://audio/shell_insert.ogg",
 	"dry_fire": "res://audio/dry_fire.ogg",
 	"ui_select": "res://audio/ui_select.ogg",
 	"ui_back": "res://audio/ui_back.ogg",

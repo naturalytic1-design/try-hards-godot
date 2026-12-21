@@ -55,7 +55,8 @@ Touch-first: left-thumb joystick to move, right-thumb drag to aim.
 - **Grips:** each gun has its own authored grip
   (`resources/fpv_hand_poses_*.json`); a grip is never shared across
   guns. The AK74U grip is the reference standard.
-- **Guns:** CAR-15, AK74U, MP5A5, Madson D9, Colt 1911.
+- **Guns:** CAR-15, AK74U, MP5A5, Madson D9, Colt 1911, pump / mag /
+  semi shotguns (pellet spread, pump rack cycle, tube shell reload).
 - **Gun asset standard:** black guns, under 5k triangles, bake-first —
   detail is baked into textures rather than carried as geometry.
 - **Map:** own Shipment-style container map; lobby and loading screen

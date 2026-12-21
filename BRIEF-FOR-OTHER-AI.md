@@ -55,10 +55,15 @@ only; the code on `main` is the source of truth.
   New weapon classes inherit this table and add no cancel logic.
 - **Grips:** each gun its own authored grip
   (`resources/fpv_hand_poses_car15.json`, `_mega_ak`, `_mp5a5`,
-  `_madson_d9`, `_colt_1911`); never one shared pose. The AK74U grip is
+  `_madson_d9`, `_colt_1911`, `_pump_shotgun`, `_mag_shotgun`,
+  `_semi_shotgun`); never one shared pose. The AK74U grip is
   the do-not-alter reference standard.
-- **Guns:** CAR-15, AK74U, MP5A5, Madson D9, Colt 1911
-  (viewmodel ids `car15`, `mega_ak`, `mp5a5`, `madson_d9`, `colt_1911`).
+- **Guns:** CAR-15, AK74U, MP5A5, Madson D9, Colt 1911, pump / mag /
+  semi shotguns (viewmodel ids `car15`, `mega_ak`, `mp5a5`,
+  `madson_d9`, `colt_1911`, `pump_shotgun`, `mag_shotgun`,
+  `semi_shotgun`). Shotguns: per-pellet damage + cone in GunData,
+  pump cycle OneShot, tube shell-by-shell reload (fire interrupts),
+  all cancels through the one ActionCancel table.
 - **Gun asset standard:** black guns, under 5k triangles, bake-first —
   surface detail lives in baked textures, geometry stays lean.
 - **Map / flow:** own Shipment-style container map, lobby + loading

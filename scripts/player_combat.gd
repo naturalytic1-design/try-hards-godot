@@ -39,6 +39,8 @@ signal inspect_changed(on: bool)
 signal weapon_state_changed(from_state: int, to_state: int)
 signal mag_released # reload notify: mag out (ammo/sound/fire-lock)
 signal mag_seated # reload notify: mag in, ammo refilled
+signal shell_loaded(ammo: int) # tube reload: one shell in
+signal pump_started # pump shotgun cycle OneShot began
 ## §6 hit feedback: damage taken + where it came from (direction
 ## indicator). from_pos is the attacker's world position.
 signal damage_taken(amount: float, from_pos: Vector3)
@@ -677,6 +679,11 @@ var _reload_secs_total := 0.0
 var _reload_refilled := false
 var _reload_released := false
 var _reload_ammo_snapshot := 0 # exact mag state if interrupted pre-seat
+# Shotgun cycle / tube reload (Mega wiring 2026-12-21).
+var _pump_timer := 0.0 # >0 while the pump rack OneShot runs
+var _needs_chamber_by_weapon: Dictionary = {} # kind -> bool
+var _shell_timer := 0.0 # countdown to the next shell insert
+var _reload_was_empty := false # shell reload started from empty
 var _draw_timer := 0.0
 var _melee_timer := 0.0
 var _slide_melee_queued: Dictionary = {} # {damage, secs, stab} waiting for full slide/contact or exit
@@ -796,14 +803,25 @@ func _process(delta: float) -> void:
 	# trigger was released mid-burst.
 	if _burst_remaining > 0 and _fire_timer <= 0.0 and can_fire():
 		_fire_one_shot()
+	if _pump_timer > 0.0:
+		_pump_timer -= delta
+		if _pump_timer <= 0.0:
+			_pump_timer = 0.0
+			_needs_chamber_by_weapon[current_weapon] = false
+			# The rack IS the cycle: its finish re-arms the trigger
+			# (the rpm interval alone would double-gate the pump).
+			_fire_timer = minf(_fire_timer, 0.0)
 	if weapon_state == WeaponState.RELOADING:
-		_reload_timer -= delta
-		if not _reload_released and _reload_timer <= (1.0 - RELOAD_MAG_RELEASE_FRAC) * _reload_secs_total:
-			_release_magazine()
-		if not _reload_refilled and _reload_timer <= (1.0 - RELOAD_MAG_SEAT_FRAC) * _reload_secs_total:
-			_seat_magazine()
-		if _reload_timer <= 0.0:
-			_finish_reload()
+		if gun.reload_style == "shell":
+			_tick_shell_reload(delta)
+		else:
+			_reload_timer -= delta
+			if not _reload_released and _reload_timer <= (1.0 - RELOAD_MAG_RELEASE_FRAC) * _reload_secs_total:
+				_release_magazine()
+			if not _reload_refilled and _reload_timer <= (1.0 - RELOAD_MAG_SEAT_FRAC) * _reload_secs_total:
+				_seat_magazine()
+			if _reload_timer <= 0.0:
+				_finish_reload()
 	if weapon_state == WeaponState.SWAPPING:
 		_draw_timer -= delta
 		if _draw_timer <= 0.0:
@@ -894,6 +912,8 @@ func _active_actions() -> Array:
 		active.append("ads")
 	if _melee_timer > 0.0:
 		active.append("melee")
+	if _pump_timer > 0.0:
+		active.append("pump")
 	if cooking:
 		active.append("grenade")
 	return active
@@ -920,6 +940,8 @@ func _apply_action_cancel(action: String) -> bool:
 				_pending_melee = {}
 				_slide_melee_queued = {}
 			"grenade": cancel_cook()
+			"pump":
+				_cancel_pump()
 	_applying_cancel = false
 	return true
 
@@ -1047,9 +1069,22 @@ func try_fire(held: bool, pressed: bool = false) -> void:
 		_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
 	if pressed and weapon_state == WeaponState.INSPECTING:
 		_apply_action_cancel("fire") # §4: fire cancels inspect, shot still fires
+	# Tube reload interrupt: fire stops feeding shells and shoots
+	# what is loaded (the shotgun mechanic; mag guns stay locked).
+	# From empty the first shell still needs the pump to chamber.
+	if pressed and weapon_state == WeaponState.RELOADING \
+			and current_gun().reload_style == "shell" and ammo_in_mag > 0:
+		_cancel_reload()
+		if _needs_chamber():
+			_start_pump()
+			return
 	if weapon_state == WeaponState.EMPTY and pressed:
 		if is_local_player:
 			AudioManager.play_dry_fire() # §4 dry fire on empty click
+		return
+	if pressed and _needs_chamber() and _pump_timer <= 0.0 \
+			and weapon_state in [WeaponState.READY, WeaponState.FIRING]:
+		_start_pump() # rack a shell in before this trigger can fire
 		return
 	if not can_fire() or _fire_timer > 0.0:
 		return
@@ -1128,10 +1163,14 @@ func _fire_one_shot() -> void:
 		# react to (radius by suppressor, same as the player's).
 		AudioManager.play_world_event(gunshot_sound_kind(), global_position)
 	if ammo_in_mag == 0:
+		if gun.cycle_action == "pump":
+			_needs_chamber_by_weapon[current_weapon] = true
 		if reserve_ammo == 0:
 			_set_weapon_state(WeaponState.EMPTY)
 		else:
 			start_reload()
+	elif gun.cycle_action == "pump":
+		_start_pump()
 
 ## One shot through the shared pipeline (§4). Hitscan resolves now;
 ## projectile guns spawn a pooled travelling shot (or stepped
@@ -1184,18 +1223,31 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 		else:
 			_simulate_projectile(gun, origin, dir, exclude)
 		return
-	var result := ShotPipeline.resolve_shot(gun, {
+	# Pellets: one ray per pellet (single-bullet guns resolve one).
+	# Effects/tracers per pellet; damage aggregates per victim in
+	# _apply_pellet_results so hitmarker/kill fire once per victim.
+	var pellets := ShotPipeline.resolve_pellets(gun, {
 		"origin": origin, "basis": basis,
 		"recoil_offset_deg": recoil_offset,
 		"spread_deg": spread_deg,
+		"ads": is_ads,
 		"seed_value": shot_seed * 1000003 + shots,
 		"space": get_world_3d().direct_space_state,
 		"exclude": exclude,
 		"range_m": GameConfig.SHOT_RANGE,
 	})
+	var result: Dictionary = pellets[0]
 	result["origin"] = origin
+	result["pellets"] = pellets
+	result["pellet_count"] = pellets.size()
+	var any_hit := false
+	for pellet in pellets:
+		pellet["origin"] = origin
+		any_hit = any_hit or bool(pellet.get("hit", false))
+		_play_shot_effects(origin, pellet["direction"],
+			pellet["position"], pellet)
+	result["hit"] = any_hit
 	shot_fired.emit(result)
-	_play_shot_effects(origin, result["direction"], result["position"], result)
 	_notify_near_misses(origin, result["position"],
 		result.get("collider") if bool(result.get("hit", false)) else null)
 	# LAN shot event: the server relays tracer/sound to everyone
@@ -1211,7 +1263,7 @@ func _shoot(gun: GunData, recoil_offset: Vector2, spread_deg: float) -> void:
 		elif _combat_for_collider(result.get("collider")) != null:
 			hit_peer_id = -1
 	_report_shot_event(origin, result["position"], hit_peer_id)
-	_apply_shot_result(result)
+	_apply_pellet_results(pellets, origin)
 
 ## Relay one fired shot to the LAN server (local player only;
 ## bots/offline no-op). Params only: segment + weapon + hit peer.
@@ -1309,6 +1361,72 @@ func _blood_on_wall_behind(at: Vector3, dir: Vector3) -> void:
 	if not hit.is_empty():
 		effects.blood_decal(hit["position"], hit["normal"])
 
+## Aggregate pellet hits per victim: summed damage, one hitmarker,
+## one kill check, pellets_hit carried for the server claim cap.
+func _apply_pellet_results(pellets: Array, origin: Vector3) -> void:
+	if pellets.size() <= 1:
+		if not pellets.is_empty():
+			_apply_shot_result(pellets[0])
+		return
+	var by_victim: Dictionary = {}
+	for pellet in pellets:
+		if not bool(pellet.get("hit", false)):
+			continue
+		var collider: Object = pellet.get("collider")
+		if collider == null:
+			continue
+		var key := collider.get_instance_id()
+		if not by_victim.has(key):
+			var agg: Dictionary = pellet.duplicate()
+			agg["damage"] = 0.0
+			agg["pellets_hit"] = 0
+			by_victim[key] = agg
+		var agg2: Dictionary = by_victim[key]
+		agg2["damage"] = float(agg2["damage"]) + float(pellet["damage"])
+		agg2["pellets_hit"] = int(agg2["pellets_hit"]) + 1
+		if String(pellet.get("zone", "")) == "head":
+			agg2["zone"] = "head"
+		agg2["origin"] = origin
+	for key in by_victim:
+		_apply_shot_result(by_victim[key])
+
+
+## Pump cycle (pump shotgun): rack OneShot + fire lock via the
+## ActionCancel "pump" action. Chambers a shell on completion.
+func _needs_chamber() -> bool:
+	return bool(_needs_chamber_by_weapon.get(current_weapon, false)) \
+		and current_gun().cycle_action == "pump"
+
+
+func is_pumping() -> bool:
+	return _pump_timer > 0.0
+
+
+func _start_pump() -> void:
+	var gun := current_gun()
+	if gun.cycle_action != "pump" or _pump_timer > 0.0 or is_dead:
+		return
+	_pump_timer = maxf(gun.cycle_time_secs, 0.05)
+	pump_started.emit()
+	if viewmodel != null and viewmodel.has_method("play_pump"):
+		viewmodel.play_pump(_pump_timer)
+	if is_local_player:
+		AudioManager.play_action("pump_rack", -8.0)
+		AudioManager.emit_sound_event("pump_rack", global_position)
+
+
+func _cancel_pump() -> void:
+	if _pump_timer <= 0.0:
+		return
+	_pump_timer = 0.0
+	# Interrupted rack never chambered: next trigger press racks
+	# first (melee/swap cannot skip the cycle).
+	if ammo_in_mag > 0 and current_gun().cycle_action == "pump":
+		_needs_chamber_by_weapon[current_weapon] = true
+	if viewmodel != null and viewmodel.has_method("cancel_pump"):
+		viewmodel.cancel_pump()
+
+
 func _apply_shot_result(result: Dictionary) -> void:
 	if not bool(result.get("hit", false)):
 		return
@@ -1327,7 +1445,8 @@ func _apply_shot_result(result: Dictionary) -> void:
 		if sync != null:
 			var origin: Vector3 = result.get("origin", global_position)
 			killed = sync.report_gun_hit(dmg, head, origin,
-				result["position"], zone)
+				result["position"], zone,
+				int(result.get("pellets_hit", 1)))
 		else:
 			killed = collider.apply_damage(dmg, head, global_position, current_weapon)
 		if killed:
@@ -1423,7 +1542,18 @@ func start_reload() -> void:
 	else:
 		AudioManager.play_world_event("reload_" + gun.gun_id, global_position)
 	_reload_ammo_snapshot = ammo_in_mag
-	_reload_secs_total = gun.reload_tactical_secs if ammo_in_mag > 0 else gun.reload_empty_secs
+	_reload_was_empty = ammo_in_mag <= 0
+	if gun.reload_style == "shell":
+		# One shell per shell_reload_secs; empty tube then pumps.
+		var needed: int = target - ammo_in_mag
+		if reserve_ammo >= 0:
+			needed = mini(needed, reserve_ammo)
+		_reload_secs_total = needed * gun.shell_reload_secs \
+			+ (gun.cycle_time_secs if _reload_was_empty \
+				and gun.cycle_action == "pump" else 0.0)
+		_shell_timer = gun.shell_reload_secs
+	else:
+		_reload_secs_total = gun.reload_tactical_secs if ammo_in_mag > 0 else gun.reload_empty_secs
 	_reload_timer = _reload_secs_total
 	_reload_refilled = false
 	_reload_released = false
@@ -1439,7 +1569,11 @@ func start_reload() -> void:
 			and current_weapon != WeaponDefs.WeaponKind.COLT1911,
 			_reload_secs_total)
 	if viewmodel != null:
-		if ammo_in_mag > 0:
+		if gun.reload_style == "shell" \
+				and viewmodel.has_method("play_shell_reload"):
+			viewmodel.play_shell_reload(_reload_secs_total,
+				gun.shell_reload_secs)
+		elif ammo_in_mag > 0:
 			viewmodel.play_reload(_reload_secs_total)
 		else:
 			viewmodel.play_reload_full(_reload_secs_total)
@@ -1465,6 +1599,32 @@ func _seat_magazine() -> void:
 	ammo_in_mag += need
 	ammo_changed.emit(ammo_in_mag, gun.mag_size)
 
+## Tube reload tick: a shell lands every shell_reload_secs, ammo
+## and reserve move then (never before), fire/swap keeps loaded
+## shells. Empty start chambers with the pump at the end.
+func _tick_shell_reload(delta: float) -> void:
+	var gun := current_gun()
+	_shell_timer -= delta
+	if _shell_timer > 0.0:
+		return
+	_shell_timer = gun.shell_reload_secs
+	var target := gun.mag_size
+	if ammo_in_mag < target and reserve_ammo != 0:
+		ammo_in_mag += 1
+		if reserve_ammo > 0:
+			reserve_ammo -= 1
+		ammo_changed.emit(ammo_in_mag, gun.mag_size)
+		shell_loaded.emit(ammo_in_mag)
+		if is_local_player:
+			AudioManager.play_action("shell_insert", -10.0)
+	if ammo_in_mag >= target or reserve_ammo == 0:
+		_reload_refilled = true
+		_finish_reload()
+		if _reload_was_empty and gun.cycle_action == "pump" \
+				and ammo_in_mag > 0:
+			_start_pump()
+
+
 func _finish_reload() -> void:
 	if not _reload_refilled:
 		_seat_magazine()
@@ -1476,7 +1636,8 @@ func _finish_reload() -> void:
 func _cancel_reload() -> void:
 	if weapon_state != WeaponState.RELOADING:
 		return
-	if not _reload_refilled:
+	# Shell style: shells already fed stay fed (no snapshot restore).
+	if not _reload_refilled and current_gun().reload_style != "shell":
 		ammo_in_mag = _reload_ammo_snapshot
 	_reload_timer = 0.0
 	_set_weapon_state(WeaponState.EMPTY if ammo_in_mag <= 0 else WeaponState.READY)
@@ -1502,6 +1663,7 @@ func swap_weapon() -> void:
 	if yy:
 		_yy_cooldown = GameConfig.YY_COOLDOWN_SECS
 		_yy_fire_delay = GameConfig.YY_FIRE_DELAY_SECS
+	_cancel_pump() # rack belongs to the gun being put away
 	ammo_by_weapon[current_weapon] = ammo_in_mag
 	reserve_by_weapon[current_weapon] = reserve_ammo
 	fire_mode_by_weapon[current_weapon] = fire_mode
@@ -2018,6 +2180,10 @@ static func weapon_punch_mult(weapon_kind: int) -> float:
 			return 0.65
 		WeaponDefs.WeaponKind.COLT1911:
 			return 0.85
+		WeaponDefs.WeaponKind.PUMP_SHOTGUN, \
+				WeaponDefs.WeaponKind.MAG_SHOTGUN, \
+				WeaponDefs.WeaponKind.SEMI_SHOTGUN:
+			return 1.25
 		WeaponDefs.WeaponKind.KNIFE:
 			return 0.5
 		WeaponDefs.WeaponKind.GRENADE:

@@ -138,7 +138,7 @@ var _ak_skel: Skeleton3D
 ## advance_anim() (called from _process; probes/tests drive it
 ## manually) and expiry returns to IDLE — no stuck states even
 ## if an AnimationPlayer finished-signal is missed/interrupted.
-enum AnimState { IDLE, INSPECT, RELOAD, RELOAD_FULL, DRAW, SWAP, MELEE }
+enum AnimState { IDLE, INSPECT, RELOAD, RELOAD_FULL, DRAW, SWAP, MELEE, PUMP }
 var _anim_state: AnimState = AnimState.IDLE
 var _anim_t := 0.0
 var _anim_duration := 0.0
@@ -577,6 +577,49 @@ func cancel_reload() -> void:
 	if is_reloading_anim():
 		_interrupt_to_idle()
 
+
+## Pump rack OneShot (pump shotgun cycle, combat-owned timing):
+## forend + left hand rack back/forward on the modular rig.
+## Interrupts inspect/melee overlay; a reload/swap in flight owns
+## the gun and the pump presentation is dropped (combat cancels
+## the pump action itself through the ActionCancel table).
+func play_pump(duration: float) -> void:
+	if _using_ak or _mod_rig == null:
+		return
+	if is_reloading_anim() or _anim_state == AnimState.SWAP:
+		return
+	if _anim_state == AnimState.INSPECT or _anim_state == AnimState.MELEE:
+		_interrupt_to_idle()
+	_anim_state = AnimState.PUMP
+	_anim_t = 0.0
+	_anim_duration = maxf(duration, 0.1)
+	_mod_rig.force_clip("pump",
+		_mod_rig.clip_length("pump") / _anim_duration)
+
+
+func cancel_pump() -> void:
+	if _anim_state == AnimState.PUMP:
+		_interrupt_to_idle()
+
+
+func is_pumping_anim() -> bool:
+	return _anim_state == AnimState.PUMP
+
+
+## Tube shell reload: the rig's shell_reload clip loops once per
+## shell (speed = clip / shell_secs) for the whole feed duration
+## combat computed; expiry/cancel settles to idle like reload.
+func play_shell_reload(duration: float, shell_secs: float) -> void:
+	_interrupt_to_idle()
+	set_ads(false)
+	_anim_state = AnimState.RELOAD
+	_anim_t = 0.0
+	_anim_duration = maxf(duration, 0.1)
+	if _mod_rig and not _using_ak:
+		_mod_rig.force_clip("shell_reload",
+			_mod_rig.clip_length("shell_reload")
+			/ maxf(shell_secs, 0.05))
+
 func play_inspect() -> float:
 	_interrupt_to_idle() # interrupts reload/melee/draw
 	set_ads(false)
@@ -610,9 +653,10 @@ func cancel_inspect() -> void:
 func play_melee(duration: float = 0.6) -> void:
 	set_ads(false)
 	var dur := clampf(duration, 0.2, 1.2)
-	if is_reloading_anim() or _anim_state == AnimState.SWAP:
+	if is_reloading_anim() or _anim_state == AnimState.SWAP \
+			or _anim_state == AnimState.PUMP:
 		if _pivot:
-			_pivot.start_melee(dur) # overlay only; reload/swap owns state
+			_pivot.start_melee(dur) # overlay only; reload/swap/pump owns state
 		return
 	_interrupt_to_idle()
 	_anim_state = AnimState.MELEE

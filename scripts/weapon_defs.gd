@@ -7,7 +7,10 @@ class_name WeaponDefs
 extends RefCounted
 
 ## COLT1911 appended last so saved kind ints never shift.
-enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911 }
+## Shotguns appended after it for the same reason (Mega wiring
+## 2026-12-21): pump / mag-fed / semi, in that order.
+enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911,
+	PUMP_SHOTGUN, MAG_SHOTGUN, SEMI_SHOTGUN }
 
 static var _cache: Dictionary = {}
 
@@ -38,6 +41,7 @@ static func dict_for_gun(gun: GunData) -> Dictionary:
 		"spread_airborne": gun.hip_spread_deg + gun.jump_penalty_deg,
 		"crouch_mult": gun.crouch_spread_mult,
 		"falloff_table": gun.falloff_table,
+		"pellet_count": gun.pellet_count,
 	}
 
 ## Damage at a distance from a legacy dict: base x falloff table

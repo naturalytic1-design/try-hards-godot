@@ -118,6 +118,27 @@ static func resolve_shot(gun: GunData, ctx: Dictionary) -> Dictionary:
 	result["damage"] = gun.damage_for(result["distance_m"], result["zone"], result["armored"]) * pen_mult
 	return result
 
+## Resolve every pellet of one shell (shotguns; pellet_count 1 =
+## the single-bullet path, identical result). Each pellet gets its
+## own deterministic seed and the gun's pellet cone added to the
+## state spread in ctx ("ads" picks the ADS cone). Returns one
+## result Dictionary per pellet, same shape as resolve_shot, each
+## tagged "pellet_index". Damage is per pellet (GunData.base_damage).
+static func resolve_pellets(gun: GunData, ctx: Dictionary) -> Array:
+	var count := maxi(gun.pellet_count, 1)
+	var cone: float = gun.pellet_spread_ads_deg if bool(ctx.get("ads", false)) \
+		else gun.pellet_spread_hip_deg
+	var out: Array = []
+	for i in count:
+		var pctx := ctx.duplicate()
+		pctx["spread_deg"] = float(ctx.get("spread_deg", 0.0)) + cone
+		pctx["seed_value"] = int(ctx.get("seed_value", 0)) * 131 + i * 1009
+		var r := resolve_shot(gun, pctx)
+		r["pellet_index"] = i
+		out.append(r)
+	return out
+
+
 ## Server-side re-raycast of a client's claimed gun hit (anti-cheat).
 ## The client claims it hit <target_body> at <hit_pos> from <origin>;
 ## the server casts that exact segment again against ITS world +
