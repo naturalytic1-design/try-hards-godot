@@ -153,6 +153,17 @@ func _finish() -> void:
 		"primitives": _stats(_prims),
 		"render_objects": _stats(_objects),
 		"node_count": int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+		# Resident GPU memory at end of window (texture caps work,
+		# 2026-12-21). Desktop llvmpipe loads the S3TC variants;
+		# ETC2 on Android is the same bytes/px class (RGB 0.5,
+		# RGBA/normal 1.0), so the delta transfers, absolutes are
+		# llvmpipe, NOT a phone.
+		"texture_mem_mb": snappedf(Performance.get_monitor(
+			Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, 0.01),
+		"buffer_mem_mb": snappedf(Performance.get_monitor(
+			Performance.RENDER_BUFFER_MEM_USED) / 1048576.0, 0.01),
+		"video_mem_mb": snappedf(Performance.get_monitor(
+			Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, 0.01),
 		"los_cover_rays_in_window":
 			WorldModel.perf_ray_count + BotController.perf_ray_count - _rays_start,
 		"outfit_applies_total": WorldModel.perf_outfit_applies,
