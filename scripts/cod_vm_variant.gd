@@ -4,8 +4,10 @@
 ## input local false) > ViewModelCamera(FOV52, near .01, layer2
 ## only) > ViewModelPivot (viewmodel_controller.gd spring sway /
 ## bob / stance / ADS / recoil) > weapon rigs (layer2, shadows off):
-##  - AK slot: AK74U external rig, untouched (grips perfectly).
-##  - Other guns: MODULAR part-rig (TryHardsFpvBsRig) — DJMaesen
+##  - All guns incl. AK slot: MODULAR part-rig (TryHardsFpvBsRig),
+##    Mega low5k black class bases procedural-first (2026-12-21).
+##    The AK74U external rig stays built as the empty-rig fallback
+##    only; its authored grip is untouched. — DJMaesen
 ##    arms reusable across weapons, guns as part kits at measured
 ##    hardpoints, attachment slots (optic/muzzle/foregrip/laser),
 ##    BoneAttachment3D on R_wrist_027 + WeaponGripOffset, left arm
@@ -627,7 +629,7 @@ func cancel_melee() -> void:
 	if _anim_state == AnimState.MELEE:
 		_interrupt_to_idle()
 
-## Weapon switch: AK kind keeps the AK74U external rig untouched;
+## Weapon switch: every kind runs the modular procedural rig;
 ## every other gun runs on the modular part-rig. Controller hip/
 ## ADS framing is per-rig (AK74U tuned rotation vs modular level
 ## barrel-line geometry); stance/spring/bob stay shared.
@@ -733,9 +735,10 @@ func modular_rig_ok() -> bool:
 func _equip_weapon(res: Resource, with_draw := true) -> void:
 	var vid := _resolve_vid(res)
 	_weapon_id = vid
-	# GunData carries viewmodel_id only (no weapon_id); AK kind's
-	# viewmodel_id is mega_ak, which the AK74U rig replaces.
-	_using_ak = vid == "mega_ak"
+	# Mega low5k retrofit (2026-12-21): mega_ak is a modular
+	# procedural class base like every other gun. _using_ak only
+	# becomes true on the empty-modular-rig fallback below.
+	_using_ak = false
 	if _ak_rig:
 		_ak_rig.visible = _using_ak
 	if _mod_rig:

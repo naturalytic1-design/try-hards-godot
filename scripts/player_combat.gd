@@ -1435,8 +1435,7 @@ func start_reload() -> void:
 	_set_weapon_state(WeaponState.RELOADING)
 	if character_anim != null and character_anim.has_method("play_reload"):
 		character_anim.play_reload(
-			current_weapon != WeaponDefs.WeaponKind.GLOCK
-			and current_weapon != WeaponDefs.WeaponKind.COLT1911,
+			gun.category != GunData.Category.PISTOL,
 			_reload_secs_total)
 	if viewmodel != null:
 		if ammo_in_mag > 0:
@@ -2018,6 +2017,12 @@ static func weapon_punch_mult(weapon_kind: int) -> float:
 			return 0.65
 		WeaponDefs.WeaponKind.COLT1911:
 			return 0.85
+		WeaponDefs.WeaponKind.MEGA_AR:
+			return 0.95
+		WeaponDefs.WeaponKind.SHORT_CARBINE:
+			return 0.85
+		WeaponDefs.WeaponKind.SERVICE_PISTOL:
+			return 0.7
 		WeaponDefs.WeaponKind.KNIFE:
 			return 0.5
 		WeaponDefs.WeaponKind.GRENADE:

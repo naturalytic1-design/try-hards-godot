@@ -28,6 +28,9 @@ const GUN_TO_PROFILE := {
 	"glock": "madson_d9",
 	"colt1911": "colt_1911",
 	"mega_ak": "mega_ak",
+	"mega_ar": "mega_ar",
+	"short_carbine": "short_carbine",
+	"service_pistol": "service_pistol",
 	"car15": "car15",
 	"madson_d9": "madson_d9",
 	"colt_1911": "colt_1911",
@@ -45,6 +48,9 @@ const FORE_WRIST_OFFSET := {
 	"car15": Vector3(0.0, 0.015, -0.01),
 	"mp5a5": Vector3(0.0, 0.015, -0.01),
 	"mega_ak": Vector3(0.0, 0.015, -0.01),
+	"mega_ar": Vector3(0.0, 0.015, -0.01),
+	"short_carbine": Vector3(0.0, 0.015, -0.01),
+	"service_pistol": Vector3(-0.02, 0.012, -0.01),
 	"madson_d9": Vector3(-0.02, 0.012, -0.01),
 	"colt_1911": Vector3(-0.02, 0.012, -0.01),
 }
@@ -58,7 +64,8 @@ static func profile_id_for(gun_id: String) -> String:
 	return GUN_TO_PROFILE.get(gun_id, "")
 
 static func is_pistol(profile_id: String) -> bool:
-	return profile_id == "madson_d9" or profile_id == "colt_1911"
+	return profile_id == "madson_d9" or profile_id == "colt_1911" \
+		or profile_id == "service_pistol"
 
 ## Full TPS hold profile for a gun_id / viewmodel id, or {} when
 ## unknown (caller keeps the current model — never a placeholder).
@@ -79,10 +86,11 @@ static func profile_for(gun_id: String) -> Dictionary:
 	var hide_node := ""
 	var mag_node := ""
 	var mag_seat := Vector3.ZERO
-	# TPS true-scale multiplier on the FPV placement. The AK FPV
-	# profile is 0.85x so the stock clears the ADS camera; third
-	# person shows the real 0.77 m gun, so undo it. Others are
-	# already true scale in FPV.
+	var black := false
+	# TPS true-scale multiplier on the FPV placement: Mega low5k
+	# FPV profiles scale rifles 0.85x (stock clears ADS camera)
+	# and the service pistol 1.15x; third person shows the real
+	# gun, so undo fpv_scale. Others are true scale in FPV.
 	var k := 1.0
 	if pid == "car15":
 		path = TryHardsFpvBsRig.GUN_PATH
@@ -101,10 +109,10 @@ static func profile_for(gun_id: String) -> Dictionary:
 		hide_node = prof["hide_node"]
 		mag_node = prof["mag_node"]
 		mag_seat = prof["mag_seat"]
-		if pid == "mega_ak":
-			k = 1.0 / 0.85
-	if pid == "mega_ak":
-		fore_contact.z -= 0.065 # TPS: support hand mid-handguard
+		black = bool(prof.get("black", false))
+		var fpv_scale := float(prof.get("fpv_scale", 1.0))
+		if fpv_scale > 0.0:
+			k = 1.0 / fpv_scale
 	var scaled_xf := Transform3D(
 		Basis(xf.basis.x * k, xf.basis.y * k, xf.basis.z * k), xf.origin * k)
 	# Seat: measured grip contact -> GRIP_SEAT_OFFSET in hand space.
@@ -125,4 +133,5 @@ static func profile_for(gun_id: String) -> Dictionary:
 		# mapped the same way as every other point.
 		"mag_seat_tps": MAP_BASIS * (mag_seat * k),
 		"is_pistol": is_pistol(pid),
+		"black": black,
 	}

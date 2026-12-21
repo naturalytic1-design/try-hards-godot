@@ -31,15 +31,12 @@ func _finish_swing() -> void:
 
 func _assert_holding(vid: String) -> void:
 	assert_eq(_variant._weapon_id, vid)
-	if vid == "mega_ak":
-		assert_true(_variant._using_ak)
-		assert_true(_variant._ak_rig.visible, "AK rig visible")
-		assert_false(_variant._mod_rig.visible, "modular rig hidden")
-	else:
-		assert_false(_variant._using_ak)
-		assert_false(_variant._ak_rig.visible, "AK rig hidden")
-		assert_true(_variant._mod_rig.visible, "modular rig visible")
-		assert_eq(_variant._mod_rig.weapon_viewmodel_id, vid)
+	# Mega low5k retrofit (2026-12-21): mega_ak is a modular
+	# procedural class base; AK74U rig is empty-rig fallback only.
+	assert_false(_variant._using_ak)
+	assert_false(_variant._ak_rig.visible, "AK74U fallback hidden")
+	assert_true(_variant._mod_rig.visible, "modular rig visible")
+	assert_eq(_variant._mod_rig.weapon_viewmodel_id, vid)
 
 func test_loadout_weapon_resource_equips_each_gun() -> void:
 	# Exactly what main._apply_loadout passes: tuned WeaponResource.
@@ -48,6 +45,9 @@ func test_loadout_weapon_resource_equips_each_gun() -> void:
 		WeaponDefs.WeaponKind.MP5: "mp5a5",
 		WeaponDefs.WeaponKind.GLOCK: "madson_d9",
 		WeaponDefs.WeaponKind.COLT1911: "colt_1911",
+		WeaponDefs.WeaponKind.MEGA_AR: "mega_ar",
+		WeaponDefs.WeaponKind.SHORT_CARBINE: "short_carbine",
+		WeaponDefs.WeaponKind.SERVICE_PISTOL: "service_pistol",
 	}
 	for kind in cases:
 		var res: WeaponResource = WeaponResource.load_for_kind(kind)

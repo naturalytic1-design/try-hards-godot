@@ -239,6 +239,26 @@ var mag_offset_scale := Vector3.ONE
 var charge_offset_scale := Vector3.ONE
 
 
+## Mega low5k class bases (Patrick 2026-12-21: under-5k bake-first,
+## black like CoD, procedural-first): shared AR/pistol profile
+## defaults promoted here ONCE; each Mega gun states only its
+## unique path/transform/hardpoints/contacts. Merged single-mesh
+## GLBs carry no mag/charge nodes, so reload/inspect/swap/melee
+## OneShots are gun roll + hand travel (Colt precedent), never a
+## fake mag drop. fpv_scale lets TPS undo the FPV scale.
+static func _mega_profile(unique: Dictionary, pistol: bool) -> Dictionary:
+	var prof := {
+		"black": true,
+		"mag_node": "", "charge_node": "", "hide_node": "",
+		"mag_seat": Vector3.ZERO,
+		"mag_offset_scale": Vector3(0.3, 0.65, -0.6) if pistol else Vector3(1.0, 0.9, 1.0),
+		"charge_offset_scale": Vector3.ZERO if pistol else Vector3.ONE,
+		"hand_scale": 0.85 if pistol else 1.0,
+	}
+	prof.merge(unique, true)
+	return prof
+
+
 static func weapon_profile(viewmodel_id: String) -> Dictionary:
 	match viewmodel_id:
 		"mp5a5":
@@ -273,37 +293,8 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"charge_offset_scale": Vector3.ONE,
 				"hand_scale": 0.95, # slim SMG grip/handguard
 			}
-		"mega_ak":
-			# Local: muzzle z+0.385/y0.164, grip z-0.10/y0.06,
-			# mag centre z0.0/y0.064, handguard underside
-			# z0.17/y0.13, sight line y0.19, stock z-0.385.
-			# Scaled 0.85 + yaw PI + t(0,0.0135,-0.16): full
-			# size put the stock butt 0.115 m from the ADS
-			# camera, filling the frame (render-checked).
-			return {
-				"path": "res://assets/weapons/mega-ak-wood-stock-rifle.glb",
-				"xf": Transform3D(
-					Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.85),
-					Vector3(0.0, 0.0135, -0.16)),
-				"mag_node": "magazine", "charge_node": "charge",
-				"hide_node": "", "mag_seat": Vector3.ZERO,
-				"hp_gun": Vector3(0.0, 0.064, -0.075),
-				"hp_foregrip": Vector3(0.0, 0.120, -0.250),
-				"hp_tip": Vector3(0.0, 0.153, -0.487),
-				"hp_mag": Vector3(0.0, 0.068, -0.160),
-				"hp_sight": Vector3(0.0, 0.175, -0.160),
-				"hp_sight_front": Vector3(0.0, 0.175, -0.458),
-				"hp_eject": Vector3(0.024, 0.150, -0.200),
-				"hp_trigger": Vector3(0.0, 0.107, -0.194),
-				"hp_charge": Vector3(0.0, 0.170, -0.043),
-				"contact_right_grip": Vector3(0.027, 0.057, -0.082),
-				"contact_left_support": Vector3(-0.048, 0.116, -0.231),
-				"contact_left_mag": Vector3(-0.029, 0.033, -0.166),
-				"contact_right_charge": Vector3(0.014, 0.187, -0.033),
-				"mag_offset_scale": Vector3(1.0, 0.9, 1.2),
-				"charge_offset_scale": Vector3.ONE,
-				"hand_scale": 1.0, # rifle: true-scale hands unchanged
-			}
+		"mega_ar", "mega_ak", "short_carbine", "service_pistol":
+			return _mega_low5k_profile(viewmodel_id)
 		"madson_d9":
 			# Local (first copy): muzzle z+52.8/y17.3, grip
 			# z-7.6/y-15.3, trigger z14.7/y8.2, slide top
@@ -371,6 +362,96 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 	return {}
 
 
+## Mega low5k black class-base profiles. Local GLB space (measured
+## vertex bounds/clusters 2026-12-21): muzzle +Z, sight line
+## y=0.216 rifles / 0.146 pistol, grip/mag/handguard clusters per
+## gun. Transform = yaw PI + fpv_scale + t placing sight line at
+## rig y=0.175 and grip at its anchor z; hardpoints/contacts are
+## that transform applied to the measured local points (palm-bone
+## deltas: right grip +0.027/-0.007/-0.007, left support
+## -0.048/0/+0.014, left mag -0.029/-0.035/-0.006, right charge
+## +0.014/+0.017/+0.010 — the CAR-15/Mega-AK measured deltas).
+static func _mega_low5k_profile(viewmodel_id: String) -> Dictionary:
+	match viewmodel_id:
+		"mega_ar": # 4,690 tris, 0.83 m, grip local z-0.125, mag z-0.02
+			return _mega_profile({
+				"path": "res://assets/weapons/mega-ar-low5k.glb",
+				"fpv_scale": 0.85,
+				"xf": Transform3D(Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.85), Vector3(0.0, -0.009, -0.151)),
+				"hp_gun": Vector3(0.0, 0.047, -0.045),
+				"hp_foregrip": Vector3(0.0, 0.107, -0.270),
+				"hp_tip": Vector3(0.0, 0.130, -0.504),
+				"hp_mag": Vector3(0.0, 0.038, -0.134),
+				"hp_sight": Vector3(0.0, 0.175, -0.015),
+				"hp_sight_front": Vector3(0.0, 0.173, -0.415),
+				"hp_eject": Vector3(0.026, 0.132, -0.100),
+				"hp_trigger": Vector3(0.0, 0.081, -0.075),
+				"hp_charge": Vector3(0.0, 0.140, 0.006),
+				"contact_right_grip": Vector3(0.027, 0.040, -0.052),
+				"contact_left_support": Vector3(-0.055, 0.087, -0.256),
+				"contact_left_mag": Vector3(-0.029, 0.003, -0.140),
+				"contact_right_charge": Vector3(0.014, 0.157, 0.016),
+			}, false)
+		"mega_ak": # 4,590 tris, 0.77 m, grip local z-0.10, mag z+0.01
+			return _mega_profile({
+				"path": "res://assets/weapons/mega-ak-low5k.glb",
+				"fpv_scale": 0.85,
+				"xf": Transform3D(Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.85), Vector3(0.0, -0.009, -0.160)),
+				"hp_gun": Vector3(0.0, 0.047, -0.075),
+				"hp_foregrip": Vector3(0.0, 0.106, -0.271),
+				"hp_tip": Vector3(0.0, 0.130, -0.487),
+				"hp_mag": Vector3(0.0, 0.038, -0.169),
+				"hp_sight": Vector3(0.0, 0.175, -0.058),
+				"hp_sight_front": Vector3(0.0, 0.173, -0.402),
+				"hp_eject": Vector3(0.026, 0.132, -0.143),
+				"hp_trigger": Vector3(0.0, 0.081, -0.109),
+				"hp_charge": Vector3(0.0, 0.136, -0.151),
+				"contact_right_grip": Vector3(0.027, 0.040, -0.082),
+				"contact_left_support": Vector3(-0.055, 0.086, -0.257),
+				"contact_left_mag": Vector3(-0.029, 0.003, -0.175),
+				"contact_right_charge": Vector3(0.014, 0.153, -0.141),
+			}, false)
+		"short_carbine": # 4,517 tris, 0.68 m, grip local z-0.105, mag z-0.01
+			return _mega_profile({
+				"path": "res://assets/weapons/short-carbine-low5k.glb",
+				"fpv_scale": 0.85,
+				"xf": Transform3D(Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.85), Vector3(0.0, -0.009, -0.149)),
+				"hp_gun": Vector3(0.0, 0.047, -0.060),
+				"hp_foregrip": Vector3(0.0, 0.107, -0.251),
+				"hp_tip": Vector3(0.0, 0.131, -0.438),
+				"hp_mag": Vector3(0.0, 0.038, -0.141),
+				"hp_sight": Vector3(0.0, 0.175, -0.043),
+				"hp_sight_front": Vector3(0.0, 0.173, -0.341),
+				"hp_eject": Vector3(0.026, 0.132, -0.107),
+				"hp_trigger": Vector3(0.0, 0.081, -0.090),
+				"hp_charge": Vector3(0.0, 0.140, -0.022),
+				"contact_right_grip": Vector3(0.027, 0.040, -0.067),
+				"contact_left_support": Vector3(-0.055, 0.087, -0.237),
+				"contact_left_mag": Vector3(-0.029, 0.003, -0.147),
+				"contact_right_charge": Vector3(0.014, 0.157, -0.012),
+			}, false)
+		"service_pistol": # 4,557 tris, 0.20 m, grip local z-0.035
+			return _mega_profile({
+				"path": "res://assets/weapons/service-pistol-low5k.glb",
+				"fpv_scale": 1.15,
+				"xf": Transform3D(Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 1.15), Vector3(0.0, 0.007, -0.070)),
+				"hp_gun": Vector3(0.0, 0.062, -0.030),
+				"hp_foregrip": Vector3(-0.014, 0.062, -0.036),
+				"hp_tip": Vector3(0.0, 0.153, -0.184),
+				"hp_mag": Vector3(0.0, 0.042, -0.027),
+				"hp_sight": Vector3(0.0, 0.175, 0.026),
+				"hp_sight_front": Vector3(0.0, 0.175, -0.169),
+				"hp_eject": Vector3(0.020, 0.159, -0.093),
+				"hp_trigger": Vector3(0.0, 0.097, -0.076),
+				"hp_charge": Vector3(0.0, 0.168, 0.033),
+				"contact_right_grip": Vector3(0.027, 0.055, -0.037),
+				"contact_left_support": Vector3(-0.036, 0.066, -0.040),
+				"contact_left_mag": Vector3(-0.030, 0.020, -0.013),
+				"contact_right_charge": Vector3(0.0, 0.171, 0.045),
+			}, true)
+	return {}
+
+
 ## Hand-scale multiplier for a weapon id. Rifles (car15/mega_ak)
 ## and unknown ids stay true scale; pistols shrink (see profile).
 static func hand_scale_for(viewmodel_id: String) -> float:
@@ -417,6 +498,9 @@ const POSE_DATA_PATHS := {
 	"mp5a5": "res://resources/fpv_hand_poses_mp5a5.json",
 	"madson_d9": "res://resources/fpv_hand_poses_madson_d9.json",
 	"colt_1911": "res://resources/fpv_hand_poses_colt_1911.json",
+	"mega_ar": "res://resources/fpv_hand_poses_mega_ar.json",
+	"short_carbine": "res://resources/fpv_hand_poses_short_carbine.json",
+	"service_pistol": "res://resources/fpv_hand_poses_service_pistol.json",
 }
 var pose_data: Dictionary = {}
 var pose_data_loaded := false
@@ -586,7 +670,8 @@ func _build() -> void:
 		"root": _gun_root, "mag": part_mag, "charge": part_charge,
 		"mag_base": _mag_base, "charge_base": _charge_base,
 	}
-	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911"]:
+	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911",
+			"mega_ar", "short_carbine", "service_pistol"]:
 		_build_alt_gun(alt_id)
 
 	# --- Hands rig ---
@@ -749,6 +834,35 @@ func _make_arm_ik(ik_name: String, root_bone: String, tip_bone: String,
 	return ik
 
 
+## CoD black read for Mega low5k guns: baked albedo is already
+## black, but source metallic 0.85-0.95 mirrors the SubViewport
+## sky and the gun renders blue-grey (render-judged 2026-12-21).
+## Override per surface: metallic capped, roughness floored,
+## specular damped, faint emission from the bake so detail reads
+## without lifting the gun to grey. Accent (sight dot) untouched
+## in the texture.
+static func apply_black_materials(scene: Node) -> void:
+	for mi in scene.find_children("*", "MeshInstance3D", true, false):
+		var mesh_inst := mi as MeshInstance3D
+		if mesh_inst.mesh == null:
+			continue
+		for surf in mesh_inst.mesh.get_surface_count():
+			var orig := mesh_inst.mesh.surface_get_material(surf) as StandardMaterial3D
+			if orig == null:
+				continue
+			var dup := orig.duplicate() as StandardMaterial3D
+			dup.metallic = minf(dup.metallic, 0.55)
+			dup.roughness = clampf(dup.roughness, 0.5, 0.8)
+			dup.metallic_specular = 0.25
+			dup.albedo_color = Color(1.1, 1.12, 1.18, dup.albedo_color.a)
+			if dup.albedo_texture != null:
+				dup.emission_enabled = true
+				dup.emission_texture = dup.albedo_texture
+				dup.emission = Color(0.5, 0.52, 0.57)
+				dup.emission_energy_multiplier = 0.25
+			mesh_inst.set_surface_override_material(surf, dup)
+
+
 ## Build one alternate gun's real model under GunParts (hidden):
 ## model node at the profile transform, magazine/charge nodes
 ## reparented into part rigs so the shared clips move them.
@@ -767,6 +881,8 @@ func _build_alt_gun(viewmodel_id: String) -> void:
 	scene.name = "Model_" + viewmodel_id
 	scene.transform = prof["xf"]
 	root.add_child(scene)
+	if bool(prof.get("black", false)):
+		apply_black_materials(scene)
 	var hide_name: String = prof["hide_node"]
 	if hide_name != "":
 		var dup := _find_named(scene, hide_name) as Node3D

@@ -1646,6 +1646,8 @@ func _build_tps_model(prof: Dictionary) -> Node3D:
 	var model: Node = scene.instantiate()
 	model.name = "Model"
 	root.add_child(model)
+	if bool(prof.get("black", false)):
+		TryHardsFpvBsRig.apply_black_materials(model)
 	var hide_name: String = prof["hide_node"]
 	if hide_name != "":
 		var dup := model.find_child(hide_name, true, false) as Node3D

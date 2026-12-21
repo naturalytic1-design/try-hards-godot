@@ -60,7 +60,10 @@ const PACKS := {
 		"paths": [
 			"res://assets/weapons/car15-fpv.glb",
 			"res://assets/weapons/mp5a5.glb",
-			"res://assets/weapons/mega-ak-wood-stock-rifle.glb",
+			"res://assets/weapons/mega-ak-low5k.glb",
+			"res://assets/weapons/mega-ar-low5k.glb",
+			"res://assets/weapons/short-carbine-low5k.glb",
+			"res://assets/weapons/service-pistol-low5k.glb",
 			"res://assets/weapons/madson-d9.glb",
 			"res://assets/weapons/colt-1911.glb",
 		],

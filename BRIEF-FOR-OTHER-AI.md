@@ -54,11 +54,18 @@ only; the code on `main` is the source of truth.
   comes from `WZAnimationProfile`; the table calls it, never forks it.
   New weapon classes inherit this table and add no cancel logic.
 - **Grips:** each gun its own authored grip
-  (`resources/fpv_hand_poses_car15.json`, `_mega_ak`, `_mp5a5`,
-  `_madson_d9`, `_colt_1911`); never one shared pose. The AK74U grip is
+  (`resources/fpv_hand_poses_*.json` per gun incl. `_mega_ar`,
+  `_short_carbine`, `_service_pistol`); never one shared pose. The AK74U grip is
   the do-not-alter reference standard.
-- **Guns:** CAR-15, AK74U, MP5A5, Madson D9, Colt 1911
-  (viewmodel ids `car15`, `mega_ak`, `mp5a5`, `madson_d9`, `colt_1911`).
+- **Guns:** Mega AR, Mega AK, short carbine (AR class bases) and
+  service pistol (pistol class base) — Mega low5k black assets
+  (`assets/weapons/*-low5k.glb`, prep `tools/mega_low5k_black.py`),
+  procedural-first on the modular rig, shared class pose/defaults
+  with per-gun unique hardpoints/contacts/overrides only; plus
+  CAR-15, MP5A5, Madson D9, Colt 1911 (viewmodel ids `mega_ar`,
+  `mega_ak`, `short_carbine`, `service_pistol`, `car15`, `mp5a5`,
+  `madson_d9`, `colt_1911`). AK74U external rig is empty-rig
+  fallback only; its grip remains the do-not-alter reference.
 - **Gun asset standard:** black guns, under 5k triangles, bake-first —
   surface detail lives in baked textures, geometry stays lean.
 - **Map / flow:** own Shipment-style container map, lobby + loading

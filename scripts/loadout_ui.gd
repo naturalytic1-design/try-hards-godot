@@ -36,10 +36,15 @@ const WEAPON_NAMES := {
 	WeaponDefs.WeaponKind.MP5: "MP5",
 	WeaponDefs.WeaponKind.GLOCK: "GLOCK",
 	WeaponDefs.WeaponKind.COLT1911: "1911",
+	WeaponDefs.WeaponKind.MEGA_AR: "MEGA AR",
+	WeaponDefs.WeaponKind.SHORT_CARBINE: "CARBINE",
+	WeaponDefs.WeaponKind.SERVICE_PISTOL: "SERVICE",
 }
 const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5,
 	WeaponDefs.WeaponKind.GLOCK, WeaponDefs.WeaponKind.COLT1911,
+	WeaponDefs.WeaponKind.MEGA_AR, WeaponDefs.WeaponKind.SHORT_CARBINE,
+	WeaponDefs.WeaponKind.SERVICE_PISTOL,
 ]
 
 var loadout: Loadout

@@ -7,7 +7,11 @@ class_name WeaponDefs
 extends RefCounted
 
 ## COLT1911 appended last so saved kind ints never shift.
-enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911 }
+## Mega low5k class bases appended after it (2026-12-21): Mega AR /
+## short carbine (AR class), service pistol (pistol class). The AK
+## kind itself is the mega-ak class base (ak47.tres -> mega_ak).
+enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911,
+	MEGA_AR, SHORT_CARBINE, SERVICE_PISTOL }
 
 static var _cache: Dictionary = {}
 
