@@ -36,10 +36,15 @@ const WEAPON_NAMES := {
 	WeaponDefs.WeaponKind.MP5: "MP5",
 	WeaponDefs.WeaponKind.GLOCK: "GLOCK",
 	WeaponDefs.WeaponKind.COLT1911: "1911",
+	WeaponDefs.WeaponKind.PUMP_SHOTGUN: "PUMP SG",
+	WeaponDefs.WeaponKind.MAG_SHOTGUN: "MAG SG",
+	WeaponDefs.WeaponKind.SEMI_SHOTGUN: "SEMI SG",
 }
 const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5,
 	WeaponDefs.WeaponKind.GLOCK, WeaponDefs.WeaponKind.COLT1911,
+	WeaponDefs.WeaponKind.PUMP_SHOTGUN, WeaponDefs.WeaponKind.MAG_SHOTGUN,
+	WeaponDefs.WeaponKind.SEMI_SHOTGUN,
 ]
 
 var loadout: Loadout
@@ -110,7 +115,7 @@ func _build() -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "PRIMARY", Vector2(0, -405), Vector2(600, 40), 32)
 	for i in GUN_KINDS.size():
 		var kind: int = GUN_KINDS[i]
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-320 + i * 320, -355), Vector2(280, 80), 36, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-780 + i * 260, -355), Vector2(240, 80), 30, false)
 		b.name = "Primary_%s" % WEAPON_NAMES[kind]
 		b.pressed.connect(_on_primary_pressed.bind(kind))
 		_primary_buttons[kind] = b
@@ -118,7 +123,7 @@ func _build() -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "SECONDARY", Vector2(0, -270), Vector2(600, 40), 32)
 	for i in GUN_KINDS.size():
 		var kind2: int = GUN_KINDS[i]
-		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-320 + i * 320, -220), Vector2(280, 80), 36, false)
+		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-780 + i * 260, -220), Vector2(240, 80), 30, false)
 		b2.name = "Secondary_%s" % WEAPON_NAMES[kind2]
 		b2.pressed.connect(_on_secondary_pressed.bind(kind2))
 		_secondary_buttons[kind2] = b2
@@ -188,8 +193,11 @@ func _refresh_stats() -> void:
 	if _stats_label == null:
 		return
 	var t := loadout.effective_primary_tuning()
-	_stats_label.text = "%s  •  DMG %.0f / %.0f / %.0f  •  HEAD x%.1f  •  ADS %.2fs  •  MAG %d\nRECOIL %.3f / %.3f  •  HIP %.2f°  •  ADS %.2f°  •  RANGE %.0fm / %.0fm  •  RELOAD %.1fs  •  %d RPM" % [
-		t.weapon_name, t.damage_close, t.damage_mid, t.damage_far,
+	var gun := loadout.effective_gun_data(loadout.primary_kind)
+	var pellet_txt := "  •  %d PELLETS" % gun.pellet_count \
+		if gun != null and gun.pellet_count > 1 else ""
+	_stats_label.text = "%s  •  DMG %.0f / %.0f / %.0f%s  •  HEAD x%.1f  •  ADS %.2fs  •  MAG %d\nRECOIL %.3f / %.3f  •  HIP %.2f°  •  ADS %.2f°  •  RANGE %.0fm / %.0fm  •  RELOAD %.1fs  •  %d RPM" % [
+		t.weapon_name, t.damage_close, t.damage_mid, t.damage_far, pellet_txt,
 		t.head_mult, t.ads_time_secs, t.mag_size,
 		t.recoil_vertical, t.recoil_horizontal,
 		t.hip_spread_deg, t.ads_spread_deg,

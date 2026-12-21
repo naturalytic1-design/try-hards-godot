@@ -48,6 +48,14 @@ in `CREDITS.md`; audio detail is in `audio/README.md`.
   Mega Weapon Pack, licence **CC0**. Blender re-export of the pack model
   (the pack GLB's KHR_mesh_quantization is not accepted by Godot's
   importer), with named charge/magazine pivots. AK viewmodel.
+- **Mega shotguns** (`assets/weapons/mega-pump-shotgun.glb`,
+  `mega-mag-shotgun.glb`, `mega-semi-shotgun.glb`) from the same
+  3dassets.dev Mega Weapon Pack, licence **CC0**. Bake-first
+  low-poly derivatives (4,707-4,828 triangles, detail in 1024
+  baked albedo/normal/roughness atlases), black finish; pump
+  forend / box magazine / bolt handle split into named moving
+  parts and marker nodes added by
+  `tools/process_mega_shotguns.py`. Shotgun viewmodels.
 - **Quaternius rifle** (`assets/weapons/rifle-quaternius-zombie.glb`,
   plus its extracted atlas texture `rifle-quaternius-zombie_0.png`),
   licence **CC0** (Quaternius zombie-apocalypse kit, via

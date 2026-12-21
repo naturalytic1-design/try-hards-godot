@@ -42,6 +42,7 @@ const PRIORITY := {
 	"grenade": 44,
 	"swap": 42,
 	"reload": 40,
+	"pump": 39,
 	"fire": 38,
 	"ads": 36,
 	"inspect": 30,
@@ -55,40 +56,45 @@ const PRIORITY := {
 ## over reload, fire during melee recovery all stay legal.
 const CANCELS := {
 	# Out of the fight / hands on geometry: everything weapon dies.
-	"death": ["reload", "inspect", "ads", "melee", "grenade", "fire"],
-	"mantle": ["reload", "inspect", "ads", "melee", "grenade", "fire"],
-	"ladder": ["reload", "inspect", "ads", "melee", "grenade", "fire"],
+	"death": ["reload", "inspect", "ads", "melee", "grenade", "fire", "pump"],
+	"mantle": ["reload", "inspect", "ads", "melee", "grenade", "fire", "pump"],
+	"ladder": ["reload", "inspect", "ads", "melee", "grenade", "fire", "pump"],
 	"dive": ["inspect", "ads"],
 	# Slide is a firing platform (Patrick): cancels inspect only.
 	"slide": ["inspect"],
 	"prone_transition": ["inspect"],
 	# Tac sprint is the sprint-cancel (§3): reload + ADS + inspect.
 	# Regular sprint lowers the gun: fire + inspect die, reload lives.
-	"tac_sprint": ["reload", "inspect", "ads", "fire"],
+	"tac_sprint": ["reload", "inspect", "ads", "fire", "pump"],
 	"sprint": ["inspect", "fire"],
 	# Weapon actions. Swap is the hard reset (YY included).
-	"swap": ["reload", "inspect", "ads", "fire", "grenade", "melee"], # +cook/pending-melee (mech-oneshot)
-	"melee": ["inspect"],
+	"swap": ["reload", "inspect", "ads", "fire", "grenade", "melee", "pump"], # +cook/pending-melee (mech-oneshot)
+	"melee": ["inspect", "pump"],
 	"grenade": ["inspect"],
-	"reload": ["inspect", "fire", "melee"], # +burst/pending-melee (mech-oneshot)
+	"reload": ["inspect", "fire", "melee", "pump"], # +burst/pending-melee (mech-oneshot)
 	"fire": ["inspect"],
 	"ads": ["inspect"],
 	# Inspect cancels nothing; it is cancelled by everything above.
 	"inspect": [],
+	# Pump rack (pump shotgun cycle): starts only off a shot, so
+	# nothing starts it through the table; listed so fire/inspect
+	# block on it and swap/melee/reload/tac cancel it (above).
+	"pump": ["inspect"],
 }
 
 ## BLOCKED_BY[new] = active actions that prevent the new action
 ## from starting at all (it does not cancel them, it waits/fails).
 const BLOCKED_BY := {
-	"inspect": ["ads", "reload", "swap", "melee", "grenade",
+	"inspect": ["ads", "reload", "swap", "melee", "grenade", "pump",
 		"sprint", "tac_sprint", "slide", "mantle", "ladder", "death", "dive"],
-	"fire": ["reload", "swap", "sprint", "tac_sprint",
+	"fire": ["reload", "swap", "sprint", "tac_sprint", "pump",
 		"mantle", "ladder", "death"],
 	"reload": ["reload", "swap", "mantle", "ladder", "death", "tac_sprint"], # tac refuses start (mech-oneshot)
 	"swap": ["mantle", "ladder", "death"],
 	"melee": ["mantle", "ladder", "death"],
 	"grenade": ["mantle", "ladder", "death", "grenade"], # instant throw refused while cooking (mech-oneshot)
 	"ads": ["swap", "tac_sprint", "mantle", "ladder", "death"],
+	"pump": ["reload", "swap", "melee", "mantle", "ladder", "death"],
 }
 
 static func priority_of(action: String) -> int:
@@ -99,7 +105,7 @@ static func priority_of(action: String) -> int:
 ## Body-vs-body still answers through the WZ profile (the table
 ## that shipped tested but uncalled); weapon actions use CANCELS.
 const WEAPON_ACTIONS := ["reload", "melee", "grenade", "swap",
-	"fire", "ads", "inspect"]
+	"fire", "ads", "inspect", "pump"]
 
 static func can_interrupt(active_action: String, new_action: String) -> bool:
 	if active_action in WEAPON_ACTIONS and CANCELS.has(new_action):

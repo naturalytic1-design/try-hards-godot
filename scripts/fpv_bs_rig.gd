@@ -237,6 +237,9 @@ var contact_right_charge := RIGHT_CHARGE_CONTACT
 ## pistols drop the mag down the grip (back, not forward).
 var mag_offset_scale := Vector3.ONE
 var charge_offset_scale := Vector3.ONE
+## Pump shotgun: the support hand grips the moving forend, so its
+## IK contact rides charge_offset with the part (profile data).
+var support_follows_charge := false
 
 
 static func weapon_profile(viewmodel_id: String) -> Dictionary:
@@ -368,6 +371,98 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
 				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
 			}
+
+		"pump_shotgun", "mag_shotgun", "semi_shotgun":
+			# Mega Weapon Pack shotguns, low5k black bake-first
+			# (tools/process_mega_shotguns.py; Patrick 2026-12-21).
+			# Local: muzzle +Z, stock -Z, grip z~-0.16, sight top
+			# y~0.19. Yaw PI + scale, grip at the Mega AK grip point
+			# (z=-0.082; first render at z=-0.027 filled the frame
+			# with stock), sight line y=0.175, muzzle z~-0.50.
+			# Moving parts split from the merged mesh: pump forend
+			# (charge rig, left hand rides it), box magazine +
+			# bolt handle (mag), bolt handle (semi). Tube guns
+			# have no magazine part: shell reload feeds the port.
+			match viewmodel_id:
+				"pump_shotgun":
+					return {
+						"path": "res://assets/weapons/mega-pump-shotgun.glb",
+						"xf": Transform3D(
+							Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.686),
+							Vector3(0.005, 0.047, -0.186)),
+						"mag_node": "", "charge_node": "pump",
+						"hide_node": "", "mag_seat": Vector3.ZERO,
+						"support_follows_charge": true,
+						"tps_scale": 1.0 / 0.686,
+						"hp_gun": Vector3(0.0, 0.082, -0.076),
+						"hp_foregrip": Vector3(0.0, 0.113, -0.269),
+						"hp_tip": Vector3(0.0, 0.154, -0.502),
+						"hp_mag": Vector3(0.0, 0.116, -0.144),
+						"hp_sight": Vector3(0.0, 0.175, -0.117),
+						"hp_sight_front": Vector3(0.0, 0.168, -0.488),
+						"hp_eject": Vector3(0.026, 0.147, -0.117),
+						"hp_trigger": Vector3(0.0, 0.113, -0.11),
+						"hp_charge": Vector3(0.0, 0.113, -0.269),
+						"contact_right_grip": Vector3(0.024, 0.076, -0.082),
+						"contact_left_support": Vector3(-0.042, 0.12, -0.261),
+						"contact_left_mag": Vector3(-0.045, 0.03, -0.15),
+						"contact_right_charge": Vector3(-0.042, 0.12, -0.261),
+						"mag_offset_scale": Vector3.ONE,
+						"charge_offset_scale": Vector3.ONE,
+						"hand_scale": 1.0,
+					}
+				"mag_shotgun":
+					return {
+						"path": "res://assets/weapons/mega-mag-shotgun.glb",
+						"xf": Transform3D(
+							Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.723),
+							Vector3(0.0, 0.031, -0.199)),
+						"mag_node": "magazine", "charge_node": "charge",
+						"hide_node": "", "mag_seat": Vector3.ZERO,
+						"tps_scale": 1.0 / 0.723,
+						"hp_gun": Vector3(0.0, 0.068, -0.076),
+						"hp_foregrip": Vector3(0.0, 0.127, -0.286),
+						"hp_tip": Vector3(0.0, 0.149, -0.5),
+						"hp_mag": Vector3(0.0, 0.075, -0.156),
+						"hp_sight": Vector3(0.0, 0.178, -0.127),
+						"hp_sight_front": Vector3(0.0, 0.188, -0.344),
+						"hp_eject": Vector3(0.02, 0.155, -0.142),
+						"hp_trigger": Vector3(0.0, 0.104, -0.109),
+						"hp_charge": Vector3(-0.017, 0.162, -0.153),
+						"contact_right_grip": Vector3(0.023, 0.062, -0.082),
+						"contact_left_support": Vector3(-0.041, 0.133, -0.278),
+						"contact_left_mag": Vector3(-0.032, 0.04, -0.161),
+						"contact_right_charge": Vector3(-0.005, 0.172, -0.144),
+						"mag_offset_scale": Vector3(1.0, 0.9, 0.8),
+						"charge_offset_scale": Vector3.ONE,
+						"hand_scale": 1.0,
+					}
+				_: # semi_shotgun
+					return {
+						"path": "res://assets/weapons/mega-semi-shotgun.glb",
+						"xf": Transform3D(
+							Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.615),
+							Vector3(0.0, 0.06, -0.184)),
+						"mag_node": "", "charge_node": "charge",
+						"hide_node": "", "mag_seat": Vector3.ZERO,
+						"tps_scale": 1.0 / 0.615,
+						"hp_gun": Vector3(0.0, 0.091, -0.076),
+						"hp_foregrip": Vector3(0.0, 0.125, -0.294),
+						"hp_tip": Vector3(0.0, 0.151, -0.479),
+						"hp_mag": Vector3(0.0, 0.125, -0.147),
+						"hp_sight": Vector3(0.0, 0.175, -0.122),
+						"hp_sight_front": Vector3(0.0, 0.168, -0.469),
+						"hp_eject": Vector3(0.016, 0.153, -0.134),
+						"hp_trigger": Vector3(0.0, 0.128, -0.11),
+						"hp_charge": Vector3(-0.016, 0.156, -0.142),
+						"contact_right_grip": Vector3(0.022, 0.086, -0.082),
+						"contact_left_support": Vector3(-0.039, 0.132, -0.287),
+						"contact_left_mag": Vector3(-0.045, 0.035, -0.152),
+						"contact_right_charge": Vector3(-0.005, 0.166, -0.134),
+						"mag_offset_scale": Vector3.ONE,
+						"charge_offset_scale": Vector3.ONE,
+						"hand_scale": 1.0,
+					}
 	return {}
 
 
@@ -417,6 +512,9 @@ const POSE_DATA_PATHS := {
 	"mp5a5": "res://resources/fpv_hand_poses_mp5a5.json",
 	"madson_d9": "res://resources/fpv_hand_poses_madson_d9.json",
 	"colt_1911": "res://resources/fpv_hand_poses_colt_1911.json",
+	"pump_shotgun": "res://resources/fpv_hand_poses_pump_shotgun.json",
+	"mag_shotgun": "res://resources/fpv_hand_poses_mag_shotgun.json",
+	"semi_shotgun": "res://resources/fpv_hand_poses_semi_shotgun.json",
 }
 var pose_data: Dictionary = {}
 var pose_data_loaded := false
@@ -439,6 +537,8 @@ const CLIP_RELOAD := "reload"
 const CLIP_RELOAD_FULL := "reload_full"
 const CLIP_DRAW := "draw"
 const CLIP_INSPECT := "inspect"
+const CLIP_PUMP := "pump"
+const CLIP_SHELL_RELOAD := "shell_reload"
 const INSPECT_SECS := 3.2
 
 var active := false
@@ -586,7 +686,8 @@ func _build() -> void:
 		"root": _gun_root, "mag": part_mag, "charge": part_charge,
 		"mag_base": _mag_base, "charge_base": _charge_base,
 	}
-	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911"]:
+	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911",
+			"pump_shotgun", "mag_shotgun", "semi_shotgun"]:
 		_build_alt_gun(alt_id)
 
 	# --- Hands rig ---
@@ -853,6 +954,8 @@ func _build_library() -> AnimationLibrary:
 	lib.add_animation(CLIP_RELOAD_FULL, _clip_reload(true))
 	lib.add_animation(CLIP_DRAW, _clip_draw())
 	lib.add_animation(CLIP_INSPECT, _clip_inspect())
+	lib.add_animation(CLIP_PUMP, _clip_pump())
+	lib.add_animation(CLIP_SHELL_RELOAD, _clip_shell_reload())
 	_add_finger_tracks(lib)
 	return lib
 
@@ -905,6 +1008,7 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 		contact_right_charge = RIGHT_CHARGE_CONTACT
 		mag_offset_scale = Vector3.ONE
 		charge_offset_scale = Vector3.ONE
+		support_follows_charge = false
 	else:
 		var prof := weapon_profile(viewmodel_id)
 		hp_gun = prof["hp_gun"]
@@ -922,6 +1026,7 @@ func set_weapon_viewmodel(viewmodel_id: String) -> bool:
 		contact_right_charge = prof["contact_right_charge"]
 		mag_offset_scale = prof["mag_offset_scale"]
 		charge_offset_scale = prof["charge_offset_scale"]
+		support_follows_charge = bool(prof.get("support_follows_charge", false))
 	(hardpoints["HP_gun"] as Marker3D).position = hp_gun
 	(hardpoints["HP_Hand_Left_IK"] as Marker3D).position = hp_foregrip
 	(hardpoints["HP_tip"] as Marker3D).position = hp_tip
@@ -1229,6 +1334,55 @@ func _clip_reload(full: bool) -> Animation:
 		_track(a, "charge_offset", [[0.0, Vector3.ZERO]])
 	return a
 
+## Pump rack OneShot (normalized 0.55 s; combat rescales to
+## GunData.cycle_time_secs): recoil hold, forend racks BACK toward
+## the shooter (+Z rig) with the left hand glued to it
+## (support_follows_charge), pause, drive forward, seat. Right
+## hand never leaves the grip; gun stays in the lower-right.
+func _clip_pump() -> Animation:
+	var a := _anim(0.55, false)
+	_track(a, "clip_pos", [
+		[0.0, Vector3.ZERO], [0.10, Vector3(0.0, 0.004, 0.012)],
+		[0.30, Vector3(0.0, 0.0, 0.006)], [0.55, Vector3.ZERO]])
+	_track(a, "clip_rot", [
+		[0.0, Vector3.ZERO], [0.10, Vector3(0.05, 0.0, 0.02)],
+		[0.30, Vector3(0.02, 0.0, 0.0)], [0.55, Vector3.ZERO]])
+	_track(a, "charge_offset", [
+		[0.0, Vector3.ZERO], [0.14, Vector3.ZERO],
+		[0.28, Vector3(0, 0, 0.085)], [0.36, Vector3(0, 0, 0.085)],
+		[0.48, Vector3.ZERO], [0.55, Vector3.ZERO]])
+	_track(a, "mag_offset", [[0.0, Vector3.ZERO]])
+	_track(a, "mag_rot", [[0.0, Vector3.ZERO]])
+	_interaction_tracks(a, [[0.0, 1.0]])
+	return a
+
+
+## Tube shell reload, ONE shell per loop (normalized 1.0 s,
+## rescaled to GunData.shell_reload_secs and looped by the
+## viewmodel for the whole feed): gun cants to expose the loading
+## port, left hand leaves the forend, feeds a shell at the port
+## (left_magazine contact = port), returns to support. No part
+## moves — the shell itself is in the hand, not modelled.
+func _clip_shell_reload() -> Animation:
+	var a := _anim(1.0, true)
+	_track(a, "clip_rot", [
+		[0.0, Vector3(0.10, -0.06, -0.30)],
+		[0.5, Vector3(0.12, -0.06, -0.33)],
+		[1.0, Vector3(0.10, -0.06, -0.30)]])
+	_track(a, "clip_pos", [
+		[0.0, Vector3(0.04, -0.02, 0.0)],
+		[0.5, Vector3(0.045, -0.025, 0.0)],
+		[1.0, Vector3(0.04, -0.02, 0.0)]])
+	_seat_parts(a)
+	_interaction_tracks(a,
+		[[0.0, 1.0], [0.12, 0.0], [0.88, 0.0], [1.0, 1.0]],
+		[[0.0, 0.0], [0.30, 0.0], [0.42, 1.0], [0.62, 1.0],
+			[0.74, 0.0], [1.0, 0.0]],
+		[[0.0, 0.0], [0.12, 1.0], [0.30, 0.0], [0.62, 0.0],
+			[0.74, 1.0], [0.88, 0.0], [1.0, 0.0]])
+	return a
+
+
 func _clip_draw() -> Animation:
 	var a := _anim(0.6, false)
 	# Draw rises from below-right; muzzle stays right of centre
@@ -1533,7 +1687,10 @@ func _solve(delta: float) -> void:
 	# rotation), so the hand follows the part it is holding.
 	var gun_xf := Transform3D(Basis.from_euler(clip_rot), clip_pos)
 	var grip_contact: Vector3 = gun_xf * _contact("right_grip", contact_right_grip)
-	var support_contact: Vector3 = gun_xf * _contact("left_support", contact_left_support)
+	var support_local: Vector3 = _contact("left_support", contact_left_support)
+	if support_follows_charge:
+		support_local += charge_offset * charge_offset_scale
+	var support_contact: Vector3 = gun_xf * support_local
 	var mag_xf := gun_xf * Transform3D(Basis.from_euler(mag_rot),
 		mag_offset * mag_offset_scale)
 	var mag_contact: Vector3 = mag_xf * _contact("left_magazine", contact_left_mag)

@@ -1,0 +1,69 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/fire_semi_shotgun.ogg" id="1_fire"]
+[ext_resource type="AudioStream" path="res://audio/fire_semi_shotgun_far.ogg" id="2_far"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="3_dry"]
+[ext_resource type="AudioStream" path="res://audio/reload_semi_shotgun.ogg" id="4_reload"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="5_gun"]
+[ext_resource type="Curve" path="res://resources/recoil/semi_shotgun_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/semi_shotgun_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/semi_shotgun_recovery.tres" id="rc_recovery"]
+
+[resource]
+script = ExtResource("5_gun")
+viewmodel_id = "semi_shotgun"
+gun_id = "semi_shotgun"
+display_name = "Semi Shotgun"
+category = 4
+ads_fov = 54.0
+fire_modes = Array[int]([2])
+rpm = 150.0
+mag_size = 7
+reload_tactical_secs = 2.4
+reload_empty_secs = 3.0
+reload_style = "shell"
+shell_reload_secs = 0.5
+cycle_action = ""
+cycle_time_secs = 0.0
+ads_time_secs = 0.27
+swap_time_secs = 0.5
+sprint_out_time_secs = 0.18
+base_damage = 11.0
+falloff_table = PackedVector2Array(0, 1, 7, 1, 12, 0.75, 18, 0.48, 28, 0.25, 45, 0.12, 80, 0.05)
+headshot_mult = 1.5
+torso_mult = 1.0
+limb_mult = 0.8
+armor_mult = 0.8
+penetration_depth_m = 0.0
+recoil_pattern_pitch_deg = PackedFloat32Array(1.7, 1.6, 1.55, 1.5, 1.45, 1.4, 1.35, 1.3)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.25, -0.18, 0.2, -0.12, 0.15, -0.08, 0.1, -0.05)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
+recoil_recovery_deg_per_sec = 6.0
+ads_recoil_mult = 0.75
+viewmodel_kick_pos = Vector3(0, 0, 0.06)
+viewmodel_kick_rot = Vector3(0.09, 0.028, 0)
+pellet_count = 8
+pellet_spread_hip_deg = 2.4
+pellet_spread_ads_deg = 1.7
+hip_spread_deg = 1.05
+ads_spread_deg = 0.48
+movement_penalty_deg = 2.2
+jump_penalty_deg = 5.0
+crouch_spread_mult = 0.75
+bloom_per_shot_deg = 0.3
+bloom_max_deg = 2.0
+bloom_recovery_deg_per_sec = 0.8
+move_speed_mult = 0.97
+sway_amount = 0.85
+base_pose_pos = Vector3(0.09, -0.13, -0.42)
+base_pose_rot = Vector3(0.06, 0.2, 0.02)
+recoil_decay_secs = 0.45
+projectile_speed_mps = 380.0
+fire_near = ExtResource("1_fire")
+fire_far = ExtResource("2_far")
+fire_pitch = 0.98
+dry_fire = ExtResource("3_dry")
+reload_steps = Array[AudioStream]([ExtResource("4_reload")])
+attachment_slots = Array[String](["optic", "muzzle", "underbarrel", "stock"])

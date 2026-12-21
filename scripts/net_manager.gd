@@ -1741,7 +1741,17 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 			if not bool(ray.get("ok", false)):
 				return reject.call(String(ray.get("reason", "ray_rejected")))
 			var zone := String(ray.get("zone", "torso"))
-			var damage: float = gun.damage_for(dist, zone, false)
+			# Shotgun pellets: client claims how many pellets hit;
+			# server caps at the gun's pellet count and by range
+			# (the cone cannot put every pellet on one body far out).
+			var pellets_claimed := int(claim.get("pellets_hit", 1))
+			var pellets_max := maxi(gun.pellet_count, 1)
+			if dist > 12.0:
+				pellets_max = maxi(1, int(ceil(pellets_max \
+					* clampf(12.0 / dist, 0.25, 1.0))))
+			var pellets_hit := clampi(pellets_claimed, 1, pellets_max)
+			var damage: float = gun.damage_for(dist, zone, false) \
+				* pellets_hit
 			if bool(ray.get("penetrated", false)):
 				damage *= gun.penetration_damage_mult
 			var interval_msec := int(round(gun.interval_secs() * 1000.0))

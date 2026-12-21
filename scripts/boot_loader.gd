@@ -23,6 +23,9 @@ const PRELOAD_PATHS: Array[String] = [
 	"res://assets/weapons/mega-ak-wood-stock-rifle.glb",
 	"res://assets/weapons/madson-d9.glb",
 	"res://assets/weapons/colt-1911.glb",
+	"res://assets/weapons/mega-pump-shotgun.glb",
+	"res://assets/weapons/mega-mag-shotgun.glb",
+	"res://assets/weapons/mega-semi-shotgun.glb",
 	"res://assets/weapons/rifle-quaternius-zombie.glb",
 	MAIN_SCENE,
 ]
