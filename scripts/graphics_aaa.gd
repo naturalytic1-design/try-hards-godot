@@ -35,6 +35,16 @@ static var _pbr_registry: Array = []
 ## (saturation 1.10), 1 = near-grey (0.30). TouchUI drives it
 ## from health; environment adjustment is free on Compatibility.
 static var _low_hp_amount := 0.0
+## Player brightness (settings, 0.7-1.3): tonemap exposure, so it
+## works on Low too and costs no post pass. Stored statically so a
+## value loaded before the world exists is honoured at creation.
+static var _brightness := 1.0
+static func set_brightness(value: float) -> void:
+	_brightness = clampf(value, 0.7, 1.3)
+	if _env != null:
+		_env.tonemap_exposure = _brightness
+static func brightness() -> float:
+	return _brightness
 static func set_low_hp_desaturation(amount: float) -> void:
 	_low_hp_amount = clampf(amount, 0.0, 1.0)
 	if _env != null:
@@ -101,7 +111,7 @@ static func make_world_environment() -> WorldEnvironment:
 	# Film grade: ACES rolls highlights off like a camera instead of
 	# clipping to white/blue the way Linear did.
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 1.0
+	e.tonemap_exposure = _brightness
 	e.tonemap_white = 5.0
 	e.adjustment_enabled = false # Medium+ via apply_level
 	e.adjustment_brightness = 1.02
@@ -169,6 +179,7 @@ static func apply_level(level: int) -> void:
 	_env.glow_enabled = l >= 2
 	_env.fog_enabled = l >= 1 # depth+height fog per-pixel; map is 56 m
 	_env.adjustment_enabled = l >= 1
+	_env.tonemap_exposure = _brightness # player brightness survives tier steps
 	if l == 0:
 		# Baked-ambient substitute: flat sky-bounce colour instead
 		# of sky radiance sampling + reflections every pixel.

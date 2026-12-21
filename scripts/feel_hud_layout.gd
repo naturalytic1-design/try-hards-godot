@@ -78,6 +78,26 @@ func button_rect(name: String) -> Dictionary:
 		opacity = float(o.get("opacity", 1.0))
 	return {"pos": pos, "size": size, "opacity": opacity}
 
+## Set one button's opacity (0.2-1.0), keeping pos/scale. This is
+## what the HUD editor's OPACITY -/+ drives; opacity was stored and
+## applied from the start but had no editor control (dead data).
+func set_opacity(name: String, opacity: float) -> bool:
+	if not is_known(name):
+		return false
+	var rect: Dictionary = button_rect(name)
+	var base := default_size(name)
+	var cur_scale := 1.0
+	if base.x > 0.0:
+		cur_scale = float(rect["size"].x) / base.x
+	return set_button(name, rect["pos"], cur_scale, opacity)
+
+## Current scale factor of a button (1.0 = reference size).
+func button_scale(name: String) -> float:
+	var base := default_size(name)
+	if base.x <= 0.0:
+		return 1.0
+	return float(button_rect(name)["size"].x) / base.x
+
 func reset_button(name: String) -> void:
 	overrides.erase(name)
 

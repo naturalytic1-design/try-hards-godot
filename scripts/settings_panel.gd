@@ -93,6 +93,12 @@ var _gyro_dz_label: Label
 var _calibrate_button: Button
 var _log_label: Label # LOG page tail view
 var _log_status: Label
+var _vert_label: Label
+var _invert_y_button: Button
+var _gyro_invert_buttons: Array[Button] = []
+var _brightness_label: Label
+var _reset_button: Button
+var _reset_armed := false # two-tap confirm for factory reset
 
 func setup(p_settings: TryHardsSettings, p_on_changed: Callable) -> void:
 	settings = p_settings
@@ -138,6 +144,9 @@ func _build() -> void:
 		_profile_status = null
 		_log_label = null
 		_log_status = null
+		_gyro_invert_buttons.clear()
+		_reset_button = null
+		_reset_armed = false
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
 	_root = Control.new()
@@ -147,7 +156,9 @@ func _build() -> void:
 	bg.color = COL_BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
-
+	# Design pass (2026-12-21): content sits on one framed card with
+	# an accent rule under the tabs, instead of floating on flat bg.
+	TryHardsUiKit.panel(_root, vp, scale, Vector2(0, 36), Vector2(1680, 872))
 	_build_tabs(vp, scale)
 	match _page:
 		PAGE_MAIN:
@@ -196,7 +207,7 @@ func _compact_row(vp: Viewport, scale: float, label_text: String, y: float, min_
 func _build_main(vp: Viewport, scale: float) -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "SETTINGS", Vector2(0, -330), Vector2(600, 56), 56)
 	_sens_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -262), Vector2(800, 40), 32)
-	_sens_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(800, 40), 0.5, 2.0, 0.1, settings.look_sensitivity)
+	_sens_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(800, 40), 0.5, 2.0, 0.01, settings.look_sensitivity) # fine step: CODM-grade precision
 	_sens_slider.value_changed.connect(_on_sens_changed)
 	_fov_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -170), Vector2(800, 40), 32)
 	_fov_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), TryHardsSettings.HIP_FOV_MIN, TryHardsSettings.HIP_FOV_MAX, 1.0, settings.hip_fov)
@@ -395,6 +406,10 @@ func _build_sens(vp: Viewport, scale: float) -> void:
 	_fire_label = fir["label"]
 	_fire_slider = fir["slider"]
 	_fire_slider.value_changed.connect(_on_firing_sens_changed)
+	y += 42.0
+	var vert := _compact_row(vp, scale, "", y, 0.5, 2.0, 0.05, settings.vertical_sensitivity)
+	_vert_label = vert["label"]
+	(vert["slider"] as HSlider).value_changed.connect(_on_vertical_sens_changed)
 	y += 52.0
 	# Accel curve (Phase 3): cycle FIXED/SPEED/DISTANCE + strength.
 	TryHardsUiKit.centred_label(_root, vp, scale, "ACCEL CURVE", Vector2(-300, y), Vector2(380, 36), 28)
@@ -405,9 +420,12 @@ func _build_sens(vp: Viewport, scale: float) -> void:
 	_curve_strength_label = str_row["label"]
 	(str_row["slider"] as HSlider).value_changed.connect(_on_curve_strength_changed)
 	y += 52.0
-	TryHardsUiKit.centred_label(_root, vp, scale, "ADS FOV SYNC", Vector2(-300, y), Vector2(380, 36), 28)
-	_ads_sync_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(200, y), Vector2(360, 52), 28, false)
+	TryHardsUiKit.centred_label(_root, vp, scale, "ADS FOV SYNC", Vector2(-560, y), Vector2(320, 36), 28)
+	_ads_sync_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(-260, y), Vector2(240, 52), 28, false)
 	_ads_sync_button.pressed.connect(_on_ads_sync_pressed)
+	TryHardsUiKit.centred_label(_root, vp, scale, "INVERT LOOK Y", Vector2(60, y), Vector2(320, 36), 28)
+	_invert_y_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(380, y), Vector2(240, 52), 28, false)
+	_invert_y_button.pressed.connect(_on_invert_y_pressed)
 	_refresh_sens_labels()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
@@ -419,6 +437,11 @@ func _refresh_sens_labels() -> void:
 		_cam_label.text = "CAMERA  %.2fx" % settings.camera_sensitivity
 	if _fire_label != null:
 		_fire_label.text = "FIRING  %.2fx" % settings.firing_sensitivity
+	if _vert_label != null and is_instance_valid(_vert_label):
+		_vert_label.text = "VERTICAL  %.2fx" % settings.vertical_sensitivity
+	if _invert_y_button != null and is_instance_valid(_invert_y_button):
+		_invert_y_button.text = "ON" if settings.invert_look_y else "OFF"
+		_set_selected(_invert_y_button, settings.invert_look_y)
 	if _curve_button != null and is_instance_valid(_curve_button):
 		_curve_button.text = ["FIXED", "SPEED", "DISTANCE"][settings.accel_curve]
 		_set_selected(_curve_button, settings.accel_curve != TryHardsSettings.ACCEL_FIXED)
@@ -450,6 +473,16 @@ func _on_curve_pressed() -> void:
 
 func _on_curve_strength_changed(value: float) -> void:
 	settings.accel_strength = clampf(value, 0.0, 2.0)
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_vertical_sens_changed(value: float) -> void:
+	settings.vertical_sensitivity = clampf(value, 0.5, 2.0)
+	_refresh_sens_labels()
+	_emit_changed()
+
+func _on_invert_y_pressed() -> void:
+	settings.invert_look_y = not settings.invert_look_y
 	_refresh_sens_labels()
 	_emit_changed()
 
@@ -485,8 +518,16 @@ func _build_gyro(vp: Viewport, scale: float) -> void:
 	var dz := _compact_row(vp, scale, "", y + 6.0, 0.0, 0.20, 0.01, settings.gyro_deadzone)
 	_gyro_dz_label = dz["label"]
 	(dz["slider"] as HSlider).value_changed.connect(_on_gyro_deadzone_changed)
-	_calibrate_button = TryHardsUiKit.centred_button(_root, vp, scale, "CALIBRATE (HOLD STILL 1s)", Vector2(0, y + 62.0), Vector2(560, 56), 26, false)
+	_calibrate_button = TryHardsUiKit.centred_button(_root, vp, scale, "CALIBRATE (HOLD STILL 1s)", Vector2(0, y + 58.0), Vector2(560, 56), 26, false)
 	_calibrate_button.pressed.connect(_on_calibrate_pressed)
+	# Reverse gyro axes (CODM parity): sign conventions vary by
+	# device grip; these flip yaw/pitch independently.
+	for i in 2:
+		var axis := i
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, "",
+			Vector2(-220 + i * 440, y + 112.0), Vector2(400, 48), 26, false)
+		b.pressed.connect(func() -> void: _on_gyro_invert_pressed(axis))
+		_gyro_invert_buttons.append(b)
 	_refresh_gyro_labels()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
@@ -502,6 +543,10 @@ func _refresh_gyro_labels() -> void:
 		(_gyro_scope_labels[key] as Label).text = "%s  %.2fx" % [String(TryHardsSettings.SCOPE_LABELS.get(key, key)).to_upper(), FeelSensitivity.gyro_scope_value(settings, key)]
 	if _gyro_dz_label != null and is_instance_valid(_gyro_dz_label):
 		_gyro_dz_label.text = "DEADZONE  %.2f" % settings.gyro_deadzone
+	for i in _gyro_invert_buttons.size():
+		var on: bool = settings.gyro_invert_x if i == 0 else settings.gyro_invert_y
+		_gyro_invert_buttons[i].text = ("REVERSE GYRO X: " if i == 0 else "REVERSE GYRO Y: ") + ("ON" if on else "OFF")
+		_set_selected(_gyro_invert_buttons[i], on)
 
 func _on_gyro_mode_pressed(m: int) -> void:
 	settings.gyro_mode = m
@@ -515,6 +560,14 @@ func _on_gyro_sens_changed(value: float) -> void:
 
 func _on_gyro_scope_changed(key: String, value: float) -> void:
 	settings.gyro_scope_sens[key] = clampf(value, 0.1, 2.0)
+	_refresh_gyro_labels()
+	_emit_changed()
+
+func _on_gyro_invert_pressed(axis: int) -> void:
+	if axis == 0:
+		settings.gyro_invert_x = not settings.gyro_invert_x
+	else:
+		settings.gyro_invert_y = not settings.gyro_invert_y
 	_refresh_gyro_labels()
 	_emit_changed()
 
@@ -597,8 +650,12 @@ func _build_gfx(vp: Viewport, scale: float) -> void:
 	_add_toggle(vp, scale, "crouch_assist", "CROUCH AST", Vector2(120, 188))
 	_add_toggle(vp, scale, "corner_slice", "CORNER SLICE", Vector2(360, 188))
 	_refresh_toggles()
-	TryHardsUiKit.centred_label(_root, vp, scale, "90/120 FPS ARE CAPS - THE SCREEN MUST REFRESH THAT FAST", Vector2(0, 252), Vector2(1100, 36), 24)
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 330), Vector2(300, 80), 44)
+	var bright := _compact_row(vp, scale, "", 252.0, 0.7, 1.3, 0.01, settings.brightness)
+	_brightness_label = bright["label"]
+	(bright["slider"] as HSlider).value_changed.connect(_on_brightness_changed)
+	_refresh_gfx_labels()
+	TryHardsUiKit.centred_label(_root, vp, scale, "90/120 FPS ARE CAPS - THE SCREEN MUST REFRESH THAT FAST", Vector2(0, 306), Vector2(1100, 36), 24)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 392), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
 
 func _refresh_gfx_labels() -> void:
@@ -616,6 +673,14 @@ func _refresh_gfx_labels() -> void:
 		_set_selected(_render_mode_button, settings.render_scale_override > 0.0)
 	for i in _effects_buttons.size():
 		_set_selected(_effects_buttons[i], settings.effects_quality == i - 1)
+	if _brightness_label != null and is_instance_valid(_brightness_label):
+		_brightness_label.text = "BRIGHTNESS  %d%%" % int(round(settings.brightness * 100.0))
+
+func _on_brightness_changed(value: float) -> void:
+	settings.brightness = clampf(value, 0.7, 1.3)
+	settings.apply_brightness() # live, every tier (exposure)
+	_refresh_gfx_labels()
+	_emit_changed()
 
 func _on_render_scale_changed(value: float) -> void:
 	# Dragging the slider is choosing CUSTOM at that resolution.
@@ -850,6 +915,9 @@ func _build_profile(vp: Viewport, scale: float) -> void:
 	var import_b := TryHardsUiKit.centred_button(_root, vp, scale, "IMPORT", Vector2(310, y + 140.0), Vector2(300, 64), 26, false)
 	import_b.pressed.connect(_on_share_import)
 	_profile_status = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, y + 212.0), Vector2(1100, 44), 28)
+	_reset_button = TryHardsUiKit.centred_button(_root, vp, scale,
+		"RESET ALL SETTINGS", Vector2(0, y + 292.0), Vector2(520, 64), 28, false)
+	_reset_button.pressed.connect(_on_reset_pressed)
 	_refresh_profile()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
@@ -874,6 +942,25 @@ func _on_slot_load(i: int) -> void:
 		_emit_changed()
 	else:
 		_profile_say("SLOT %d IS EMPTY" % (i + 1))
+
+## Factory reset, two-tap confirm (first tap arms, second resets).
+## Profile slots survive — they are the recovery path.
+func _on_reset_pressed() -> void:
+	if not _reset_armed:
+		_reset_armed = true
+		if _reset_button != null:
+			_reset_button.text = "TAP AGAIN TO RESET EVERYTHING"
+			_set_selected(_reset_button, true)
+		_profile_say("RESETS SENS / CONTROLS / GFX / AUDIO / HUD - SLOTS KEPT")
+		return
+	_reset_armed = false
+	settings.reset_to_defaults()
+	if _reset_button != null:
+		_reset_button.text = "RESET ALL SETTINGS"
+		_set_selected(_reset_button, false)
+	_profile_say("ALL SETTINGS RESET TO DEFAULTS")
+	_refresh_profile()
+	_emit_changed()
 
 func _on_share_copy() -> void:
 	var code := settings.export_share_code()
@@ -949,7 +1036,7 @@ func _build_hud(vp: Viewport, scale: float) -> void:
 	_hud_preview.set_anchors_preset(Control.PRESET_CENTER)
 	_hud_preview.size = Vector2(120, 120) * scale
 	_hud_preview.position = Vector2(-60, -372) * scale
-	_hud_preview.scale = Vector2.ONE * 2.2
+	_hud_preview.scale = Vector2.ONE * 3.6
 	_hud_preview.pivot_offset = _hud_preview.size / 2.0
 	_root.add_child(_hud_preview)
 	var cycle_rows: Array = [
@@ -957,7 +1044,7 @@ func _build_hud(vp: Viewport, scale: float) -> void:
 		["crosshair_outline", "OUTLINE"], ["hitmarker_style", "HITMARKER"],
 		["damage_number_style", "DMG NUMBERS"],
 	]
-	var y := -252.0
+	var y := -262.0
 	for row in cycle_rows:
 		var key: String = row[0]
 		var label := TryHardsUiKit.centred_label(_root, vp, scale, row[1],
@@ -972,6 +1059,8 @@ func _build_hud(vp: Viewport, scale: float) -> void:
 		["crosshair_size", 0.5, 2.0, 0.05, settings.crosshair_size],
 		["crosshair_gap", 0.0, 12.0, 0.5, settings.crosshair_gap],
 		["damage_number_size", 0.6, 1.6, 0.05, settings.damage_number_size],
+		["crosshair_opacity", 0.2, 1.0, 0.05, settings.crosshair_opacity],
+		["crosshair_thickness", 0.5, 2.0, 0.05, settings.crosshair_thickness],
 	]
 	for row in slider_rows:
 		var key2: String = row[0]
@@ -980,7 +1069,7 @@ func _build_hud(vp: Viewport, scale: float) -> void:
 		_hud_labels[key2] = r["label"]
 		(r["slider"] as HSlider).value_changed.connect(
 			func(v: float) -> void: _on_hud_slider(key2, v))
-		y += 68.0
+		y += 58.0
 	_refresh_hud()
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, y + 36.0), Vector2(300, 80), 44)
 	close.pressed.connect(_on_close_pressed)
@@ -1027,11 +1116,16 @@ func _refresh_hud() -> void:
 		(_hud_labels["crosshair_gap"] as Label).text = "GAP  %dpx" % int(round(settings.crosshair_gap))
 	if _hud_labels.has("damage_number_size"):
 		(_hud_labels["damage_number_size"] as Label).text = "DMG SIZE  %.2fx" % settings.damage_number_size
+	if _hud_labels.has("crosshair_opacity"):
+		(_hud_labels["crosshair_opacity"] as Label).text = "OPACITY  %d%%" % int(round(settings.crosshair_opacity * 100.0))
+	if _hud_labels.has("crosshair_thickness"):
+		(_hud_labels["crosshair_thickness"] as Label).text = "THICKNESS  %.2fx" % settings.crosshair_thickness
 	if _hud_preview != null:
 		_hud_preview.apply_customisation(settings.crosshair_color(),
 			settings.crosshair_size, settings.crosshair_gap,
 			settings.crosshair_dot, settings.crosshair_outline,
-			settings.hitmarker_style)
+			settings.hitmarker_style, settings.crosshair_opacity,
+			settings.crosshair_thickness)
 
 
 ## LOG page (Phase 9): local telemetry/crash log — tail view,
@@ -1075,7 +1169,7 @@ func _on_clear_log() -> void:
 	_refresh_log()
 
 func _refresh_labels() -> void:
-	_sens_label.text = "LOOK SENSITIVITY  %.1fx" % settings.look_sensitivity
+	_sens_label.text = "LOOK SENSITIVITY  %.2fx" % settings.look_sensitivity
 	_fov_label.text = "HIP FOV  %d" % int(settings.hip_fov)
 	_vol_label.text = "VOLUME  %d%%" % int(round(settings.volume * 100.0))
 
@@ -1089,7 +1183,9 @@ func _refresh_buttons() -> void:
 func _set_selected(b: Button, selected: bool) -> void:
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(1.0, 0.30, 0.0, 0.95) if selected else Color(0.15, 0.18, 0.22, 0.9)
-	normal.set_corner_radius_all(10)
+	normal.set_corner_radius_all(12)
+	normal.set_border_width_all(2)
+	normal.border_color = Color(1.0, 0.55, 0.25) if selected else Color(0.45, 0.48, 0.52)
 	b.add_theme_stylebox_override("normal", normal)
 
 func _on_sens_changed(value: float) -> void:
