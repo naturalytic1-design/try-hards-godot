@@ -392,6 +392,16 @@ func _apply_blast_damage(radius: float, centre_damage: float) -> void:
 		var collider: Object = by_root[root]
 		var is_thrower_body: bool = _thrower is PlayerCombat \
 			and root == (_thrower as PlayerCombat).movement
+		# Hardpoint friendly fire off: teammates (not the thrower)
+		# take no blast damage. FFA unchanged.
+		if _thrower is PlayerCombat and not is_thrower_body:
+			var tc := _thrower as PlayerCombat
+			if tc.match_controller != null and tc.match_controller.is_hardpoint() and tc.team_id != 0:
+				var vc: PlayerCombat = null
+				if root is Node:
+					vc = (root as Node).get_node_or_null("PlayerCombat") as PlayerCombat
+				if vc != null and vc != tc and vc.team_id == tc.team_id:
+					continue
 		var dist: float = global_position.distance_to((collider as Node3D).global_position)
 		var dmg: float = centre_damage * (1.0 - dist / radius)
 		if dmg > 0.0:

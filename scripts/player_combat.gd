@@ -1484,10 +1484,24 @@ func _cancel_pump() -> void:
 		viewmodel.cancel_pump()
 
 
+## Hardpoint friendly fire is OFF (CODM MP): a teammate collider
+## takes no damage, no hitmarker, no kill credit. FFA is untouched
+## (bot combat team_id 2 is the revive-medic convention there, so
+## the guard keys off the match mode, not team alone).
+func _is_teammate_collider(collider: Object) -> bool:
+	if match_controller == null or not match_controller.is_hardpoint():
+		return false
+	if team_id == 0:
+		return false
+	var victim := _combat_for_collider(collider)
+	return victim != null and victim != self and victim.team_id == team_id
+
 func _apply_shot_result(result: Dictionary) -> void:
 	if not bool(result.get("hit", false)):
 		return
 	var collider: Object = result["collider"]
+	if collider != null and _is_teammate_collider(collider):
+		return # friendly fire off: the shot stops, nothing registers.
 	if collider != null and collider.has_method("apply_damage"):
 		hits += 1
 		var dmg: float = float(result["damage"])
@@ -1859,6 +1873,9 @@ func _find_melee_target() -> PlayerCombat:
 		var c := node as PlayerCombat
 		if c == null or c == self or c.is_dead or c.is_downed:
 			continue
+		if match_controller != null and match_controller.is_hardpoint() \
+				and team_id != 0 and c.team_id == team_id:
+			continue # never lunge at a teammate.
 		var chest := c.global_position + Vector3.UP * 1.2
 		if c.movement != null:
 			chest = c.movement.global_position + Vector3.UP * 1.2
@@ -1900,6 +1917,8 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 	if hit.is_empty():
 		return
 	var collider: Object = hit["collider"]
+	if collider != null and _is_teammate_collider(collider):
+		return # friendly fire off (melee).
 	if effects != null:
 		effects.hit_spark(hit["position"], hit["normal"],
 			collider != null and collider.has_method("apply_damage"))

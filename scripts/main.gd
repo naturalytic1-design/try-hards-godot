@@ -15,6 +15,7 @@ extends Node3D
 const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 const PerfProbeScript := preload("res://scripts/perf_probe.gd")
 const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
+const HardpointZoneScript := preload("res://scripts/hardpoint_zone.gd")
 
 signal boot_progress(frac: float, label: String)
 signal boot_complete
@@ -76,6 +77,10 @@ var _tracer_pool: TracerPool
 var _perf_probe: CanvasLayer
 var _vm_viewport: SubViewport
 var _minimap_sync_acc := 0.0
+var _hardpoint_zone: Node3D # HardpointZone (preloaded; new class_name may not be in a stale class cache)
+var _objective_acc := 0.0
+var _objective_broadcast_acc := 0.0
+var _last_hill_index := -1
 ## B2: cmdline args never change at runtime — resolve once, not
 ## per _process frame (get_cmdline_user_args allocates an Array).
 var _tick_debug := "--tick" in OS.get_cmdline_user_args()
@@ -178,6 +183,10 @@ func _stage_match() -> void:
 	_killcam.name = "Killcam"
 	add_child(_killcam)
 	_killcam.register("local", _movement, _combat, "YOU")
+	# Hardpoint hill visual (hidden outside the mode).
+	_hardpoint_zone = HardpointZoneScript.new()
+	_hardpoint_zone.name = "HardpointZone"
+	add_child(_hardpoint_zone)
 	_killcam.replay_finished.connect(_on_killcam_finished)
 	_build_plate_pickups()
 	_build_equipment_pickups()
@@ -272,6 +281,8 @@ func _wire_match() -> void:
 	_match_controller.match_ended.connect(_on_match_ended)
 	_match_controller.respawn_ready.connect(_on_respawn_ready)
 	_match_controller.bots_needed_changed.connect(_on_bots_needed_changed)
+	_match_controller.team_score_changed.connect(_on_team_score_changed)
+	_match_controller.hill_changed.connect(_on_hill_changed)
 
 func _on_play_started() -> void:
 	# Adaptive quality: fresh grace window per match (bot-spawn
@@ -293,11 +304,34 @@ func _on_play_started() -> void:
 	# The roster was cleared by quit_to_home; rebuild it for the new match.
 	if not _match_controller.has_player("local"):
 		_match_controller.add_local_player("YOU")
-	# Training Ground: the lobby stepper pins the bot count
-	# (Patrick 2026-12-19); LAN keeps the filler rule (-1).
-	_match_controller.set_bot_count_override(
-		_menu.selected_bot_count if _menu.selected_mode == MenuController.LobbyMode.TRAINING else -1)
+	# Game mode (FFA / Hardpoint) from the lobby selector. LAN
+	# clients never tick scoring or spawn filler bots: the host
+	# is authoritative and its snapshot carries score + hill.
+	_match_controller.set_game_mode(_menu.selected_game_mode)
+	var lan_client := _net_manager != null and _net_manager.is_in_match() \
+		and not _net_manager.is_server()
+	_match_controller.objective_authoritative = not lan_client
+	if _match_controller.is_hardpoint():
+		# Solo/host: bots fill to 5v5. Client: host's bots + snapshot.
+		_match_controller.set_bot_count_override(0 if lan_client else -1)
+	else:
+		# Training Ground: the lobby stepper pins the bot count
+		# (Patrick 2026-12-19); LAN keeps the filler rule (-1).
+		_match_controller.set_bot_count_override(
+			_menu.selected_bot_count if _menu.selected_mode == MenuController.LobbyMode.TRAINING else -1)
 	_match_controller.start_match(_menu.match_length_secs)
+	if _match_controller.is_hardpoint():
+		_combat.team_id = maxi(_match_controller.get_team("local"), 1)
+		_last_hill_index = _match_controller.hill_index
+		if _spawner != null:
+			_spawner.set_objective_for_all(_match_controller.hill_position(), true)
+		_sync_objective_visuals()
+	else:
+		_combat.team_id = 1
+		if _hardpoint_zone != null:
+			_hardpoint_zone.hide_zone()
+		if _touch_ui != null:
+			_touch_ui.hide_objective()
 
 ## Gunsmith (BUILD 10): hand the menu's current loadout to combat
 ## (tuned stats + starting weapons) and to the viewmodel (tuned gun
@@ -320,6 +354,12 @@ func _apply_loadout() -> void:
 
 func _on_match_abandoned() -> void:
 	_match_controller.quit_to_home()
+	if _hardpoint_zone != null:
+		_hardpoint_zone.hide_zone()
+	if _touch_ui != null:
+		_touch_ui.hide_objective()
+	if _spawner != null:
+		_spawner.set_objective_for_all(Vector3.ZERO, false)
 	_bot_footsteps_connected.clear()
 	AudioManager.stop_ambient()
 	# Leave the Net match too (host or client): the ENet peer closes
@@ -353,7 +393,8 @@ func _on_local_respawned() -> void:
 	# facing the arena centre.
 	if _movement == null:
 		return
-	var pos := _match_controller.pick_spawn_point(_live_enemy_positions())
+	var pos := _match_controller.pick_spawn_point(_live_enemy_positions(),
+		_match_controller.get_team("local"))
 	_movement.global_position = pos
 	_movement.rotation = Vector3.ZERO
 	if _movement.view_rig != null:
@@ -388,7 +429,12 @@ func _on_match_ended(winner_id: String, winner_name: String, _reason: String) ->
 		return
 	var rows: Array = []
 	for s in _match_controller.get_standings():
-		rows.append({"name": s["name"], "kills": s["kills"], "deaths": s["deaths"]})
+		var row_name := String(s["name"])
+		if _match_controller.is_hardpoint():
+			row_name = "[T%d] %s" % [int(s.get("team", 0)), row_name]
+		rows.append({"name": row_name, "kills": s["kills"], "deaths": s["deaths"]})
+	if _hardpoint_zone != null:
+		_hardpoint_zone.hide_zone()
 	_menu.show_pvp_match_end(winner_name, rows)
 
 func _on_respawn_ready(player_id: String, spawn_point: Vector3) -> void:
@@ -404,11 +450,77 @@ func _on_bots_needed_changed(count: int) -> void:
 
 func _live_enemy_positions() -> Array[Vector3]:
 	var out: Array[Vector3] = []
+	var local_team := _match_controller.get_team("local") if _match_controller != null else 0
 	if _spawner != null:
 		for b in _spawner.spawned_bots:
 			if b != null and b.health > 0.0:
+				if _match_controller != null and _match_controller.is_hardpoint() \
+						and b.team_id == local_team:
+					continue # teammates do not push the respawn away.
 				out.append(b.global_position)
 	return out
+
+# --- Hardpoint objective sync ---------------------------------------
+## Host/solo: feed live positions into the controller (its hill
+## tick scores from them), push hill changes to bots, render zone
+## + HUD. Client: render from the host snapshot state only.
+## Throttled to 10 Hz — scoring is 1 pt/s, nothing needs 60 Hz.
+func _sync_objective(delta: float) -> void:
+	if _match_controller == null or not _match_controller.is_hardpoint():
+		return
+	if _match_controller.state != MatchController.MatchState.PLAYING:
+		return
+	_objective_acc += delta
+	if _objective_acc < 0.1:
+		return
+	_objective_acc = 0.0
+	if _match_controller.objective_authoritative:
+		if _movement != null:
+			_match_controller.set_player_position("local", _movement.global_position)
+		if _spawner != null:
+			for b in _spawner.spawned_bots:
+				if b != null and b.roster_id != "":
+					_match_controller.set_player_position(b.roster_id, b.global_position)
+		if _net_manager != null and _net_manager._players_root != null:
+			for child in _net_manager._players_root.get_children():
+				var sync := child as PlayerSync
+				if sync != null and not sync.is_local:
+					_match_controller.set_player_position(str(sync.peer_id),
+						sync.global_position)
+		if _match_controller.hill_index != _last_hill_index:
+			_last_hill_index = _match_controller.hill_index
+			if _spawner != null:
+				_spawner.set_objective_for_all(_match_controller.hill_position(), true)
+		# Host: 1 Hz snapshot so client hill countdowns/scores stay
+		# true even while the hill is neutral (no score events).
+		_objective_broadcast_acc += 0.1
+		if _objective_broadcast_acc >= 1.0:
+			_objective_broadcast_acc = 0.0
+			if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+				_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+	_sync_objective_visuals()
+
+func _sync_objective_visuals() -> void:
+	if _match_controller == null or not _match_controller.is_hardpoint():
+		return
+	var state := _match_controller.get_objective_state()
+	if _hardpoint_zone != null:
+		_hardpoint_zone.set_state(state)
+	if _touch_ui != null:
+		_touch_ui.set_objective(state, maxi(_match_controller.get_team("local"), 1))
+
+func _on_team_score_changed(_team: int, _score: int) -> void:
+	_sync_objective_visuals()
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+
+func _on_hill_changed(_hill_index: int) -> void:
+	_last_hill_index = _match_controller.hill_index
+	if _spawner != null:
+		_spawner.set_objective_for_all(_match_controller.hill_position(), true)
+	_sync_objective_visuals()
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
 
 ## Audio wiring (Sound stream): hit sound on every confirmed hit,
 ## footsteps (local 2D, bots 3D positional), ambience under the game.
@@ -574,6 +686,9 @@ func _on_net_match_snapshot(snapshot: Dictionary) -> void:
 	var remapped := MatchController.remap_snapshot_for_client(
 		snapshot, _net_manager.local_peer_id(), _match_controller.get_player_name("local"))
 	_match_controller.apply_snapshot(remapped)
+	if _match_controller.is_hardpoint():
+		_combat.team_id = maxi(_match_controller.get_team("local"), 1)
+		_sync_objective_visuals()
 
 func _on_pvp_kill(shooter_peer_id: int, victim_peer_id: int) -> void:
 	# HOST ONLY (only the server runs the damage authority). Records a
@@ -638,7 +753,11 @@ func _sync_minimap() -> void:
 			if b == null:
 				continue
 			var id := "bot_%d" % b.get_instance_id()
-			mm.set_actor(id, b, Minimap.Kind.ENEMY)
+			var kind := Minimap.Kind.ENEMY
+			if _match_controller != null and _match_controller.is_hardpoint() \
+					and b.team_id != 0 and b.team_id == _match_controller.get_team("local"):
+				kind = Minimap.Kind.TEAMMATE
+			mm.set_actor(id, b, kind)
 			if b.combat != null and not _minimap_fired_connected.has(id):
 				_minimap_fired_connected[id] = true
 				b.combat.fired.connect(func() -> void:
@@ -650,7 +769,12 @@ func _sync_minimap() -> void:
 			if sync == null or sync.is_local:
 				continue
 			var id := "peer_%d" % sync.peer_id
-			mm.set_actor(id, sync, Minimap.Kind.ENEMY)
+			var kind := Minimap.Kind.ENEMY
+			if _match_controller != null and _match_controller.is_hardpoint() \
+					and _match_controller.get_team(str(sync.peer_id)) != 0 \
+					and _match_controller.get_team(str(sync.peer_id)) == _match_controller.get_team("local"):
+				kind = Minimap.Kind.TEAMMATE
+			mm.set_actor(id, sync, kind)
 			if not _minimap_fired_connected.has(id):
 				_minimap_fired_connected[id] = true
 				sync.fired.connect(func() -> void:
@@ -860,14 +984,19 @@ func _process(delta: float) -> void:
 		# Downed only when someone can revive: bots present (medic)
 		# or a LAN match (teammate). Solo with 0 bots = instant
 		# death as before, never a 20 s bleed with no rescue.
-		_combat.can_be_downed = (_spawner != null and not _spawner.spawned_bots.is_empty()) \
-			or (_net_manager != null and _net_manager.is_in_match())
+		# Hardpoint (CODM MP): no downed/revive for anyone.
+		var hardpoint := _match_controller != null and _match_controller.is_hardpoint() \
+			and _match_controller.state == MatchController.MatchState.PLAYING
+		_combat.can_be_downed = not hardpoint and \
+			((_spawner != null and not _spawner.spawned_bots.is_empty()) \
+			or (_net_manager != null and _net_manager.is_in_match()))
 	# B2: bot footstep wiring scan at 4 Hz, not every frame (bots
 	# spawn at most every SPAWN_INTERVAL; <=0.25 s connect delay).
 	_footstep_connect_acc += delta
 	if _footstep_connect_acc >= 0.25:
 		_footstep_connect_acc = 0.0
 		_connect_bot_footsteps()
+	_sync_objective(delta)
 	_minimap_sync_acc += delta
 	if _minimap_sync_acc >= 1.0 / 15.0: # minimap redraws at 15 Hz; sync no faster
 		_minimap_sync_acc = 0.0

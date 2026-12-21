@@ -1792,6 +1792,15 @@ func validate_damage_request(target_peer_id: int, claimed_damage: float,
 	if match_controller != null \
 			and match_controller.is_spawn_protected(controller_id):
 		return reject.call("spawn_protected")
+	# Hardpoint friendly fire off, host-authoritative: the host
+	# controller knows both teams (host = "local", clients = peer id).
+	if match_controller != null and match_controller.is_hardpoint() \
+			and shooter_peer_id != target_peer_id:
+		var shooter_cid := "local" if shooter_peer_id == local_peer_id() \
+			else str(shooter_peer_id)
+		var shooter_team := match_controller.get_team(shooter_cid)
+		if shooter_team != 0 and shooter_team == match_controller.get_team(controller_id):
+			return reject.call("friendly_fire")
 	var kind := String(claim.get("kind", ""))
 	var shooter_pos := _server_position_of(shooter_peer_id)
 	var target_pos := _server_position_of(target_peer_id)
@@ -2286,7 +2295,9 @@ func _apply_damage_authoritative(target_peer_id: int, damage: float, headshot: b
 		if hp <= 0.0:
 			# Downed instead of dead when a teammate can revive
 			# (2+ players) and the hit is not massive overkill.
-			if _players.size() >= 3 and damage < PlayerCombat.DOWNED_OVERKILL: # 1v1 FFA: no reviver exists, instant kill
+			# Hardpoint (CODM MP): no downed/revive, death is death.
+			var hardpoint := match_controller != null and match_controller.is_hardpoint()
+			if not hardpoint and _players.size() >= 3 and damage < PlayerCombat.DOWNED_OVERKILL: # 1v1 FFA: no reviver exists, instant kill
 				entry["downed"] = true
 				entry["bleed_left"] = PlayerCombat.BLEED_SECS
 				entry["revive_progress"] = 0.0
