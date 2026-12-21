@@ -238,6 +238,13 @@ static func load_path(path: String) -> GunData:
 ## Slots this gun accepts (subset of ATTACHMENT_SLOTS).
 @export var attachment_slots: Array[String] = [
 	"optic", "muzzle", "barrel", "underbarrel", "magazine", "stock"]
+## BO6 gunsmith (2026-12-21): attachment-driven presentation/stealth
+## state carried on the tuned copy. Stock = full flash, firing
+## reveals on the minimap, nothing equipped.
+@export var muzzle_flash_mult := 1.0
+@export var reveal_on_fire := true
+## slot -> attachment id on the tuned copy (visual mesh mounting).
+@export var equipped_attachments: Dictionary = {}
 
 func interval_secs() -> float:
 	return 60.0 / maxf(rpm, 1.0)
@@ -341,6 +348,9 @@ func to_stats() -> Dictionary:
 		"recoil_horizontal": viewmodel_kick_rot.y,
 		"bullet_velocity": projectile_speed_mps,
 		"move_speed": move_speed_mult,
+		"ads_fov": ads_fov,
+		"sway": sway_amount,
+		"muzzle_flash": muzzle_flash_mult,
 	}
 
 ## A copy with composed flat stats applied. "range" stretches the
@@ -402,11 +412,28 @@ static func from_stats(base: GunData, stats: Dictionary) -> GunData:
 		g.recoil_recovery_curve = base.recoil_recovery_curve.duplicate()
 	g.projectile_speed_mps = float(stats.get("bullet_velocity", base.projectile_speed_mps))
 	g.move_speed_mult = float(stats.get("move_speed", base.move_speed_mult))
+	# Optic zoom: ads_fov is the ADS world FOV the viewmodel already
+	# feeds the camera; clamp so a 4x on a bolt gun stays usable.
+	g.ads_fov = clampf(float(stats.get("ads_fov", base.ads_fov)), 10.0, 75.0)
+	g.sway_amount = maxf(float(stats.get("sway", base.sway_amount)), 0.05)
+	g.muzzle_flash_mult = clampf(float(stats.get("muzzle_flash", base.muzzle_flash_mult)), 0.05, 1.5)
+	g.reveal_on_fire = base.reveal_on_fire
+	g.equipped_attachments = base.equipped_attachments.duplicate()
 	return g
 
 ## A copy with attachments applied (multiplicative, capped).
 func with_attachments(attachments: Array) -> GunData:
-	return GunData.from_stats(self, AttachmentDefs.compose(to_stats(), attachments))
+	var g := GunData.from_stats(self, AttachmentDefs.compose(to_stats(), attachments))
+	var flags := AttachmentDefs.flags_for(attachments)
+	g.reveal_on_fire = not bool(flags.get("suppresses_reveal", false))
+	g.equipped_attachments = {}
+	for att in attachments:
+		if att is Dictionary:
+			var att_id := String((att as Dictionary).get("id", "none"))
+			var slot := AttachmentDefs.slot_of(att_id)
+			if slot != "":
+				g.equipped_attachments[slot] = att_id
+	return g
 
 ## A copy with perks applied on top.
 func with_perks(perk_ids: Array) -> GunData:

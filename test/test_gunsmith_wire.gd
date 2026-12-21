@@ -46,6 +46,12 @@ func _tuning_stat(t: WeaponTuning, stat: String) -> float:
 			return t.bullet_velocity_mps
 		"move_speed":
 			return t.move_speed_mult
+		"ads_fov":
+			return t.ads_fov
+		"sway":
+			return t.sway_amount
+		"muzzle_flash":
+			return t.muzzle_flash_mult
 	return -1.0
 
 # --- (1) every attachment's % effects apply through the loadout ---

@@ -916,7 +916,10 @@ func _sync_minimap() -> void:
 			if b.combat != null and not _minimap_fired_connected.has(id):
 				_minimap_fired_connected[id] = true
 				b.combat.fired.connect(func() -> void:
-					if _touch_ui != null and _touch_ui.minimap != null:
+					# Suppressor: firing does not reveal on minimap.
+					if _touch_ui != null and _touch_ui.minimap != null \
+							and (b.combat == null or b.combat.current_gun() == null \
+							or b.combat.current_gun().reveal_on_fire):
 						_touch_ui.minimap.reveal(id))
 	if _net_manager != null and _net_manager._players_root != null:
 		for child in _net_manager._players_root.get_children():

@@ -76,6 +76,10 @@ extends Resource
 ## (not in to_stats only) so the movement code can read it from the
 ## same tuning combat reads; 1.0 keeps stock behaviour exactly.
 @export var move_speed_mult := 1.0
+## BO6 gunsmith stats (2026-12-21): optic zoom FOV, sway, flash.
+@export var ads_fov := 55.0
+@export var sway_amount := 1.0
+@export var muzzle_flash_mult := 1.0
 
 ## Build the stock tuning for a weapon kind from its GunData
 ## (ENGINE-SPEC §4 Step 3: GunData is the source; this is a derived
@@ -114,6 +118,9 @@ static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponTuning:
 	t.recoil_horizontal = gun.viewmodel_kick_rot.y
 	t.bullet_velocity_mps = gun.projectile_speed_mps
 	t.move_speed_mult = gun.move_speed_mult
+	t.ads_fov = gun.ads_fov
+	t.sway_amount = gun.sway_amount
+	t.muzzle_flash_mult = gun.muzzle_flash_mult
 	return t
 
 ## Banded damage at a distance, before hit-zone multipliers.
@@ -163,6 +170,9 @@ func to_stats() -> Dictionary:
 		# after with_attachments() on the same tuning, so a hardcoded
 		# 1.0 here would silently drop the attachments' speed mods.
 		"move_speed": move_speed_mult,
+		"ads_fov": ads_fov,
+		"sway": sway_amount,
+		"muzzle_flash": muzzle_flash_mult,
 	}
 
 ## A copy of this tuning with flat stats applied back onto the fields.
@@ -192,6 +202,9 @@ static func from_stats(base: WeaponTuning, stats: Dictionary) -> WeaponTuning:
 	t.recoil_vertical = float(stats.get("recoil_vertical", base.recoil_vertical))
 	t.recoil_horizontal = float(stats.get("recoil_horizontal", base.recoil_horizontal))
 	t.bullet_velocity_mps = float(stats.get("bullet_velocity", base.bullet_velocity_mps))
+	t.ads_fov = float(stats.get("ads_fov", base.ads_fov))
+	t.sway_amount = float(stats.get("sway", base.sway_amount))
+	t.muzzle_flash_mult = float(stats.get("muzzle_flash", base.muzzle_flash_mult))
 	return t
 
 ## A new tuning with the given attachments applied (multiplicative,
