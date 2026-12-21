@@ -6,8 +6,10 @@
 class_name WeaponDefs
 extends RefCounted
 
-## COLT1911 appended last so saved kind ints never shift.
-enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911 }
+## Appended only, so saved kind ints never shift. Snipers/marksman
+## (Mega low-poly class, 2026-12-21) take 6/7/8.
+enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911,
+	CHASSIS_SNIPER, WOOD_SNIPER, BATTLE_MARKSMAN }
 
 static var _cache: Dictionary = {}
 

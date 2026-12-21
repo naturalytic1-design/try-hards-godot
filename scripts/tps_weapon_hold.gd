@@ -31,6 +31,9 @@ const GUN_TO_PROFILE := {
 	"car15": "car15",
 	"madson_d9": "madson_d9",
 	"colt_1911": "colt_1911",
+	"chassis_sniper": "chassis_sniper",
+	"wood_sniper": "wood_sniper",
+	"battle_marksman": "battle_marksman",
 }
 
 ## Wrist-target offsets from the measured palm contact, TPS hand
@@ -47,6 +50,9 @@ const FORE_WRIST_OFFSET := {
 	"mega_ak": Vector3(0.0, 0.015, -0.01),
 	"madson_d9": Vector3(-0.02, 0.012, -0.01),
 	"colt_1911": Vector3(-0.02, 0.012, -0.01),
+	"chassis_sniper": Vector3(0.0, 0.015, -0.01),
+	"wood_sniper": Vector3(0.0, 0.015, -0.01),
+	"battle_marksman": Vector3(0.0, 0.015, -0.01),
 }
 
 ## Whole-gun seat shift in hand space (grip contact off the wrist

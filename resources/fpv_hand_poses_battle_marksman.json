@@ -1,0 +1,630 @@
+{
+ "version": 2,
+ "source": "battle_marksman own grip: contacts measured from Mega battle-marksman low5k profile in fpv_bs_rig (ribbed forend support, rear charge handle); curl authored for ribbed forend + charge-handle pinch, not AK shared.",
+ "interactions": {
+  "left_support": {
+   "finger_curl_deg": {
+    "point": [
+     30,
+     23,
+     15,
+     9
+    ],
+    "middle": [
+     21,
+     16,
+     11,
+     7
+    ],
+    "ring": [
+     20,
+     15,
+     10,
+     7
+    ],
+    "pink": [
+     12,
+     9,
+     7,
+     4
+    ],
+    "thumb": [
+     18,
+     22,
+     15,
+     9
+    ]
+   },
+   "curl_axis": [
+    0,
+    0,
+    -1
+   ],
+   "thumb_axis": [
+    0,
+    1,
+    0
+   ],
+   "thumb_opposition_axis": [
+    0,
+    0,
+    -1
+   ],
+   "thumb_opposition_weight": -0.45,
+   "contact_point": [
+    -0.048,
+    0.113,
+    -0.305
+   ],
+   "wrist_finger_dir": [
+    0.35,
+    0.94,
+    0.0
+   ],
+   "wrist_palm_normal": [
+    0.94,
+    -0.35,
+    0.0
+   ]
+  },
+  "left_magazine": {
+   "finger_curl_deg": {
+    "point": [
+     52.0,
+     60.0,
+     45.0,
+     20.0
+    ],
+    "middle": [
+     46.0,
+     56.0,
+     43.0,
+     18.0
+    ],
+    "ring": [
+     42.0,
+     50.0,
+     39.0,
+     18.0
+    ],
+    "pink": [
+     44.0,
+     48.0,
+     37.0,
+     16.0
+    ],
+    "thumb": [
+     19.0,
+     23.0,
+     17.0,
+     8.0
+    ]
+   },
+   "curl_axis": [
+    0,
+    -1,
+    0
+   ],
+   "thumb_axis": [
+    0,
+    0,
+    1
+   ],
+   "thumb_opposition_axis": [
+    0,
+    0,
+    -1
+   ],
+   "thumb_opposition_weight": 0.6,
+   "contact_point": [
+    -0.029,
+    0.047,
+    -0.122
+   ],
+   "wrist_finger_dir": [
+    0.75,
+    -0.3,
+    -0.55
+   ],
+   "wrist_palm_normal": [
+    0.55,
+    0.05,
+    0.82
+   ]
+  },
+  "left_transit": {
+   "finger_curl_deg": {
+    "point": [
+     7.7,
+     10.7,
+     7.7,
+     3.4
+    ],
+    "middle": [
+     8.6,
+     12.0,
+     8.6,
+     3.4
+    ],
+    "ring": [
+     9.5,
+     12.9,
+     8.6,
+     3.4
+    ],
+    "pink": [
+     10.7,
+     13.8,
+     9.5,
+     3.4
+    ],
+    "thumb": [
+     4.8,
+     7.2,
+     4.8,
+     2.0
+    ]
+   },
+   "curl_axis": [
+    1,
+    0,
+    0
+   ],
+   "thumb_axis": [
+    1,
+    0,
+    0
+   ],
+   "thumb_opposition_axis": [
+    0,
+    0,
+    -1
+   ],
+   "thumb_opposition_weight": 0.65,
+   "contact_point": [
+    -0.17,
+    -0.22,
+    -0.1
+   ],
+   "wrist_finger_dir": [
+    -0.15,
+    0.98,
+    -0.1
+   ],
+   "wrist_palm_normal": [
+    0.1,
+    0.1,
+    -0.99
+   ]
+  },
+  "right_grip": {
+   "finger_curl_deg": {
+    "point": [
+     7.0,
+     12.0,
+     7.0,
+     4.0
+    ],
+    "middle": [
+     35.0,
+     43.0,
+     30.0,
+     13.0
+    ],
+    "ring": [
+     37.0,
+     45.0,
+     32.0,
+     13.0
+    ],
+    "pink": [
+     39.0,
+     45.0,
+     32.0,
+     13.0
+    ],
+    "thumb": [
+     17.0,
+     23.0,
+     15.0,
+     8.0
+    ]
+   },
+   "curl_axis": [
+    0,
+    -1,
+    0
+   ],
+   "thumb_axis": [
+    0,
+    0,
+    1
+   ],
+   "thumb_opposition_axis": [
+    0,
+    0,
+    -1
+   ],
+   "thumb_opposition_weight": 0.6,
+   "contact_point": [
+    0.027,
+    0.09,
+    -0.006
+   ],
+   "wrist_finger_dir": [
+    -0.8,
+    -0.25,
+    -0.55
+   ],
+   "wrist_palm_normal": [
+    -0.55,
+    0.1,
+    0.83
+   ]
+  },
+  "right_charge": {
+   "finger_curl_deg": {
+    "point": [
+     52,
+     62,
+     46,
+     28
+    ],
+    "middle": [
+     54,
+     64,
+     48,
+     30
+    ],
+    "ring": [
+     42,
+     50,
+     38,
+     24
+    ],
+    "pink": [
+     34,
+     42,
+     32,
+     20
+    ],
+    "thumb": [
+     24,
+     30,
+     20,
+     12
+    ]
+   },
+   "curl_axis": [
+    -1,
+    0,
+    0
+   ],
+   "thumb_axis": [
+    0,
+    1,
+    0
+   ],
+   "thumb_opposition_axis": [
+    0,
+    0,
+    -1
+   ],
+   "thumb_opposition_weight": 0.55,
+   "contact_point": [
+    0.014,
+    0.2,
+    0.005
+   ],
+   "wrist_finger_dir": [
+    -0.2,
+    -0.3,
+    -0.93
+   ],
+   "wrist_palm_normal": [
+    0.2,
+    -0.95,
+    0.25
+   ]
+  },
+  "right_transit": {
+   "finger_curl_deg": {
+    "point": [
+     7.7,
+     10.7,
+     7.7,
+     3.4
+    ],
+    "middle": [
+     8.6,
+     12.0,
+     8.6,
+     3.4
+    ],
+    "ring": [
+     9.5,
+     12.9,
+     8.6,
+     3.4
+    ],
+    "pink": [
+     10.7,
+     13.8,
+     9.5,
+     3.4
+    ],
+    "thumb": [
+     4.8,
+     7.2,
+     4.8,
+     2.0
+    ]
+   },
+   "curl_axis": [
+    1,
+    0,
+    0
+   ],
+   "thumb_axis": [
+    1,
+    0,
+    0
+   ],
+   "thumb_opposition_axis": [
+    0,
+    0,
+    -1
+   ],
+   "thumb_opposition_weight": 0.65,
+   "contact_point": [
+    0.18,
+    -0.15,
+    0.02
+   ],
+   "wrist_finger_dir": [
+    0.15,
+    0.98,
+    -0.1
+   ],
+   "wrist_palm_normal": [
+    -0.1,
+    0.1,
+    -0.99
+   ]
+  }
+ },
+ "reload_timelines": {
+  "tactical": {
+   "support": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     0.07,
+     1.0
+    ],
+    [
+     0.14,
+     0.0
+    ],
+    [
+     0.86,
+     0.0
+    ],
+    [
+     0.95,
+     1.0
+    ],
+    [
+     1.0,
+     1.0
+    ]
+   ],
+   "magazine": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.14,
+     0.0
+    ],
+    [
+     0.2,
+     1.0
+    ],
+    [
+     0.78,
+     1.0
+    ],
+    [
+     0.86,
+     0.0
+    ],
+    [
+     1.0,
+     0.0
+    ]
+   ],
+   "left_transit": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.07,
+     0.0
+    ],
+    [
+     0.14,
+     1.0
+    ],
+    [
+     0.2,
+     0.0
+    ],
+    [
+     0.78,
+     0.0
+    ],
+    [
+     0.86,
+     1.0
+    ],
+    [
+     0.95,
+     0.0
+    ],
+    [
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "empty": {
+   "support": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     0.07,
+     1.0
+    ],
+    [
+     0.14,
+     0.0
+    ],
+    [
+     0.76,
+     0.0
+    ],
+    [
+     0.84,
+     1.0
+    ],
+    [
+     1.0,
+     1.0
+    ]
+   ],
+   "magazine": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.14,
+     0.0
+    ],
+    [
+     0.2,
+     1.0
+    ],
+    [
+     0.68,
+     1.0
+    ],
+    [
+     0.76,
+     0.0
+    ],
+    [
+     1.0,
+     0.0
+    ]
+   ],
+   "left_transit": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.07,
+     0.0
+    ],
+    [
+     0.14,
+     1.0
+    ],
+    [
+     0.2,
+     0.0
+    ],
+    [
+     0.68,
+     0.0
+    ],
+    [
+     0.76,
+     1.0
+    ],
+    [
+     0.84,
+     0.0
+    ],
+    [
+     1.0,
+     0.0
+    ]
+   ],
+   "charge": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.8,
+     0.0
+    ],
+    [
+     0.87,
+     1.0
+    ],
+    [
+     0.95,
+     1.0
+    ],
+    [
+     0.965,
+     0.0
+    ],
+    [
+     1.0,
+     0.0
+    ]
+   ],
+   "right_transit": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.74,
+     0.0
+    ],
+    [
+     0.8,
+     1.0
+    ],
+    [
+     0.87,
+     0.0
+    ],
+    [
+     0.95,
+     0.0
+    ],
+    [
+     0.965,
+     1.0
+    ],
+    [
+     1.0,
+     0.0
+    ]
+   ]
+  }
+ }
+}
