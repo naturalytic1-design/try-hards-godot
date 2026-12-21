@@ -71,9 +71,9 @@ func test_profiles_monotonic_and_complete() -> void:
 	assert_eq(int(low["screen_aa"]), Viewport.SCREEN_SPACE_AA_DISABLED,
 		"Low: screen-AA off (FXAA no-op in Compatibility)")
 	assert_eq(int(high["screen_aa"]), Viewport.SCREEN_SPACE_AA_DISABLED)
-	assert_eq(int(low["particle_total"]), 108)
-	assert_eq(int(med["particle_total"]), 168)
-	assert_eq(int(high["particle_total"]), 216)
+	assert_eq(int(low["particle_total"]), 168)
+	assert_eq(int(med["particle_total"]), 258)
+	assert_eq(int(high["particle_total"]), 336)
 	assert_eq(low["ik_by_lod"], [2, 0, 0])
 	assert_eq(med["ik_by_lod"], [2, 1, 0])
 	assert_eq(high["ik_by_lod"], [2, 2, 1])
@@ -98,15 +98,15 @@ func test_apply_level_drives_vm_viewport_and_particles() -> void:
 		"world viewport screen-AA pinned off")
 	assert_eq(vm_vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED,
 		"transparent VM viewport: screen-AA stays off")
-	assert_eq(fx.max_total_particles(), 108, "Low particle budget live")
+	assert_eq(fx.max_total_particles(), 168, "Low particle budget live")
 	assert_eq(FeelAdaptiveQuality.current_level, 0)
 	FeelAdaptiveQuality.apply_level(1, sun, world_vp, -1.0, vm_vp, fx)
 	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "Med VM scale (black fix)")
-	assert_eq(fx.max_total_particles(), 168, "Med particle budget live")
+	assert_eq(fx.max_total_particles(), 258, "Med particle budget live")
 	FeelAdaptiveQuality.apply_level(2, sun, world_vp, -1.0, vm_vp, fx)
 	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "High VM scale")
 	assert_eq(vm_vp.msaa_3d, Viewport.MSAA_DISABLED)
-	assert_eq(fx.max_total_particles(), 216, "High particle budget live")
+	assert_eq(fx.max_total_particles(), 336, "High particle budget live")
 	FeelAdaptiveQuality.apply_level(1, sun) # restore Medium default
 
 func test_particle_budget_guard_same_level() -> void:
@@ -114,9 +114,9 @@ func test_particle_budget_guard_same_level() -> void:
 	add_child_autofree(fx)
 	await get_tree().process_frame
 	fx.set_graphics_level(0)
-	assert_eq(fx.max_total_particles(), 108)
+	assert_eq(fx.max_total_particles(), 168)
 	fx.set_graphics_level(0) # guarded no-op, still Low
-	assert_eq(fx.max_total_particles(), 108)
+	assert_eq(fx.max_total_particles(), 168)
 	assert_eq(fx.graphics_level(), 0)
 
 # --- Frame-time adaptive: p95/p99, hysteresis, no oscillation ----------

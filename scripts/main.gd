@@ -721,6 +721,7 @@ func _apply_settings() -> void:
 		# A settings-panel change is the player's saved choice: it
 		# becomes the ceiling adaptation may recover toward.
 		_graphics_ceiling = _settings.graphics
+		_settings.graphics_persist = _settings.graphics
 		_adaptive.set_ceiling(_graphics_ceiling)
 	var sun := find_child("Sun", true, false) as DirectionalLight3D
 	var shadow_override := -1.0 if _settings.adaptive_quality \
@@ -927,7 +928,9 @@ func _process(delta: float) -> void:
 	if _menu != null and _menu.state == MenuController.GameState.PLAYING \
 			and _settings != null and _settings.adaptive_quality:
 		var next_level := _adaptive.feed_frame(frame_ms,
-			_settings.graphics, _settings.frame_rate)
+			_settings.graphics, FeelAdaptiveQuality.effective_target_fps(
+				_settings.frame_rate,
+				DisplayServer.screen_get_refresh_rate()))
 		if next_level != _settings.graphics:
 			print("[TryHards] Adaptive quality: p95 %.1f ms p99 %.1f ms (target %d fps), graphics %d -> %d (session only, ceiling %d)" % [
 				_adaptive.last_p95_ms, _adaptive.last_p99_ms,

@@ -217,7 +217,7 @@ var _effects_quality := -1
 var _applied_particle_level := 2
 
 ## Particle budget per level (FeelAdaptiveQuality profile:
-## Low 108 / Medium 168 / High 216 worst-case live). Amounts apply
+## Low 168 / Medium 258 / High 336 worst-case live, all pools). Amounts apply
 ## to the NEXT burst (a live burst keeps its count); guarded so a
 ## same-level settings re-apply writes nothing.
 func set_graphics_level(level: int) -> void:
@@ -248,12 +248,11 @@ func _apply_particle_level() -> void:
 	for p in _smoke_pool:
 		p.amount = int(profile["particle_smoke"])
 	for p in _cloud_pool:
-		p.amount = mini(SMOKE_CLOUD_PARTICLES, int(profile["particle_smoke"]) * 2)
+		p.amount = int(profile["particle_cloud"])
 	for p in _burst_pool:
-		p.amount = int(round(FLASH_BURST_PARTICLES
-			* [0.5, 0.75, 1.0][level]))
+		p.amount = int(profile["particle_burst"])
 	for p in _footstep_pool:
-		p.amount = FOOTSTEP_PARTICLES[level]
+		p.amount = int(profile["particle_footstep"])
 
 func graphics_level() -> int:
 	return _graphics_level
@@ -832,7 +831,7 @@ func arc_dots_shown() -> int:
 ## texture (original, generated in code) stands in — same pooling
 ## contract: no instantiation during fire.
 func impact_decal(at: Vector3, normal: Vector3) -> void:
-	if _graphics_level == 0: # CODM low cut: decals die first
+	if particle_level() == 0: # CODM low cut (effects quality): decals die first
 		return
 	if _decal_pool.is_empty():
 		return
@@ -890,7 +889,7 @@ func _release_blood(idx: int) -> void:
 
 ## --- 8. Shell casing: pooled brass, ejected from EjectPort (§4) ---
 func eject_casing(at: Vector3, right: Vector3, up: Vector3) -> void:
-	if _graphics_level == 0: # CODM low cut: shell drop off
+	if particle_level() == 0: # CODM low cut (effects quality): shell drop off
 		return
 	if _casing_pool.is_empty():
 		return
