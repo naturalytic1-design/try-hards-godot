@@ -15,12 +15,13 @@ const VIDS := ["gpmg", "bullpup_smg", "classic_smg", "folding_smg"]
 
 
 func test_kinds_appended_after_colt1911() -> void:
-	# Saved kind ints never shift: new kinds sit after COLT1911=5.
+	# Saved kind ints never shift: COLT1911=5, Mega merge order
+	# shotguns 6-8, snipers 9-11, LMG/SMG 12-15, AR/pistol 16-18.
 	assert_eq(WeaponDefs.WeaponKind.COLT1911, 5)
-	assert_eq(WeaponDefs.WeaponKind.GPMG, 6)
-	assert_eq(WeaponDefs.WeaponKind.BULLPUP_SMG, 7)
-	assert_eq(WeaponDefs.WeaponKind.CLASSIC_SMG, 8)
-	assert_eq(WeaponDefs.WeaponKind.FOLDING_SMG, 9)
+	assert_eq(WeaponDefs.WeaponKind.GPMG, 12)
+	assert_eq(WeaponDefs.WeaponKind.BULLPUP_SMG, 13)
+	assert_eq(WeaponDefs.WeaponKind.CLASSIC_SMG, 14)
+	assert_eq(WeaponDefs.WeaponKind.FOLDING_SMG, 15)
 
 
 func test_gun_data_loads_and_validates() -> void:
@@ -55,7 +56,7 @@ func test_loadout_holds_new_guns_and_round_trips() -> void:
 	assert_eq(back.secondary_kind, WeaponDefs.WeaponKind.CLASSIC_SMG)
 	assert_not_null(l.effective_gun_data(WeaponDefs.WeaponKind.GPMG))
 	assert_true(LoadoutUI.GUN_KINDS.has(WeaponDefs.WeaponKind.GPMG))
-	assert_eq(LoadoutUI.GUN_KINDS.size(), 8)
+	assert_eq(LoadoutUI.GUN_KINDS.size(), 17)
 
 
 func test_profiles_sight_line_and_own_contacts() -> void:
