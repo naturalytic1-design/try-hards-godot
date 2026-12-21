@@ -10,11 +10,11 @@
 ## signal, or a per-surface branch at a call site — one row here.
 ##
 ## Canonical surfaces: concrete / metal / wood / dirt / grass /
-## carpet / sand. Real per-surface samples exist for concrete, grass,
-## wood and carpet (audio/step_<surface>_{a,b}.ogg); metal, dirt and
-## sand honestly reuse the concrete sample pitch-shifted (see
-## AudioManager.footstep_pitch) until recordings exist — profile()
-## names the sample key either way, so no caller knows the difference.
+## carpet / sand. Every surface has its own sample pair
+## (audio/step_<surface>_{a,b}.ogg): concrete/grass/wood/carpet
+## are Kenney CC0 recordings, metal/dirt/sand are original
+## procedural synthesis (tools/gen_footstep_synth.py). profile()
+## names the sample key either way, so no caller branches.
 class_name FootstepSurface
 extends RefCounted
 
@@ -22,7 +22,8 @@ const SURFACES: Array[String] = [
 	"concrete", "metal", "wood", "dirt", "grass", "carpet", "sand",
 ]
 ## Surfaces with their own recordings; the rest pitch-shift concrete.
-const SAMPLED_SURFACES: Array[String] = ["concrete", "grass", "wood", "carpet"]
+const SAMPLED_SURFACES: Array[String] = ["concrete", "grass", "wood",
+	"carpet", "metal", "dirt", "sand"]
 const DEFAULT_SURFACE := "concrete"
 ## World geometry lives on physics layer 1 (arena bodies, floor).
 ## Masking the foot ray to it keeps hitboxes (layer 6) and triggers
@@ -38,17 +39,17 @@ const RAY_DOWN_M := 0.6 # reach below the origin (ground snap slack)
 const PROFILES := {
 	"concrete": {"sample": "concrete", "color": Color(0.72, 0.70, 0.66, 0.35),
 		"speed": 0.55, "lifetime": 0.45, "rise": 0.25},
-	"metal": {"sample": "concrete", "color": Color(0.62, 0.66, 0.72, 0.22),
+	"metal": {"sample": "metal", "color": Color(0.62, 0.66, 0.72, 0.22),
 		"speed": 0.35, "lifetime": 0.30, "rise": 0.10},
 	"wood": {"sample": "wood", "color": Color(0.62, 0.48, 0.32, 0.32),
 		"speed": 0.50, "lifetime": 0.45, "rise": 0.20},
-	"dirt": {"sample": "concrete", "color": Color(0.52, 0.40, 0.28, 0.50),
+	"dirt": {"sample": "dirt", "color": Color(0.52, 0.40, 0.28, 0.50),
 		"speed": 0.70, "lifetime": 0.65, "rise": 0.35},
 	"grass": {"sample": "grass", "color": Color(0.38, 0.58, 0.30, 0.45),
 		"speed": 0.60, "lifetime": 0.55, "rise": 0.40},
 	"carpet": {"sample": "carpet", "color": Color(0.55, 0.42, 0.45, 0.25),
 		"speed": 0.30, "lifetime": 0.35, "rise": 0.12},
-	"sand": {"sample": "concrete", "color": Color(0.85, 0.74, 0.52, 0.55),
+	"sand": {"sample": "sand", "color": Color(0.85, 0.74, 0.52, 0.55),
 		"speed": 0.75, "lifetime": 0.70, "rise": 0.30},
 }
 

@@ -103,10 +103,13 @@ func test_duck_composes_with_settings_volume() -> void:
 	_am.advance_duck(0.1)
 	assert_almost_eq(AudioServer.get_bus_volume_db(music),
 		linear_to_db(0.5), 0.01, "duck leaves bus volume alone")
+	# The gunfire stage is the unnamed Amplify; the announcer
+	# duck is a second, named stage that composes with it.
 	var amp: AudioEffectAmplify = null
 	for i in AudioServer.get_bus_effect_count(music):
-		if AudioServer.get_bus_effect(music, i) is AudioEffectAmplify:
-			amp = AudioServer.get_bus_effect(music, i)
+		var fx := AudioServer.get_bus_effect(music, i)
+		if fx is AudioEffectAmplify and fx.resource_name != "announcer_duck":
+			amp = fx
 	assert_not_null(amp, "duck gain stage exists on Music")
 	assert_almost_eq(amp.volume_db, -12.0, 0.01,
 		"full duck = -12 dB in the gain stage")

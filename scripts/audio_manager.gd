@@ -101,10 +101,14 @@ const ACTION_PATHS := {
 	"ui_back": "res://audio/ui_back.ogg",
 	"ui_confirm": "res://audio/ui_confirm.ogg",
 }
-## Surfaces with their own step recordings (step_<surface>_{a,b}.ogg).
-## Metal/dirt/sand are canonical FootstepSurface surfaces too; they
-## reuse the concrete pair pitch-shifted (footstep_pitch below).
-const SURFACES: Array[String] = ["concrete", "grass", "wood", "carpet"]
+## Surfaces with their own step samples (step_<surface>_{a,b}.ogg).
+## Concrete/grass/wood/carpet are Kenney CC0 recordings; metal/
+## dirt/sand are original procedural synthesis (tools/
+## gen_footstep_synth.py, licence in audio/README.md) so every
+## canonical FootstepSurface surface has its own material read
+## instead of pitch-shifted concrete (CODM parity, Dec 21 audit).
+const SURFACES: Array[String] = ["concrete", "grass", "wood", "carpet",
+	"metal", "dirt", "sand"]
 ## Bullet impact by struck material (Patrick 2026-12-17). Original
 ## layered synthesis (crack + material resonance/debris), 2 variants
 ## each; ricochet is a descending metallic chirp on grazing hits.
@@ -196,6 +200,32 @@ const HIT_DUCK_HOLD_S := 0.09
 const HIT_DUCK_ATTACK_PER_S := 60.0 # ~17 ms to full dip
 const HIT_DUCK_RELEASE_PER_S := 4.0 # ~0.25 s back to unity
 
+## Announcer (Dec 21 CODM audit: there was none — only a horn and
+## a crowd cheer). No spoken lines exist and none are faked: each
+## event is a distinct radio-squelch + tonal motif, original
+## synthesis, on the Voice bus, so the ear learns the call the
+## way it learns the head ding. Priority queue: a higher call
+## preempts, an equal/lower call while one is sounding is
+## dropped (CODM never talks over itself). While a call sounds,
+## Music ducks -10 dB and SFX -4 dB under it (own gain stages,
+## composing with the gunfire/hit ducks and the sliders).
+const ANNOUNCER_DUCK_DB := {"Music": -10.0, "SFX": -4.0}
+const ANNOUNCER_EVENTS := {
+	"countdown_tick": {"priority": 1, "notes": [880.0], "note_s": 0.09},
+	"countdown_final": {"priority": 3, "notes": [1318.5], "note_s": 0.22},
+	"first_blood": {"priority": 4, "notes": [659.3, 987.8], "note_s": 0.13},
+	"double_kill": {"priority": 5, "notes": [783.99, 1174.7], "note_s": 0.12},
+	"triple_kill": {"priority": 6, "notes": [783.99, 1046.5, 1568.0], "note_s": 0.11},
+	"quad_kill": {"priority": 7, "notes": [783.99, 1046.5, 1318.5, 1760.0], "note_s": 0.10},
+	"rampage": {"priority": 6, "notes": [523.25, 783.99, 1046.5], "note_s": 0.14},
+	"unstoppable": {"priority": 7, "notes": [523.25, 659.3, 783.99, 1046.5], "note_s": 0.13},
+	"victory": {"priority": 9, "notes": [523.25, 659.3, 783.99, 1046.5], "note_s": 0.18},
+	"defeat": {"priority": 9, "notes": [392.0, 329.63, 261.63], "note_s": 0.20},
+}
+const MULTI_KILL_WINDOW_S := 4.0 # chain window, CODM-style
+const ANNOUNCER_ATTACK_PER_S := 20.0
+const ANNOUNCER_RELEASE_PER_S := 2.0
+
 ## A world sound happened (Step 5 bot hearing + netcode consume this;
 ## radius is the §6 audibility range from `pos`).
 signal sound_emitted(kind: String, pos: Vector3, radius_m: float)
@@ -272,6 +302,28 @@ var last_hit_variant: String = ""
 ## volume_db, bus, voices, player_indices, duck depth/hold.
 var last_hit_feedback: Dictionary = {}
 var hit_feedback_count := 0 # tests/diagnostics
+var _announcer_player: AudioStreamPlayer
+var _announcer_streams: Dictionary = {} # event -> synth stream
+var _announcer_busy_until_msec := 0
+var _announcer_current_priority := 0
+var last_announcer: Dictionary = {} # event/accepted/priority (tests)
+var announcer_count := 0 # tests/diagnostics
+var _ann_duck_amount := 0.0
+var _ann_duck_target := 0.0
+var _ann_duck_hold_left := 0.0
+var _ann_duck_effects: Dictionary = {} # bus -> named Amplify stage
+var _kill_chain := 0
+var _kill_chain_last_s := -100.0
+var _kill_streak := 0
+var _match_first_kill_pending := true
+var _countdown_last_second := -1
+var _ui_players: Array[AudioStreamPlayer] = []
+var _ui_next := 0
+var _ui_error_stream: AudioStreamWAV = null
+var last_ui: String = "" # tests/diagnostics
+var _suppressed_stream: AudioStreamWAV = null
+var _world_voice_kind: Array[String] = []
+var _world_voice_dist: Array[float] = []
 
 
 # Audio split (Patrick 2026-12-20 Phase 8): Music (ambient loop),
@@ -324,12 +376,52 @@ func _ensure_amplify_stage(bus_name: String) -> AudioEffectAmplify:
 	if bus < 0:
 		return null
 	for i in AudioServer.get_bus_effect_count(bus):
-		if AudioServer.get_bus_effect(bus, i) is AudioEffectAmplify:
-			return AudioServer.get_bus_effect(bus, i)
+		var fx := AudioServer.get_bus_effect(bus, i)
+		if fx is AudioEffectAmplify \
+				and fx.resource_name != "announcer_duck":
+			return fx
 	var stage := AudioEffectAmplify.new()
 	stage.volume_db = 0.0
 	AudioServer.add_bus_effect(bus, stage)
 	return stage
+
+## Announcer duck stages: a SECOND Amplify per ducked bus, named
+## so the gunfire/hit stage adoption above never grabs it. Gains
+## add in dB, so announcer + gunfire + slider all compose.
+func _ensure_announcer_duck_effects() -> void:
+	ensure_buses()
+	for bus_name in ANNOUNCER_DUCK_DB:
+		if _ann_duck_effects.has(bus_name):
+			continue
+		var bus := AudioServer.get_bus_index(bus_name)
+		if bus < 0:
+			continue
+		var found: AudioEffectAmplify = null
+		for i in AudioServer.get_bus_effect_count(bus):
+			var fx := AudioServer.get_bus_effect(bus, i)
+			if fx is AudioEffectAmplify \
+					and fx.resource_name == "announcer_duck":
+				found = fx
+		if found == null:
+			found = AudioEffectAmplify.new()
+			found.resource_name = "announcer_duck"
+			found.volume_db = 0.0
+			AudioServer.add_bus_effect(bus, found)
+		_ann_duck_effects[bus_name] = found
+
+static func announcer_duck_depth_db(bus_name: String,
+		amount: float) -> float:
+	return float(ANNOUNCER_DUCK_DB.get(bus_name, 0.0)) \
+		* clampf(amount, 0.0, 1.0)
+
+func trigger_announcer_duck(hold_s: float) -> void:
+	_ann_duck_target = 1.0
+	_ann_duck_hold_left = maxf(_ann_duck_hold_left, hold_s)
+	_ensure_announcer_duck_effects()
+	set_process(true)
+
+func announcer_duck_amount() -> float:
+	return _ann_duck_amount
 
 ## Gunfire-duck depth for a bus at envelope `amount` (pure; tests
 ## measure). SFX/Voice are 0 here by design — gunfire never ducks
@@ -436,9 +528,16 @@ func advance_duck(delta: float) -> void:
 	_hit_duck_amount = hit.x
 	_hit_duck_target = hit.y
 	_hit_duck_hold_left = hit.z
+	var ann := _step_envelope(_ann_duck_amount, _ann_duck_target,
+		_ann_duck_hold_left, ANNOUNCER_ATTACK_PER_S,
+		ANNOUNCER_RELEASE_PER_S, delta)
+	_ann_duck_amount = ann.x
+	_ann_duck_target = ann.y
+	_ann_duck_hold_left = ann.z
 	_apply_duck()
 	if _duck_amount <= 0.0 and _duck_target <= 0.0 \
-			and _hit_duck_amount <= 0.0 and _hit_duck_target <= 0.0:
+			and _hit_duck_amount <= 0.0 and _hit_duck_target <= 0.0 \
+			and _ann_duck_amount <= 0.0 and _ann_duck_target <= 0.0:
 		set_process(false)
 
 func _process(delta: float) -> void:
@@ -450,6 +549,9 @@ func _apply_duck() -> void:
 			duck_depth_db(bus_name, _duck_amount)
 	if _hit_duck_effect != null:
 		_hit_duck_effect.volume_db = hit_duck_depth_db(_hit_duck_amount)
+	for bus_name in _ann_duck_effects:
+		(_ann_duck_effects[bus_name] as AudioEffectAmplify).volume_db = \
+			announcer_duck_depth_db(bus_name, _ann_duck_amount)
 
 func _ready() -> void:
 	_audio_disabled = OS.has_feature("editor") \
@@ -622,11 +724,18 @@ func play_shot() -> void:
 
 ## Per-gun fire sound (§4 GunData audio): the gun's own stream and
 ## pitch, through the same round-robin pool. Null stream = shared.
-func play_shot_gun(stream: AudioStream, pitch: float) -> void:
-	trigger_duck(duck_strength_for("gunshot", 0.0), 0.12)
+func play_shot_gun(stream: AudioStream, pitch: float,
+		suppressed: bool = false) -> void:
+	# Suppressed own gun: synth thwip + mech, ducks less. Before
+	# this a suppressor changed only the hearing radius — the
+	# shot itself sounded identical (CODM audit gap).
+	trigger_duck(duck_strength_for(
+		"gunshot_suppressed" if suppressed else "gunshot", 0.0), 0.12)
+	last_action = "shot_suppressed" if suppressed else "shot"
 	if _audio_disabled:
 		return
-	var use_stream: AudioStream = stream if stream != null else _shot_stream
+	var use_stream: AudioStream = suppressed_stream() if suppressed \
+		else (stream if stream != null else _shot_stream)
 	if use_stream == null:
 		return
 	var p := _shot_players[_shot_next]
@@ -672,6 +781,34 @@ func _transient_stream() -> AudioStreamWAV:
 	_transient_wav.stereo = false
 	_transient_wav.data = data
 	return _transient_wav
+
+## Suppressed shot, original synthesis: low-passed gas thwip
+## with a mechanical click tail. Shared by own gun (2D) and
+## world gunshot_suppressed (3D, further low-passed by range).
+func suppressed_stream() -> AudioStreamWAV:
+	if _suppressed_stream != null:
+		return _suppressed_stream
+	var rate := 22050
+	var frames := int(rate * 0.22)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 60606
+	var lp := 0.0
+	for i in frames:
+		var t := float(i) / rate
+		lp = lp * 0.78 + rng.randf_range(-1.0, 1.0) * 0.22
+		var thwip := lp * exp(-t * 38.0)
+		var mech := sin(TAU * 1800.0 * t) * exp(-maxf(t - 0.07, 0.0) * 90.0) \
+			* 0.25 if t >= 0.07 else 0.0
+		var v := clampf(thwip * 1.1 + mech, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 32767.0))
+	_suppressed_stream = AudioStreamWAV.new()
+	_suppressed_stream.format = AudioStreamWAV.FORMAT_16_BITS
+	_suppressed_stream.mix_rate = rate
+	_suppressed_stream.stereo = false
+	_suppressed_stream.data = data
+	return _suppressed_stream
 
 var _dry_fire_stream: AudioStreamWAV = null
 
@@ -857,11 +994,13 @@ static func footstep_pitch(kind: String, surface: String, left_foot: bool) -> fl
 			pitch = 0.7
 	match surface:
 		"metal":
-			pitch *= 1.35
+			pitch *= 1.05 # own synth sample now, not shifted concrete
 		"wood":
 			pitch *= 0.9
-		"dirt", "sand":
-			pitch *= 0.78
+		"dirt":
+			pitch *= 0.95
+		"sand":
+			pitch *= 0.92
 		"grass":
 			pitch *= 0.85
 		"carpet":
@@ -1102,17 +1241,183 @@ func play_hit(killed: bool = false) -> void:
 	_hit_player.play()
 
 
-## Menu / HUD button click.
+## Menu / HUD button click (deterministic UI pool).
 func play_ui_click() -> void:
-	if _audio_disabled:
-		return
-	_ui_click_player.stream = _action_streams.get("ui_select", _ui_click_stream)
-	if _ui_click_player.stream != null:
-		_ui_click_player.play()
+	play_ui("select")
 
+
+## Announcer call. Returns true when accepted (sounding now or
+## preempting), false when dropped behind an equal/higher call
+## or unknown. Acceptance/duck are recorded headless; only the
+## actual play() obeys the silence rule.
+func play_announcer(event: String, now_msec: int = -1) -> bool:
+	if not ANNOUNCER_EVENTS.has(event):
+		last_announcer = {"event": event, "accepted": false,
+			"reason": "unknown"}
+		return false
+	var now := Time.get_ticks_msec() if now_msec < 0 else now_msec
+	var spec: Dictionary = ANNOUNCER_EVENTS[event]
+	var priority := int(spec["priority"])
+	if now < _announcer_busy_until_msec \
+			and priority <= _announcer_current_priority:
+		last_announcer = {"event": event, "accepted": false,
+			"reason": "busy", "priority": priority}
+		return false
+	var duration_s := float(spec["notes"].size()) * float(spec["note_s"]) + 0.06
+	_announcer_busy_until_msec = now + int(duration_s * 1000.0)
+	_announcer_current_priority = priority
+	announcer_count += 1
+	last_announcer = {"event": event, "accepted": true,
+		"priority": priority, "duration_s": duration_s}
+	trigger_announcer_duck(duration_s)
+	if not _audio_disabled and _announcer_player != null:
+		if not _announcer_streams.has(event):
+			_announcer_streams[event] = _make_announcer_stream(spec)
+		_announcer_player.stream = _announcer_streams[event]
+		_announcer_player.pitch_scale = 1.0 # deterministic identity
+		_announcer_player.play()
+	return true
+
+## Radio squelch + tonal motif, original synthesis. A short
+## band-limited noise click opens the channel, then sine notes
+## with a harmonic read as a call sign, never as fake speech.
+static func _make_announcer_stream(spec: Dictionary) -> AudioStreamWAV:
+	var rate := 22050
+	var notes: Array = spec["notes"]
+	var note_s := float(spec["note_s"])
+	var frames := int(rate * (0.05 + notes.size() * note_s + 0.05))
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31337
+	var lp := 0.0
+	for i in frames:
+		var t := float(i) / rate
+		var v := 0.0
+		if t < 0.045: # squelch click
+			lp = lp * 0.55 + rng.randf_range(-1.0, 1.0) * 0.45
+			v = lp * 0.55 * sin(PI * t / 0.045)
+		else:
+			var nt := t - 0.05
+			var idx := mini(int(nt / note_s), notes.size() - 1)
+			var local := nt - idx * note_s
+			var freq := float(notes[idx])
+			var env := sin(PI * clampf(local / note_s, 0.0, 1.0))
+			v = (sin(TAU * freq * t) * 0.62
+				+ sin(TAU * freq * 2.0 * t) * 0.20) * env
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	return stream
+
+## New match: first-blood armed, chain/streak/countdown cleared.
+func reset_announcer_match() -> void:
+	_kill_chain = 0
+	_kill_chain_last_s = -100.0
+	_kill_streak = 0
+	_match_first_kill_pending = true
+	_countdown_last_second = -1
+	_announcer_busy_until_msec = 0
+	_announcer_current_priority = 0
+
+func register_local_death() -> void:
+	_kill_chain = 0
+	_kill_streak = 0
+
+## A local kill landed: multi-kill chain (4 s window) beats the
+## streak call on the same kill; first kill of the match is
+## first blood. Returns the announcer event played ("" = none).
+func register_local_kill(now_s: float = -1.0) -> String:
+	var now := Time.get_ticks_msec() / 1000.0 if now_s < 0.0 else now_s
+	_kill_chain = _kill_chain + 1 if now - _kill_chain_last_s \
+		<= MULTI_KILL_WINDOW_S else 1
+	_kill_chain_last_s = now
+	_kill_streak += 1
+	var event := ""
+	if _match_first_kill_pending:
+		event = "first_blood"
+		_match_first_kill_pending = false
+	elif _kill_chain >= 4:
+		event = "quad_kill"
+	elif _kill_chain == 3:
+		event = "triple_kill"
+	elif _kill_chain == 2:
+		event = "double_kill"
+	elif _kill_streak == 5:
+		event = "rampage"
+	elif _kill_streak == 7:
+		event = "unstoppable"
+	if event != "":
+		play_announcer(event, int(now * 1000.0))
+	return event
+
+## Last-5-seconds countdown ticks, deduped per whole second so
+## the timer signal can call this every frame/second safely.
+func play_countdown_tick(secs_left: float, now_msec: int = -1) -> bool:
+	var whole := int(ceil(secs_left))
+	if whole < 1 or whole > 5 or whole == _countdown_last_second:
+		return false
+	_countdown_last_second = whole
+	return play_announcer("countdown_final" if whole == 1
+		else "countdown_tick", now_msec)
+
+## Deterministic UI voice (select/confirm/back/click/error):
+## own small pool so rapid taps overlap instead of cutting, fixed
+## pitch so the UI identity never wobbles, Voice bus (never
+## ducked by gunfire). Error is original synth (denied buzz) —
+## CODM has a denied sound, we had none.
+func play_ui(kind: String) -> bool:
+	last_ui = kind
+	if _ui_players.is_empty():
+		return false
+	var stream: AudioStream = null
+	match kind:
+		"error":
+			if _ui_error_stream == null:
+				_ui_error_stream = _make_ui_error_stream()
+			stream = _ui_error_stream
+		"confirm":
+			stream = _action_streams.get("ui_confirm")
+		"back":
+			stream = _action_streams.get("ui_back")
+		_:
+			stream = _action_streams.get("ui_select", _ui_click_stream)
+	if stream == null:
+		return false
+	var p := _ui_players[_ui_next]
+	_ui_next = (_ui_next + 1) % _ui_players.size()
+	p.stream = stream
+	p.pitch_scale = 1.0
+	p.volume_db = -8.0
+	if not _audio_disabled:
+		p.play()
+	return true
+
+static func _make_ui_error_stream() -> AudioStreamWAV:
+	var rate := 22050
+	var frames := int(rate * 0.16)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	for i in frames:
+		var t := float(i) / rate
+		var freq := 196.0 if t < 0.08 else 147.0
+		var v := signf(sin(TAU * freq * t)) * 0.32 \
+			* sin(PI * clampf(t / 0.16, 0.0, 1.0))
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	return stream
 
 ## Match-start stinger (war horn). Plays once.
 func play_match_start() -> void:
+	reset_announcer_match()
+	trigger_announcer_duck(1.0)
 	if _audio_disabled or _match_start_stream == null:
 		return
 	_match_start_player.stream = _match_start_stream
@@ -1121,6 +1426,7 @@ func play_match_start() -> void:
 
 ## Match-end stinger (crowd cheer). Plays once.
 func play_match_end() -> void:
+	trigger_announcer_duck(1.2)
 	if _audio_disabled or _match_end_stream == null:
 		return
 	_match_end_player.stream = _match_end_stream
@@ -1250,7 +1556,13 @@ func _build_players() -> void:
 	_match_start_player = _make_2d_player(-2.0, BUS_VOICE)
 	_match_end_player = _make_2d_player(-2.0, BUS_VOICE)
 	_ambient_player = _make_2d_player(-18.0, BUS_MUSIC)
-	_local_step_player = _make_2d_player(-12.0, BUS_FOOTSTEPS)
+	# Own steps on SFX, NOT Footsteps: the boost slider (+12 dB)
+	# and gunfire duck target ENEMY intel steps; own feet must
+	# stay put (they were boosted/ducked before this fix).
+	_local_step_player = _make_2d_player(-12.0, BUS_SFX)
+	_announcer_player = _make_2d_player(-5.0, BUS_VOICE)
+	for i in 4:
+		_ui_players.append(_make_2d_player(-8.0, BUS_VOICE))
 	for i in 6:
 		_action_players.append(_make_2d_player(-6.0))
 	for i in IMPACT_POOL_SIZE:
@@ -1356,6 +1668,59 @@ func emit_sound_event(kind: String, pos: Vector3) -> float:
 		sound_emitted.emit(kind, pos, radius)
 	return radius
 
+## Voice priority for the shared world pool (CODM steals by
+## importance, not round-robin): gunfire/explosions outrank
+## reloads/foley, which outrank footsteps.
+static func world_voice_priority(kind: String) -> int:
+	if kind.begins_with("gunshot") or kind.begins_with("equipment") \
+			or kind == "explosion":
+		return 3
+	if kind.begins_with("footstep"):
+		return 1
+	return 2
+
+## Pick a world-pool voice (pure): a free voice first; when all
+## busy, steal the lowest-priority, then farthest, voice — but
+## never for a lower-priority newcomer (it is dropped, -1), so
+## a sprint step cannot cut off distant gunfire intel.
+static func pick_voice_index(playing: Array, priorities: Array,
+		distances: Array, new_priority: int) -> int:
+	for i in playing.size():
+		if not bool(playing[i]):
+			return i
+	var worst := -1
+	for i in playing.size():
+		if worst < 0 or int(priorities[i]) < int(priorities[worst]) \
+				or (int(priorities[i]) == int(priorities[worst])
+					and float(distances[i]) > float(distances[worst])):
+			worst = i
+	if worst < 0 or new_priority < int(priorities[worst]):
+		return -1
+	return worst
+
+## Distance shaping for a world sound (pure): sound-travel delay
+## for gunfire/explosions (impacts already had it; a shot 60 m
+## away now arrives ~175 ms late, not instantly), air-absorption
+## low-pass by range folded with the occlusion cutoff, and a
+## suppressed trim/cutoff cap. Footsteps keep zero delay — at
+## their radius the delay would only smear cadence intel.
+static func world_sound_profile(kind: String, distance_m: float,
+		walls: int) -> Dictionary:
+	var occ := occlusion_for_walls(walls)
+	var is_shot := kind.begins_with("gunshot") \
+		or kind.begins_with("equipment") or kind == "explosion"
+	var delay := clampf(distance_m / SPEED_OF_SOUND_MPS, 0.0, 0.35) \
+		if is_shot else 0.0
+	var air_cutoff := lerpf(20500.0, 1800.0,
+		clampf(distance_m / 120.0, 0.0, 1.0)) if is_shot else 20500.0
+	var cutoff := minf(float(occ["cutoff_hz"]), air_cutoff)
+	var trim := float(occ["trim_db"])
+	if kind == "gunshot_suppressed":
+		cutoff = minf(cutoff, 2500.0)
+		trim -= 6.0
+	return {"delay_s": delay, "cutoff_hz": cutoff, "trim_db": trim,
+		"priority": world_voice_priority(kind)}
+
 ## Play a world sound for the local listener: positional, radius-
 ## capped, low-passed behind walls. Also emits sound_emitted.
 ## Returns the audibility dictionary (audible=false past radius —
@@ -1369,6 +1734,11 @@ func play_world_event(kind: String, pos: Vector3,
 		int(occ["walls"]))
 	result["kind"] = kind
 	result["distance_m"] = distance
+	var profile := world_sound_profile(kind, distance, int(occ["walls"]))
+	result["delay_s"] = float(profile["delay_s"])
+	result["cutoff_hz"] = float(profile["cutoff_hz"])
+	result["trim_db"] = float(profile["trim_db"])
+	result["priority"] = int(profile["priority"])
 	if kind.begins_with("footstep"):
 		# Surface the foot ray detected -> sample pair + pitch, on
 		# the same §6 radius/occlusion path as every world sound.
@@ -1386,11 +1756,40 @@ func play_world_event(kind: String, pos: Vector3,
 	emit_sound_event(kind, pos)
 	if _audio_disabled or not bool(result["audible"]):
 		return result
+	var delay := float(result["delay_s"])
+	if delay > 0.02 and is_inside_tree():
+		# Distant gunfire arrives late; hearing event already
+		# emitted above so bot reaction timing is unchanged.
+		get_tree().create_timer(delay).timeout.connect(
+			func() -> void: _play_world_now(kind, pos, surface,
+				left_foot, result))
+	else:
+		_play_world_now(kind, pos, surface, left_foot, result)
+	return result
+
+func _play_world_now(kind: String, pos: Vector3, surface: String,
+		left_foot: bool, result: Dictionary) -> void:
+	if _audio_disabled or _world_players.is_empty():
+		return
 	var stream := _stream_for_kind(kind, surface, left_foot)
-	if stream == null or _world_players.is_empty():
-		return result
-	var p := _world_players[_world_next]
-	_world_next = (_world_next + 1) % WORLD_POOL_SIZE
+	if stream == null:
+		return
+	while _world_voice_kind.size() < _world_players.size():
+		_world_voice_kind.append("")
+		_world_voice_dist.append(0.0)
+	var playing: Array = []
+	var priorities: Array = []
+	for i in _world_players.size():
+		playing.append(_world_players[i].playing)
+		priorities.append(world_voice_priority(_world_voice_kind[i]))
+	var idx := pick_voice_index(playing, priorities,
+		_world_voice_dist, int(result["priority"]))
+	if idx < 0:
+		return # pool full of higher-priority intel: drop
+	_world_next = (idx + 1) % WORLD_POOL_SIZE
+	_world_voice_kind[idx] = kind
+	_world_voice_dist[idx] = float(result["distance_m"])
+	var p := _world_players[idx]
 	p.global_position = pos
 	p.stream = stream
 	p.bus = BUS_FOOTSTEPS if kind.begins_with("footstep") else BUS_SFX
@@ -1401,7 +1800,6 @@ func play_world_event(kind: String, pos: Vector3,
 	p.pitch_scale = (float(result["pitch"]) if result.has("pitch") else 1.0) \
 		* randf_range(0.98, 1.02)
 	p.play()
-	return result
 
 func _stream_for_kind(kind: String, surface: String = "concrete",
 		left_foot: bool = true) -> AudioStream:
@@ -1421,7 +1819,9 @@ func _stream_for_kind(kind: String, surface: String = "concrete",
 	if _action_streams.has(kind):
 		return _action_streams[kind]
 	match kind:
-		"gunshot", "gunshot_suppressed":
+		"gunshot_suppressed":
+			return suppressed_stream()
+		"gunshot":
 			return _shot_stream
 		"reload":
 			return _reload_stream

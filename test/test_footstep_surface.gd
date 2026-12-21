@@ -61,13 +61,14 @@ func test_normalize_every_surface_and_alias() -> void:
 
 
 func test_profile_sample_and_particle_per_surface() -> void:
-	# Real recordings where they exist; metal/dirt/sand pitch-shift
-	# the concrete pair (honest fallback, same profile row shape).
+	# Every surface has its own pair: Kenney CC0 recordings for
+	# concrete/grass/wood/carpet, original synth for the rest.
 	assert_eq(String(FootstepSurface.profile("grass")["sample"]), "grass")
 	assert_eq(String(FootstepSurface.profile("wood")["sample"]), "wood")
 	assert_eq(String(FootstepSurface.profile("carpet")["sample"]), "carpet")
-	assert_eq(String(FootstepSurface.profile("metal")["sample"]), "concrete")
-	assert_eq(String(FootstepSurface.profile("dirt")["sample"]), "concrete")
+	assert_eq(String(FootstepSurface.profile("metal")["sample"]), "metal")
+	assert_eq(String(FootstepSurface.profile("dirt")["sample"]), "dirt")
+	assert_eq(String(FootstepSurface.profile("sand")["sample"]), "sand")
 	assert_eq(String(FootstepSurface.profile("bogus")["surface"]), "concrete")
 	# Sampled set matches the audio manager's loaded pairs exactly.
 	assert_eq(FootstepSurface.SAMPLED_SURFACES, TryHardsAudioManager.SURFACES)
@@ -137,8 +138,8 @@ func test_local_step_picks_sample_and_pitch_by_surface() -> void:
 	assert_eq(String(_am.last_footstep["sample"]), "grass")
 	assert_true(bool(_am.last_footstep["left_foot"]))
 	_am.play_footstep_local("footstep_walk", "metal", false)
-	assert_eq(String(_am.last_footstep["sample"]), "concrete",
-		"metal reuses concrete pair")
+	assert_eq(String(_am.last_footstep["sample"]), "metal",
+		"metal has its own synth pair")
 	var metal_pitch := float(_am.last_footstep["pitch"])
 	_am.play_footstep_local("footstep_walk", "dirt", false)
 	assert_gt(metal_pitch, float(_am.last_footstep["pitch"]),

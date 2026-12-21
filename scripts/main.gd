@@ -331,6 +331,7 @@ func _on_local_kill_attributed(victim_id: String, weapon_kind: int) -> void:
 	_match_controller.record_kill("local", victim_id, weapon_kind)
 
 func _on_local_died() -> void:
+	AudioManager.register_local_death()
 	_match_controller.record_death("local", WeaponDefs.WeaponKind.AK)
 	# Phase 7: killer-POV replay inside the respawn wait (skip
 	# returns to the death cam; respawn is never delayed).
@@ -366,13 +367,16 @@ func _on_kill_feed(killer_name: String, victim_name: String, _weapon_name: Strin
 func _on_match_time_changed(secs_left: float) -> void:
 	if _touch_ui != null:
 		_touch_ui.set_timer(secs_left)
+	AudioManager.play_countdown_tick(secs_left)
 
 func _on_match_started() -> void:
 	AudioManager.play_match_start()
 	TelemetryLog.log_event("MATCH", "started")
 
-func _on_match_ended(_winner_id: String, winner_name: String, _reason: String) -> void:
+func _on_match_ended(winner_id: String, winner_name: String, _reason: String) -> void:
 	AudioManager.play_match_end()
+	AudioManager.play_announcer(
+		"victory" if winner_id == "local" else "defeat")
 	TelemetryLog.log_event("MATCH", "ended winner=%s" % winner_name)
 	# Host only: the clients' matches end from this broadcast, not
 	# from their own timers/kills — send the full snapshot (state
@@ -410,7 +414,9 @@ func _live_enemy_positions() -> Array[Vector3]:
 ## footsteps (local 2D, bots 3D positional), ambience under the game.
 func _wire_audio() -> void:
 	_combat.hit_confirmed.connect(func(_dmg: float, head: bool, killed: bool) -> void:
-		AudioManager.play_hit_variant(head, killed))
+		AudioManager.play_hit_variant(head, killed)
+		if killed:
+			AudioManager.register_local_kill())
 	_movement.stepped_detail.connect(func(kind: String, surface: String, left_foot: bool) -> void:
 		AudioManager.play_footstep_local(kind, surface, left_foot)
 		# Dust at the raycast contact point, tinted by surface.
@@ -543,6 +549,7 @@ func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victi
 	if _touch_ui != null:
 		_touch_ui.show_hitmarker(0.0, headshot, true)
 	AudioManager.play_hit_variant(headshot, true)
+	AudioManager.register_local_kill()
 	if _combat != null:
 		var victim_id := str(victim_peer_id) if victim_peer_id != 0 else _combat.last_hit_victim_id
 		if victim_id != "":
