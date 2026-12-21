@@ -6,6 +6,7 @@
 script = ExtResource("1_outfit")
 outfit_id = "default"
 display_name = "Operator"
+body_mesh_path = "res://assets/characters/operator-cc0/operator_body.glb"
 slot_colors = {
 "boots": Color(0.16, 0.15, 0.14, 1),
 "gloves": Color(0.2, 0.22, 0.2, 1),

@@ -10,7 +10,10 @@
 ##   code-built OperatorGear kit (FAST helmet, plate carrier,
 ##   assault pack — no CC0 part in repo, Iron Rift banked), skinned
 ##   to the same skeleton with vertex-colour part palette. A sourced
-##   part drops in via slot_mesh_paths.
+##   part drops in via slot_mesh_paths. The default outfit wears a
+##   sourced CC0 full body (OutfitData.body_mesh_path, 7.6k tris,
+##   A-pose bind on the same UAL skeleton) instead of slots+gear:
+##   one draw for bots/remotes, OwnLegs subset for the owner view.
 ## - Weapon on the right-hand bone (CharacterAnimation's rifle prop
 ##   BoneAttachment3D) positioned by the Grip marker; Muzzle marker
 ##   is the flash/tracer origin for remote/bot fire.
@@ -83,6 +86,11 @@ var weapon_id := ""
 
 var _slot_meshes: Dictionary = {} # slot -> MeshInstance3D (split mesh)
 var _slot_part_nodes: Array[Node] = [] # outfit mesh-scene instances
+var _body_part: Node = null # sourced full-body outfit scene instance
+var _body_meshes: Array[MeshInstance3D] = [] # its visible body meshes
+var _body_own_legs: MeshInstance3D = null # its OwnLegs subset mesh
+var _body_outfit_id := ""
+var _own_legs_on := false
 var _own_legs: Array[MeshInstance3D] = []
 var _original_meshes: Array[MeshInstance3D] = []
 var _lod_tier := 0 # 0 full, 1 mid (30 Hz), 2 far (15 Hz + low detail)
@@ -548,6 +556,11 @@ func apply_outfit(outfit: OutfitData) -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	_slot_part_nodes.clear()
+	if not outfit.body_mesh_path.is_empty():
+		_apply_body_outfit(outfit)
+		return
+	if _body_part != null and is_instance_valid(_body_part):
+		_body_part.visible = false
 	for slot in OutfitData.SLOTS:
 		var mi: MeshInstance3D = _slot_meshes.get(slot, null)
 		var mesh_path := outfit.mesh_path_for(slot)
@@ -580,6 +593,101 @@ func apply_outfit(outfit: OutfitData) -> void:
 	for dup in _own_legs:
 		var slot := dup.name.trim_prefix("OwnLegs_")
 		dup.material_override = _slot_material(outfit, slot) if outfit.has_color(slot) else null
+
+## Sourced full-body outfit: hide split slots, gear kit and merged
+## body; show the body scene's skinned meshes rebound to the main UAL
+## skeleton (its Skin carries the A-pose bind). Bots/remotes pay one
+## draw; the owner gets shadow-only body + OwnLegs on the legs layer.
+func _apply_body_outfit(outfit: OutfitData) -> void:
+	if character_anim == null or character_anim.skeleton == null:
+		return
+	if _body_part == null or not is_instance_valid(_body_part) \
+			or _body_outfit_id != outfit.outfit_id:
+		if _body_part != null and is_instance_valid(_body_part):
+			_body_part.queue_free()
+		_body_meshes.clear()
+		_body_own_legs = null
+		_body_part = _instantiate_body(outfit.body_mesh_path)
+		if _body_part == null:
+			push_warning("[TryHards] WorldModel: body scene failed: " + outfit.body_mesh_path)
+			return
+		_body_part.name = "OutfitBody"
+		character_anim.skeleton.add_child(_body_part)
+		_body_outfit_id = outfit.outfit_id
+		var gen_skel: Skeleton3D = null
+		for sub in _body_part.find_children("*", "Skeleton3D", true, false):
+			gen_skel = sub as Skeleton3D
+		for sub in _body_part.find_children("*", "MeshInstance3D", true, false):
+			var mi := sub as MeshInstance3D
+			if mi.skin != null:
+				if gen_skel != null:
+					for i in mini(mi.skin.get_bind_count(), gen_skel.get_bone_count()):
+						if mi.skin.get_bind_name(i).is_empty():
+							mi.skin.set_bind_name(i, gen_skel.get_bone_name(i))
+				mi.skeleton = mi.get_path_to(character_anim.skeleton)
+			var src_mat := mi.mesh.surface_get_material(0) if mi.mesh != null \
+					and mi.mesh.get_surface_count() > 0 else null
+			if src_mat is StandardMaterial3D:
+				var mat := (src_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+				# Textured body: tint is the albedo. Flat-colour parts
+				# (backpack, accent tab): tint multiplies their colour.
+				mat.albedo_color = outfit.body_tint if mat.albedo_texture != null \
+						else mat.albedo_color * outfit.body_tint
+				mat.roughness = outfit.roughness
+				_apply_tpv_rim(mat)
+				mi.material_override = mat
+			if mi.name == "OwnLegs":
+				_body_own_legs = mi
+				mi.layers = OWN_LEGS_LAYER_BIT
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visible = is_owner and _own_legs_on
+			else:
+				_body_meshes.append(mi)
+				mi.layers = 1
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY \
+						if is_owner else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				mi.visible = true
+	_body_part.visible = true
+	for slot in _slot_meshes:
+		(_slot_meshes[slot] as MeshInstance3D).visible = false
+	if _merged_body != null:
+		_merged_body.visible = false
+	for dup in _own_legs:
+		dup.visible = false
+	if _body_own_legs != null:
+		_body_own_legs.visible = is_owner and _own_legs_on
+
+## Load a body scene: imported PackedScene normally; GLTFDocument
+## fallback so a freshly sourced GLB renders before editor import.
+static func _instantiate_body(path: String) -> Node:
+	# Only load() when the editor-imported scene exists; loading an
+	# unimported GLB logs resource errors (and fails GUT error checks).
+	var imported := "res://.godot/imported/" + path.get_file() + "-" \
+			+ path.md5_text() + ".scn"
+	if FileAccess.file_exists(imported):
+		var scene := load(path) as PackedScene
+		if scene != null:
+			return scene.instantiate()
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(ProjectSettings.globalize_path(path), state) != OK:
+		return null
+	return doc.generate_scene(state)
+
+## Sourced body visible (default outfit) vs slot/merged body.
+func body_visible() -> bool:
+	return _body_part != null and is_instance_valid(_body_part) and _body_part.visible
+
+## Sourced body triangles (TPV budget proof; OwnLegs subset excluded).
+func body_tri_count() -> int:
+	var tris := 0
+	for mi in _body_meshes:
+		if mi.mesh == null:
+			continue
+		for surf in mi.mesh.get_surface_count():
+			var idx: PackedInt32Array = mi.mesh.surface_get_arrays(surf)[Mesh.ARRAY_INDEX]
+			tris += idx.size() / 3
+	return tris
 
 static func _slot_material(outfit: OutfitData, slot: String) -> Material:
 	var key := outfit.outfit_id + "/" + slot
@@ -632,17 +740,24 @@ func _apply_owner_visibility() -> void:
 		return
 	for node in character_anim.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
-		if _own_legs.has(mi):
+		if _own_legs.has(mi) or mi == _body_own_legs:
 			continue
 		mi.layers = 1
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 ## §5 legs: visible only while sliding, mantling or prone.
 func set_own_legs_visible(on: bool) -> void:
+	_own_legs_on = on
+	if body_visible():
+		if _body_own_legs != null:
+			_body_own_legs.visible = on
+		return
 	for dup in _own_legs:
 		dup.visible = on
 
 func own_legs_visible() -> bool:
+	if body_visible() and _body_own_legs != null:
+		return _body_own_legs.visible
 	return not _own_legs.is_empty() and _own_legs[0].visible
 
 # --- Weapon / markers ---------------------------------------------------
@@ -997,6 +1112,9 @@ func refresh_perf_quality() -> void:
 	if not is_owner:
 		var cast := GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
 			if _lod_tier < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for mi in _body_meshes:
+			if mi.cast_shadow != cast:
+				mi.cast_shadow = cast
 		for slot in _slot_meshes:
 			var mi: MeshInstance3D = _slot_meshes[slot]
 			if mi != null and mi.cast_shadow != cast:

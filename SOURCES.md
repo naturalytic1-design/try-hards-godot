@@ -80,6 +80,19 @@ in `CREDITS.md`; audio detail is in `audio/README.md`.
 
 ## Character rig and animation clips
 
+- **Special Forces Soldier** by **Mint**, licence **CC0 1.0 Universal**
+  (commercial use, modification and redistribution, no attribution
+  required), source https://mint.gg/free-3d-models/special-forces-soldier.
+  As published: static 19,148-triangle GLB, no rig, 3 embedded
+  textures. Shipped derivative `assets/characters/operator-cc0/operator_body.glb`
+  (build: `tools/build_operator_cc0.py`): 6,400-triangle body,
+  512 px diffuse/normal, UAL-mannequin weight transfer, A-pose bind
+  on the UAL 65-bone skeleton, OwnLegs subset mesh.
+- **Backpack (FPS Guns and Shooting Range)** from **3DAssets.dev**,
+  licence **CC0 1.0 Universal**, source
+  https://3dassets.dev/assets/fps-weapon-set-and-firing-range-backpack-cfdca16b.
+  1,008 triangles, fitted and spine-skinned into the operator body
+  file above. Whole visible operator: 7,420 triangles.
 - **Universal Animation Library 1 (Standard)** by **Quaternius**, licence
   **CC0 1.0**. Shipped rig: `assets/characters/character-ual-standard.glb`
   (65-joint skeleton). Base locomotion and pistol clips.
