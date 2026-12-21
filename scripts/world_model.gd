@@ -84,7 +84,7 @@ static var _split_cache: Dictionary = {}
 ## lobby fills — 20 bots at full rate is the lag Patrick reported
 ## (Low + few bots = 50 fps, many bots = slideshow).
 static var bot_count := 4
-static var _merged_body_cache: Dictionary = {} # outfit+mesh -> ArrayMesh
+static var _merged_body_cache: Dictionary = {} # outfit+mesh -> [full, decimated] ArrayMesh
 static var _material_cache: Dictionary = {}
 
 ## Bone name -> outfit slot. Everything not listed is torso
@@ -306,6 +306,9 @@ static func _remap_surface(arrays: Array, tris: Array) -> Array:
 			out[kind] = dst
 	return out
 
+func merged_body() -> MeshInstance3D:
+	return _merged_body
+
 func slot_mesh(slot: String) -> MeshInstance3D:
 	return _slot_meshes.get(slot, null)
 
@@ -338,7 +341,6 @@ func _build_merged_body() -> void:
 	_merged_body = MeshInstance3D.new()
 	_merged_body.name = "MergedBody"
 	_merged_body.layers = 1
-	_merged_body.custom_aabb = AABB(Vector3(-0.7, -0.1, -0.7), Vector3(1.4, 2.1, 1.4))
 	var first: MeshInstance3D = _slot_meshes.values()[0]
 	_merged_body.skin = first.skin
 	_merged_body.skeleton = first.skeleton
@@ -354,7 +356,8 @@ func _refresh_merged_body(outfit: OutfitData) -> void:
 			return
 	var first: MeshInstance3D = _slot_meshes.values()[0]
 	var key := outfit.outfit_id + "|" + str(first.mesh.get_rid())
-	var mesh: ArrayMesh = _merged_body_cache.get(key, null)
+	var pair: Array = _merged_body_cache.get(key, [])
+	var mesh: ArrayMesh = pair[0] if pair.size() == 2 else null
 	if mesh == null:
 		mesh = ArrayMesh.new()
 		var verts := PackedVector3Array()
@@ -404,9 +407,18 @@ func _refresh_merged_body(outfit: OutfitData) -> void:
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = outfit.roughness
 		mesh.surface_set_material(0, mat)
-		_merged_body_cache[key] = mesh
+		# Decimated twin for mid/far tiers: 13.7k tris x 20 bots
+		# is 275k prims before the map — the many-bots vertex cost.
+		var dec := _decimate_skinned(verts, normals, uvs, colors, bones, weights, indices, 0.04)
+		dec.surface_set_material(0, mat)
+		_merged_body_cache[key] = [mesh, dec]
+		print("[MergedBody] %s tris=%d decimated=%d" % [outfit.outfit_id,
+			indices.size() / 3,
+			(dec.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3])
+	_merged_body.set_meta("mesh_pair", _merged_body_cache[key])
 	_merged_body.mesh = mesh
 	_merged_body.visible = true
+	_apply_merged_tier_mesh()
 	for slot in _slot_meshes:
 		(_slot_meshes[slot] as MeshInstance3D).visible = false
 
@@ -814,6 +826,62 @@ func lod_tier() -> int:
 ## Called on tier change and by main on every settings apply, so a
 ## mid-match level step reaches bodies already in the world. The
 ## owner never LODs: full IK, shadow-only body untouched.
+## Close = full body, mid/far = decimated twin.
+func _apply_merged_tier_mesh() -> void:
+	if _merged_body == null or not _merged_body.has_meta("mesh_pair"):
+		return
+	var pair: Array = _merged_body.get_meta("mesh_pair")
+	_merged_body.mesh = pair[0] if _lod_tier == 0 else pair[1]
+
+static func _decimate_skinned(verts: PackedVector3Array, normals: PackedVector3Array,
+		uvs: PackedVector2Array, colors: PackedColorArray,
+		bones: PackedInt32Array, weights: PackedFloat32Array,
+		indices: PackedInt32Array, cell: float) -> ArrayMesh:
+	var remap: Dictionary = {}
+	var ov := PackedVector3Array()
+	var on := PackedVector3Array()
+	var ouv := PackedVector2Array()
+	var oc := PackedColorArray()
+	var ob := PackedInt32Array()
+	var ow := PackedFloat32Array()
+	var mapped := PackedInt32Array()
+	mapped.resize(verts.size())
+	for i in verts.size():
+		# Colour in the key: outfit slot boundaries never weld.
+		var key := [Vector3i((verts[i] / cell).round()), colors[i].to_rgba32()]
+		var id: int = remap.get(key, -1)
+		if id < 0:
+			id = ov.size()
+			remap[key] = id
+			ov.append(verts[i])
+			on.append(normals[i] if i < normals.size() else Vector3.UP)
+			ouv.append(uvs[i] if i < uvs.size() else Vector2.ZERO)
+			oc.append(colors[i])
+			for k in 4:
+				ob.append(bones[i * 4 + k] if i * 4 + k < bones.size() else 0)
+				ow.append(weights[i * 4 + k] if i * 4 + k < weights.size() else 0.0)
+		mapped[i] = id
+	var oi := PackedInt32Array()
+	for t in range(0, indices.size() - 2, 3):
+		var a := mapped[indices[t]]
+		var b := mapped[indices[t + 1]]
+		var c := mapped[indices[t + 2]]
+		if a == b or b == c or a == c:
+			continue
+		oi.append_array([a, b, c])
+	var out: Array = []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = ov
+	out[Mesh.ARRAY_NORMAL] = on
+	out[Mesh.ARRAY_TEX_UV] = ouv
+	out[Mesh.ARRAY_COLOR] = oc
+	out[Mesh.ARRAY_BONES] = ob
+	out[Mesh.ARRAY_WEIGHTS] = ow
+	out[Mesh.ARRAY_INDEX] = oi
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return mesh
+
 func refresh_perf_quality() -> void:
 	if _blob_shadow != null:
 		_blob_shadow.visible = true # baked sun: blob grounds every tier
@@ -830,6 +898,7 @@ func refresh_perf_quality() -> void:
 		if character_anim.foot_ik_driver != null:
 			character_anim.foot_ik_driver.set_quality(
 				2 if is_owner else (0 if _lod_tier > 0 or FeelAdaptiveQuality.current_level == 0 else 1))
+	_apply_merged_tier_mesh()
 	if character_anim != null:
 		character_anim.set_tps_gun_visible(_lod_tier < 2)
 	if _merged_body != null:

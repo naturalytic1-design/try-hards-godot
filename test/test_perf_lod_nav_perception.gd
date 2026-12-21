@@ -60,6 +60,8 @@ func _make_wall(pos: Vector3, size: Vector3) -> void:
 # --- Animation LOD -----------------------------------------------------
 
 func test_lod_tiers_engage_inside_the_played_map() -> void:
+	FeelAdaptiveQuality.current_level = 2 # High + few bots: legacy distances
+	WorldModel.bot_count = 4
 	var rig := _make_body()
 	var wm: WorldModel = rig["wm"]
 	# ArenaNeon is 46x22 m (diagonal ~51 m): every tier must be
@@ -80,8 +82,13 @@ func test_lod_tiers_engage_inside_the_played_map() -> void:
 	assert_false(wm.hitboxes.is_processing(),
 		"hitboxes refresh on anim tick, not every frame, when far")
 	wm.update_lod(5.0)
-	assert_true(wm.hitboxes.is_processing(),
-		"hitbox per-frame refresh restored when close")
+	assert_false(wm.hitboxes.is_processing(),
+		"hitboxes refresh on tick_animation rate, never per-frame process")
+	# Merged body: one visible draw, slots hidden (20-bot draws).
+	assert_not_null(wm.merged_body(), "bot body merged to one mesh")
+	assert_true(wm.merged_body().visible, "merged body visible")
+	assert_false(wm.slot_mesh("torso").visible, "slot meshes hidden behind merged")
+	FeelAdaptiveQuality.current_level = 1
 
 func test_owner_never_lods() -> void:
 	var rig := _make_body(true)
@@ -220,6 +227,8 @@ func test_cover_search_early_exit_and_worst_case() -> void:
 	assert_eq(rays, 16, "inner-ring cover exits before outer rings")
 
 func test_lod_hysteresis_no_thrash_at_thresholds() -> void:
+	FeelAdaptiveQuality.current_level = 2
+	WorldModel.bot_count = 4
 	var rig := _make_body()
 	var wm: WorldModel = rig["wm"]
 	assert_eq(wm.update_lod(17.0), 0, "below entry: full rate")
@@ -235,10 +244,18 @@ func test_lod_hysteresis_no_thrash_at_thresholds() -> void:
 		assert_eq(wm.update_lod(d), 2,
 			"hover at %.1f m holds far tier (no slot popping)" % d)
 	assert_false(wm.slot_mesh("gloves").visible,
-		"far slots stay hidden through the hover band")
+		"slots stay hidden behind merged body at far tier")
 	assert_eq(wm.update_lod(28.0), 1, "below 29 m exit: back to mid")
-	assert_true(wm.slot_mesh("gloves").visible, "slots restored in mid")
+	assert_true(wm.merged_body().visible, "merged body visible in mid")
 	assert_eq(wm.update_lod(10.0), 0, "close: full rate")
+	# Many bots / Low pulls tiers in (Patrick: many bots lag).
+	WorldModel.bot_count = 20
+	assert_eq(wm.update_lod(10.0), 1, "20 bots: 10 m is mid tier")
+	assert_eq(wm.update_lod(20.0), 2, "20 bots: 20 m is far tier")
+	WorldModel.bot_count = 4
+	FeelAdaptiveQuality.current_level = 0
+	assert_eq(wm.anim_rate_hz(), 10.0, "Low far anim 10 Hz")
+	FeelAdaptiveQuality.current_level = 1
 
 func test_outfit_reapply_deduped() -> void:
 	var rig := _make_body()

@@ -26,12 +26,12 @@ func _ready() -> void:
 	layer = 100
 	var bg := ColorRect.new()
 	bg.color = Color(0, 0, 0, 0.45)
-	bg.position = Vector2(8, 8)
+	bg.position = Vector2(8, 196) # below minimap/KILLS
 	bg.size = Vector2(430, 176)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 	_label = Label.new()
-	_label.position = Vector2(16, 14)
+	_label.position = Vector2(16, 202)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label.add_theme_font_size_override("font_size", 17)
 	_label.add_theme_color_override("font_color", Color.WHITE)

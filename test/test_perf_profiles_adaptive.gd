@@ -248,16 +248,18 @@ func test_ik_quality_by_lod_and_level() -> void:
 	wm.update_lod(5.0)
 	wm.refresh_perf_quality()
 	assert_eq(ik.quality(), 2, "Medium close: full IK")
+	wm.update_lod(15.0)
+	assert_eq(ik.quality(), 1, "Medium mid (12-22 m): reduced IK")
 	wm.update_lod(25.0)
-	assert_eq(ik.quality(), 1, "Medium mid (18-32 m): reduced IK")
-	wm.update_lod(45.0)
-	assert_eq(ik.quality(), 0, "Medium far (32 m+): IK off")
+	assert_eq(ik.quality(), 0, "Medium far (22 m+): IK off")
 	# Level change reaches a body already at far tier.
 	FeelAdaptiveQuality.current_level = 2
+	wm.update_lod(45.0)
 	wm.refresh_perf_quality()
 	assert_eq(ik.quality(), 1, "High far: reduced IK")
 	FeelAdaptiveQuality.current_level = 0
 	wm.update_lod(25.0)
+	wm.refresh_perf_quality()
 	assert_eq(ik.quality(), 0, "Low mid: IK off")
 	FeelAdaptiveQuality.current_level = 1 # restore
 
