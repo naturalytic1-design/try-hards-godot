@@ -56,7 +56,11 @@ const PACKS := {
 		"paths": ["res://assets/viewmodel/ak74u-viewmodel.glb"],
 	},
 	"weapons": {
-		"essential": true,
+		# Non-essential (perf audit 2026-12-21): all 18 gun GLBs are
+		# ~49 MiB of source; the viewmodel/TPS loaders load() per gun
+		# on equip/spawn, so low-RAM boot must not warm every gun
+		# before the lobby. Normal RAM still preloads all of them.
+		"essential": false,
 		"paths": [
 			"res://assets/weapons/car15-fpv.glb",
 			"res://assets/weapons/mp5a5.glb",
@@ -98,6 +102,21 @@ static func is_low_memory(ram_bytes: int = -1) -> bool:
 		return true
 	var ram := physical_ram_bytes() if ram_bytes < 0 else ram_bytes
 	return ram > 0 and ram <= LOW_RAM_BYTES
+
+## After boot, should BootLoader drop its preload references so
+## unused warmed resources (unequipped guns, the AK74U rig) can be
+## evicted instead of staying resident for the whole session?
+## Yes on <=4 GB (the 2019 floor: 3-4 GB devices pinning ~99 MiB
+## of preload source is how you get killed in the background /
+## OOM on match start); Main holds what it actually uses and a
+## later equip load()s from the PCK. Above 4 GB pinning is the
+## right trade (zero swap hitches). Unknown RAM: keep pinned,
+## same never-degrade-blind rule as is_low_memory.
+static func should_release_preload_cache(ram_bytes: int = -1) -> bool:
+	if "--low-ram" in OS.get_cmdline_user_args():
+		return true
+	var ram := physical_ram_bytes() if ram_bytes < 0 else ram_bytes
+	return ram > 0 and ram <= 4 * 1073741824
 
 ## Preload memory budget (MB of source files boot may warm).
 ## A target for preload discipline, not a total-RAM promise:

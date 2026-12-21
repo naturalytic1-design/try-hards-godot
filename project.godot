@@ -11,6 +11,7 @@ config_version=5
 [application]
 
 config/name="Try Hards"
+config/version="0.3.1"
 config/description="Warzone-style mobile FPS. Menu, 36m courtyard arena, 4 practice bots."
 run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
