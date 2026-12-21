@@ -16,10 +16,13 @@
 ## Adaptive scaling is frame-TIME based (feed_frame): real frame
 ## milliseconds in ~2 s windows, judged on p95/p99 against the frame
 ## budget (1000/target_fps), not average FPS — an average hides the
-## hitches the player feels. Hysteresis: step DOWN when p95 exceeds
-## 1.35x budget (or p99 exceeds 2.2x), step UP only after 4
+## hitches the player feels. Hysteresis: step DOWN after 2
+## consecutive bad windows (p95 over 1.35x budget or p99 over
+## 2.2x; catastrophic p95 over 3x drops to Low at once), step UP
+## only after 4
 ## consecutive windows with p95 under 0.85x budget AND 20 s since
 ## the last change, never above the player's saved level (ceiling).
+## The budget target is capped at panel refresh (effective_target_fps).
 ## The band between holds and resets the good streak, so the level
 ## cannot oscillate around one threshold. An 8 s cooldown after a
 ## step-down and a spawn/loading grace window stop one hitch (or
@@ -67,6 +70,20 @@ const SCREEN_AA_LEVELS := [Viewport.SCREEN_SPACE_AA_DISABLED,
 # world viewport scaling with no MSAA is the safe half. Phone
 # verdict still required before calling it proven on Mali.
 const RENDER_SCALES := [0.50, 0.70, 1.0] # world 3D only; HUD/VM native
+# Bilinear is the ONLY 3D scaling mode at every tier: FSR 1.0 is a
+# Compatibility no-op (byte-identical probe, see SCREEN_AA_LEVELS),
+# so no FSR knob is exposed anywhere. Pinned in apply_level.
+const SCALING_3D_MODES := [Viewport.SCALING_3D_MODE_BILINEAR,
+	Viewport.SCALING_3D_MODE_BILINEAR, Viewport.SCALING_3D_MODE_BILINEAR]
+# Texture tier (world viewport only): positive mipmap bias samples
+# one mip coarser on Low, half a mip on Medium — texture bandwidth
+# is a real tile-GPU cost and the world already renders at
+# 0.50/0.70 scale there, so the softening is invisible. High is
+# unbiased. The VM viewport stays 0.0 at every tier (gun textures
+# are the FPV read; do not blur them to save world bandwidth).
+# PBR map/anisotropy tiering for registered materials lives in
+# GraphicsAAA.apply_level; this bias covers every other texture.
+const TEXTURE_MIPMAP_BIAS := [1.0, 0.5, 0.0]
 # SUN BAKED (Patrick 2026-12-20: "Bake the sun cuz the game is
 # not smooth"): dynamic directional shadows OFF on every tier.
 # Static sun-shadow footprints + contact AO are baked into one
@@ -90,10 +107,16 @@ const VM_MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewpor
 const VM_RENDER_SCALES := [1.0, 1.0, 1.0]
 const VM_POSITIONAL_ATLAS := 256 # fill omni casts no shadow; cap anyway
 # CPU particles per burst (EffectsManager pools: 6 spark / 4 death /
-# 4 smoke). Totals: Low 108, Medium 168, High 216 (the old cap).
+# 4 smoke / 3 cloud / 2 burst / 4 footstep). Worst-case live totals
+# across ALL pools: Low 168, Medium 258, High 336 (cap 340). The
+# profile total must count every pool — it previously counted only
+# spark/death/smoke (108/168/216) and understated the real load.
 const PARTICLE_SPARK := [6, 10, 12]
 const PARTICLE_DEATH := [12, 18, 24]
 const PARTICLE_SMOKE := [6, 9, 12]
+const PARTICLE_CLOUD := [12, 18, 24]
+const PARTICLE_BURST := [8, 12, 16]
+const PARTICLE_FOOTSTEP := [2, 3, 4]
 # TPS hand-IK quality by WorldModel LOD tier [close, mid, far]:
 # 2 = full CCD (12 iters), 1 = reduced (4 iters), 0 = off (the
 # authored clip pose carries the hands; at 32 m+ a hand is a few
@@ -117,6 +140,7 @@ const UP_P95_FACTOR := 0.85 # p95 < 0.85x budget counts as good
 const UP_P99_FACTOR := 1.2
 const UP_WINDOWS := 4 # consecutive good windows before stepping up
 const DOWN_COOLDOWN_S := 3.0 # no second step-down inside this
+const DOWN_BAD_WINDOWS := 2 # sustained: 2 consecutive bad windows (~4 s) before a normal step-down; one bad window is a hitch, not a tier verdict. Catastrophic p95 (>3x budget) still drops straight to Low in one window.
 const UP_MIN_INTERVAL_S := 20.0 # no step-up inside this after a change
 const SAMPLE_CLAMP_MS := 250.0 # one loading hitch cannot poison p99
 
@@ -127,11 +151,13 @@ var _grace_s := 0.0
 var _cooldown_s := 0.0
 var _since_change_s := 1e9
 var _up_streak := 0
+var _bad_streak := 0 # consecutive bad windows (sustained step-down)
 var _ceiling := 2
 ## Readouts from the last judged window (tests + diagnostics).
 var last_p95_ms := 0.0
 var last_p99_ms := 0.0
 var windows_evaluated := 0
+var bad_streak := 0 # mirror of _bad_streak after last window
 var level_changes := 0
 
 func reset() -> void:
@@ -149,6 +175,7 @@ func reset_adaptive(ceiling: int, grace_s: float = 1.5) -> void:
 	_cooldown_s = 0.0
 	_since_change_s = 1e9
 	_up_streak = 0
+	_bad_streak = 0
 	windows_evaluated = 0
 	level_changes = 0
 
@@ -156,6 +183,7 @@ func reset_adaptive(ceiling: int, grace_s: float = 1.5) -> void:
 func set_ceiling(ceiling: int) -> void:
 	_ceiling = clampi(ceiling, 0, 2)
 	_up_streak = 0
+	_bad_streak = 0
 
 ## Feed one real frame time; returns the level to run (unchanged
 ## unless a window just judged a step). Caller applies + re-runs
@@ -184,19 +212,28 @@ func feed_frame(frame_ms: float, level: int, target_fps: int) -> int:
 		and last_p99_ms < budget * UP_P99_FACTOR
 	if bad:
 		_up_streak = 0
-		if level > 0 and _cooldown_s <= 0.0:
+		_bad_streak += 1
+		bad_streak = _bad_streak
+		# Sustained rule: a normal step-down needs DOWN_BAD_WINDOWS
+		# consecutive bad windows. Catastrophic load skips the wait.
+		var catastrophic := last_p95_ms > budget * 3.0
+		if level > 0 and _cooldown_s <= 0.0 \
+				and (catastrophic or _bad_streak >= DOWN_BAD_WINDOWS):
 			_cooldown_s = DOWN_COOLDOWN_S
 			_since_change_s = 0.0
 			level_changes += 1
+			_bad_streak = 0
+			bad_streak = 0
 			# Catastrophic (Patrick 2026-12-19: 12-15 fps vs a 60
 			# target = p95 >3x budget): drop straight to Low in
 			# one window instead of spending ~10 s of slideshow
 			# stepping Medium first.
-			if last_p95_ms > budget * 3.0:
+			if catastrophic:
 				return 0
 			return level - 1
 		return level
 	if good:
+		_bad_streak = 0
 		_up_streak += 1
 		if level < _ceiling and _up_streak >= UP_WINDOWS \
 				and _since_change_s >= UP_MIN_INTERVAL_S:
@@ -205,7 +242,8 @@ func feed_frame(frame_ms: float, level: int, target_fps: int) -> int:
 			level_changes += 1
 			return level + 1
 	else:
-		_up_streak = 0 # hysteresis band: hold, streak broken
+		_up_streak = 0 # hysteresis band: hold, streaks broken
+		_bad_streak = 0
 	return level
 
 ## Nearest-rank percentile of frame samples (pure, testable).
@@ -249,6 +287,8 @@ static func profile_for(level: int) -> Dictionary:
 		"msaa": MSAA_LEVELS[l],
 		"screen_aa": SCREEN_AA_LEVELS[l],
 		"render_scale": RENDER_SCALES[l],
+		"scaling_3d_mode": SCALING_3D_MODES[l],
+		"texture_mipmap_bias": TEXTURE_MIPMAP_BIAS[l],
 		"shadows": SHADOWS_ON[l],
 		"shadow_mode": SHADOW_MODES[l],
 		"shadow_distance": SHADOW_DISTANCES[l],
@@ -261,8 +301,12 @@ static func profile_for(level: int) -> Dictionary:
 		"particle_spark": PARTICLE_SPARK[l],
 		"particle_death": PARTICLE_DEATH[l],
 		"particle_smoke": PARTICLE_SMOKE[l],
+		"particle_cloud": PARTICLE_CLOUD[l],
+		"particle_burst": PARTICLE_BURST[l],
+		"particle_footstep": PARTICLE_FOOTSTEP[l],
 		"particle_total": 6 * PARTICLE_SPARK[l] + 4 * PARTICLE_DEATH[l] \
-			+ 4 * PARTICLE_SMOKE[l],
+			+ 4 * PARTICLE_SMOKE[l] + 3 * PARTICLE_CLOUD[l] \
+			+ 2 * PARTICLE_BURST[l] + 4 * PARTICLE_FOOTSTEP[l],
 		"ik_by_lod": IK_BY_LOD[l].duplicate(),
 		"decals": DECALS_ON[l],
 		"casings": CASINGS_ON[l],
@@ -296,7 +340,8 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		viewport.use_occlusion_culling = l >= 2
 		viewport.msaa_3d = profile["msaa"]
 		viewport.screen_space_aa = profile["screen_aa"]
-		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		viewport.scaling_3d_mode = profile["scaling_3d_mode"] # bilinear, every tier (FSR is a Compatibility no-op)
+		viewport.texture_mipmap_bias = profile["texture_mipmap_bias"]
 		# Phase 8 render-res slider: a player override (0.4-1.0)
 		# beats the tier scale and survives adaptive tier steps;
 		# 0 = AUTO, the tier rules exactly as before.
@@ -307,6 +352,7 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		vm_viewport.msaa_3d = profile["vm_msaa"]
 		vm_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED # transparent VM: keep off the black-screen path
 		vm_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vm_viewport.texture_mipmap_bias = 0.0 # FPV gun textures stay sharp
 		vm_viewport.scaling_3d_scale = profile["vm_render_scale"]
 		vm_viewport.positional_shadow_atlas_size = VM_POSITIONAL_ATLAS
 		if vm_viewport is SubViewport:
@@ -343,36 +389,80 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 static func animation_rate_for(level: int) -> int:
 	return ANIMATION_RATES[clampi(level, 0, 2)]
 
-## CODM device tiering: first-launch auto-select from RAM/cores/GPU.
-## Ancient GPUs force Low (CODM blocklist behaviour, degrade not
-## refuse); <=3 GB RAM or <=4 cores Low; <=6 GB Medium; else High.
-static func auto_level_for(ram_gb: float, cores: int, gpu: String) -> int:
+## CODM device tiering: first-launch auto-select from RAM/cores/GPU
+## (+ display size). Ancient/software GPUs force Low (CODM blocklist
+## behaviour, degrade not refuse); <=4 GB RAM or <=4 cores Low;
+## <=6 GB Medium; else High — then caps apply regardless of RAM:
+## a weak tile GPU in an 8 GB phone must not start at native res +
+## SSAO/glow (the old rule let RAM alone promote it to High), an
+## unknown device (RAM/GPU probe failed) caps at Medium instead of
+## defaulting to High, and a >3.2 MP panel caps at Medium under
+## 8 GB. Adaptive scaling can still step up toward the player's
+## saved level if the device proves it; it just does not start
+## there. `display_megapixels` 0 = unknown (no cap).
+const GPU_FORCE_LOW := ["mali-400", "mali-450", "adreno (tm) 3",
+	"adreno 3", "powervr sgx", "sgx 5", "vivante", "llvmpipe",
+	"swiftshader", "mali-t6", "mali-t7"]
+# Weak-but-playable tile GPUs: cap Medium, and Low at <=6 GB RAM.
+const GPU_CAP_MEDIUM := ["mali-g51", "mali-g52", "mali-g71",
+	"mali-g72", "adreno (tm) 5", "adreno 5", "adreno (tm) 61",
+	"adreno 61", "powervr rogue", "powervr ge8", "img ge8"]
+
+static func auto_level_for(ram_gb: float, cores: int, gpu: String,
+		display_megapixels: float = 0.0) -> int:
 	var g := gpu.to_lower()
-	for bad in ["mali-400", "mali-450", "adreno (tm) 3", "adreno 3",
-			"powervr sgx", "sgx 5", "vivante"]:
+	for bad in GPU_FORCE_LOW:
 		if bad in g:
 			return 0
 	if ram_gb > 0.0 and ram_gb <= 4.0:
 		return 0
 	if cores > 0 and cores <= 4:
 		return 0
-	# Weak tile GPUs at phone RAM sizes start Low; adaptive can
-	# step back up if the device proves it can hold the budget.
-	if ram_gb > 0.0 and ram_gb <= 6.0 and ("mali" in g or "adreno (tm) 5" in g \
-			or "adreno 5" in g or "adreno (tm) 61" in g or "adreno 61" in g):
-		return 0
+	var level := 2
 	if ram_gb > 0.0 and ram_gb <= 6.0:
-		return 1
-	return 2
+		level = 1
+	for weak in GPU_CAP_MEDIUM:
+		if weak in g:
+			# Weak tile GPU at phone RAM sizes starts Low;
+			# adaptive can step back up if it holds budget.
+			if ram_gb > 0.0 and ram_gb <= 6.0:
+				return 0
+			level = mini(level, 1)
+			break
+	# Probe failed (no RAM figure or no adapter name): never
+	# assume a flagship. Medium + adaptive is the safe start.
+	if ram_gb <= 0.0 or g.is_empty():
+		level = mini(level, 1)
+	# Big panel, modest RAM: native-res High is fill-bound.
+	if display_megapixels > 3.2 and ram_gb > 0.0 and ram_gb < 8.0:
+		level = mini(level, 1)
+	return level
 
-## Live device probe for auto_level_for (first run only).
+## Live device probe for auto_level_for (first run only). Logs the
+## inputs + verdict so a phone report can be matched to its tier.
 static func detect_auto_level() -> int:
 	var ram_gb := 0.0
 	var mem := OS.get_memory_info()
 	if mem.has("physical"):
 		ram_gb = float(mem["physical"]) / 1073741824.0
-	return auto_level_for(ram_gb, OS.get_processor_count(),
-		RenderingServer.get_video_adapter_name())
+	var gpu := RenderingServer.get_video_adapter_name()
+	var screen := DisplayServer.screen_get_size()
+	var megapixels := float(screen.x * screen.y) / 1000000.0
+	var level := auto_level_for(ram_gb, OS.get_processor_count(),
+		gpu, megapixels)
+	print("[TryHards] Startup device tier: level %d (RAM %.1f GB, %d cores, GPU '%s', screen %dx%d)" % [
+		level, ram_gb, OS.get_processor_count(), gpu, screen.x, screen.y])
+	return level
+
+## Frame budget target for adaptive judging: the player's frame
+## cap, but never above the panel refresh — a 120 cap on a 60 Hz
+## screen has an unreachable 8.3 ms budget and would ratchet the
+## tier to Low for a display limit, not a GPU limit. Refresh
+## <= 0 (probe failed / headless) leaves the cap as-is.
+static func effective_target_fps(frame_rate: int, refresh_hz: float) -> int:
+	if refresh_hz <= 0.0:
+		return maxi(1, frame_rate)
+	return clampi(mini(frame_rate, int(round(refresh_hz))), 1, 240)
 
 ## Is this fps good enough to hold the target (no step-down)?
 static func holds_target(avg_fps: float) -> bool:

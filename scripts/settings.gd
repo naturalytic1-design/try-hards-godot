@@ -62,7 +62,12 @@ var footstep_boost := 0.0 # 0.0-1.0, up to +12 dB on enemy steps
 const HIP_FOV_MIN := 65.0
 const HIP_FOV_MAX := 120.0 # Patrick 2026-12-13: slider must reach 120 (was capped 90 = default, felt locked)
 var hip_fov := 90.0 # 65-120 world hip FOV; viewmodel SubViewport camera keeps its own 56, does not lock this
-var graphics := GRAPHICS_MEDIUM
+var graphics := GRAPHICS_MEDIUM # LIVE level (adaptive may step it down for the session)
+# The player's saved level. Adaptive step-downs move `graphics`
+# only; save() persists this, so a mid-match step-down can never
+# leak into the saved setting when any other slider saves.
+# -1 = never set (save falls back to `graphics`).
+var graphics_persist := -1
 var frame_rate := 60 # 30/45/60/90/120 (90/120 need a 90/120 Hz screen)
 const FRAME_RATES := [30, 45, 60, 90, 120]
 # Render-res override (Phase 8): 0 = AUTO (graphics tier scale),
@@ -261,6 +266,7 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	if cfg.load(path) != OK:
 		# First run: CODM-style device auto-select (player can override).
 		s.graphics = FeelAdaptiveQuality.detect_auto_level()
+		s.graphics_persist = s.graphics
 		return s
 	s.look_sensitivity = clampf(float(cfg.get_value("controls", "look_sensitivity", 1.0)), 0.5, 2.0)
 	s.volume = clampf(float(cfg.get_value("audio", "volume", 1.0)), 0.0, 1.0)
@@ -269,7 +275,12 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.voice_volume = clampf(float(cfg.get_value("audio", "voice_volume", 1.0)), 0.0, 1.0)
 	s.footstep_boost = clampf(float(cfg.get_value("audio", "footstep_boost", 0.0)), 0.0, 1.0)
 	s.hip_fov = clampf(float(cfg.get_value("controls", "hip_fov", 90.0)), HIP_FOV_MIN, HIP_FOV_MAX)
-	s.graphics = clampi(int(cfg.get_value("graphics", "level", GRAPHICS_MEDIUM)), GRAPHICS_LOW, GRAPHICS_HIGH)
+	# Missing key (old/partial file): device tier, not fixed Medium.
+	# Guarded: get_value's default would probe the device every load.
+	s.graphics = clampi(int(cfg.get_value("graphics", "level", GRAPHICS_MEDIUM))
+		if cfg.has_section_key("graphics", "level")
+		else FeelAdaptiveQuality.detect_auto_level(), GRAPHICS_LOW, GRAPHICS_HIGH)
+	s.graphics_persist = s.graphics
 	var fps_saved := int(cfg.get_value("graphics", "frame_rate", 60))
 	s.frame_rate = 30
 	for fps in FRAME_RATES:
@@ -398,7 +409,7 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("audio", "voice_volume", voice_volume)
 	cfg.set_value("audio", "footstep_boost", footstep_boost)
 	cfg.set_value("controls", "hip_fov", hip_fov)
-	cfg.set_value("graphics", "level", graphics)
+	cfg.set_value("graphics", "level", graphics_persist if graphics_persist >= 0 else graphics)
 	cfg.set_value("graphics", "frame_rate", frame_rate)
 	cfg.set_value("graphics", "render_scale_override", render_scale_override)
 	cfg.set_value("graphics", "effects_quality", effects_quality)

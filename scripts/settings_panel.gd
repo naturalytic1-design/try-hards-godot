@@ -1110,6 +1110,7 @@ func _on_vol_changed(value: float) -> void:
 
 func _on_graphics_pressed(level: int) -> void:
 	settings.graphics = level
+	settings.graphics_persist = level # player choice: this is what save() persists
 	_refresh_buttons()
 	_emit_changed()
 

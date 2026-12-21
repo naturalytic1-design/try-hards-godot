@@ -28,7 +28,10 @@ func test_defaults_preserve_old_behaviour() -> void:
 	assert_true(s.hud_layout.is_empty(), "no HUD overrides by default")
 	# Old fields untouched by the feel work.
 	assert_eq(s.look_sensitivity, 1.0)
-	assert_eq(s.graphics, TryHardsSettings.GRAPHICS_MEDIUM)
+	# First run: graphics = startup device tier (RAM/cores/GPU probe),
+	# not a fixed Medium — assert the contract, not this machine.
+	assert_eq(s.graphics, FeelAdaptiveQuality.detect_auto_level())
+	assert_eq(s.graphics_persist, s.graphics)
 	assert_eq(s.frame_rate, 60)
 
 
