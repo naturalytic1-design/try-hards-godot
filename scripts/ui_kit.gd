@@ -35,6 +35,24 @@ static func scale_factor(vp: Viewport) -> float:
 		return 1.0
 	return maxf(vp.get_visible_rect().size.y / REF_HEIGHT, 0.25)
 
+## Half the visible width in reference units (960 at 16:9, 1200 on a
+## 20:9 phone). Screens anchor columns to ±half_width so a wide
+## phone gets edge-to-edge plates instead of a 16:9 layout floating
+## in dead margins (BO6 wave 3 lobby pass, 2026-12-21).
+static func half_width(vp: Viewport, scale: float) -> float:
+	if vp == null or scale <= 0.0:
+		return 960.0
+	return vp.get_visible_rect().size.x * 0.5 / scale
+
+## Section header: orange tick + bold condensed label, left-aligned
+## from ref_pos (the tick's centre). Returns the label.
+static func section_header(parent: Control, vp: Viewport, scale: float, text: String, ref_pos: Vector2, font_size: int = 36) -> Label:
+	accent_bar(parent, scale, ref_pos, Vector2(8, font_size))
+	var l := centred_label(parent, vp, scale, text, ref_pos + Vector2(176, 0), Vector2(340, font_size + 8), font_size, COL_INK, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
 static func to_screen(vp: Viewport, ref_pos: Vector2, scale: float) -> Vector2:
 	var size: Vector2 = vp.get_visible_rect().size
 	return Vector2(size.x / 2.0 + ref_pos.x * scale, size.y / 2.0 + ref_pos.y * scale)
