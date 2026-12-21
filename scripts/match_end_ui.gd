@@ -76,7 +76,8 @@ func _build() -> void:
 	add_child(_root)
 	TryHardsUiKit.full_rect_dim(_root, 0.85)
 	TryHardsUiKit.panel(_root, vp, scale, Vector2(0, 0), Vector2(760, 760))
-	var title := "YOU WIN" if _winner_name == "YOU" else "%s WINS" % _winner_name.to_upper()
+	var title := "YOU WIN" if _winner_name == "YOU" else \
+		"DRAW" if _winner_name == "DRAW" else "%s WINS" % _winner_name.to_upper()
 	_title_label = TryHardsUiKit.centred_label(_root, vp, scale, title, Vector2(0, -310), Vector2(720, 80), 64)
 	if _is_best:
 		TryHardsUiKit.centred_label(_root, vp, scale, "NEW BEST!", Vector2(0, -235), Vector2(720, 44), 36, TryHardsUiKit.COL_OK)

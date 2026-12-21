@@ -248,6 +248,7 @@ var _health_bar: ColorRect
 var _stamina_bar: ColorRect # BUILD 11 (Stream A): tac-sprint stamina fill, resized in _process from movement.stamina
 var _score_label: Label
 var _timer_label: Label
+var _objective_label: Label # Hardpoint team score / hill state (top-centre).
 var _crosshair: Hitmarker # same node as _hitmarker: "+" morphs to X/star on hit
 var _hitmarker: Hitmarker
 var _hitmarker_timer := 0.0
@@ -920,6 +921,11 @@ func _build_hud() -> void:
 	# 1920-wide screen, fully visible.
 	_timer_label = _make_label("5:00", Vector2(660.0, -520.0), Vector2(220.0, 50.0), 36) # Pass 2 answer (minor 2): was (700,-500) — the timer sat on the FIRE button's top edge. Moved up + left for clearance.
 	_timer_label.name = "TimerLabel"
+	# Hardpoint objective bar: top-centre under health/stamina.
+	# Hidden in FFA; main feeds MatchController.get_objective_state().
+	_objective_label = _make_label("", Vector2(-350.0, -392.0), Vector2(700.0, 44.0), 32)
+	_objective_label.name = "ObjectiveLabel"
+	_objective_label.visible = false
 
 	# Health (top-centre — the top-left corner belongs to the joystick)
 	# + weapon name + ammo (bottom-centre). Round-3 F11: the ammo label
@@ -1496,6 +1502,43 @@ func _update_weapon_label() -> void:
 	if _weapon_label != null and combat != null:
 		var def: Dictionary = WeaponDefs.for_kind(combat.current_weapon)
 		_weapon_label.text = "%s • %s" % [str(def.get("name", "?")), "AUTO" if bool(def.get("automatic", true)) else "SEMI"]
+
+## Hardpoint HUD: team scores, hill number + rotation countdown,
+## and the hill state from the LOCAL team's perspective. Colours
+## match HardpointZone (team 1 cyan / team 2 orange-red, contested
+## white). Called throttled from main, never per frame.
+func set_objective(state: Dictionary, local_team: int) -> void:
+	if _objective_label == null:
+		return
+	var t1 := int(state.get("team1_score", 0))
+	var t2 := int(state.get("team2_score", 0))
+	var hill_no := int(state.get("hill_index", 0)) + 1
+	var hill_count := int(state.get("hill_count", 5))
+	var left := int(ceil(float(state.get("hill_time_left", 0.0))))
+	var holder := int(state.get("hill_holder", 0))
+	var contested := bool(state.get("hill_contested", false))
+	var status := "NEUTRAL"
+	var col := Color(0.75, 0.95, 1.0)
+	if contested:
+		status = "CONTESTED"
+		col = Color.WHITE
+	elif holder != 0 and holder == local_team:
+		status = "YOUR HILL"
+		col = Color(0.15, 0.85, 1.0)
+	elif holder != 0:
+		status = "ENEMY"
+		col = Color(1.0, 0.42, 0.12)
+	_objective_label.text = "HP %d—%d  •  %d/%d %d:%02d  •  %s" % [
+		t1, t2, hill_no, hill_count, left / 60, left % 60, status]
+	_objective_label.add_theme_color_override("font_color", col)
+	_objective_label.visible = true
+
+func hide_objective() -> void:
+	if _objective_label != null:
+		_objective_label.visible = false
+
+func objective_text() -> String:
+	return _objective_label.text if _objective_label != null else ""
 
 func show_match_hint() -> void:
 	# Round-3 F3: called on PLAY — shows the opening cue for 6 s

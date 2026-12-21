@@ -144,6 +144,12 @@ class_name MatchController
 extends Node
 
 enum MatchState { LOBBY, PLAYING, ENDED }
+## Game modes (BO6/CODM audit 2026-12-21): FFA is the shipped
+## Training/LAN deathmatch (first to 10 kills). HARDPOINT is the
+## CODM objective mode: 5v5 teams, one rotating hill, sole
+## occupancy scores 1 pt/s, first team to 150 (or higher score at
+## time-up) wins. Friendly fire is off in HARDPOINT.
+enum GameMode { FFA, HARDPOINT }
 
 ## Match rules (the numbers the task pins down).
 const MATCH_LENGTH_SECS := 300.0 # 5:00 — matches GameConfig.MATCH_LENGTH_SECS.
@@ -155,6 +161,23 @@ const MAX_BOTS := 20 # Training stepper cap (Patrick 2026-12-19); LAN filler sta
 const KILL_FEED_MAX := 5 # entries kept for a late-joining UI render.
 const DAMAGE_ATTRIBUTION_WINDOW_SECS := 5.0 # a death within 5 s of
 # a hit is credited to that hit's attacker (record_damage -> record_death).
+# --- Hardpoint (CODM numbers, tuned to the 56x36 m yard) ---
+const HP_TEAM_SIZE := 5 # 5v5; bots fill empty slots on the host/solo.
+const HP_SCORE_TO_WIN := 150 # CODM Hardpoint target.
+const HP_HILL_SECS := 60.0 # hill rotates every 60 s (CODM).
+const HP_HILL_RADIUS := 4.5 # capture radius (m, flat distance).
+const HP_HILL_HEIGHT_TOL := 3.0 # roof above the centre tunnel does not count.
+## Hill sequence on ArenaNeon, in rotation order: centre tunnel,
+## then the four flank connectors (rotational pairs, neither base
+## favoured). All five sit in open lane ground, clear of layout
+## solids, reachable from both bases inside one rotation.
+const HP_HILLS: Array[Vector3] = [
+	Vector3(0.0, 0.0, 0.0), # 1 centre tunnel
+	Vector3(-13.0, 0.0, -14.0), # 2 north-west flank
+	Vector3(13.0, 0.0, 14.0), # 3 south-east flank
+	Vector3(13.0, 0.0, -14.0), # 4 north-east flank
+	Vector3(-13.0, 0.0, 14.0), # 5 south-west flank
+]
 
 signal match_started
 signal match_ended(winner_id: String, winner_name: String, reason: String)
@@ -166,6 +189,10 @@ signal respawn_ready(player_id: String, spawn_point: Vector3)
 signal time_changed(secs_left: float)
 signal bots_needed_changed(count: int)
 signal returned_home
+## Hardpoint: a team scored (LAN host re-broadcasts the snapshot;
+## HUD/zone read get_objective_state()).
+signal team_score_changed(team: int, score: int)
+signal hill_changed(hill_index: int)
 
 var state: int = MatchState.LOBBY
 var time_left := MATCH_LENGTH_SECS
@@ -176,6 +203,16 @@ var winner_name := ""
 var end_reason := "" # "kill_limit" | "time_up" | "" while playing.
 var spawn_points: Array[Vector3] = [] # Map stream: set to the new map's
 # spawn list; empty = fall back to ArenaBuilder.SPAWNS.
+var game_mode: int = GameMode.FFA
+## LAN clients apply the host snapshot; only the host (or solo)
+## ticks hill scoring, or every peer would score its own copy.
+var objective_authoritative := true
+var team_scores: Array[int] = [0, 0, 0] # index by team (1/2); [0] unused.
+var hill_index := 0
+var hill_time_left := HP_HILL_SECS
+var hill_holder := 0 # team currently scoring (sole occupancy), else 0.
+var hill_contested := false # both teams on the hill: nobody scores.
+var _hill_score_accum := 0.0 # fractional seconds toward the next point.
 
 var _players: Dictionary = {} # id (String) -> record Dictionary.
 var _order: Array[String] = [] # insertion order (host first) — the
@@ -194,6 +231,7 @@ func _new_record(p_id: String, p_name: String, p_is_bot: bool) -> Dictionary:
 		"respawn_at": -1.0, "protection_until": -1.0,
 		"last_attacker_id": "", "last_damage_at": -1.0,
 		"last_kill_at": -1.0, "position": Vector3.ZERO,
+		"position_valid": false, "team": 0, "objective_time": 0.0,
 	}
 
 # --- Roster ---------------------------------------------------------
@@ -276,7 +314,9 @@ static func remap_snapshot_for_client(snapshot: Dictionary, local_peer_id: int, 
 	# players, so the client sees the right banner (host wins ->
 	# "HOST", client wins -> "YOU"). Without this the host's "YOU"
 	# would be copied verbatim and a losing client shown "YOU WIN".
-	if String(out.get("winner_id", "")) != "":
+	if String(out.get("winner_id", "")) in ["team1", "team2"]:
+		pass # Hardpoint team winner: name is perspective-free.
+	elif String(out.get("winner_id", "")) != "":
 		var winner_found := false
 		for p in players:
 			var pd2: Dictionary = p
@@ -300,6 +340,46 @@ func get_kills(p_id: String) -> int:
 func get_deaths(p_id: String) -> int:
 	return int(_players[p_id]["deaths"]) if _players.has(p_id) else 0
 
+func get_team(p_id: String) -> int:
+	return int(_players[p_id]["team"]) if _players.has(p_id) else 0
+
+func team_count(team: int) -> int:
+	var n := 0
+	for p_id in _players:
+		if int(_players[p_id]["team"]) == team:
+			n += 1
+	return n
+
+func team_score(team: int) -> int:
+	return team_scores[team] if team >= 1 and team <= 2 else 0
+
+func is_hardpoint() -> bool:
+	return game_mode == GameMode.HARDPOINT
+
+## Select the mode for the next match (menu card). Safe in LOBBY /
+## ENDED; mid-match switches are ignored so a stray tap cannot
+## rewrite a running match's rules.
+func set_game_mode(mode: int) -> void:
+	if state == MatchState.PLAYING:
+		return
+	game_mode = mode
+
+func hill_position() -> Vector3:
+	return HP_HILLS[hill_index % HP_HILLS.size()]
+
+func next_hill_position() -> Vector3:
+	return HP_HILLS[(hill_index + 1) % HP_HILLS.size()]
+
+## Everything the HUD + zone visual render, one dict.
+func get_objective_state() -> Dictionary:
+	return {"mode": game_mode, "team1_score": team_scores[1],
+		"team2_score": team_scores[2], "score_to_win": HP_SCORE_TO_WIN,
+		"hill_index": hill_index, "hill_count": HP_HILLS.size(),
+		"hill_position": hill_position(),
+		"next_hill_position": next_hill_position(),
+		"hill_time_left": hill_time_left, "hill_holder": hill_holder,
+		"hill_contested": hill_contested, "hill_radius": HP_HILL_RADIUS}
+
 func get_health(p_id: String) -> float:
 	return float(_players[p_id]["health"]) if _players.has(p_id) else 0.0
 
@@ -312,6 +392,7 @@ func set_health(p_id: String, hp: float) -> void:
 func set_player_position(p_id: String, pos: Vector3) -> void:
 	if _players.has(p_id):
 		_players[p_id]["position"] = pos
+		_players[p_id]["position_valid"] = true
 
 func is_spawn_protected(p_id: String) -> bool:
 	if not _players.has(p_id):
@@ -345,7 +426,16 @@ func start_match(p_match_length_secs: float = MATCH_LENGTH_SECS) -> void:
 		rec["last_attacker_id"] = ""
 		rec["last_damage_at"] = -1.0
 		rec["last_kill_at"] = -1.0
+		rec["objective_time"] = 0.0
+		rec["position_valid"] = false
+	team_scores = [0, 0, 0]
+	hill_index = 0
+	hill_time_left = HP_HILL_SECS
+	hill_holder = 0
+	hill_contested = false
+	_hill_score_accum = 0.0
 	_sync_bot_filler()
+	_assign_teams()
 	state = MatchState.PLAYING
 	match_started.emit()
 
@@ -356,6 +446,11 @@ func play_again() -> void:
 ## Home from the match-end screen (or quit mid-match): back to the
 ## lobby, roster cleared — the next PLAY rebuilds it.
 func quit_to_home() -> void:
+	team_scores = [0, 0, 0]
+	hill_index = 0
+	hill_time_left = HP_HILL_SECS
+	hill_holder = 0
+	hill_contested = false
 	state = MatchState.LOBBY
 	time_left = match_length_secs
 	winner_id = ""
@@ -381,8 +476,106 @@ func _process(delta: float) -> void:
 		var rec: Dictionary = _players[p_id]
 		if not bool(rec["alive"]) and float(rec["respawn_at"]) >= 0.0 and _elapsed >= float(rec["respawn_at"]):
 			_do_respawn(p_id)
+	if is_hardpoint() and objective_authoritative:
+		_tick_hardpoint(delta)
+		if state != MatchState.PLAYING:
+			return # hill score reached the target inside the tick.
 	if time_left <= 0.0:
-		_end_match(_pick_time_winner(), "time_up")
+		if is_hardpoint():
+			var w := _pick_hardpoint_time_winner()
+			_end_match(w, "time_up", "DRAW" if w == "" else "")
+		else:
+			_end_match(_pick_time_winner(), "time_up")
+
+# --- Hardpoint --------------------------------------------------------
+
+## Team assignment at match start. FFA: everyone team 0. Hardpoint:
+## humans alternate 1/2 in roster order (host/local is team 1, the
+## east base), then bots fill the remaining slots team 1 first, so
+## solo reads YOU + BOT-1..4 vs BOT-5..9 and a 2-human LAN lobby
+## reads 1 human + 4 bots per side. Mid-match joiners take the
+## smaller team (on_human_joined); existing bodies never flip.
+func _assign_teams() -> void:
+	if not is_hardpoint():
+		for p_id in _players:
+			_players[p_id]["team"] = 0
+		return
+	var counts := {1: 0, 2: 0}
+	var next_human_team := 1
+	for p_id in _order:
+		var rec: Dictionary = _players[p_id]
+		if not bool(rec["is_bot"]):
+			rec["team"] = next_human_team
+			counts[next_human_team] += 1
+			next_human_team = 2 if next_human_team == 1 else 1
+	for p_id in _order:
+		var rec: Dictionary = _players[p_id]
+		if bool(rec["is_bot"]):
+			var team := 1 if int(counts[1]) < HP_TEAM_SIZE else 2
+			if int(counts[1]) >= HP_TEAM_SIZE and int(counts[2]) >= HP_TEAM_SIZE:
+				team = 1 if int(counts[1]) <= int(counts[2]) else 2
+			rec["team"] = team
+			counts[team] += 1
+
+## One authoritative hill tick: rotation timer, occupancy from the
+## fed positions (alive, position_valid, inside radius + height
+## band), contested = both teams present = no score, sole
+## occupancy = 1 pt per full second + objective_time credit.
+func _tick_hardpoint(delta: float) -> void:
+	hill_time_left -= delta
+	if hill_time_left <= 0.0:
+		hill_index = (hill_index + 1) % HP_HILLS.size()
+		hill_time_left += HP_HILL_SECS
+		_hill_score_accum = 0.0
+		hill_changed.emit(hill_index)
+	var hill := hill_position()
+	var present := {1: 0, 2: 0}
+	for p_id in _order:
+		var rec: Dictionary = _players[p_id]
+		if not bool(rec["alive"]) or not bool(rec["position_valid"]):
+			continue
+		var team := int(rec["team"])
+		if team < 1 or team > 2:
+			continue
+		var pos: Vector3 = rec["position"]
+		if absf(pos.y - hill.y) > HP_HILL_HEIGHT_TOL:
+			continue
+		if Vector2(pos.x - hill.x, pos.z - hill.z).length() <= HP_HILL_RADIUS:
+			present[team] += 1
+			rec["objective_time"] = float(rec["objective_time"]) + delta
+	hill_contested = int(present[1]) > 0 and int(present[2]) > 0
+	hill_holder = 0
+	if not hill_contested:
+		if int(present[1]) > 0:
+			hill_holder = 1
+		elif int(present[2]) > 0:
+			hill_holder = 2
+	if hill_holder == 0:
+		_hill_score_accum = 0.0
+		return
+	_hill_score_accum += delta
+	while _hill_score_accum >= 1.0:
+		_hill_score_accum -= 1.0
+		team_scores[hill_holder] += 1
+		team_score_changed.emit(hill_holder, team_scores[hill_holder])
+		if team_scores[hill_holder] >= HP_SCORE_TO_WIN:
+			_end_match("team%d" % hill_holder, "score_limit")
+			return
+
+func _pick_hardpoint_time_winner() -> String:
+	if team_scores[1] != team_scores[2]:
+		return "team1" if team_scores[1] > team_scores[2] else "team2"
+	var kills := {1: 0, 2: 0}
+	for p_id in _players:
+		var team := int(_players[p_id]["team"])
+		if team >= 1 and team <= 2:
+			kills[team] += int(_players[p_id]["kills"])
+	if int(kills[1]) == int(kills[2]):
+		return "" # exact tie: draw.
+	return "team1" if int(kills[1]) > int(kills[2]) else "team2"
+
+static func team_display_name(team: int) -> String:
+	return "TEAM %d" % team if team >= 1 and team <= 2 else ""
 
 # --- Damage / death / kills ------------------------------------------
 ##
@@ -412,6 +605,11 @@ func record_kill(killer_id: String, victim_id: String, weapon_kind: int = Weapon
 		return false # victim unknown, or already dead: no double-count.
 	if killer_id != "" and killer_id != victim_id and not _players.has(killer_id):
 		return false
+	# Hardpoint friendly fire is OFF: a teammate kill never counts
+	# (the damage paths block it first; this is the rules backstop).
+	if is_hardpoint() and killer_id != "" and killer_id != victim_id \
+			and get_team(killer_id) != 0 and get_team(killer_id) == get_team(victim_id):
+		return false
 	var victim: Dictionary = _players[victim_id]
 	victim["deaths"] = int(victim["deaths"]) + 1
 	victim["alive"] = false
@@ -435,7 +633,7 @@ func record_kill(killer_id: String, victim_id: String, weapon_kind: int = Weapon
 		killer_is_bot, bool(victim["is_bot"]))
 	score_changed.emit(victim_id, int(victim["kills"]), int(victim["deaths"]))
 	player_died.emit(victim_id)
-	if killer_id != "" and killer_id != victim_id and int(_players[killer_id]["kills"]) >= KILLS_TO_WIN:
+	if not is_hardpoint() and killer_id != "" and killer_id != victim_id and int(_players[killer_id]["kills"]) >= KILLS_TO_WIN:
 		_end_match(killer_id, "kill_limit")
 	return true
 
@@ -464,17 +662,22 @@ func _do_respawn(p_id: String) -> void:
 	rec["protection_until"] = _elapsed + SPAWN_PROTECTION_SECS
 	rec["last_attacker_id"] = ""
 	rec["last_damage_at"] = -1.0
-	var spawn := pick_spawn_point(_live_enemy_positions(p_id))
+	var spawn := pick_spawn_point(_live_enemy_positions(p_id), get_team(p_id))
 	respawn_ready.emit(p_id, spawn)
 	player_respawned.emit(p_id)
 
 func _live_enemy_positions(except_id: String) -> Array[Vector3]:
 	var out: Array[Vector3] = []
+	var my_team := get_team(except_id)
 	for p_id in _order:
 		if p_id == except_id:
 			continue
 		var rec: Dictionary = _players[p_id]
-		if bool(rec["alive"]) and (rec["position"] as Vector3) != Vector3.ZERO:
+		# Hardpoint: only enemies push the respawn away; teammates
+		# near the base are cover, not a threat.
+		if is_hardpoint() and my_team != 0 and int(rec["team"]) == my_team:
+			continue
+		if bool(rec["alive"]) and bool(rec["position_valid"]):
 			out.append(rec["position"])
 	return out
 
@@ -484,13 +687,23 @@ func _live_enemy_positions(except_id: String) -> Array[Vector3]:
 ## enemy (random among the points tied within 1 m of the best, so
 ## respawns are not predictable). Falls back to ArenaBuilder.SPAWNS
 ## when the Map stream has not set spawn_points.
-func pick_spawn_point(avoid_positions: Array[Vector3] = []) -> Vector3:
+## Team-side respawn (Hardpoint): team 1 spawns at the east base
+## (x > 0), team 2 at the west base (x < 0) — CODM spawn logic,
+## never behind the enemy. FFA (team 0) keeps the spread-out pick.
+func pick_spawn_point(avoid_positions: Array[Vector3] = [], team: int = 0) -> Vector3:
 	var candidates: Array[Vector3] = []
 	if not spawn_points.is_empty():
 		candidates = spawn_points.duplicate()
 	else:
 		for s in ArenaBuilder.SPAWNS:
 			candidates.append(s)
+	if is_hardpoint() and team >= 1 and team <= 2:
+		var side: Array[Vector3] = []
+		for c in candidates:
+			if (team == 1 and c.x > 0.0) or (team == 2 and c.x < 0.0):
+				side.append(c)
+		if not side.is_empty():
+			candidates = side
 	if candidates.is_empty():
 		return Vector3(0.0, 1.2, 27.0) # south spawn, the menu spawn.
 	var best_dist := -1.0
@@ -536,10 +749,14 @@ func _pick_time_winner() -> String:
 			best = p_id
 	return best
 
-func _end_match(p_winner_id: String, reason: String) -> void:
+func _end_match(p_winner_id: String, reason: String, p_winner_name: String = "") -> void:
 	state = MatchState.ENDED
 	winner_id = p_winner_id
-	winner_name = get_player_name(p_winner_id)
+	winner_name = p_winner_name
+	if winner_name == "":
+		winner_name = team_display_name(1) if p_winner_id == "team1" \
+			else team_display_name(2) if p_winner_id == "team2" \
+			else get_player_name(p_winner_id)
 	end_reason = reason
 	match_ended.emit(winner_id, winner_name, reason)
 
@@ -550,7 +767,9 @@ func get_standings() -> Array[Dictionary]:
 	for p_id in _order:
 		var rec: Dictionary = _players[p_id]
 		out.append({"id": p_id, "name": String(rec["name"]), "is_bot": bool(rec["is_bot"]),
-			"kills": int(rec["kills"]), "deaths": int(rec["deaths"])})
+			"kills": int(rec["kills"]), "deaths": int(rec["deaths"]),
+			"team": int(rec["team"]),
+			"objective_time": float(rec["objective_time"])})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a["kills"]) != int(b["kills"]):
 			return int(a["kills"]) > int(b["kills"])
@@ -578,6 +797,9 @@ func get_kill_feed() -> Array[Dictionary]:
 func on_human_joined(peer_id: String, display_name: String) -> void:
 	if add_player(peer_id, display_name, false):
 		_sync_bot_filler()
+		if is_hardpoint() and state == MatchState.PLAYING:
+			# Mid-match joiner: smaller team, nobody flips.
+			_players[peer_id]["team"] = 1 if team_count(1) <= team_count(2) else 2
 
 func on_human_left(peer_id: String) -> void:
 	if remove_player(peer_id):
@@ -592,6 +814,8 @@ func set_bot_count_override(n: int) -> void:
 func desired_bot_count() -> int:
 	if bot_count_override >= 0:
 		return bot_count_override
+	if is_hardpoint():
+		return maxi(0, HP_TEAM_SIZE * 2 - human_count())
 	return maxi(0, TOTAL_COMBATANTS_TARGET - human_count())
 
 func _sync_bot_filler() -> void:
@@ -627,9 +851,15 @@ func get_snapshot() -> Dictionary:
 		var rec: Dictionary = _players[p_id]
 		players.append({"id": p_id, "name": String(rec["name"]), "is_bot": bool(rec["is_bot"]),
 			"kills": int(rec["kills"]), "deaths": int(rec["deaths"]),
-			"alive": bool(rec["alive"]), "health": float(rec["health"])})
+			"alive": bool(rec["alive"]), "health": float(rec["health"]),
+			"team": int(rec["team"]),
+			"objective_time": float(rec["objective_time"])})
 	return {"state": state, "time_left": time_left, "winner_id": winner_id,
-		"winner_name": winner_name, "end_reason": end_reason, "players": players}
+		"winner_name": winner_name, "end_reason": end_reason, "players": players,
+		"game_mode": game_mode, "team1_score": team_scores[1],
+		"team2_score": team_scores[2], "hill_index": hill_index,
+		"hill_time_left": hill_time_left, "hill_holder": hill_holder,
+		"hill_contested": hill_contested}
 
 ## Apply a host snapshot (Net replication). The snapshot is the whole
 ## match state — players, scores, timer, winner. State transitions
@@ -645,6 +875,12 @@ func apply_snapshot(d: Dictionary) -> void:
 	winner_id = String(d.get("winner_id", ""))
 	winner_name = String(d.get("winner_name", ""))
 	end_reason = String(d.get("end_reason", ""))
+	game_mode = int(d.get("game_mode", game_mode))
+	team_scores = [0, int(d.get("team1_score", 0)), int(d.get("team2_score", 0))]
+	hill_index = int(d.get("hill_index", 0))
+	hill_time_left = float(d.get("hill_time_left", HP_HILL_SECS))
+	hill_holder = int(d.get("hill_holder", 0))
+	hill_contested = bool(d.get("hill_contested", false))
 	_players.clear()
 	_order.clear()
 	for p in d.get("players", []):
@@ -655,6 +891,8 @@ func apply_snapshot(d: Dictionary) -> void:
 		rec["deaths"] = int(pd.get("deaths", 0))
 		rec["alive"] = bool(pd.get("alive", true))
 		rec["health"] = float(pd.get("health", GameConfig.MAX_HEALTH))
+		rec["team"] = int(pd.get("team", 0))
+		rec["objective_time"] = float(pd.get("objective_time", 0.0))
 		_players[rec["id"]] = rec
 		_order.append(String(rec["id"]))
 	if prev_state != MatchState.PLAYING and state == MatchState.PLAYING:

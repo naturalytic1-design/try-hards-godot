@@ -86,6 +86,20 @@ func _specs() -> Array:
 # y ~2.0), so they read as standing on the ramp. Both now spawn
 # clear of it, on the courtyard floor.
 
+## Hardpoint team-side spawns: team 1 (east base, with the local
+## player at centre-east) and team 2 (west base). Index by the
+## bot's order inside its team so nobody stacks.
+const HP_TEAM1_SPAWNS: Array[Vector3] = [
+	Vector3(25.5, 0.9, -14.0), Vector3(25.5, 0.9, 14.0),
+	Vector3(25.5, 0.9, -6.0), Vector3(25.5, 0.9, 6.0),
+	Vector3(25.5, 0.9, 0.0),
+]
+const HP_TEAM2_SPAWNS: Array[Vector3] = [
+	Vector3(-25.5, 0.9, -14.0), Vector3(-25.5, 0.9, 14.0),
+	Vector3(-25.5, 0.9, -6.0), Vector3(-25.5, 0.9, 6.0),
+	Vector3(-25.5, 0.9, 0.0),
+]
+
 var bot_scene: PackedScene # assigned by main.gd (the bot prefab)
 var target_player: Node3D = null # set by main.gd (the PlayerMovement)
 var target_combat: PlayerCombat = null # set by main.gd (player health)
@@ -119,6 +133,20 @@ func spawn_next() -> bool:
 	if slot < 0:
 		return false
 	var spec: Array = specs[slot]
+	var roster := "bot-%d" % (slot + 1)
+	var team := match_controller.get_team(roster) if match_controller != null else 0
+	var spawn_pos: Vector3 = spec[0]
+	var spawn_yaw: float = spec[1]
+	if team >= 1 and team <= 2:
+		# Hardpoint: spawn at the team's base, facing centre.
+		var team_spawns := HP_TEAM1_SPAWNS if team == 1 else HP_TEAM2_SPAWNS
+		var idx := 0
+		for other in spawned_bots:
+			if is_instance_valid(other) and other.team_id == team:
+				idx += 1
+		spawn_pos = team_spawns[mini(idx, team_spawns.size() - 1)]
+		var d := Vector3(-spawn_pos.x, 0.0, -spawn_pos.z).normalized()
+		spawn_yaw = rad_to_deg(atan2(-d.x, -d.z))
 	var bot: BotController = bot_scene.instantiate() as BotController
 	# Init BEFORE entering the tree: an instantiated bot sits at the
 	# origin (the middle of the fort platform) until init_bot moves
@@ -126,7 +154,8 @@ func spawn_next() -> bool:
 	# platform solid for one step and the solver shoves the body out
 	# (in a headless test the same ordering launched a player standing
 	# at the origin upward by 1.28 m). Init first, add second.
-	bot.init_bot(spec[2], spec[0], spec[1], spec[3], spec[4])
+	bot.init_bot(spec[2], spawn_pos, spawn_yaw, spec[3], spec[4])
+	bot.team_id = team # before add_child: _ready reads it for combat.
 	# Perception stagger + scale (perf at 20 bots): slot = tick
 	# phase, and the sweep interval stretches with bot count
 	# (0.1 s at <=6 bots -> 0.3 s at 20) so LOS raycasts per
@@ -143,19 +172,23 @@ func spawn_next() -> bool:
 	# has driven one frame. Spawn hidden; the bot unhides itself after
 	# its first two _process frames (BotController._hide_frames).
 	bot.visible = false
-	bot.roster_id = "bot-%d" % (slot + 1)
+	bot.roster_id = roster
 	bot.target_player = target_player
 	bot.target_combat = target_combat
 	bot.tracer_pool = tracer_pool
 	bot.match_controller = match_controller
 	bot.effects = effects
 	bot.patrol_points = ArenaNeon.get_spawn_points()
-	# §7 free-for-all perception: every bot can perceive the
-	# player AND the other bots (same cone/hearing/memory rules).
+	# §7 perception: FFA every bot perceives everyone; Hardpoint
+	# bots perceive ENEMIES only (teammates are never targets).
+	if match_controller != null and match_controller.is_hardpoint():
+		bot.set_objective(match_controller.hill_position(), true,
+			objective_offset_for(roster))
 	for other in spawned_bots:
 		if is_instance_valid(other):
-			bot.add_opponent(other, other.combat, other.roster_id)
-			other.add_opponent(bot, bot.combat, bot.roster_id)
+			if team == 0 or other.team_id == 0 or other.team_id != team:
+				bot.add_opponent(other, other.combat, other.roster_id)
+				other.add_opponent(bot, bot.combat, bot.roster_id)
 	spawned_bots.append(bot)
 	_occupied_slots[slot] = true
 	spawned_count += 1
@@ -163,6 +196,21 @@ func spawn_next() -> bool:
 		if not _occupied_slots[i]:
 			return true
 	return false
+
+## Deterministic slot inside the hill per roster id: a small ring
+## (radius 2.2 m) so a full team holds the zone without stacking
+## on the centre point or blocking each other's fire.
+static func objective_offset_for(roster: String) -> Vector3:
+	var n := int(roster.trim_prefix("bot-"))
+	var a := TAU * float(maxi(n - 1, 0)) / 5.0
+	return Vector3(cos(a) * 2.2, 0.0, sin(a) * 2.2)
+
+## Push the current hill to every live bot (hill rotation / match
+## start). Cheap: one Vector3 write per bot, no allocation.
+func set_objective_for_all(point: Vector3, active: bool) -> void:
+	for bot in spawned_bots:
+		if is_instance_valid(bot):
+			bot.set_objective(point, active, objective_offset_for(bot.roster_id))
 
 ## How many bots the match wants alive (0..20). _process tops up to it.
 func set_target_count(n: int) -> void:

@@ -80,6 +80,27 @@ var tracer_pool: TracerPool = null:
 		if combat != null:
 			combat.tracer_pool = value
 
+## Hardpoint team (1/2; 0 = FFA). Set by BotSpawner from the
+## MatchController roster before the bot enters the tree; mirrors
+## into combat.team_id so friendly-fire + revive rules agree.
+var team_id := 0:
+	set(value):
+		team_id = value
+		if combat != null and value != 0:
+			combat.team_id = value
+## Hardpoint objective: the active hill + this bot's slot offset
+## inside it (so five bots do not stack on one point). Fed by
+## main/BotSpawner from MatchController; PATROL becomes
+## "go to the hill and hold it", ENGAGE still interrupts.
+var objective_active := false
+var objective_point := Vector3.ZERO
+var objective_offset := Vector3.ZERO
+
+func set_objective(point: Vector3, active: bool, offset: Vector3 = Vector3.ZERO) -> void:
+	objective_point = point
+	objective_active = active
+	objective_offset = offset
+
 var pattern: int = BotPattern.WALK # spawn flavour (anim/legacy)
 var yaw_deg := 0.0
 var outfit_id := "default"
@@ -309,8 +330,21 @@ var target_combat: PlayerCombat = null:
 		_refresh_player_opponent()
 
 func _refresh_player_opponent() -> void:
+	# Hardpoint: team-1 bots are the local player's teammates and
+	# must never perceive/target them. Everyone else (FFA, team 2)
+	# keeps the shipped behaviour.
+	if team_id == 1:
+		remove_opponent("local")
+		return
 	if target_player != null:
 		add_opponent(target_player, target_combat, "local")
+
+func remove_opponent(opp_id: String) -> void:
+	for i in range(_opponents.size() - 1, -1, -1):
+		if String(_opponents[i].get("id", "")) == opp_id:
+			_opponents.remove_at(i)
+	if not _target.is_empty() and String(_target.get("id", "")) == opp_id:
+		_target = {}
 
 ## Register an opponent body (player movement or another bot).
 ## Perception/memory are tracked per opponent; the brain fights
@@ -377,9 +411,11 @@ func _ready() -> void:
 	combat.health = _health_fallback
 	# Phase 4: bots share the health system - downed in a match
 	# (player/fellow bot can revive), team 2, medic for the player.
-	combat.team_id = 2
-	combat.is_bot_medic = true
-	combat.can_be_downed = true
+	# Hardpoint overrides both: real team, and CODM MP has no
+	# downed/revive — death is death, respawn in 3 s.
+	combat.team_id = team_id if team_id != 0 else 2
+	combat.is_bot_medic = team_id == 0
+	combat.can_be_downed = team_id == 0
 	combat.died.connect(_on_combat_died)
 	combat.respawned.connect(_on_combat_respawned)
 	combat.damage_taken.connect(_on_damage_taken)
@@ -980,7 +1016,20 @@ func _think(delta: float) -> InputFrame:
 		to_target.y = 0.0
 		var dir := to_target.normalized() if to_target.length() > 0.01 else -transform.basis.z
 		var side := Vector3(-dir.z, 0.0, dir.x) * float(_strafe_dir)
-		if not bool(_target.get("chest_visible", false)):
+		# Hardpoint priority: off the hill with the fight still far
+		# away, the hill wins the feet (aim/fire below still track
+		# the target). Without this, bots duel at spawn lanes and
+		# the hill sits empty — verified in capture.
+		var hill_dest := objective_point + objective_offset
+		var off_hill := objective_active and Vector2(
+			hill_dest.x - global_position.x,
+			hill_dest.z - global_position.z).length() > 3.5
+		if off_hill and target_dist > 16.0:
+			_seeking = true
+			move_world = _steer_to(hill_dest, delta)
+			move_mag = 1.0
+			buttons |= InputFrame.Btn.SPRINT
+		elif not bool(_target.get("chest_visible", false)):
 			# Only a limb/head showing around cover: close in for
 			# a chest angle instead of strafing and wasting bursts.
 			_seeking = true
@@ -1047,7 +1096,8 @@ func _think(delta: float) -> InputFrame:
 				and combat.weapon_state != PlayerCombat.WeaponState.RELOADING:
 			pressed_extra |= InputFrame.Btn.RELOAD
 	elif brain_state == BrainState.INVESTIGATE:
-		var dest := _last_seen_pos
+		# Hardpoint: a stale investigate never outranks the hill.
+		var dest := (objective_point + objective_offset) if objective_active else _last_seen_pos
 		desired_yaw = _yaw_to(dest)
 		var flat := Vector2(dest.x - global_position.x, dest.z - global_position.z)
 		if flat.length() > 1.5:
@@ -1064,10 +1114,32 @@ func _think(delta: float) -> InputFrame:
 	elif brain_state == BrainState.SEARCH:
 		_search_timer += delta
 		desired_yaw = _search_yaw + sin(_search_timer * 1.4) * 1.2
-		if _search_timer > 2.5:
+		if objective_active and _search_timer > 0.8:
+			# The hill outranks searching a stale last-known spot.
 			brain_state = BrainState.PATROL
 			_has_last_seen = false
 			_has_heard = false
+		elif _search_timer > 2.5:
+			brain_state = BrainState.PATROL
+			_has_last_seen = false
+			_has_heard = false
+	elif brain_state == BrainState.PATROL and objective_active:
+		# Hardpoint: run the hill, then hold the slot and scan.
+		# Sprint the approach (move_mag 1.0 + SPRINT past 8 m);
+		# inside the slot, plant and sweep for the push.
+		var dest := objective_point + objective_offset
+		var flat := Vector2(dest.x - global_position.x, dest.z - global_position.z)
+		if flat.length() > 1.2:
+			_seeking = true
+			move_world = _steer_to(dest, delta)
+			move_mag = 1.0
+			if flat.length() > 8.0:
+				buttons |= InputFrame.Btn.SPRINT
+			desired_yaw = _yaw_to(dest)
+		else:
+			desired_yaw = _idle_yaw + sin(float(_frame_tick) / 40.0 + float(_patrol_index)) * 0.9
+			if int(difficulty.get("cover_use", 0)) > 0:
+				buttons |= InputFrame.Btn.CROUCH
 	elif brain_state == BrainState.PATROL:
 		if _idle_timer > 0.0:
 			_idle_timer -= delta

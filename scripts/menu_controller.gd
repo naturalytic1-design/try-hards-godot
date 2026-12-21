@@ -91,6 +91,13 @@ var _join_search_token := 0
 ## bottom-left, settings gear top-right.
 enum LobbyMode { TRAINING, LAN }
 var selected_mode: int = LobbyMode.TRAINING
+## Game mode (CODM audit 2026-12-21), orthogonal to the queue:
+## FFA = shipped deathmatch; HARDPOINT = 5v5 rotating-hill
+## objective (MatchController.GameMode values). Applies to both
+## Training (bots fill 5v5) and LAN (host fills, clients sync).
+var selected_game_mode: int = MatchController.GameMode.FFA
+var _game_mode_cards: Dictionary = {}
+var _hardpoint_info: Label
 ## Bot-count stepper (Patrick 2026-12-19): shown in Training mode
 ## where HOST/JOIN sit in LAN, 0..20 (Patrick 2026-12-19: tons of bots),
 ## default 4 = the old fixed count. Persisted via settings
@@ -188,6 +195,8 @@ func _rebuild_menu() -> void:
 		_menu_root.queue_free()
 		_menu_root = null
 	_mode_cards.clear()
+	_game_mode_cards.clear()
+	_hardpoint_info = null
 	_lan_row.clear()
 	_bot_count_row.clear()
 	_bot_count_value = null
@@ -283,6 +292,22 @@ func _rebuild_menu() -> void:
 	_bot_count_plus.name = "BotCountPlus"
 	_bot_count_plus.pressed.connect(func() -> void: set_bot_count(selected_bot_count + 1))
 	_bot_count_row = [bots_label, _bot_count_minus, _bot_count_value, _bot_count_plus]
+	# Hardpoint replaces the stepper in Training: fixed 5v5.
+	_hardpoint_info = TryHardsUiKit.centred_label(_menu_root, vp, scale,
+		"5v5 · FIRST TO 150 · HILL ROTATES 60s", Vector2(-640, 70), Vector2(600, 84), 30,
+		Color(0.35, 0.85, 1.0))
+	_hardpoint_info.name = "HardpointInfo"
+	# Game-mode selector row (FFA / HARDPOINT), under queue controls.
+	var ffa_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "FFA", Vector2(-790, 190), Vector2(290, 84), 36, false)
+	ffa_btn.name = "GameModeFfa"
+	_set_button_icon(ffa_btn, "res://assets/ui/icons/target.svg", int(52 * scale))
+	ffa_btn.pressed.connect(func() -> void: select_game_mode(MatchController.GameMode.FFA))
+	_game_mode_cards[MatchController.GameMode.FFA] = ffa_btn
+	var hp_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HARDPOINT", Vector2(-490, 190), Vector2(290, 84), 32, false)
+	hp_btn.name = "GameModeHardpoint"
+	_set_button_icon(hp_btn, "res://assets/ui/icons/ads.svg", int(52 * scale))
+	hp_btn.pressed.connect(func() -> void: select_game_mode(MatchController.GameMode.HARDPOINT))
+	_game_mode_cards[MatchController.GameMode.HARDPOINT] = hp_btn
 
 	# Bottom-left: loadout card (real selected guns), tap = gunsmith.
 	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(-640, 400), Vector2(600, 130), 34, false)
@@ -360,6 +385,12 @@ func select_mode(mode: int) -> void:
 	selected_mode = mode
 	_refresh_lobby_mode()
 
+## Select FFA / HARDPOINT (public for tests + the selector row).
+func select_game_mode(mode: int) -> void:
+	AudioManager.play_ui_click()
+	selected_game_mode = mode
+	_refresh_lobby_mode()
+
 func _refresh_lobby_mode() -> void:
 	for mode in _mode_cards:
 		var card: Button = _mode_cards[mode]
@@ -369,8 +400,17 @@ func _refresh_lobby_mode() -> void:
 			Color(1.0, 0.75, 0.3) if selected else Color(0.45, 0.48, 0.52)))
 	for b in _lan_row:
 		b.visible = selected_mode == LobbyMode.LAN
+	var hardpoint := selected_game_mode == MatchController.GameMode.HARDPOINT
 	for c in _bot_count_row:
-		c.visible = selected_mode == LobbyMode.TRAINING
+		c.visible = selected_mode == LobbyMode.TRAINING and not hardpoint
+	if _hardpoint_info != null:
+		_hardpoint_info.visible = selected_mode == LobbyMode.TRAINING and hardpoint
+	for mode in _game_mode_cards:
+		var card: Button = _game_mode_cards[mode]
+		var sel: bool = int(mode) == selected_game_mode
+		card.add_theme_stylebox_override("normal", TryHardsUiKit.button_style(
+			Color(0.05, 0.35, 0.55, 0.92) if sel else Color(0.08, 0.12, 0.18, 0.88),
+			Color(0.35, 0.85, 1.0) if sel else Color(0.45, 0.48, 0.52)))
 	if _deploy_btn != null:
 		_deploy_btn.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST MATCH"
 	_refresh_bot_selector()
