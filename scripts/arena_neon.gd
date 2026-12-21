@@ -185,12 +185,16 @@ const LAYOUT: Array = [
 ## reference yard — faded rust, dull blue, grey-green, charcoal.
 ## The lifted BO6 tints read cartoon teal/orange in Patrick's render.
 const TINTS: Array[Color] = [
-	Color(0.88, 0.74, 0.68), # faded rust red (west identity)
-	Color(0.56, 0.68, 0.82), # dull shipping blue (east identity)
-	Color(0.56, 0.64, 0.56), # grey-green
-	Color(0.66, 0.54, 0.43), # weathered brown-grey (was orange/tan)
-	Color(0.70, 0.72, 0.74), # charcoal grey
-	Color(0.50, 0.60, 0.60), # slate teal-grey (was saturated teal)
+	Color(0.95, 0.62, 0.52), # faded rust red (west identity)
+	# visual3: cool tints lifted — shadow sides read near-black
+	# navy in the redo3 frames, hiding door detail and enemies.
+	# Real-model panel + tan desat albedo washed the old tints to
+	# khaki, so saturation is up across the board.
+	Color(0.55, 0.72, 1.05), # dull shipping blue (east identity)
+	Color(0.48, 0.68, 0.50), # grey-green
+	Color(0.42, 0.55, 0.78), # slate blue-grey (was brown-grey/tan)
+	Color(0.36, 0.48, 0.70), # charcoal blue-grey
+	Color(0.38, 0.68, 0.70), # slate teal
 ]
 
 var _built := false
@@ -206,6 +210,7 @@ var _navmesh_path := NAVMESH_PATH
 ## bots) answer for the map actually in the world.
 static var active_def: Dictionary = {}
 static var _container_mesh: ArrayMesh
+static var _container_mesh_far: ArrayMesh
 static var _mats: Array = []
 
 static func get_spawn_points() -> Array[Vector3]:
@@ -272,7 +277,7 @@ func build() -> void:
 	fill.name = "SkyFill"
 	fill.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(145.0), 0.0)
 	fill.light_color = Color(0.62, 0.74, 0.95)
-	fill.light_energy = 1.00 # coordinator merge pass: shadow sides crushed with darkened tints; still no shadow cost
+	fill.light_energy = 1.35 # visual3: shadow sides still near-black navy in redo3; fill is shadowless/near-free
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	GraphicsAAA.add_static_gi(root, _gi_blocks())
@@ -371,7 +376,7 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 	# the same CC0 diff (assets/textures/container_desat_512.jpg):
 	# multiplying blue over rust-brown albedo only ever made grey,
 	# so east-base "shipping blue" never read blue in frame.
-	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08)
+	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08, 0.35) # visual3: texture normal ribs zebra-striped sunlit sides; vertex rib shading carries now
 	if desat:
 		var alb := _tex("res://assets/textures/container_desat_512.jpg")
 		if alb != null:
@@ -453,11 +458,37 @@ static func _ground_mat() -> StandardMaterial3D:
 
 # --- Container geometry ---------------------------------------------
 ## One shared corrugated container mesh, unit size 6.1 x 2.6 x 2.44
-## centred at origin: ribbed long sides, door end with locking bars,
-## corrugated back end, corner posts, top rails. ~350 tris.
-static func container_mesh() -> ArrayMesh:
-	if _container_mesh != null:
+## centred at origin: ribbed long sides, twin door end with locking
+## rods / handles / hinges / end frame / corner castings,
+## corrugated back end, corner posts, side rails.
+##
+## visual3 (2026-12-21): the ends read as flat slabs in the redo3
+## frames — the old locking bars shared the door panel's exact
+## tint and the corrugation slopes carried flat side normals, so
+## no light ever modelled the ribs. Detail is baked vertex colour
+## (the static merge multiplies tint x vertex colour, so rods can
+## read galvanised-bright and seams near-black inside the SAME
+## merged steel draw — zero new draws, no new texture) plus true
+## slope normals on every corrugation face. `detailed=false` is
+## the backdrop-row variant: same shell/normals/colours, no door
+## hardware (42 instances behind the walls never show an end).
+static func container_mesh(detailed: bool = true) -> ArrayMesh:
+	if detailed and _container_mesh != null:
 		return _container_mesh
+	if not detailed and _container_mesh_far != null:
+		return _container_mesh_far
+	# Vertex-colour palette (multiplied by the per-instance tint).
+	var c_shell := Color(1.04, 1.04, 1.04)
+	var c_valley := Color(0.82, 0.82, 0.84) # corrugation valley AO
+	var c_roof := Color(0.88, 0.88, 0.88)
+	var c_frame := Color(0.42, 0.42, 0.45) # posts / rails / end frame
+	var c_door_a := Color(1.14, 1.14, 1.15)
+	var c_door_b := Color(1.22, 1.22, 1.23) # twin doors never match
+	var c_channel := Color(0.78, 0.78, 0.80) # pressed door channels
+	var c_seam := Color(0.26, 0.26, 0.28) # centre door seam / gaps
+	var c_rod := Color(2.10, 2.13, 2.20) # galvanised locking rods
+	var c_hinge := Color(1.20, 1.20, 1.24)
+	var c_casting := Color(0.46, 0.46, 0.49) # corner castings
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var L := 3.05
@@ -471,39 +502,90 @@ static func container_mesh() -> ArrayMesh:
 			var xm := (x0 + x1) * 0.5
 			var zo: float = side * W
 			var zi: float = side * (W - 0.07)
-			_quad(st, Vector3(x0, -H, zo), Vector3(xm, -H, zi), Vector3(xm, H, zi), Vector3(x0, H, zo), Vector3(0, 0, side))
-			_quad(st, Vector3(xm, -H, zi), Vector3(x1, -H, zo), Vector3(x1, H, zo), Vector3(xm, H, zi), Vector3(0, 0, side))
-	_quad(st, Vector3(-L, H, -W), Vector3(L, H, -W), Vector3(L, H + 0.03, 0), Vector3(-L, H + 0.03, 0), Vector3.UP)
-	_quad(st, Vector3(-L, H + 0.03, 0), Vector3(L, H + 0.03, 0), Vector3(L, H, W), Vector3(-L, H, W), Vector3.UP)
-	_quad(st, Vector3(-L, -H, W), Vector3(L, -H, W), Vector3(L, -H, -W), Vector3(-L, -H, -W), Vector3.DOWN)
+			# True slope normals: one face catches the sun/fill,
+			# the other falls off — that alternation IS the rib read.
+			var dx := xm - x0
+			var n_in := Vector3(0.012 * side, 0, dx * side).normalized()
+			var n_out := Vector3(-0.012 * side, 0, dx * side).normalized()
+			_quad(st, Vector3(x0, -H, zo), Vector3(xm, -H, zi), Vector3(xm, H, zi), Vector3(x0, H, zo), n_in, c_shell)
+			_quad(st, Vector3(xm, -H, zi), Vector3(x1, -H, zo), Vector3(x1, H, zo), Vector3(xm, H, zi), n_out, c_valley)
+	_quad(st, Vector3(-L, H, -W), Vector3(L, H, -W), Vector3(L, H + 0.03, 0), Vector3(-L, H + 0.03, 0), Vector3.UP, c_roof)
+	_quad(st, Vector3(-L, H + 0.03, 0), Vector3(L, H + 0.03, 0), Vector3(L, H, W), Vector3(-L, H, W), Vector3.UP, c_roof)
+	_quad(st, Vector3(-L, -H, W), Vector3(L, -H, W), Vector3(L, -H, -W), Vector3(-L, -H, -W), Vector3.DOWN, c_seam)
+	# Corrugated back end (-X), same slope-normal treatment.
 	var eribs := 8
 	for i in eribs:
 		var z0 := -W + 2.0 * W * float(i) / eribs
 		var z1 := -W + 2.0 * W * float(i + 1) / eribs
 		var zm := (z0 + z1) * 0.5
-		_quad(st, Vector3(-L, -H, z0), Vector3(-L + 0.07, -H, zm), Vector3(-L + 0.07, H, zm), Vector3(-L, H, z0), Vector3.LEFT)
-		_quad(st, Vector3(-L + 0.07, -H, zm), Vector3(-L, -H, z1), Vector3(-L, H, z1), Vector3(-L + 0.07, H, zm), Vector3.LEFT)
-	_quad(st, Vector3(L - 0.03, -H, -W), Vector3(L - 0.03, -H, W), Vector3(L - 0.03, H, W), Vector3(L - 0.03, H, -W), Vector3.RIGHT)
-	for bz in [-0.85, -0.30, 0.30, 0.85]:
-		_box(st, Vector3(L + 0.01, 0, bz), Vector3(0.07, 2.0 * H - 0.15, 0.07))
-	_box(st, Vector3(L + 0.01, 0, 0.0), Vector3(0.05, 2.0 * H - 0.1, 0.05))
+		var dz := zm - z0
+		var n_a := Vector3(-dz, 0, -0.012).normalized()
+		var n_b := Vector3(-dz, 0, 0.012).normalized()
+		_quad(st, Vector3(-L, -H, z0), Vector3(-L + 0.07, -H, zm), Vector3(-L + 0.07, H, zm), Vector3(-L, H, z0), n_a, c_shell)
+		_quad(st, Vector3(-L + 0.07, -H, zm), Vector3(-L, -H, z1), Vector3(-L, H, z1), Vector3(-L + 0.07, H, zm), n_b, c_valley)
+	# Twin door panels (+X), slightly recessed inside the end frame.
+	var dx_face := L - 0.05
+	_quad(st, Vector3(dx_face, -H + 0.10, -W + 0.10), Vector3(dx_face, -H + 0.10, -0.015), Vector3(dx_face, H - 0.10, -0.015), Vector3(dx_face, H - 0.10, -W + 0.10), Vector3.RIGHT, c_door_a)
+	_quad(st, Vector3(dx_face, -H + 0.10, 0.015), Vector3(dx_face, -H + 0.10, W - 0.10), Vector3(dx_face, H - 0.10, W - 0.10), Vector3(dx_face, H - 0.10, 0.015), Vector3.RIGHT, c_door_b)
+	# Dark reveal behind/around the doors (frame shadow gap).
+	_quad(st, Vector3(L - 0.09, -H, -W), Vector3(L - 0.09, -H, W), Vector3(L - 0.09, H, W), Vector3(L - 0.09, H, -W), Vector3.RIGHT, c_seam)
+	# Corner posts + side rails (both variants: silhouette).
 	for cx in [-L, L]:
 		for cz in [-W, W]:
-			_box(st, Vector3(cx, 0, cz), Vector3(0.16, 2.0 * H + 0.04, 0.16))
+			_box(st, Vector3(cx, 0, cz), Vector3(0.16, 2.0 * H + 0.04, 0.16), c_frame)
 	for cz in [-W, W]:
-		_box(st, Vector3(0, H - 0.02, cz), Vector3(2.0 * L, 0.14, 0.12))
-		_box(st, Vector3(0, -H + 0.02, cz), Vector3(2.0 * L, 0.14, 0.12))
+		_box(st, Vector3(0, H - 0.02, cz), Vector3(2.0 * L, 0.14, 0.12), c_frame)
+		_box(st, Vector3(0, -H + 0.02, cz), Vector3(2.0 * L, 0.14, 0.12), c_frame)
+	if detailed:
+		# End frames: header + sill on both ends.
+		for ex in [L, -L]:
+			_box(st, Vector3(ex, H - 0.07, 0), Vector3(0.14, 0.18, 2.0 * W), c_frame)
+			_box(st, Vector3(ex, -H + 0.07, 0), Vector3(0.14, 0.18, 2.0 * W), c_frame)
+		# Pressed vertical channels on each door (front quads only).
+		for cz in [-0.92, -0.58, -0.20, 0.20, 0.58, 0.92]:
+			var chx := dx_face + 0.012
+			_quad(st, Vector3(chx, -H + 0.16, cz - 0.055), Vector3(chx, -H + 0.16, cz + 0.055), Vector3(chx, H - 0.16, cz + 0.055), Vector3(chx, H - 0.16, cz - 0.055), Vector3.RIGHT, c_channel)
+		# Centre seam strip.
+		_quad(st, Vector3(dx_face + 0.015, -H + 0.10, -0.022), Vector3(dx_face + 0.015, -H + 0.10, 0.022), Vector3(dx_face + 0.015, H - 0.10, 0.022), Vector3(dx_face + 0.015, H - 0.10, -0.022), Vector3.RIGHT, c_seam)
+		# Four locking rods + cam keepers + handles.
+		for bz in [-0.85, -0.30, 0.30, 0.85]:
+			_box(st, Vector3(L + 0.005, 0, bz), Vector3(0.06, 2.0 * H - 0.12, 0.06), c_rod)
+			for ky in [-H + 0.20, H - 0.20]:
+				_quad(st, Vector3(L + 0.04, ky - 0.07, bz - 0.06), Vector3(L + 0.04, ky - 0.07, bz + 0.06), Vector3(L + 0.04, ky + 0.07, bz + 0.06), Vector3(L + 0.04, ky + 0.07, bz - 0.06), Vector3.RIGHT, c_hinge)
+			# Handle lever at waist height, pointing at the seam,
+			# seated in a dark retainer pocket quad.
+			var dir: float = -signf(float(bz))
+			_quad(st, Vector3(dx_face + 0.02, -0.42, bz - 0.10), Vector3(dx_face + 0.02, -0.42, bz + 0.10), Vector3(dx_face + 0.02, -0.08, bz + 0.10), Vector3(dx_face + 0.02, -0.08, bz - 0.10), Vector3.RIGHT, c_seam)
+			_box(st, Vector3(L + 0.03, -0.25, bz + dir * 0.13), Vector3(0.045, 0.045, 0.30), c_rod)
+		# Hinges: three per door on the outer edges.
+		for hz in [-W + 0.07, W - 0.07]:
+			for hy in [-0.88, 0.0, 0.88]:
+				_box(st, Vector3(L + 0.01, hy, hz), Vector3(0.09, 0.18, 0.12), c_hinge)
+		# Corner castings (8) with dark twistlock holes on the
+		# two end faces.
+		for cx in [-L, L]:
+			for cy in [-H + 0.02, H - 0.02]:
+				for cz in [-W + 0.02, W - 0.02]:
+					_box(st, Vector3(cx, cy, cz), Vector3(0.20, 0.18, 0.20), c_casting)
+					var hx: float = float(cx) + signf(float(cx)) * 0.105
+					var hn: Vector3 = Vector3.RIGHT if float(cx) > 0.0 else Vector3.LEFT
+					_quad(st, Vector3(hx, cy - 0.045, cz - 0.045), Vector3(hx, cy - 0.045, cz + 0.045), Vector3(hx, cy + 0.045, cz + 0.045), Vector3(hx, cy + 0.045, cz - 0.045), hn, c_seam)
 	st.generate_tangents()
-	_container_mesh = st.commit()
-	return _container_mesh
+	var mesh := st.commit()
+	if detailed:
+		_container_mesh = mesh
+	else:
+		_container_mesh_far = mesh
+	return mesh
 
-static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color = Color.WHITE) -> void:
 	for v in [a, b, c, a, c, d]:
 		st.set_normal(n)
+		st.set_color(col)
 		st.set_uv(Vector2(v.x + v.z, v.y))
 		st.add_vertex(v)
 
-static func _box(st: SurfaceTool, centre: Vector3, size: Vector3) -> void:
+static func _box(st: SurfaceTool, centre: Vector3, size: Vector3, col: Color = Color.WHITE) -> void:
 	var h := size * 0.5
 	var faces := [
 		[Vector3(1, 0, 0), [Vector3(h.x, -h.y, -h.z), Vector3(h.x, -h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(h.x, h.y, -h.z)]],
@@ -516,7 +598,93 @@ static func _box(st: SurfaceTool, centre: Vector3, size: Vector3) -> void:
 	for f in faces:
 		var n: Vector3 = f[0]
 		var vs: Array = f[1]
-		_quad(st, centre + vs[0], centre + vs[1], centre + vs[2], centre + vs[3], n)
+		_quad(st, centre + vs[0], centre + vs[1], centre + vs[2], centre + vs[3], n, col)
+
+# --- Real container model (visual3 pivot, Patrick 2026-12-21) -------
+## "Shipping Container 6 m" by 3dassets.dev, CC0 1.0, decimated in
+## Blender (tools/build_container_model.py) to ~800 tris near /
+## ~330 far, split panel vs hardware. Panel takes the tinted steel
+## PBR (per-instance tint identity); hardware (castings, rails,
+## locking rods, handles, hinges) is vertex-coloured under one
+## shared material. Both feed the static merge: panel joins the
+## existing steel draws, hardware adds one draw per shadow flag.
+## Procedural container_mesh() stays as load-failure fallback.
+const CONTAINER_MODEL := "res://assets/props/container-6m.glb"
+const CONTAINER_MODEL_FAR := "res://assets/props/container-6m-far.glb"
+static var _container_parts: Dictionary = {}
+static var _hardware_mat: StandardMaterial3D
+
+static func _hardware_material() -> StandardMaterial3D:
+	if _hardware_mat == null:
+		_hardware_mat = StandardMaterial3D.new()
+		_hardware_mat.vertex_color_use_as_albedo = true
+		_hardware_mat.roughness = 0.48
+		_hardware_mat.metallic = 0.25
+		_hardware_mat.metallic_specular = 0.65
+	return _hardware_mat
+
+## [{mesh, hardware}] for the LOD, or [] if the GLB is unavailable.
+static func container_model_parts(detailed: bool) -> Array:
+	var key := "near" if detailed else "far"
+	if _container_parts.has(key):
+		return _container_parts[key]
+	var parts: Array = []
+	var path := CONTAINER_MODEL if detailed else CONTAINER_MODEL_FAR
+	var scene: PackedScene = load(path) if FileAccess.file_exists(path + ".import") else null
+	if scene == null and FileAccess.file_exists(path):
+		# Unimported source tree (fresh worktree): parse the GLB
+		# directly. Exported packs take the imported-scene path.
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_buffer(FileAccess.get_file_as_bytes(path), "", state) == OK:
+			scene = PackedScene.new()
+			scene.pack(doc.generate_scene(state))
+	if scene != null:
+		var inst := scene.instantiate()
+		for node in inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := node as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			# Bake the GLB node transform (Blender Z-up conversion)
+			# into the mesh: placement code owns position/rotation.
+			var xf := mi.transform
+			var parent := mi.get_parent()
+			while parent != null:
+				if parent is Node3D:
+					xf = (parent as Node3D).transform * xf
+				parent = parent.get_parent()
+			var baked := ArrayMesh.new()
+			for surf in mi.mesh.get_surface_count():
+				var tool := SurfaceTool.new()
+				tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+				tool.append_from(mi.mesh, surf, xf)
+				var committed := tool.commit()
+				if committed != null and committed.get_surface_count() > 0:
+					baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+						committed.surface_get_arrays(0))
+			parts.append({"mesh": baked,
+				"hardware": String(mi.name).begins_with("hardware")})
+		inst.free()
+	_container_parts[key] = parts
+	return parts
+
+## Place one real-model container (panel tinted, hardware shared).
+## Falls back to the procedural mesh if the model failed to load.
+func _add_container(root: Node3D, node_name: String, pos: Vector3,
+		rot_deg: float, scl: Vector3, tint: int, detailed: bool,
+		shadow: bool = true) -> void:
+	var parts := container_model_parts(detailed)
+	if parts.is_empty():
+		var mi := _mesh_instance(root, node_name, container_mesh(detailed),
+			_tint_mat(tint), pos, rot_deg, scl)
+		if not shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return
+	for part in parts:
+		var mat: Material = _hardware_material() if part["hardware"] else _tint_mat(tint)
+		var mi := _mesh_instance(root, node_name, part["mesh"], mat, pos, rot_deg, scl)
+		if not shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # --- Build pieces ----------------------------------------------------
 func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float) -> void:
@@ -705,16 +873,22 @@ func _add_layout(root: Node3D) -> void:
 		match visual:
 			"container":
 				var scl := Vector3(size.x / 6.1, size.y / 2.6, size.z / 2.44)
-				_mesh_instance(root, String(b["name"]) + "Mesh", container_mesh(), _tint_mat(tint), pos, rot, scl)
+				_add_container(root, String(b["name"]) + "Mesh", pos, rot, scl, tint, true)
 			"tunnel_wall", "tunnel_roof":
+				# visual3: muted tunnel rust — tint 0 over the rust
+				# albedo read saturated orange-red (redo3 tunnel
+				# mouth). Grey-brown tint over the same albedo keeps
+				# the rust identity, drops the saturation. Same
+				# tint-bake group, so no new merged draw.
+				var tmat := _steel_mat(Color(0.58, 0.64, 0.64), false)
 				var box := BoxMesh.new()
 				box.size = size
-				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(tint), pos, rot)
+				_mesh_instance(root, String(b["name"]) + "Mesh", box, tmat, pos, rot)
 				if visual == "tunnel_wall":
 					for i in range(-3, 4):
 						var rib := BoxMesh.new()
 						rib.size = Vector3(0.14, size.y, 0.34)
-						_mesh_instance(root, "TunnelRib", rib, _tint_mat(tint), pos + Vector3(float(i) * 1.05, 0, 0), rot)
+						_mesh_instance(root, "TunnelRib", rib, tmat, pos + Vector3(float(i) * 1.05, 0, 0), rot)
 			"crate":
 				var box := BoxMesh.new()
 				box.size = size
@@ -1192,6 +1366,14 @@ func _add_signage(root: Node3D) -> void:
 				var code: String = codes[abs(hash(String(b["name"]))) % 3]
 				var w := minf(size.x * 0.40, 2.3)
 				_side_decals(root, b, code, w, pos.y + 0.52, -size.x * 0.20)
+				# visual3: door-end data plate between the inner
+				# and outer locking rods (real doors carry the
+				# CSC plate there) — one merged signage quad.
+				var rot := float(b.get("rot", 0.0))
+				var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+				var plate_at: Vector3 = pos + basis_y * Vector3(size.x / 2.0 - 0.015, 0.0, 0.575)
+				plate_at.y = pos.y + 0.58
+				_add_decal(root, "code_c", plate_at, rot + 90.0, 0.52)
 			"tunnel_wall":
 				var outer := signf(pos.z)
 				_add_decal(root, "code_a",
@@ -1421,10 +1603,13 @@ func _bd_shadow(root: Node3D, pos: Vector3, size: Vector2,
 ## Deterministic muted tint pick for backdrop stacks: mostly grey/
 ## green/rust/blue, teal/orange rare — never the saturated scatter
 ## of the old skyline. Index is a pure function of position+level.
-func _bd_tint(pos: Vector3, level: int) -> StandardMaterial3D:
+func _bd_tint_index(pos: Vector3, level: int) -> int:
 	var pattern := [4, 4, 0, 4, 1, 4, 2, 4, 0, 4, 1, 4, 4, 2, 4, 0]
 	var idx := absi(int(pos.x * 3.0 + pos.z * 7.0) + level * 5) % pattern.size()
-	return _tint_mat(pattern[idx])
+	return pattern[idx]
+
+func _bd_tint(pos: Vector3, level: int) -> StandardMaterial3D:
+	return _tint_mat(_bd_tint_index(pos, level))
 
 ## One stack bay: contact shadow + `height` containers. real_mesh
 ## uses the corrugated container mesh (row A, seen over the wall);
@@ -1435,9 +1620,8 @@ func _bd_stack(root: Node3D, pos: Vector3, rot_deg: float, height: int,
 	for level in height:
 		var at := pos + Vector3(0, 1.3 + float(level) * 2.6, 0)
 		if real_mesh:
-			var mi := _mesh_instance(root, "BackdropStack", container_mesh(),
-				_bd_tint(pos, level), at, rot_deg)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_add_container(root, "BackdropStack", at, rot_deg, Vector3.ONE,
+				_bd_tint_index(pos, level), false, false)
 		else:
 			_bd_box(root, "BackdropStack", at, Vector3(6.1, 2.6, 2.44),
 				_bd_tint(pos, level), rot_deg)
@@ -1686,10 +1870,9 @@ func _bd_crane(root: Node3D, centre: Vector3, toward: float, s: float,
 		centre + Vector3(0, spreader_y, trolley_z),
 		Vector3(6.2 * s, 0.45, 2.4 * s), accent)
 	if loaded:
-		var load := _mesh_instance(root, "CraneLoad", container_mesh(),
-			_tint_mat(2),
-			centre + Vector3(0, spreader_y - 1.55, trolley_z), 0.0)
-		load.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_container(root, "CraneLoad",
+			centre + Vector3(0, spreader_y - 1.55, trolley_z), 0.0,
+			Vector3.ONE, 2, true, false)
 
 ## Tall yard light mast outside the walls: tapered pole, head frame
 ## with four lamp housings. Steel family, shadow OFF.

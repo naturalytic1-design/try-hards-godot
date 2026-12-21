@@ -109,4 +109,6 @@ func test_merged_draw_budget() -> void:
 			tris += int(mi.mesh.get_faces().size() / 3.0)
 	print("[BO6-MAP] merged meshes=%d tris=%d" % [meshes.size(), tris])
 	assert_lte(meshes.size(), 14, "map %d merged draws" % meshes.size())
-	assert_lt(tris, 80000, "map %d tris" % tris)
+	# 115k since the real CC0 container model pivot (visual3,
+	# Patrick 2026-12-21); draw budget unchanged at 14.
+	assert_lt(tris, 115000, "map %d tris" % tris)

@@ -72,6 +72,11 @@ Audio credits are also listed in `audio/README.md`.
 
 ## Map and environment
 
+- **Shipping Container 6 m** by **3dassets.dev**, CC0 1.0 —
+  https://3dassets.dev/assets/fps-survival-forest-outpost-shipping-container-9486906f
+  (decimated derivatives `assets/props/container-6m.glb` /
+  `container-6m-far.glb`; every yard container).
+
 - **Poly Haven** map PBR textures, CC0 1.0 (512 px derivatives in
   `assets/textures/polyhaven/`): Rusty Painted Metal by Amal Kumar
   (https://polyhaven.com/a/rusty_painted_metal, containers/barrels),

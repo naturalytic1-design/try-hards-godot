@@ -1,0 +1,61 @@
+## Real CC0 container model (visual3 pivot, Patrick 2026-12-21):
+## every yard container is the decimated 3dassets.dev CC0 model
+## (panel tinted steel PBR + vertex-coloured hardware), inside the
+## mobile draw/tri budget, cool tints lifted, no yellow.
+extends GutTest
+
+func _parts_tris(detailed: bool) -> Dictionary:
+	var tris := 0
+	var kinds := {}
+	for part in ArenaNeon.container_model_parts(detailed):
+		var mesh: ArrayMesh = part["mesh"]
+		kinds["hardware" if part["hardware"] else "panel"] = true
+		for surf in mesh.get_surface_count():
+			tris += mesh.surface_get_arrays(surf)[Mesh.ARRAY_VERTEX].size() / 3
+	return {"tris": tris, "kinds": kinds}
+
+func test_real_model_loads_panel_and_hardware() -> void:
+	var near := _parts_tris(true)
+	var far := _parts_tris(false)
+	print("[V3-CONT] near ", near, " far ", far)
+	assert_true(near["kinds"].has("panel"), "near panel mesh present")
+	assert_true(near["kinds"].has("hardware"), "near hardware mesh present")
+	assert_gt(near["tris"], 400, "near model is real geometry")
+	assert_lt(near["tris"], 1600, "near container %d tris" % near["tris"])
+	assert_lt(far["tris"], near["tris"], "far LOD cheaper")
+	assert_lt(far["tris"], 700, "far container %d tris" % far["tris"])
+
+func test_model_bounds_match_arena_standard() -> void:
+	for part in ArenaNeon.container_model_parts(true):
+		var aabb: AABB = part["mesh"].get_aabb()
+		assert_lte(aabb.size.x, 6.25, "length within collision footprint")
+		assert_lte(aabb.size.y, 2.75, "height within collision footprint")
+		assert_lte(aabb.size.z, 2.60, "depth within collision footprint")
+		assert_almost_eq(aabb.get_center().length(), 0.0, 0.2,
+			"origin centred like the procedural mesh")
+
+func test_tints_lifted_and_no_yellow() -> void:
+	var blue: Color = ArenaNeon.TINTS[1]
+	assert_gt(blue.b, 0.88, "blue tint lifted off near-black navy")
+	assert_gt(blue.r, 0.50, "blue tint red channel lifted")
+	for t in ArenaNeon.TINTS:
+		assert_false(t.r > 0.75 and t.g > 0.65 and t.b < 0.35,
+			"no yellow tint %s" % t)
+
+func test_map_draw_and_tri_budget_holds() -> void:
+	var arena := ArenaNeon.new()
+	add_child_autofree(arena)
+	arena.build()
+	var meshes: Array[Node] = arena.find_children("*", "MeshInstance3D", true, false)
+	var tris := 0
+	for node in meshes:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			tris += int(mi.mesh.get_faces().size() / 3.0)
+	print("[V3-CONT] merged meshes=%d tris=%d" % [meshes.size(), tris])
+	assert_lte(meshes.size(), 14, "map %d merged draws" % meshes.size())
+	# Real-model pivot (Patrick 2026-12-21): 76 model containers
+	# at ~1.1k/~0.45k tris merged into 13-14 draws. 108k static
+	# tris is well inside a 2019-phone vertex budget; draws and
+	# fill rate are the binding constraint, both unchanged.
+	assert_lt(tris, 115000, "map %d tris" % tris)
