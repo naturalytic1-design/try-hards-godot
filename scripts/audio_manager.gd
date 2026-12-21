@@ -51,8 +51,9 @@
 ## sound loads even in headless runs.
 ##
 ## BUDGET (low-end 2019 phone): 9 OGGs, ~185 KB total, mono 22050 Hz.
-## Max simultaneous voices: 4 shots + 4 footsteps + 1 each of reload /
-## hit / click / stinger / ambient = 12, and in practice far fewer.
+## Max simultaneous voices: 4 shots + 4 footsteps + 8 hit-feedback
+## (pool nodes; at 800 rpm at most ~5 overlap) + 1 each of reload /
+## click / stinger / ambient, and in practice far fewer.
 class_name TryHardsAudioManager
 extends Node
 
@@ -141,15 +142,44 @@ const OCCLUSION_TRIM_DB: Array[float] = [0.0, -3.0, -6.0, -9.0]
 const OCCLUSION_MAX_WALLS := 3
 
 ## Ducking (sidechain): gunfire/explosions push Music down hard and
-## Footsteps down a little (masking), Voice/SFX never duck — UI and
-## the shot itself stay intelligible, enemy steps stay readable
-## (boost slider still wins: -5 dB duck vs +12 dB max boost).
+## Footsteps down a little (masking); the gunfire envelope never
+## ducks Voice/SFX — UI and the shot itself stay intelligible,
+## enemy steps stay readable (boost slider still wins: -5 dB duck
+## vs +12 dB max boost). A second, brief envelope runs the other
+## way for hit feedback: a confirmed hit dips SFX (gunfire) so the
+## tick sits above the shot that caused it, while the tick itself
+## plays on Voice and is never ducked by either envelope.
 ## Implemented as an AudioEffectAmplify gain stage on each ducked
 ## bus, NOT bus volume_db, so it composes with the settings sliders
 ## instead of fighting TryHardsSettings.apply_volume().
 const DUCK_DEPTH_DB := {"Music": -12.0, "Footsteps": -5.0}
 const DUCK_ATTACK_PER_S := 25.0 # ~40 ms to full duck on a shot
 const DUCK_RELEASE_PER_S := 1.25 # ~0.8 s back to unity after hold
+
+## Hit feedback (body thud / head ding / kill confirm), existing
+## streams only — identity comes from deterministic pitch, never
+## randomised, so the ear learns it: body pitched down into a
+## thud, head pitched up into a ding and lifted in volume (the
+## head sample's mean level sits ~9 dB under the body sample).
+## Dedicated pool, not the shared action pool: at the fastest gun
+## (MP5, 800 rpm = a hit every 75 ms) the longest pitched voice
+## (body, ~0.31 s) overlaps ~5 deep, so 8 voices mean a rapid
+## string never cuts an earlier tick off; the 9th reuses the
+## oldest, which has already finished.
+const HIT_POOL_SIZE := 8
+const HIT_BODY_PITCH := 0.82
+const HIT_HEAD_PITCH := 1.38
+const HIT_KILL_PITCH := 1.12
+const HIT_BODY_VOLUME_DB := -4.0
+const HIT_HEAD_VOLUME_DB := -1.0
+const HIT_KILL_VOLUME_DB := -4.0
+## Hit sidechain: SFX (gunfire) dips briefly under the tick.
+## Faster attack/release than the music duck — the dip must land
+## with the tick and be gone before the next shot reads weak.
+const HIT_DUCK_DEPTH_DB := -3.5
+const HIT_DUCK_HOLD_S := 0.09
+const HIT_DUCK_ATTACK_PER_S := 60.0 # ~17 ms to full dip
+const HIT_DUCK_RELEASE_PER_S := 4.0 # ~0.25 s back to unity
 
 ## A world sound happened (Step 5 bot hearing + netcode consume this;
 ## radius is the §6 audibility range from `pos`).
@@ -208,6 +238,12 @@ var _duck_amount := 0.0 # current envelope 0..1
 var _duck_target := 0.0
 var _duck_hold_left := 0.0
 var _duck_effects: Dictionary = {} # bus name -> AudioEffectAmplify
+var _hit_players: Array[AudioStreamPlayer] = []
+var _hit_next := 0
+var _hit_duck_amount := 0.0 # hit sidechain envelope 0..1 (SFX)
+var _hit_duck_target := 0.0
+var _hit_duck_hold_left := 0.0
+var _hit_duck_effect: AudioEffectAmplify = null # gain stage on SFX
 var _muffle_amount := 0.0 # Phase 6 flash muffle 0..1
 var _muffle_filter: AudioEffectLowPassFilter = null
 var cook_tick_count := 0 # tests/diagnostics (Phase 6)
@@ -216,12 +252,18 @@ var _equip_streams: Dictionary = {} # kind -> synth stream
 var _crack_stream: AudioStreamWAV = null
 var _crack_last_msec := -100000
 var last_hit_variant: String = ""
+## Last hit-feedback voice(s) resolved (tests/diagnostics, recorded
+## even headless where playback is silent): variant, kind, pitch,
+## volume_db, bus, voices, player_indices, duck depth/hold.
+var last_hit_feedback: Dictionary = {}
+var hit_feedback_count := 0 # tests/diagnostics
 
 
 # Audio split (Patrick 2026-12-20 Phase 8): Music (ambient loop),
-# SFX (gameplay), Voice (UI + announcer stingers — no spoken lines
-# exist yet, the bus is routed and live), Footsteps (enemy steps,
-# sends to SFX; its bus gain is the footstep-boost slider).
+# SFX (gameplay), Voice (UI + announcer stingers + hit feedback —
+# the never-ducked bus, so a hit tick stays above gunfire; no
+# spoken lines exist yet), Footsteps (enemy steps, sends to SFX;
+# its bus gain is the footstep-boost slider).
 const BUS_MUSIC := "Music"
 const BUS_SFX := "SFX"
 const BUS_VOICE := "Voice"
@@ -248,31 +290,60 @@ func set_footstep_boost(value: float) -> void:
 	if bus >= 0:
 		AudioServer.set_bus_volume_db(bus, footstep_boost * 12.0)
 
-## Find-or-create the duck gain stage on Music + Footsteps.
-## Idempotent across manager instances (tests build several):
-## an existing Amplify effect on the bus is adopted, not stacked.
+## Find-or-create the duck gain stages: Music + Footsteps for the
+## gunfire envelope, SFX for the hit-feedback envelope. Idempotent
+## across manager instances (tests build several): an existing
+## Amplify effect on the bus is adopted, not stacked.
 func _ensure_duck_effects() -> void:
 	ensure_buses()
 	for bus_name in DUCK_DEPTH_DB:
-		if _duck_effects.has(bus_name):
-			continue
-		var bus := AudioServer.get_bus_index(bus_name)
-		if bus < 0:
-			continue
-		var found: AudioEffectAmplify = null
-		for i in AudioServer.get_bus_effect_count(bus):
-			if AudioServer.get_bus_effect(bus, i) is AudioEffectAmplify:
-				found = AudioServer.get_bus_effect(bus, i)
-				break
-		if found == null:
-			found = AudioEffectAmplify.new()
-			found.volume_db = 0.0
-			AudioServer.add_bus_effect(bus, found)
-		_duck_effects[bus_name] = found
+		if not _duck_effects.has(bus_name):
+			var stage := _ensure_amplify_stage(bus_name)
+			if stage != null:
+				_duck_effects[bus_name] = stage
+	if _hit_duck_effect == null:
+		_hit_duck_effect = _ensure_amplify_stage(BUS_SFX)
 
-## Duck depth for a bus at envelope `amount` (pure; tests measure).
+func _ensure_amplify_stage(bus_name: String) -> AudioEffectAmplify:
+	var bus := AudioServer.get_bus_index(bus_name)
+	if bus < 0:
+		return null
+	for i in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, i) is AudioEffectAmplify:
+			return AudioServer.get_bus_effect(bus, i)
+	var stage := AudioEffectAmplify.new()
+	stage.volume_db = 0.0
+	AudioServer.add_bus_effect(bus, stage)
+	return stage
+
+## Gunfire-duck depth for a bus at envelope `amount` (pure; tests
+## measure). SFX/Voice are 0 here by design — gunfire never ducks
+## itself or the UI; SFX only dips under hit feedback (below).
 static func duck_depth_db(bus_name: String, amount: float) -> float:
 	return float(DUCK_DEPTH_DB.get(bus_name, 0.0)) * clampf(amount, 0.0, 1.0)
+
+## Hit-duck depth on SFX at envelope `amount` (pure; tests measure).
+static func hit_duck_depth_db(amount: float) -> float:
+	return HIT_DUCK_DEPTH_DB * clampf(amount, 0.0, 1.0)
+
+## Hit-feedback voice profile (pure; tests measure). Body = low
+## thud, head = high ding lifted over its quieter sample, kill =
+## confirm layered over the hit voice (hit voice trimmed so the
+## stack does not clip). Bus is Voice: never ducked, so the tick
+## sits above the SFX dip it triggers.
+static func hit_feedback_profile(headshot: bool, killed: bool) -> Dictionary:
+	return {
+		"variant": "kill" if killed else ("head" if headshot else "body"),
+		"kind": "hit_head" if headshot else "hit_body",
+		"pitch": HIT_HEAD_PITCH if headshot else HIT_BODY_PITCH,
+		"volume_db": (HIT_HEAD_VOLUME_DB if headshot
+			else HIT_BODY_VOLUME_DB) - (2.0 if killed else 0.0),
+		"kill_pitch": HIT_KILL_PITCH,
+		"kill_volume_db": HIT_KILL_VOLUME_DB,
+		"bus": BUS_VOICE,
+		"duck_depth_db": HIT_DUCK_DEPTH_DB,
+		"duck_hold_s": HIT_DUCK_HOLD_S,
+	}
 
 ## How hard a world event ducks, by kind + distance (pure).
 ## Own/close gunfire ducks near-full; a shot 60 m away barely
@@ -304,18 +375,55 @@ func trigger_duck(strength: float, hold_s: float = 0.12) -> void:
 func duck_amount() -> float:
 	return _duck_amount
 
-## Envelope step (called by _process; tests call it directly).
-func advance_duck(delta: float) -> void:
-	if _duck_amount < _duck_target:
-		_duck_amount = minf(_duck_target,
-			_duck_amount + DUCK_ATTACK_PER_S * delta)
-	elif _duck_hold_left > 0.0:
-		_duck_hold_left -= delta
+## Trigger/refresh the hit sidechain: SFX (gunfire) dips briefly
+## under the hit tick. Repeated hits keep the hold topped up, so
+## gunfire stays dipped through a landing string and recovers
+## ~0.25 s after the last hit. The tick itself is on Voice, so
+## this never ducks the sound that triggered it.
+func trigger_hit_duck(strength: float = 1.0,
+		hold_s: float = HIT_DUCK_HOLD_S) -> void:
+	strength = clampf(strength, 0.0, 1.0)
+	if strength <= 0.01:
+		return
+	_hit_duck_target = maxf(_hit_duck_target, strength)
+	_hit_duck_hold_left = maxf(_hit_duck_hold_left, hold_s)
+	_ensure_duck_effects()
+	set_process(true)
+
+func hit_duck_amount() -> float:
+	return _hit_duck_amount
+
+## One envelope step (attack / hold / release), shared by both
+## duck envelopes. Returns (amount, target, hold_left).
+static func _step_envelope(amount: float, target: float,
+		hold_left: float, attack_per_s: float, release_per_s: float,
+		delta: float) -> Vector3:
+	if amount < target:
+		amount = minf(target, amount + attack_per_s * delta)
+	elif hold_left > 0.0:
+		hold_left -= delta
 	else:
-		_duck_target = 0.0
-		_duck_amount = maxf(0.0, _duck_amount - DUCK_RELEASE_PER_S * delta)
+		target = 0.0
+		amount = maxf(0.0, amount - release_per_s * delta)
+	return Vector3(amount, target, hold_left)
+
+## Envelope step (called by _process; tests call it directly).
+## Advances the gunfire duck and the hit sidechain together.
+func advance_duck(delta: float) -> void:
+	var gun := _step_envelope(_duck_amount, _duck_target,
+		_duck_hold_left, DUCK_ATTACK_PER_S, DUCK_RELEASE_PER_S, delta)
+	_duck_amount = gun.x
+	_duck_target = gun.y
+	_duck_hold_left = gun.z
+	var hit := _step_envelope(_hit_duck_amount, _hit_duck_target,
+		_hit_duck_hold_left, HIT_DUCK_ATTACK_PER_S,
+		HIT_DUCK_RELEASE_PER_S, delta)
+	_hit_duck_amount = hit.x
+	_hit_duck_target = hit.y
+	_hit_duck_hold_left = hit.z
 	_apply_duck()
-	if _duck_amount <= 0.0 and _duck_target <= 0.0:
+	if _duck_amount <= 0.0 and _duck_target <= 0.0 \
+			and _hit_duck_amount <= 0.0 and _hit_duck_target <= 0.0:
 		set_process(false)
 
 func _process(delta: float) -> void:
@@ -325,6 +433,8 @@ func _apply_duck() -> void:
 	for bus_name in _duck_effects:
 		(_duck_effects[bus_name] as AudioEffectAmplify).volume_db = \
 			duck_depth_db(bus_name, _duck_amount)
+	if _hit_duck_effect != null:
+		_hit_duck_effect.volume_db = hit_duck_depth_db(_hit_duck_amount)
 
 func _ready() -> void:
 	_audio_disabled = OS.has_feature("editor") \
@@ -335,6 +445,7 @@ func _ready() -> void:
 	_build_players()
 	_ensure_muffle_filter()
 	_ensure_duck_effects()
+	_apply_duck() # fresh envelopes are 0: adopted stages back to unity
 	set_process(false) # duck envelope only runs while ducking
 
 ## Flash muffle (Phase 6): a low-pass on the Master bus, cutoff
@@ -806,14 +917,52 @@ func play_casing_delayed() -> void:
 	get_tree().create_timer(randf_range(0.18, 0.32)).timeout.connect(
 		func() -> void: play_action("casing", -22.0))
 
-## Hit feedback variants: body thock / headshot crack / kill confirm.
+## Hit feedback variants: body thud / head ding / kill confirm.
+## Zero delay: the voice is allocated, configured and played in
+## this same call — no timer, no await, no shared action pool to
+## wait behind. The hit sidechain is armed first so the SFX dip
+## lands with the tick; the tick plays on Voice, above the dip.
+## Allocation/configuration also happen headless (only play() is
+## gated by the silence rule), so tests can verify the voice.
 func play_hit_variant(headshot: bool, killed: bool) -> void:
-	last_hit_variant = "kill" if killed else ("head" if headshot else "body")
+	var profile := hit_feedback_profile(headshot, killed)
+	last_hit_variant = String(profile["variant"])
+	last_action = String(profile["kind"])
+	hit_feedback_count += 1
+	trigger_hit_duck(1.0, float(profile["duck_hold_s"]))
+	var indices: Array[int] = []
 	if killed:
-		play_action("kill_confirm", -5.0)
-		play_action("hit_head" if headshot else "hit_body", -7.0)
-	else:
-		play_action("hit_head" if headshot else "hit_body", -4.0)
+		var kill_idx := _play_hit_voice("kill_confirm",
+			float(profile["kill_pitch"]), float(profile["kill_volume_db"]))
+		if kill_idx >= 0:
+			indices.append(kill_idx)
+	var hit_idx := _play_hit_voice(String(profile["kind"]),
+		float(profile["pitch"]), float(profile["volume_db"]))
+	if hit_idx >= 0:
+		indices.append(hit_idx)
+	profile["voices"] = indices.size()
+	profile["player_indices"] = indices
+	last_hit_feedback = profile
+
+## One hit-feedback voice from the dedicated round-robin pool.
+## Returns the pool index, or -1 when the stream is missing (no
+## voice consumed). Successive hits take successive players, so
+## a rapid string overlaps instead of cutting earlier ticks off.
+func _play_hit_voice(kind: String, pitch: float,
+		volume_db: float) -> int:
+	var stream: AudioStream = _action_streams.get(kind)
+	if stream == null or _hit_players.is_empty():
+		return -1
+	var idx := _hit_next
+	_hit_next = (_hit_next + 1) % _hit_players.size()
+	var p := _hit_players[idx]
+	p.bus = BUS_VOICE
+	p.stream = stream
+	p.volume_db = volume_db
+	p.pitch_scale = pitch
+	if not _audio_disabled:
+		p.play()
+	return idx
 
 ## Damage taken, panned toward the attacker: 3D player placed on the
 ## attacker side of the listener so left/right/behind reads by ear.
@@ -928,7 +1077,9 @@ func _play_impact_now(profile: Dictionary, pos: Vector3) -> void:
 
 ## Hitmarker tick. `killed` plays it a touch higher — the kill confirm
 ## sounds different from a plain hit without needing a second file.
+## Same contract as play_hit_variant: Voice bus, SFX dips under it.
 func play_hit(killed: bool = false) -> void:
+	trigger_hit_duck()
 	if _audio_disabled or _hit_stream == null:
 		return
 	_hit_player.stream = _hit_stream
@@ -1072,7 +1223,9 @@ func _build_players() -> void:
 		add_child(wp)
 		_world_players.append(wp)
 	_reload_player = _make_2d_player(-4.0)
-	_hit_player = _make_2d_player(-6.0)
+	_hit_player = _make_2d_player(-6.0, BUS_VOICE)
+	for i in HIT_POOL_SIZE:
+		_hit_players.append(_make_2d_player(-4.0, BUS_VOICE))
 	_ui_click_player = _make_2d_player(-8.0, BUS_VOICE)
 	_match_start_player = _make_2d_player(-2.0, BUS_VOICE)
 	_match_end_player = _make_2d_player(-2.0, BUS_VOICE)

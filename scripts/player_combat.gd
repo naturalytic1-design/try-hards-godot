@@ -1247,7 +1247,7 @@ func _resolve_projectile_hit(gun: GunData, origin: Vector3, hit: Dictionary) -> 
 	var surf: String = ShotPipeline.resolve_surface(hit["collider"])
 	if effects != null:
 		effects.hit_spark(hit["position"], hit["normal"],
-			surf == "flesh", zone == "head")
+			surf == "flesh", zone == "head", hit["collider"] as Node, zone)
 		if surf != "flesh":
 			effects.impact_decal(hit["position"], hit["normal"])
 	if surf != "flesh":
@@ -1276,7 +1276,8 @@ func _play_shot_effects(origin: Vector3, dir: Vector3, end: Vector3, result: Dic
 		if bool(result.get("hit", false)):
 			var flesh: bool = String(result.get("surface", "")) == "flesh"
 			effects.hit_spark(result["position"], result["normal"],
-				flesh, String(result.get("zone", "")) == "head")
+				flesh, String(result.get("zone", "")) == "head",
+				result.get("collider") as Node, String(result.get("zone", "")))
 			if flesh:
 				# Blood on the body + splatter on the wall behind.
 				var body_node: Node3D = null

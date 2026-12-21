@@ -408,7 +408,7 @@ func _process(delta: float) -> void:
 		_hitmarker_timer -= delta
 		if _hitmarker != null:
 			# Pop decays back to 1.0 instead of snapping off at full size.
-			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 7.0)
+			_hitmarker.scale = _hitmarker.scale.move_toward(Vector2.ONE, delta * 2.5) # survives a 15fps frame
 		if _hitmarker_timer <= 0.0 and _hitmarker != null:
 			_hit_streak = 0
 			# Settle back to the "+" crosshair (never hides: it IS

@@ -1049,6 +1049,10 @@ const JUMP_LAND_SCALE := 1.1 # legacy rigfix land fallback only;
 ## the tree's playback is not initialized yet at _ready time, the
 ## travel is retried deferred on the next frame.
 func _ready() -> void:
+	# EffectsManager resolves the flinch-nudge target from this group
+	# (bots + remote puppets + local all register; nearest body axis
+	# to the hit point wins) so hit_spark needs no extra wiring.
+	add_to_group("character_anim")
 	if anim_tree != null:
 		_travel("Alive")
 		return
@@ -4904,6 +4908,26 @@ func play_flinch(strength: float = 1.0) -> void:
 	if _has_hit and not _dead_latch and _hit_cooldown <= 0.0 and anim_tree != null:
 		anim_tree.set(P_HIT_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 		_hit_cooldown = 0.5
+
+## Last additive hit nudge applied (tests/diagnostics; 0 = none yet).
+var last_hit_nudge_strength := 0.0
+
+## Additive-only hit nudge for a target the shooter can see (bot /
+## remote puppet): same 0.15 s Layer C flinch envelope as
+## play_flinch, but NO HitShot OneShot clip and no cooldown spent —
+## the reaction reads on the body without a new clip/state. Remote
+## puppets never reach PlayerCombat.apply_damage locally (the hit is
+## a server claim), so this is their only hit reaction; bots/local
+## also get play_flinch from apply_damage the same frame, and
+## trigger_flinch restarts (never stacks) the envelope, so the two
+## calls cannot double the amplitude. Returns false when dead.
+func play_hit_nudge(strength: float = 1.0) -> bool:
+	if _dead_latch:
+		return false
+	last_hit_nudge_strength = clampf(strength, 0.0, 2.0)
+	if additive_driver != null:
+		additive_driver.trigger_flinch(last_hit_nudge_strength)
+	return true
 
 ## Inspect state for the IK policy (combat owns the inspect timer;
 ## the body has no inspect clip — left hand simply releases).

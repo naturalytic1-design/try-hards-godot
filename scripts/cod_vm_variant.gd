@@ -502,11 +502,14 @@ func _process(delta: float) -> void:
 		_pivot.update_viewmodel(delta, Vector2.ZERO, Vector2.ZERO, false, true)
 	advance_anim(delta)
 	apply_swap_left_release()
-	# no crosshair in ADS (iron sight aims)
+	# No idle crosshair in ADS (iron sight aims), but the SAME node
+	# is the hitmarker: a confirmed hit must still flash in ADS.
 	if _crosshair == null:
 		_crosshair = get_tree().root.find_child("Crosshair", true, false) as Control
 	if _crosshair:
-		_crosshair.visible = not _ads
+		var hit_flash: bool = _crosshair.has_method("pop_active") \
+			and bool(_crosshair.call("pop_active"))
+		_crosshair.visible = not _ads or hit_flash
 
 func _on_fired() -> void:
 	# Firing cancels inspect/melee overlay (combat §4; combat

@@ -529,24 +529,17 @@ func _on_player_death_event(victim_peer_id: int,
 		_killcam.note_attacker(str(killer_peer_id), weapon_kind)
 
 func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victim_peer_id: int) -> void:
-	# CLIENT ONLY. The host's kills come via kill_attributed, and the
-	# host's remote_hit_confirmed fires for its own shots too — handling
-	# it here as well would double-record every host kill. A client
-	# shooting a remote player gets no combat.hit_confirmed (the damage
-	# went to the server and the confirmation comes back async), so the
-	# hitmarker + kill mirror live here.
-	if _net_manager == null or _net_manager.is_server():
+	# Local predicted feedback already fired same-frame when the shot
+	# was claimed (hitmarker/number/sound in player_combat), so the
+	# server confirmation must NOT repeat it (double number/sound).
+	# It only upgrades to the kill confirm the prediction could not
+	# know, for client and host alike.
+	if _net_manager == null or not killed:
 		return
 	if _touch_ui != null:
-		# Full one-frame feedback (hitmarker + accumulated number +
-		# haptic), keyed by victim so the stack tracks the target.
-		_touch_ui.show_remote_hit_confirmed(damage, headshot, killed,
-			str(victim_peer_id) if victim_peer_id != 0 else "")
-	if killed and _combat != null:
-		# The server names the victim in the confirmation — record
-		# from that id. (The old code used the combat's remembered
-		# last target, which misattributes fast successive shots at
-		# two targets; it survives only as a 0-id fallback.)
+		_touch_ui.show_hitmarker(0.0, headshot, true)
+	AudioManager.play_hit_variant(headshot, true)
+	if _combat != null:
 		var victim_id := str(victim_peer_id) if victim_peer_id != 0 else _combat.last_hit_victim_id
 		if victim_id != "":
 			_match_controller.record_kill("local", victim_id, _combat.current_weapon)

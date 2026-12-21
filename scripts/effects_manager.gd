@@ -46,6 +46,9 @@
 ##   2. hit_spark — scripts/player_combat.gd _fire_hitscan(), after
 ##      `if hit.is_empty(): return`:
 ##        if effects != null: effects.hit_spark(hit["position"], hit["normal"])
+##      Flesh hits also spawn the zone-scaled billboard pop + additive
+##      flinch nudge on the target body (resolved internally; the
+##      optional target/zone args only sharpen that resolution).
 ##      (Also covers knife: _melee_attack() after a hit — same one line
 ##      with the ray hit position/normal.)
 ##   3. tracer — scripts/player_combat.gd already calls tracer_pool.fire().
@@ -88,6 +91,8 @@ const FLASH_BURST_PARTICLES := 16
 const ARC_DOT_POOL_SIZE := 28
 const FLASH_POOL_SIZE := 4
 const SPARK_POOL_SIZE := 6
+const HIT_FLASH_POOL_SIZE := 8 # pooled billboard pop at a flesh hit point
+const HIT_FLASH_SIZE := 0.24 # quad metres at torso scale (head x1.5)
 const TRACER_POOL_SIZE := 6
 const DEATH_POOL_SIZE := 4
 const SMOKE_POOL_SIZE := 4
@@ -117,6 +122,14 @@ var _flash_next := 0
 var _spark_pool: Array[CPUParticles3D] = []
 var _spark_timers: Array[float] = []
 var _spark_next := 0
+var _hit_flash_pool: Array[MeshInstance3D] = []
+var _hit_flash_timers: Array[float] = []
+var _hit_flash_life: Array[float] = []
+var _hit_flash_scale: Array[float] = []
+var _hit_flash_next := 0
+## Last flesh-hit reaction resolved (tests/diagnostics): zone, scale,
+## flinch strength, spark amount, whether a target anim was nudged.
+var last_hit_reaction: Dictionary = {}
 var _tracers: Array[MeshInstance3D] = []
 var _tracer_timers: Array[float] = []
 var _tracer_next := 0
@@ -254,6 +267,7 @@ func _ready() -> void:
 	add_to_group("effects")
 	_build_flash_pool()
 	_build_spark_pool()
+	_build_hit_flash_pool()
 	_build_tracer_pool()
 	_build_death_pool()
 	_build_smoke_pool()
@@ -305,7 +319,7 @@ func _wake() -> void:
 func _any_live() -> bool:
 	if _kill_t > 0.0:
 		return true
-	for timers in [_flash_timers, _spark_timers, _tracer_timers,
+	for timers in [_flash_timers, _spark_timers, _hit_flash_timers, _tracer_timers,
 			_death_timers, _smoke_timers, _decal_timers, _casing_timers,
 			_cloud_timers, _burst_timers, _footstep_timers]:
 		for t in timers:
@@ -327,7 +341,26 @@ func _process(delta: float) -> void:
 			_spark_timers[i] -= delta
 			if _spark_timers[i] <= 0.0:
 				_spark_pool[i].emitting = false
+				# Zone scaling shrinks amount per burst; restore the
+				# profile budget so max_total_particles() stays exact.
+				_spark_pool[i].amount = _spark_base_amount()
 				_deactivate(_spark_pool[i])
+	for i in _hit_flash_pool.size():
+		if _hit_flash_timers[i] > 0.0:
+			_hit_flash_timers[i] -= delta
+			var node := _hit_flash_pool[i]
+			if _hit_flash_timers[i] <= 0.0:
+				_deactivate(node)
+			else:
+				# Expand + fade over the pop life (billboard quad).
+				var t: float = 1.0 - _hit_flash_timers[i] / _hit_flash_life[i]
+				var s: float = _hit_flash_scale[i] * (1.0 + 0.6 * t)
+				node.scale = Vector3(s, s, s)
+				var mat := node.material_override as StandardMaterial3D
+				if mat != null:
+					var c: Color = mat.albedo_color
+					c.a = 0.85 * (1.0 - t)
+					mat.albedo_color = c
 	for i in _tracers.size():
 		if _tracer_timers[i] > 0.0:
 			_tracer_timers[i] -= delta
@@ -446,8 +479,61 @@ func muzzle_flash(at: Vector3, direction: Vector3, scale_mult: float = 1.0) -> v
 ## feedback was meh): a distinct dark-red burst, bigger and slower,
 ## so a body hit reads instantly vs a wall hit. Same pool/budget —
 ## per-emitter material + particle scale/velocity switch per burst.
+##
+## CHARACTER REACTION (flesh only, same frame, no extra wiring):
+## the burst is zone-scaled (head > torso > limb: particle count,
+## size, speed), a pooled billboard pop flashes at the hit point,
+## and the target body gets an additive flinch nudge
+## (CharacterAnimation.play_hit_nudge — Layer C envelope, no clip).
+## Audit: bots/local already flinch via PlayerCombat.apply_damage
+## (trigger_flinch restarts, never stacks, so no double amplitude);
+## remote puppets never apply damage locally (server claim), so
+## this nudge is their only visible hit reaction. `target`/`zone`
+## are optional precision overrides for the coordinator (pass the
+## collider's owner_body + result zone); without them the zone
+## derives from `headshot` and the target resolves to the nearest
+## "character_anim" body axis within 0.55 m of the hit point.
+
+## Canonical reaction zone: explicit zone wins, else head/torso
+## from the headshot flag (the only zone data old callers pass).
+static func hit_reaction_zone(zone: String, headshot: bool) -> String:
+	match zone:
+		"head", "neck", "chest", "abdomen", "torso", \
+		"upper_arm", "lower_arm", "hand", "thigh", "calf":
+			return zone
+		_:
+			return "head" if headshot else "torso"
+
+## Visual scale per zone (head pops hardest, limbs least).
+static func hit_zone_scale(zone: String, headshot: bool) -> float:
+	match hit_reaction_zone(zone, headshot):
+		"head":
+			return 1.5
+		"neck":
+			return 1.25
+		"chest", "abdomen", "torso":
+			return 1.0
+		_:
+			return 0.65 # arms / hand / thigh / calf
+
+## Additive flinch strength per zone (head snaps, torso jolts,
+## limb twitches). Distinct head-vs-torso is the point.
+static func hit_flinch_strength(zone: String, headshot: bool) -> float:
+	match hit_reaction_zone(zone, headshot):
+		"head":
+			return 1.4
+		"neck":
+			return 1.15
+		"chest", "abdomen", "torso":
+			return 0.85
+		_:
+			return 0.5
+
+func _spark_base_amount() -> int:
+	return int(FeelAdaptiveQuality.profile_for(particle_level())["particle_spark"])
+
 func hit_spark(at: Vector3, normal: Vector3, flesh := false,
-		headshot := false) -> void:
+		headshot := false, target: Node = null, zone := "") -> void:
 	if _spark_pool.is_empty():
 		return
 	var idx: int = _spark_next
@@ -459,21 +545,35 @@ func hit_spark(at: Vector3, normal: Vector3, flesh := false,
 	p.global_transform = Transform3D(_basis_along(n), at)
 	var mat := (p.mesh as QuadMesh).material as StandardMaterial3D
 	if flesh:
+		var rzone := hit_reaction_zone(zone, headshot)
+		var zscale := hit_zone_scale(zone, headshot)
 		mat.albedo_color = Color(0.55, 0.04, 0.04)
 		mat.emission = Color(0.45, 0.02, 0.02)
 		mat.emission_energy_multiplier = 0.7
-		p.scale_amount_min = 1.2
-		p.scale_amount_max = 2.0 if headshot else 1.7
+		# Zone-scaled count, scaled DOWN from the profile budget
+		# (head = full budget, torso 2/3, limb ~43%) so the
+		# particle cap never grows.
+		p.amount = clampi(int(round(float(_spark_base_amount())
+			* zscale / 1.5)), 3, MAX_SPARK_PARTICLES)
+		p.scale_amount_min = 1.2 * zscale
+		p.scale_amount_max = 1.7 * zscale
 		p.initial_velocity_min = 2.0
-		p.initial_velocity_max = 5.5 if headshot else 4.5
+		p.initial_velocity_max = 4.5 * zscale
 		p.gravity = Vector3(0, -14.0, 0)
 		p.spread = 75.0
+		_spawn_hit_flash(at, n, rzone, zscale)
+		var strength := hit_flinch_strength(zone, headshot)
+		var nudged := _nudge_target(at, target, strength)
+		last_hit_reaction = {"zone": rzone, "scale": zscale,
+			"strength": strength, "amount": p.amount,
+			"nudged": nudged, "position": at}
 	else:
 		# Wall hit: pale grey-white dust/sparks, faint orange tail.
 		# Never yellow (Patrick 2026-12-20).
 		mat.albedo_color = Color(0.82, 0.82, 0.85)
 		mat.emission = Color(0.85, 0.38, 0.12)
 		mat.emission_energy_multiplier = 0.9
+		p.amount = _spark_base_amount()
 		p.scale_amount_min = 0.7
 		p.scale_amount_max = 1.1
 		p.initial_velocity_min = 4.0
@@ -484,6 +584,70 @@ func hit_spark(at: Vector3, normal: Vector3, flesh := false,
 	p.restart()
 	_spark_timers[idx] = p.lifetime + 0.1
 	_wake()
+
+## Pooled billboard pop at the flesh hit point: one quad, expands
+## and fades, head bigger/brighter/longer than torso than limb.
+## Billboard material (Compatibility-safe, no GPUParticles3D).
+func _spawn_hit_flash(at: Vector3, normal: Vector3, rzone: String,
+		zscale: float) -> void:
+	if _hit_flash_pool.is_empty():
+		return
+	var idx: int = _hit_flash_next
+	_hit_flash_next = (_hit_flash_next + 1) % HIT_FLASH_POOL_SIZE
+	var node := _hit_flash_pool[idx]
+	node.global_position = at + normal * 0.04
+	_hit_flash_scale[idx] = zscale
+	node.scale = Vector3(zscale, zscale, zscale)
+	var mat := node.material_override as StandardMaterial3D
+	if mat != null:
+		mat.albedo_color = Color(0.78, 0.07, 0.05, 0.85) \
+			if rzone == "head" else Color(0.52, 0.03, 0.03, 0.85)
+	_hit_flash_life[idx] = 0.20 if rzone == "head" \
+		else (0.15 if zscale >= 1.0 else 0.12)
+	_hit_flash_timers[idx] = _hit_flash_life[idx]
+	_activate(node)
+
+func active_hit_flashes() -> int:
+	var count := 0
+	for t in _hit_flash_timers:
+		if t > 0.0:
+			count += 1
+	return count
+
+## Additive flinch nudge on the hit body. Explicit target first
+## (CharacterAnimation itself, or a body exposing character_anim /
+## a CharacterAnimation child); else nearest registered body axis.
+func _nudge_target(at: Vector3, target: Node, strength: float) -> bool:
+	var anim := _anim_for_target(target)
+	if anim == null and is_inside_tree():
+		var best_dist := 0.55 # hit sits on the body: axis is close
+		for node in get_tree().get_nodes_in_group("character_anim"):
+			var body := node as Node3D
+			if body == null:
+				continue
+			var rel: Vector3 = at - body.global_position
+			if rel.y < -0.3 or rel.y > 2.2:
+				continue
+			var dist := Vector2(rel.x, rel.z).length()
+			if dist < best_dist:
+				best_dist = dist
+				anim = body
+	if anim != null and anim.has_method("play_hit_nudge"):
+		return bool(anim.play_hit_nudge(strength))
+	return false
+
+static func _anim_for_target(target: Node) -> Node:
+	if target == null or not is_instance_valid(target):
+		return null
+	if target.has_method("play_hit_nudge"):
+		return target
+	var owned: Variant = target.get("character_anim")
+	if owned is Node and (owned as Node).has_method("play_hit_nudge"):
+		return owned
+	var child := target.get_node_or_null("CharacterAnimation")
+	if child != null and child.has_method("play_hit_nudge"):
+		return child
+	return null
 
 
 ## --- 3. Bullet tracer: a brief stretched quad from gun to hit point ---
@@ -806,6 +970,7 @@ func active_projectile_count() -> int:
 func pool_sizes() -> Dictionary:
 	return {
 		"flash": _flash_pool.size(), "spark": _spark_pool.size(),
+		"hit_flash": _hit_flash_pool.size(),
 		"tracer": _tracers.size(), "death": _death_pool.size(),
 		"smoke": _smoke_pool.size(), "decal": _decal_pool.size(),
 		"casing": _casing_pool.size(), "projectile": _projectile_pool.size(),
@@ -824,6 +989,9 @@ func active_effect_count() -> int:
 			n += 1
 	for p in _spark_pool:
 		if p.visible:
+			n += 1
+	for f in _hit_flash_pool:
+		if f.visible:
 			n += 1
 	for t in _tracers:
 		if t.visible:
@@ -1013,6 +1181,35 @@ func _build_spark_pool() -> void:
 		_deactivate(p)
 		_spark_pool.append(p)
 		_spark_timers.append(0.0)
+
+
+func _build_hit_flash_pool() -> void:
+	# One billboard quad per flesh hit (per-node material: alpha
+	# fades independently). Soft falloff texture, dark red, depth
+	# tested so it never reads through a wall. No shadow, pooled
+	# inert like every other effect node.
+	for i in HIT_FLASH_POOL_SIZE:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.52, 0.03, 0.03, 0.85)
+		mat.albedo_texture = soft_texture()
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		var quad := QuadMesh.new()
+		quad.size = Vector2(HIT_FLASH_SIZE, HIT_FLASH_SIZE)
+		var node := MeshInstance3D.new()
+		node.name = "HitFlash%d" % i
+		node.mesh = quad
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+		_deactivate(node)
+		_hit_flash_pool.append(node)
+		_hit_flash_timers.append(0.0)
+		_hit_flash_life.append(0.15)
+		_hit_flash_scale.append(1.0)
 
 
 func _build_tracer_pool() -> void:
