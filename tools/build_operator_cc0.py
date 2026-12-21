@@ -246,16 +246,31 @@ for m in sf.data.materials:
                 if 'diffuse' in n.image.name.lower():
                     # Source kit is near-black; lift + olive-shift so the
                     # silhouette detail reads at PvP distance (ref palette
-                    # dark olive #3A4030, not crushed black).
+                    # dark olive #3A4030, not crushed black). Then the
+                    # 2026-12-21 colour fix (identical rules in
+                    # tools/recolor_operator_glb.py, which patches the
+                    # shipped GLB): the source paints the boots pale
+                    # yellow/tan -- recolour those texels to a dark
+                    # brown-olive ramp keyed to luminance, and take the
+                    # kit slightly darker/greener. Boot test on 0..255:
+                    # R>100, G>B*1.28, R-G<45 (the R-G gap excludes
+                    # skin, whose R-G is ~50+).
                     px=list(n.image.pixels)
                     for i in range(0,len(px),4):
-                        for c,mul in ((0,1.24),(1,1.36),(2,1.14)):
-                            px[i+c]=min(1.0,(px[i+c]**0.82)*mul)
+                        r,g,b=(min(1.0,(px[i+c]**0.82)*mul)
+                               for c,mul in ((0,1.24),(1,1.36),(2,1.14)))
+                        R,G,B=r*255,g*255,b*255
+                        if R>100 and G>B*1.28 and (R-G)<45 and R>=G-5:
+                            lum=(0.299*R+0.587*G+0.114*B)/255.0
+                            k=0.45+1.15*lum
+                            px[i],px[i+1],px[i+2]=(52*k/255,46*k/255,34*k/255)
+                        else:
+                            px[i],px[i+1],px[i+2]=r*0.90,g*0.94,b*0.88
                     n.image.pixels=px
-    # roughness 0.85
+    # roughness 0.88 (faint sun sheen variation across the kit)
     for n in m.node_tree.nodes:
         if n.type=='BSDF_PRINCIPLED':
-            n.inputs['Roughness'].default_value=0.85
+            n.inputs['Roughness'].default_value=0.88
             if 'Metallic' in n.inputs: n.inputs['Metallic'].default_value=0.0
 legs.data.materials.clear()
 for m in sf.data.materials: legs.data.materials.append(m)
@@ -282,9 +297,10 @@ if len(argv)>4 and argv[4]:
     vs=[pack.matrix_world@v.co for v in pack.data.vertices]
     mins=Vector((min(v[i] for v in vs) for i in range(3))); maxs=Vector((max(v[i] for v in vs) for i in range(3)))
     ctr=(mins+maxs)/2; size=maxs-mins
-    # target size 0.34 wide, 0.24 deep, 0.46 tall; centre (0, 0.24, 1.16)
-    sc=Vector((0.34/size.x,0.24/size.y,0.46/size.z))
-    M=Matrix.Translation(Vector((0,0.24,1.16))) @ Matrix.Rotation(math.radians(180),4,'Z') @ Matrix.Diagonal((sc.x,sc.y,sc.z,1)) @ Matrix.Translation(-ctr)
+    # target size 0.30 wide, 0.26 deep, 0.42 tall; centre (0, 0.24, 1.14)
+    # (2026-12-21 de-slab: narrower/shorter/deeper than the first fit)
+    sc=Vector((0.30/size.x,0.26/size.y,0.42/size.z))
+    M=Matrix.Translation(Vector((0,0.24,1.14))) @ Matrix.Rotation(math.radians(180),4,'Z') @ Matrix.Diagonal((sc.x,sc.y,sc.z,1)) @ Matrix.Translation(-ctr)
     pack.data.transform(M); pack.matrix_world=Matrix.Identity(4)
     for m in pack.data.materials:
         if m and m.use_nodes:
@@ -293,8 +309,8 @@ if len(argv)>4 and argv[4]:
                     for l in list(m.node_tree.links):
                         if l.to_node==n and l.to_socket.name=='Base Color':
                             m.node_tree.links.remove(l)
-                    n.inputs['Base Color'].default_value=(0.012,0.016,0.010,1)
-                    n.inputs['Roughness'].default_value=0.9
+                    n.inputs['Base Color'].default_value=(0.020,0.026,0.016,1)
+                    n.inputs['Roughness'].default_value=0.92
     for gname in ('spine_02','spine_03'):
         if gname not in pack.vertex_groups: pack.vertex_groups.new(name=gname)
     for v in pack.data.vertices:
@@ -306,13 +322,14 @@ if len(argv)>4 and argv[4]:
     pack.parent=arm
     am=pack.modifiers.new('arm','ARMATURE'); am.object=arm
     print('Backpack polys',len(pack.data.polygons))
-# --- orange accent tab on chest (reference: one small orange tab)
+# --- muted rust accent tab on chest (2026-12-21: was saturated
+# orange, read cartoon; now a dull patch tone, 20% smaller)
 bpy.ops.mesh.primitive_cube_add(location=(0.145,-0.185,1.425))
-tab=bpy.context.active_object; tab.name='AccentTab'; tab.scale=(0.016,0.006,0.011)
+tab=bpy.context.active_object; tab.name='AccentTab'; tab.scale=(0.013,0.005,0.009)
 bpy.ops.object.transform_apply(scale=True)
-mat=bpy.data.materials.new('AccentOrange'); mat.use_nodes=True
-mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value=(1.0,0.42,0.0,1)
-mat.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value=0.7
+mat=bpy.data.materials.new('AccentRust'); mat.use_nodes=True
+mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value=(0.18,0.05,0.015,1)
+mat.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value=0.85
 tab.data.materials.append(mat)
 tab.vertex_groups.new(name='spine_03')
 for v in tab.data.vertices: tab.vertex_groups['spine_03'].add([v.index],1.0,'REPLACE')

@@ -11,6 +11,13 @@
   mannequin posed to the source A-pose, bound to the UAL 65-bone
   skeleton with an A-pose bind. Includes an `OwnLegs` subset mesh
   (legs/boots) for the owner slide/mantle/prone legs view.
+- Colour fix 2026-12-21 (`tools/recolor_operator_glb.py`, same
+  rules mirrored in the build script): source diffuse painted the
+  boots pale yellow/tan — recoloured to dark brown-olive keyed to
+  luminance; kit taken slightly darker/greener olive; chest accent
+  tab muted from saturated orange to rust and shrunk 20%; backpack
+  narrowed/shortened/deepened so it stops reading as a slab.
+  Triangle count and 512 px texture cap unchanged.
 - Backpack: "Backpack (FPS Guns and Shooting Range)" from
   3DAssets.dev, CC0 1.0 —
   https://3dassets.dev/assets/fps-weapon-set-and-firing-range-backpack-cfdca16b
