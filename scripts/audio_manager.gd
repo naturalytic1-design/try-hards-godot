@@ -221,6 +221,10 @@ const ANNOUNCER_EVENTS := {
 	"unstoppable": {"priority": 7, "notes": [523.25, 659.3, 783.99, 1046.5], "note_s": 0.13},
 	"victory": {"priority": 9, "notes": [523.25, 659.3, 783.99, 1046.5], "note_s": 0.18},
 	"defeat": {"priority": 9, "notes": [392.0, 329.63, 261.63], "note_s": 0.20},
+	"kill_confirmed": {"priority": 3, "notes": [987.8, 1318.5], "note_s": 0.09},
+	"tag_denied": {"priority": 2, "notes": [659.3, 523.25], "note_s": 0.09},
+	"level_up": {"priority": 5, "notes": [659.3, 880.0, 1174.7], "note_s": 0.10},
+	"demoted": {"priority": 5, "notes": [587.3, 440.0, 329.63], "note_s": 0.12},
 }
 const MULTI_KILL_WINDOW_S := 4.0 # chain window, CODM-style
 const ANNOUNCER_ATTACK_PER_S := 20.0

@@ -311,6 +311,11 @@ func set_gun(kind: int, secondary: int = WeaponDefs.WeaponKind.GLOCK) -> void:
 		combat.ammo_by_weapon.clear()
 		combat.reserve_by_weapon.clear()
 		combat.fire_mode_by_weapon.clear()
+		if kind == WeaponDefs.WeaponKind.KNIFE:
+			# Gun Game final rung: no GunData row, melee only.
+			combat.ammo_in_mag = 0
+			combat.reserve_ammo = 0
+			return
 		var gun := combat.current_gun()
 		combat.ammo_in_mag = gun.mag_size
 		combat.reserve_ammo = gun.reserve_cap

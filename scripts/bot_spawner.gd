@@ -179,9 +179,16 @@ func spawn_next() -> bool:
 	bot.match_controller = match_controller
 	bot.effects = effects
 	bot.patrol_points = ArenaNeon.get_spawn_points()
+	# Gun Game: bots climb the same ladder — spawn on their rung
+	# gun, weapon locked (no swap/pickup off the ladder).
+	if match_controller != null and match_controller.is_gun_game():
+		bot.set_gun(match_controller.gg_weapon_of(roster))
+		if bot.combat != null:
+			bot.combat.weapon_locked = true
 	# §7 perception: FFA every bot perceives everyone; team-mode
 	# bots perceive ENEMIES only (teammates are never targets) and
-	# play the mode objective (hill / capture point / mid push).
+	# play the mode objective (hill / capture point / mid push /
+	# nearest Kill Confirmed tag).
 	if match_controller != null and match_controller.is_team_mode():
 		bot.set_objective(match_controller.bot_objective_point(roster), true,
 			objective_offset_for(roster))

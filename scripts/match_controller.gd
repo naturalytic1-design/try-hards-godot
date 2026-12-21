@@ -153,9 +153,15 @@ enum MatchState { LOBBY, PLAYING, ENDED }
 ## - TDM: every enemy kill is +1 team point, first team to 40.
 ## - DOMINATION: capture points A/B/C; each owned point scores
 ##   +1 every 2 s, first team to 150.
-## TDM + DOMINATION respawn in waves (see RESPAWN_WAVE_SECS);
-## FFA + HARDPOINT keep the flat RESPAWN_DELAY_SECS.
-enum GameMode { FFA, HARDPOINT, TDM, DOMINATION }
+## - KILL_CONFIRMED: every death drops a tag; enemy pickup confirms
+##   (+1 team point, first to 60), teammate pickup denies.
+## - GUN_GAME: FFA ladder through the 17 guns + final knife rung;
+##   kill with your rung gun to level up, knife kill demotes the
+##   victim (and wins from the final rung), suicide demotes.
+## TDM + DOMINATION + KILL_CONFIRMED respawn in waves (see
+## RESPAWN_WAVE_SECS); FFA + HARDPOINT + GUN_GAME keep the flat
+## RESPAWN_DELAY_SECS.
+enum GameMode { FFA, HARDPOINT, TDM, DOMINATION, KILL_CONFIRMED, GUN_GAME }
 
 ## Match rules (the numbers the task pins down).
 const MATCH_LENGTH_SECS := 300.0 # 5:00 — matches GameConfig.MATCH_LENGTH_SECS.
@@ -210,6 +216,25 @@ const DOM_START_OWNERS: Array[int] = [1, 0, 2]
 ## wiped team re-enters as a group instead of trickling.
 const RESPAWN_WAVE_SECS := 5.0
 const RESPAWN_WAVE_MIN_DEAD_SECS := 2.0
+# --- Kill Confirmed (CODM target on the same yard) ---
+const KC_SCORE_TO_WIN := 60 # CODM Kill Confirmed target: 60 confirms.
+const KC_TAG_PICKUP_RADIUS := 1.6 # walk-over radius (m, flat distance).
+const KC_TAG_HEIGHT_TOL := 2.0
+const KC_TAG_LIFETIME_SECS := 30.0 # stale tags despawn; yard stays readable.
+# --- Gun Game ladder: the 17 shipped guns, pistol -> sniper, then
+# the knife rung. Kill with the rung gun to climb; a knife kill
+# from the final rung wins, before it demotes the victim. ---
+const GG_LADDER: Array[int] = [
+	WeaponDefs.WeaponKind.SERVICE_PISTOL, WeaponDefs.WeaponKind.GLOCK,
+	WeaponDefs.WeaponKind.COLT1911, WeaponDefs.WeaponKind.FOLDING_SMG,
+	WeaponDefs.WeaponKind.CLASSIC_SMG, WeaponDefs.WeaponKind.MP5,
+	WeaponDefs.WeaponKind.BULLPUP_SMG, WeaponDefs.WeaponKind.SHORT_CARBINE,
+	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MEGA_AR,
+	WeaponDefs.WeaponKind.PUMP_SHOTGUN, WeaponDefs.WeaponKind.MAG_SHOTGUN,
+	WeaponDefs.WeaponKind.SEMI_SHOTGUN, WeaponDefs.WeaponKind.GPMG,
+	WeaponDefs.WeaponKind.BATTLE_MARKSMAN, WeaponDefs.WeaponKind.WOOD_SNIPER,
+	WeaponDefs.WeaponKind.CHASSIS_SNIPER, WeaponDefs.WeaponKind.KNIFE,
+]
 
 signal match_started
 signal match_ended(winner_id: String, winner_name: String, reason: String)
@@ -228,6 +253,14 @@ signal hill_changed(hill_index: int)
 ## Domination: a point changed owner (0 = neutralised, 1/2 =
 ## captured). LAN host re-broadcasts; bots re-task off it.
 signal point_owner_changed(point_index: int, owner: int)
+## Kill Confirmed: a tag hit the ground / was picked up (confirmed =
+## enemy pickup scored, denied = teammate pickup). LAN host
+## re-broadcasts; bots re-task off both.
+signal tag_dropped(tag: Dictionary)
+signal tag_collected(tag_id: int, collector_id: String, confirmed: bool)
+## Gun Game: a player's rung changed (main re-equips the body;
+## level is 0-based, weapon_kind = GG_LADDER[level]).
+signal gg_level_changed(player_id: String, level: int, weapon_kind: int)
 
 var state: int = MatchState.LOBBY
 var time_left := MATCH_LENGTH_SECS
@@ -254,6 +287,11 @@ var _hill_score_accum := 0.0 # fractional seconds toward the next point.
 ## contested (both teams present: meter frozen).
 var dom_points: Array[Dictionary] = []
 var _dom_score_accum := 0.0 # seconds toward the next scoring tick.
+## Kill Confirmed live tags: { id, team (victim's), victim_id,
+## position, expires_at (match clock) }. Host-authoritative; clients
+## render the snapshot copy and never collect their own.
+var kc_tags: Array[Dictionary] = []
+var _next_tag_id := 1
 
 var _players: Dictionary = {} # id (String) -> record Dictionary.
 
@@ -276,6 +314,7 @@ func _new_record(p_id: String, p_name: String, p_is_bot: bool) -> Dictionary:
 		"last_attacker_id": "", "last_damage_at": -1.0,
 		"last_kill_at": -1.0, "position": Vector3.ZERO,
 		"position_valid": false, "team": 0, "objective_time": 0.0,
+		"confirms": 0, "denies": 0, "gg_level": 0,
 	}
 
 # --- Roster ---------------------------------------------------------
@@ -412,13 +451,27 @@ func is_tdm() -> bool:
 func is_domination() -> bool:
 	return game_mode == GameMode.DOMINATION
 
+func is_kill_confirmed() -> bool:
+	return game_mode == GameMode.KILL_CONFIRMED
+
+func is_gun_game() -> bool:
+	return game_mode == GameMode.GUN_GAME
+
 ## Every mode with two teams (5v5, FF off, team score, team spawns).
+## Gun Game is FFA-family: no teams, ladder instead of team score.
 func is_team_mode() -> bool:
-	return game_mode != GameMode.FFA
+	return game_mode == GameMode.HARDPOINT or game_mode == GameMode.TDM \
+		or game_mode == GameMode.DOMINATION \
+		or game_mode == GameMode.KILL_CONFIRMED
+
+## Modes main.gd runs the objective sync for (position feed, HUD
+## bar, bot re-task, host snapshot heartbeat).
+func uses_objective_sync() -> bool:
+	return is_team_mode() or is_gun_game()
 
 ## Modes whose dead return on the wave clock.
 func uses_respawn_waves() -> bool:
-	return is_tdm() or is_domination()
+	return is_tdm() or is_domination() or is_kill_confirmed()
 
 ## Team-score target for the current mode (0 in FFA: kills rule).
 func score_to_win() -> int:
@@ -429,6 +482,8 @@ func score_to_win() -> int:
 			return TDM_SCORE_TO_WIN
 		GameMode.DOMINATION:
 			return DOM_SCORE_TO_WIN
+		GameMode.KILL_CONFIRMED:
+			return KC_SCORE_TO_WIN
 	return 0
 
 static func mode_display_name(mode: int) -> String:
@@ -439,7 +494,55 @@ static func mode_display_name(mode: int) -> String:
 			return "TEAM DEATHMATCH"
 		GameMode.DOMINATION:
 			return "DOMINATION"
+		GameMode.KILL_CONFIRMED:
+			return "KILL CONFIRMED"
+		GameMode.GUN_GAME:
+			return "GUN GAME"
 	return "FREE FOR ALL"
+
+# --- Gun Game ladder --------------------------------------------------
+
+static func gg_ladder_size() -> int:
+	return GG_LADDER.size()
+
+static func gg_weapon_for_level(level: int) -> int:
+	return GG_LADDER[clampi(level, 0, GG_LADDER.size() - 1)]
+
+func gg_level_of(p_id: String) -> int:
+	return int(_players[p_id]["gg_level"]) if _players.has(p_id) else 0
+
+func gg_weapon_of(p_id: String) -> int:
+	return gg_weapon_for_level(gg_level_of(p_id))
+
+## Display name for a ladder rung (knife has no GunData row).
+static func gg_weapon_name(kind: int) -> String:
+	if kind == WeaponDefs.WeaponKind.KNIFE:
+		return "KNIFE"
+	return String(WeaponDefs.for_kind(kind).get("name", "?"))
+
+## Highest rung (tie: most kills, then roster order). "" if empty.
+func gg_leader_id() -> String:
+	var best := ""
+	for p_id in _order:
+		if best == "":
+			best = p_id
+			continue
+		var a: Dictionary = _players[p_id]
+		var b: Dictionary = _players[best]
+		if int(a["gg_level"]) > int(b["gg_level"]) \
+				or (int(a["gg_level"]) == int(b["gg_level"]) \
+				and int(a["kills"]) > int(b["kills"])):
+			best = p_id
+	return best
+
+func _set_gg_level(p_id: String, level: int) -> void:
+	if not _players.has(p_id):
+		return
+	var clamped := clampi(level, 0, GG_LADDER.size() - 1)
+	if int(_players[p_id]["gg_level"]) == clamped:
+		return
+	_players[p_id]["gg_level"] = clamped
+	gg_level_changed.emit(p_id, clamped, GG_LADDER[clamped])
 
 ## Seconds until the next respawn wave (wave modes; 0 otherwise).
 func respawn_wave_in() -> float:
@@ -486,7 +589,21 @@ func get_objective_state() -> Dictionary:
 			"owner": int(pt.get("owner", 0)),
 			"meter": float(pt.get("meter", 0.0)),
 			"contested": bool(pt.get("contested", false))})
+	var tags: Array[Dictionary] = []
+	for tag in kc_tags:
+		if float(tag["expires_at"]) > _elapsed:
+			tags.append({"id": int(tag["id"]), "team": int(tag["team"]),
+				"position": tag["position"],
+				"expires_in": float(tag["expires_at"]) - _elapsed})
+	var leader := gg_leader_id()
 	return {"mode": game_mode, "team1_score": team_scores[1],
+		"tags": tags, "tag_count": tags.size(),
+		"gg_local_level": gg_level_of("local"),
+		"gg_local_weapon": gg_weapon_of("local"),
+		"gg_ladder_size": GG_LADDER.size(),
+		"gg_leader_id": leader,
+		"gg_leader_name": get_player_name(leader),
+		"gg_leader_level": gg_level_of(leader),
 		"team2_score": team_scores[2], "score_to_win": score_to_win(),
 		"hill_index": hill_index, "hill_count": HP_HILLS.size(),
 		"hill_position": hill_position(),
@@ -507,6 +624,23 @@ func bot_objective_point(p_id: String) -> Vector3:
 		return hill_position()
 	if is_tdm():
 		return Vector3.ZERO
+	if is_kill_confirmed():
+		# Nearest live tag (confirm enemy / deny friendly — both are
+		# the objective); no tags = push mid and make some.
+		if not _players.has(p_id) or kc_tags.is_empty():
+			return Vector3.ZERO
+		var my_pos: Vector3 = _players[p_id]["position"] \
+			if bool(_players[p_id]["position_valid"]) else Vector3.ZERO
+		var best_tag: Dictionary = {}
+		var best_d := INF
+		for tag in kc_tags:
+			if float(tag["expires_at"]) <= _elapsed:
+				continue
+			var d := my_pos.distance_squared_to(tag["position"])
+			if d < best_d:
+				best_d = d
+				best_tag = tag
+		return best_tag["position"] if not best_tag.is_empty() else Vector3.ZERO
 	if not is_domination() or not _players.has(p_id):
 		return Vector3.ZERO
 	var team := get_team(p_id)
@@ -593,6 +727,9 @@ func start_match(p_match_length_secs: float = MATCH_LENGTH_SECS) -> void:
 		rec["last_damage_at"] = -1.0
 		rec["last_kill_at"] = -1.0
 		rec["objective_time"] = 0.0
+		rec["confirms"] = 0
+		rec["denies"] = 0
+		rec["gg_level"] = 0
 		rec["position_valid"] = false
 	team_scores = [0, 0, 0]
 	hill_index = 0
@@ -601,6 +738,8 @@ func start_match(p_match_length_secs: float = MATCH_LENGTH_SECS) -> void:
 	hill_contested = false
 	_hill_score_accum = 0.0
 	_reset_dom_points()
+	kc_tags.clear()
+	_next_tag_id = 1
 	_sync_bot_filler()
 	_assign_teams()
 	state = MatchState.PLAYING
@@ -619,6 +758,7 @@ func quit_to_home() -> void:
 	hill_holder = 0
 	hill_contested = false
 	_reset_dom_points()
+	kc_tags.clear()
 	state = MatchState.LOBBY
 	time_left = match_length_secs
 	winner_id = ""
@@ -649,12 +789,16 @@ func _process(delta: float) -> void:
 			_tick_hardpoint(delta)
 		elif is_domination():
 			_tick_domination(delta)
+		elif is_kill_confirmed():
+			_tick_kill_confirmed()
 		if state != MatchState.PLAYING:
 			return # objective score reached the target inside the tick.
 	if time_left <= 0.0:
 		if is_team_mode():
 			var w := _pick_team_time_winner()
 			_end_match(w, "time_up", "DRAW" if w == "" else "")
+		elif is_gun_game():
+			_end_match(_pick_gun_game_time_winner(), "time_up")
 		else:
 			_end_match(_pick_time_winner(), "time_up")
 
@@ -826,6 +970,97 @@ func _pick_team_time_winner() -> String:
 static func team_display_name(team: int) -> String:
 	return "TEAM %d" % team if team >= 1 and team <= 2 else ""
 
+## One authoritative Kill Confirmed tick: expire stale tags, then
+## walk-over collection from the fed positions (alive,
+## position_valid, inside radius + height band). Closest collector
+## wins a contested tag. Enemy pickup confirms (+1 team point);
+## teammate pickup denies (no point). Either way the tag is gone.
+func _tick_kill_confirmed() -> void:
+	var i := kc_tags.size() - 1
+	while i >= 0:
+		if float(kc_tags[i]["expires_at"]) <= _elapsed:
+			kc_tags.remove_at(i)
+		i -= 1
+	var collected: Array[Dictionary] = []
+	for tag in kc_tags:
+		var tag_pos: Vector3 = tag["position"]
+		var collector := ""
+		var best_d := INF
+		for p_id in _order:
+			var rec: Dictionary = _players[p_id]
+			if not bool(rec["alive"]) or not bool(rec["position_valid"]):
+				continue
+			var team := int(rec["team"])
+			if team < 1 or team > 2:
+				continue
+			var pos: Vector3 = rec["position"]
+			if absf(pos.y - tag_pos.y) > KC_TAG_HEIGHT_TOL:
+				continue
+			var d := Vector2(pos.x - tag_pos.x, pos.z - tag_pos.z).length()
+			if d <= KC_TAG_PICKUP_RADIUS and d < best_d:
+				best_d = d
+				collector = p_id
+		if collector != "":
+			collected.append({"tag": tag, "collector": collector})
+	for entry in collected:
+		var tag: Dictionary = entry["tag"]
+		if not kc_tags.has(tag):
+			continue
+		kc_tags.erase(tag)
+		var collector: String = entry["collector"]
+		var rec: Dictionary = _players[collector]
+		var team := int(rec["team"])
+		var confirmed := team != int(tag["team"])
+		if confirmed:
+			rec["confirms"] = int(rec["confirms"]) + 1
+			rec["objective_time"] = float(rec["objective_time"]) + 1.0
+			team_scores[team] += 1
+			team_score_changed.emit(team, team_scores[team])
+		else:
+			rec["denies"] = int(rec["denies"]) + 1
+		tag_collected.emit(int(tag["id"]), collector, confirmed)
+		if confirmed and team_scores[team] >= KC_SCORE_TO_WIN:
+			_end_match("team%d" % team, "score_limit")
+			return
+
+## Drop a tag where the victim fell (fed position; killer's spot,
+## then centre, when the victim never reported one).
+func _drop_tag(victim_id: String, killer_id: String) -> void:
+	var victim: Dictionary = _players[victim_id]
+	var pos := Vector3.ZERO
+	if bool(victim["position_valid"]):
+		pos = victim["position"]
+	elif killer_id != "" and _players.has(killer_id) \
+			and bool(_players[killer_id]["position_valid"]):
+		pos = _players[killer_id]["position"]
+	pos.y = 0.0
+	var tag := {"id": _next_tag_id, "team": int(victim["team"]),
+		"victim_id": victim_id, "position": pos,
+		"expires_at": _elapsed + KC_TAG_LIFETIME_SECS}
+	_next_tag_id += 1
+	kc_tags.append(tag)
+	tag_dropped.emit(tag.duplicate())
+
+## Gun Game time-up winner: highest rung, then most kills, then
+## fewest deaths, then roster order.
+func _pick_gun_game_time_winner() -> String:
+	var best := ""
+	for p_id in _order:
+		if best == "":
+			best = p_id
+			continue
+		var a: Dictionary = _players[p_id]
+		var b: Dictionary = _players[best]
+		if int(a["gg_level"]) != int(b["gg_level"]):
+			if int(a["gg_level"]) > int(b["gg_level"]):
+				best = p_id
+		elif int(a["kills"]) != int(b["kills"]):
+			if int(a["kills"]) > int(b["kills"]):
+				best = p_id
+		elif int(a["deaths"]) < int(b["deaths"]):
+			best = p_id
+	return best
+
 # --- Damage / death / kills ------------------------------------------
 ##
 ## Attribution chain (see header): the damage path reports each hit
@@ -883,6 +1118,22 @@ func record_kill(killer_id: String, victim_id: String, weapon_kind: int = Weapon
 		killer_is_bot, bool(victim["is_bot"]))
 	score_changed.emit(victim_id, int(victim["kills"]), int(victim["deaths"]))
 	player_died.emit(victim_id)
+	if is_kill_confirmed():
+		_drop_tag(victim_id, killer_id)
+	if is_gun_game():
+		if killer_id == victim_id:
+			_set_gg_level(victim_id, gg_level_of(victim_id) - 1) # suicide demotes.
+		elif killer_id != "":
+			var level := gg_level_of(killer_id)
+			if weapon_kind == WeaponDefs.WeaponKind.KNIFE:
+				if level >= GG_LADDER.size() - 1:
+					_end_match(killer_id, "ladder_complete")
+				else:
+					# Humiliation: victim drops a rung, killer stays.
+					_set_gg_level(victim_id, gg_level_of(victim_id) - 1)
+			elif weapon_kind == GG_LADDER[level]:
+				_set_gg_level(killer_id, level + 1)
+			# Grenade / off-rung kills count personally, never climb.
 	if killer_id != "" and killer_id != victim_id:
 		if is_tdm():
 			# TDM: the kill IS the team point (suicide/world = none).
@@ -892,7 +1143,7 @@ func record_kill(killer_id: String, victim_id: String, weapon_kind: int = Weapon
 				team_score_changed.emit(team, team_scores[team])
 				if team_scores[team] >= TDM_SCORE_TO_WIN:
 					_end_match("team%d" % team, "score_limit")
-		elif not is_team_mode() and int(_players[killer_id]["kills"]) >= KILLS_TO_WIN:
+		elif game_mode == GameMode.FFA and int(_players[killer_id]["kills"]) >= KILLS_TO_WIN:
 			_end_match(killer_id, "kill_limit")
 	return true
 
@@ -1028,8 +1279,17 @@ func get_standings() -> Array[Dictionary]:
 		out.append({"id": p_id, "name": String(rec["name"]), "is_bot": bool(rec["is_bot"]),
 			"kills": int(rec["kills"]), "deaths": int(rec["deaths"]),
 			"team": int(rec["team"]),
+			"confirms": int(rec["confirms"]), "denies": int(rec["denies"]),
+			"gg_level": int(rec["gg_level"]),
 			"objective_time": float(rec["objective_time"])})
+	# Mode-aware order: Gun Game by rung, Kill Confirmed by confirms,
+	# everything else by kills; deaths break ties everywhere.
+	var mode := game_mode
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if mode == GameMode.GUN_GAME and int(a["gg_level"]) != int(b["gg_level"]):
+			return int(a["gg_level"]) > int(b["gg_level"])
+		if mode == GameMode.KILL_CONFIRMED and int(a["confirms"]) != int(b["confirms"]):
+			return int(a["confirms"]) > int(b["confirms"])
 		if int(a["kills"]) != int(b["kills"]):
 			return int(a["kills"]) > int(b["kills"])
 		return int(a["deaths"]) < int(b["deaths"]))
@@ -1112,7 +1372,14 @@ func get_snapshot() -> Dictionary:
 			"kills": int(rec["kills"]), "deaths": int(rec["deaths"]),
 			"alive": bool(rec["alive"]), "health": float(rec["health"]),
 			"team": int(rec["team"]),
+			"confirms": int(rec["confirms"]), "denies": int(rec["denies"]),
+			"gg_level": int(rec["gg_level"]),
 			"objective_time": float(rec["objective_time"])})
+	var tags: Array[Dictionary] = []
+	for tag in kc_tags:
+		tags.append({"id": int(tag["id"]), "team": int(tag["team"]),
+			"position": tag["position"],
+			"expires_at": float(tag["expires_at"])})
 	var points: Array[Dictionary] = []
 	for pt in dom_points:
 		points.append({"owner": int(pt["owner"]),
@@ -1124,6 +1391,7 @@ func get_snapshot() -> Dictionary:
 		"team2_score": team_scores[2], "hill_index": hill_index,
 		"hill_time_left": hill_time_left, "hill_holder": hill_holder,
 		"hill_contested": hill_contested, "dom_points": points,
+		"kc_tags": tags,
 		"elapsed": _elapsed}
 
 ## Apply a host snapshot (Net replication). The snapshot is the whole
@@ -1158,6 +1426,14 @@ func apply_snapshot(d: Dictionary) -> void:
 			dom_points.append({"owner": int(spd.get("owner", 0)),
 				"meter": clampf(float(spd.get("meter", 0.0)), -1.0, 1.0),
 				"contested": bool(spd.get("contested", false))})
+	var snap_tags: Array = d.get("kc_tags", [])
+	kc_tags.clear()
+	for st in snap_tags:
+		var std: Dictionary = st
+		kc_tags.append({"id": int(std.get("id", 0)),
+			"team": int(std.get("team", 0)), "victim_id": "",
+			"position": std.get("position", Vector3.ZERO),
+			"expires_at": float(std.get("expires_at", 0.0))})
 	_players.clear()
 	_order.clear()
 	for p in d.get("players", []):
@@ -1169,6 +1445,9 @@ func apply_snapshot(d: Dictionary) -> void:
 		rec["alive"] = bool(pd.get("alive", true))
 		rec["health"] = float(pd.get("health", GameConfig.MAX_HEALTH))
 		rec["team"] = int(pd.get("team", 0))
+		rec["confirms"] = int(pd.get("confirms", 0))
+		rec["denies"] = int(pd.get("denies", 0))
+		rec["gg_level"] = clampi(int(pd.get("gg_level", 0)), 0, GG_LADDER.size() - 1)
 		rec["objective_time"] = float(pd.get("objective_time", 0.0))
 		_players[rec["id"]] = rec
 		_order.append(String(rec["id"]))

@@ -76,6 +76,9 @@ var respawn_teleport := true
 
 var current_weapon: int = WeaponDefs.WeaponKind.AK
 var previous_weapon: int = WeaponDefs.WeaponKind.MP5
+## Gun Game: the ladder owns the weapon — swap + ground pickup are
+## locked out, main force-equips each rung (force_equip).
+var weapon_locked := false
 var ammo_in_mag := 30
 var reserve_ammo := -1 # -1 = unlimited (stock guns); finite when GunData caps it
 var grenades := 1 # count of the equipped equipment kind (Phase 6)
@@ -244,6 +247,8 @@ func _play_pickup_reach() -> void:
 ## (returns {} so the pickup stays). Returns the swapped-out
 ## gun {kind, mag, reserve} for the pickup to become, or {}.
 func pickup_weapon(p_kind: int, p_mag: int, p_reserve: int) -> Dictionary:
+	if weapon_locked:
+		return {}
 	if is_dead or is_downed or not GunData.GUN_PATHS.has(p_kind):
 		return {}
 	if p_kind == current_weapon:
@@ -280,6 +285,39 @@ func pickup_weapon(p_kind: int, p_mag: int, p_reserve: int) -> Dictionary:
 		world_model.set_weapon_id(gun.gun_id)
 	_play_pickup_reach()
 	return dropped
+
+## Gun Game rung equip: instant ladder weapon, full mag + reserve,
+## no secondary to swap to. Knife rung = melee only (try_fire
+## swings); the held-gun viewmodel stays, exactly like the shipped
+## melee-while-holding-a-gun swing in every other mode.
+func force_equip(p_kind: int) -> void:
+	current_weapon = p_kind
+	previous_weapon = p_kind
+	ammo_by_weapon.clear()
+	reserve_by_weapon.clear()
+	fire_mode_by_weapon.clear()
+	_cancel_pump()
+	if p_kind == WeaponDefs.WeaponKind.KNIFE:
+		ammo_in_mag = 0
+		reserve_ammo = 0
+	else:
+		var gun := current_gun()
+		ammo_in_mag = gun.mag_size
+		reserve_ammo = gun.reserve_cap
+		fire_mode = gun.default_fire_mode()
+	_shot_index = 0
+	_recoil_offset = Vector2.ZERO
+	_bloom_deg = 0.0
+	_draw_timer = 0.35
+	_set_weapon_state(WeaponState.SWAPPING)
+	ammo_changed.emit(ammo_in_mag,
+		0 if p_kind == WeaponDefs.WeaponKind.KNIFE else current_gun().mag_size)
+	weapon_changed.emit(current_weapon)
+	if character_anim != null and character_anim.has_method("play_swap"):
+		character_anim.play_swap()
+	if world_model != null and world_model.has_method("set_weapon_id") \
+			and GunData.GUN_PATHS.has(p_kind):
+		world_model.set_weapon_id(current_gun().gun_id)
 
 ## Nearest dropped gun in USE range, or null (HUD prompt + tap).
 func weapon_pickup_candidate() -> WeaponPickup:
@@ -1125,6 +1163,11 @@ func try_fire(held: bool, pressed: bool = false) -> void:
 	_trigger_held = held
 	if not held:
 		return
+	# Gun Game final rung: the trigger swings the knife.
+	if current_weapon == WeaponDefs.WeaponKind.KNIFE:
+		if pressed:
+			knife_slash()
+		return
 	# A fire mode the gun does not support (weapon assigned
 	# directly, stale per-weapon mode) falls back to the gun's
 	# default — the Glock is semi no matter how it was equipped.
@@ -1611,6 +1654,8 @@ func _on_kill() -> void:
 ## the mag-seat fraction (0.80, clip rescaled to match). Reserve and
 ## chambered round honoured exactly.
 func start_reload() -> void:
+	if current_weapon == WeaponDefs.WeaponKind.KNIFE:
+		return
 	if not _apply_action_cancel("reload"):
 		return
 	var gun := current_gun()
@@ -1734,6 +1779,8 @@ func _cancel_reload() -> void:
 ## flight with exact magazine restore; mag/reserve/fire-mode travel
 ## with each weapon.
 func swap_weapon() -> void:
+	if weapon_locked:
+		return
 	if not _apply_action_cancel("swap"):
 		return
 	var now: float = Time.get_ticks_msec() / 1000.0

@@ -336,23 +336,29 @@ func _rebuild_menu() -> void:
 		"5v5 · FIRST TO 150 · HILL ROTATES 60s", Vector2(-640, 0), Vector2(600, 80), 30,
 		Color(0.35, 0.85, 1.0))
 	_hardpoint_info.name = "HardpointInfo"
-	# Lobby header (lobby-cod) over the 2x2 game-mode grid
-	# (bo6-tdm-dom): FFA / TDM over HARDPOINT / DOMINATION.
-	# Rows compacted (64 tall, centres 130/198) so the grid
-	# clears the lobby loadout card top at y=240.
+	# Lobby header (lobby-cod) over the 3x2 game-mode grid
+	# (bo6-modes2): FFA / TDM / KILL CONFIRMED over HARDPOINT /
+	# DOMINATION / GUN GAME. Same footprint as the old 2x2: rows
+	# 64 tall at centres 130/198 clear the loadout card top at
+	# y=240; columns 190 wide at x=-840/-640/-440 keep the outer
+	# span -935..-345, so nothing else in the lobby moves.
 	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-932, 72), Vector2(8, 36))
 	var gm_header := TryHardsUiKit.centred_label(_menu_root, vp, scale, "GAME MODE", Vector2(-760, 72), Vector2(320, 42), 36, TryHardsUiKit.COL_INK, true)
 	gm_header.name = "GameModeHeader"
 	gm_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	gm_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_game_mode_button(vp, scale, MatchController.GameMode.FFA, "FFA",
-		"GameModeFfa", Vector2(-790, 130), "res://assets/ui/icons/target.svg")
+		"GameModeFfa", Vector2(-840, 130), "res://assets/ui/icons/target.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.TDM, "TDM",
-		"GameModeTdm", Vector2(-490, 130), "res://assets/ui/icons/target.svg")
+		"GameModeTdm", Vector2(-640, 130), "res://assets/ui/icons/target.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.KILL_CONFIRMED, "KILL\nCONFIRMED",
+		"GameModeKillConfirmed", Vector2(-440, 130), "res://assets/ui/icons/target.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.HARDPOINT, "HARDPOINT",
-		"GameModeHardpoint", Vector2(-790, 198), "res://assets/ui/icons/ads.svg")
+		"GameModeHardpoint", Vector2(-840, 198), "res://assets/ui/icons/ads.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.DOMINATION, "DOMINATION",
-		"GameModeDomination", Vector2(-490, 198), "res://assets/ui/icons/ads.svg")
+		"GameModeDomination", Vector2(-640, 198), "res://assets/ui/icons/ads.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.GUN_GAME, "GUN GAME",
+		"GameModeGunGame", Vector2(-440, 198), "res://assets/ui/icons/knife.svg")
 
 	# Bottom-left: loadout card, two real slots, tap = gunsmith.
 	# Button text keeps the LOADOUT+guns contract; the visible type
@@ -545,9 +551,9 @@ func select_mode(mode: int) -> void:
 
 func _game_mode_button(vp: Viewport, scale: float, mode: int, text: String,
 		node_name: String, pos: Vector2, icon_path: String) -> void:
-	var btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(290, 64), 30, false)
+	var btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(190, 64), 22, false)
 	btn.name = node_name
-	_set_button_icon(btn, icon_path, int(46 * scale))
+	_set_button_icon(btn, icon_path, int(30 * scale))
 	btn.pressed.connect(func() -> void: select_game_mode(mode))
 	_game_mode_cards[mode] = btn
 
@@ -571,7 +577,11 @@ func _refresh_lobby_mode() -> void:
 			bar.color = TryHardsUiKit.COL_ACCENT if selected else Color(0.38, 0.42, 0.48)
 	for b in _lan_row:
 		b.visible = selected_mode == LobbyMode.LAN
-	var team_mode := selected_game_mode != MatchController.GameMode.FFA
+	# Team modes fix 5v5 (stepper replaced by the info line);
+	# FFA + Gun Game keep the Training bot stepper.
+	var team_mode := selected_game_mode in [MatchController.GameMode.HARDPOINT,
+		MatchController.GameMode.TDM, MatchController.GameMode.DOMINATION,
+		MatchController.GameMode.KILL_CONFIRMED]
 	for c in _bot_count_row:
 		c.visible = selected_mode == LobbyMode.TRAINING and not team_mode
 	if _hardpoint_info != null:
@@ -580,6 +590,7 @@ func _refresh_lobby_mode() -> void:
 			MatchController.GameMode.HARDPOINT: "5v5 · FIRST TO 150 · HILL ROTATES 60s",
 			MatchController.GameMode.TDM: "5v5 · FIRST TO 40 KILLS · RESPAWN WAVES",
 			MatchController.GameMode.DOMINATION: "5v5 · FIRST TO 150 · CAPTURE A B C",
+			MatchController.GameMode.KILL_CONFIRMED: "5v5 · FIRST TO 60 · COLLECT TAGS",
 		}.get(selected_game_mode, "")
 	for mode in _game_mode_cards:
 		var card: Button = _game_mode_cards[mode]
@@ -594,6 +605,8 @@ func _refresh_lobby_mode() -> void:
 		MatchController.GameMode.TDM: "TDM",
 		MatchController.GameMode.HARDPOINT: "HARDPOINT",
 		MatchController.GameMode.DOMINATION: "DOMINATION",
+		MatchController.GameMode.KILL_CONFIRMED: "KILL CONFIRMED",
+		MatchController.GameMode.GUN_GAME: "GUN GAME",
 	}.get(selected_game_mode, "FFA")
 	if _summary_label != null:
 		if selected_mode == LobbyMode.TRAINING:
