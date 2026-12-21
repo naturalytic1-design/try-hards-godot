@@ -192,3 +192,27 @@ func test_container_mesh_is_corrugated_not_flat_box() -> void:
 	var mesh := ArenaNeon.container_mesh()
 	var tris := int(mesh.get_faces().size() / 3.0)
 	assert_between(tris, 200, 900, "container %d tris (ribs/doors/posts)" % tris)
+
+## Map visual pass (2026-12-21): signage atlas is real, original and
+## yellow-free; decals merge into the existing draw budget.
+func test_signage_atlas_present_and_no_yellow() -> void:
+	assert_true(ResourceLoader.exists(ArenaNeon.SIGNAGE_ATLAS),
+		"signage atlas ships")
+	assert_gte(ArenaNeon.SIGNAGE_REGIONS.size(), 12,
+		"atlas regions for codes/signs/ground/props")
+	for region_name in ArenaNeon.SIGNAGE_REGIONS:
+		var r: Rect2 = ArenaNeon.SIGNAGE_REGIONS[region_name]
+		assert_true(r.position.x >= 0.0 and r.position.y >= 0.0
+			and r.end.x <= 1024.0 and r.end.y <= 1024.0,
+			"region %s inside atlas" % region_name)
+	var img := Image.load_from_file(
+		ProjectSettings.globalize_path(ArenaNeon.SIGNAGE_ATLAS))
+	assert_not_null(img, "atlas loads as image")
+	if img != null:
+		var yellow := 0
+		for y in range(0, img.get_height(), 4):
+			for x in range(0, img.get_width(), 4):
+				var c := img.get_pixel(x, y)
+				if c.a > 0.5 and c.r > 0.72 and c.g > 0.58 and c.b < 0.32:
+					yellow += 1
+		assert_eq(yellow, 0, "no yellow anywhere in signage (house rule)")

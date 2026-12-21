@@ -73,6 +73,13 @@ Audio credits are also listed in `audio/README.md`.
   barriers/perimeter), Metal Plate (https://polyhaven.com/a/metal_plate,
   diamond plate), and Clean Asphalt by Dimitrios Savva
   (https://polyhaven.com/a/clean_asphalt, street texture).
+  Desaturated derivatives of the container/asphalt diffs
+  (`assets/textures/container_desat_512.jpg`,
+  `assets/textures/asphalt_desat_512.jpg`) are the same CC0 sources.
+- **Yard signage atlas** (`assets/textures/signage_atlas.png`):
+  original artwork generated in-repo by
+  `tools/make_signage_atlas.py` with Barlow Condensed (OFL, see
+  `fonts/BarlowCondensed-OFL.txt`). No external signage art.
 - **Sky HDRI**: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal
   (Poly Haven), CC0 1.0 —
   https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky

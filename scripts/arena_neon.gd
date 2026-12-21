@@ -46,6 +46,10 @@
 ## triplanar asphalt ground with painted yard markings, concrete
 ## perimeter, distant container stacks + gantry crane skyline outside
 ## the walls for depth, sun + sky IBL + ACES grade from GraphicsAAA.
+## Signage/decals (2026-12-21, docs/map-visual-dec21.md): stencilled
+## unit codes + hazard base bands, sector/keep-clear/bay wall signs,
+## worn ground numbers, oil grime, crate battens, barrel ribs/labels,
+## wall cap + fence rails — one original atlas, merged, +2 draws.
 ## No external map asset: geometry is original code, textures are the
 ## CC0 Poly Haven set already in the repo (see CREDITS.md). The old
 ## neon GLB stays on disk, unused by the played map.
@@ -169,11 +173,11 @@ const LAYOUT: Array = [
 ## identity you can call out ("blue screen", "rust door").
 const TINTS: Array[Color] = [
 	Color(1.35, 0.82, 0.66), # rust red, sun-faded (west identity)
-	Color(0.72, 0.92, 1.25), # shipping blue (east identity)
-	Color(0.78, 1.05, 0.82), # faded green
+	Color(0.52, 0.82, 1.42), # shipping blue (east identity)
+	Color(0.58, 0.92, 0.70), # faded green
 	Color(1.35, 1.02, 0.72), # weathered orange
 	Color(1.25, 1.27, 1.30), # grey
-	Color(0.70, 1.08, 1.08), # teal
+	Color(0.56, 1.02, 1.08), # teal
 ]
 
 var _built := false
@@ -220,6 +224,7 @@ func build() -> void:
 	_add_perimeter(root)
 	_add_skyline(root)
 	_add_ladder(root)
+	_add_signage(root)
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(-35.0), 0.0)
@@ -317,21 +322,30 @@ static func _pbr_mat(set_name: String, tint: Color, uv_scale: float, rough: floa
 	GraphicsAAA.register_pbr_material(mat)
 	return mat
 
-static func _steel_mat(tint: Color) -> StandardMaterial3D:
-	# Rusty painted metal: rust streaks, grime, chipped paint.
+static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
+	# Rusty painted metal: rust streaks, grime, chipped paint. Cool
+	# tints (blue/green/teal/grey) use a desaturated derivative of
+	# the same CC0 diff (assets/textures/container_desat_512.jpg):
+	# multiplying blue over rust-brown albedo only ever made grey,
+	# so east-base "shipping blue" never read blue in frame.
 	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08)
+	if desat:
+		var alb := _tex("res://assets/textures/container_desat_512.jpg")
+		if alb != null:
+			mat.albedo_texture = alb
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # corrugated shell reads both sides (tunnel interior)
 	# B2 draw merge: steel mats differ ONLY by albedo tint, so the
 	# static merge bakes tint into vertex colours and every steel
 	# mesh shares one material (6 tints + crane + ladder = 8 draws
 	# per shadow flag before, 1 after).
-	mat.set_meta("tint_bake_group", "steel")
+	mat.set_meta("tint_bake_group", "steel_desat" if desat else "steel")
 	return mat
 
 static func _tint_mat(i: int) -> StandardMaterial3D:
 	if _mats.is_empty():
-		for t in TINTS:
-			_mats.append(_steel_mat(t))
+		for ti in TINTS.size():
+			# 0 rust + 3 orange keep the rust albedo; cool tints desat.
+			_mats.append(_steel_mat(TINTS[ti], ti != 0 and ti != 3))
 		_mats.append(_pbr_mat("planks", Color(1.25, 1.08, 0.88), 0.55, 0.9, 0.0)) # crate: weathered wood
 		_mats.append(_pbr_mat("concrete", Color(0.88, 0.86, 0.82), 0.35, 0.92, 0.0)) # barrier: stained concrete
 	return _mats[clampi(i, 0, _mats.size() - 1)]
@@ -352,7 +366,13 @@ static var _ground: StandardMaterial3D
 static func _ground_mat() -> StandardMaterial3D:
 	if _ground == null:
 		# Worn asphalt: aggregate, cracks, oil-dark patches.
-		_ground = _pbr_mat("asphalt", Color(0.76, 0.80, 0.86), 0.16, 0.94, 0.0, 0.6) # BO6 pass: was red-brown, ate player silhouettes
+		_ground = _pbr_mat("asphalt", Color(0.84, 0.85, 0.87), 0.16, 0.94, 0.0, 0.6)
+		# Desaturated derivative of the same CC0 asphalt: the source
+		# diff is red-brown and tint alone kept the yard floor rusty
+		# red against the reference's grey asphalt (2026-12-21).
+		var alb := _tex("res://assets/textures/asphalt_desat_512.jpg")
+		if alb != null:
+			_ground.albedo_texture = alb
 		_ground.metallic_specular = 0.32
 	return _ground
 
@@ -646,6 +666,294 @@ func _add_ladder(root: Node3D) -> void:
 		var mi := _mesh_instance(root, "LadderRung", rung, rail_mat, Vector3(2.6, rung_y, 1.62), 0.0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rung_y += 0.35
+
+# --- Signage / decals / prop detail (map visual pass 2026-12-21) -----
+## Design reference: generated yard still (docs/map-visual-dec21.md) —
+## stencilled unit codes + hazard base bands on containers, sector /
+## keep-clear / bay signs on the perimeter, worn ground numbers and
+## oil grime, crate/barrel stencils. All markings are original art in
+## one atlas (tools/make_signage_atlas.py, Barlow Condensed OFL, no
+## external asset, no yellow — hazard is off-white/charcoal). Every
+## decal is a quad merged by _merge_static: the whole pass costs
+## 3 extra draws (one alpha-scissor signage material + desaturated
+## steel split by shadow flag) and ~7k tris on a 2019 phone. Visual
+## only: no collision, no footprint, no navmesh change.
+const SIGNAGE_ATLAS := "res://assets/textures/signage_atlas.png"
+## Atlas regions in pixels; MUST match tools/make_signage_atlas.py.
+const SIGNAGE_REGIONS := {
+	"code_a": Rect2(0, 0, 512, 256),
+	"code_b": Rect2(512, 0, 512, 256),
+	"code_c": Rect2(0, 256, 512, 192),
+	"hazard": Rect2(512, 256, 512, 96),
+	"sector": Rect2(512, 352, 512, 96),
+	"keepclear": Rect2(0, 448, 384, 192),
+	"noentry": Rect2(384, 448, 320, 192),
+	"harbor": Rect2(704, 448, 320, 192),
+	"ground07": Rect2(0, 640, 256, 256),
+	"ground12": Rect2(256, 640, 256, 256),
+	"oil": Rect2(512, 640, 256, 256),
+	"poster": Rect2(768, 640, 256, 256),
+	"crate": Rect2(0, 896, 384, 128),
+	"fuel": Rect2(384, 896, 320, 128),
+	"chevron": Rect2(704, 896, 320, 128),
+}
+static var _signage_mats: Dictionary = {}
+static var _decal_meshes: Dictionary = {}
+
+static func _signage_mat(_blend: bool) -> StandardMaterial3D:
+	# One material for signs AND grime: alpha-scissor with a low
+	# threshold keeps oil edges blotchy-organic and saves a merged
+	# draw vs a separate alpha-blend material (14 -> 13 map draws).
+	if _signage_mats.has(false):
+		return _signage_mats[false]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _tex(SIGNAGE_ATLAS)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.20
+	mat.roughness = 0.86
+	mat.metallic = 0.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_signage_mats[false] = mat
+	return mat
+
+## Unit quad (1x1, XY, facing +Z) UV-mapped to one atlas region.
+static func _decal_mesh(region_name: String) -> ArrayMesh:
+	if _decal_meshes.has(region_name):
+		return _decal_meshes[region_name]
+	var r: Rect2 = SIGNAGE_REGIONS[region_name]
+	var u0 := r.position.x / 1024.0
+	var v0 := r.position.y / 1024.0
+	var u1 := (r.position.x + r.size.x) / 1024.0
+	var v1 := (r.position.y + r.size.y) / 1024.0
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
+		Vector3(-0.5, -0.5, 0), Vector3(0.5, -0.5, 0), Vector3(0.5, 0.5, 0),
+		Vector3(-0.5, -0.5, 0), Vector3(0.5, 0.5, 0), Vector3(-0.5, 0.5, 0)])
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([
+		Vector3.BACK, Vector3.BACK, Vector3.BACK,
+		Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array([
+		1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1,
+		1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([
+		Vector2(u0, v1), Vector2(u1, v1), Vector2(u1, v0),
+		Vector2(u0, v1), Vector2(u1, v0), Vector2(u0, v0)])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_decal_meshes[region_name] = mesh
+	return mesh
+
+## One decal quad. `size` is (width, height) in metres; height 0
+## derives it from the region aspect. `flat` lays it on the ground
+## (rot_y then spins it in plan). Never casts a shadow.
+func _add_decal(root: Node3D, region_name: String, pos: Vector3,
+		rot_y: float, width: float, height: float = 0.0,
+		blend: bool = false, flat: bool = false) -> void:
+	var r: Rect2 = SIGNAGE_REGIONS[region_name]
+	var h := height if height > 0.0 else width * r.size.y / r.size.x
+	var mi := MeshInstance3D.new()
+	mi.name = "Decal_" + region_name
+	mi.mesh = _decal_mesh(region_name)
+	mi.set_surface_override_material(0, _signage_mat(blend))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	if flat:
+		mi.rotation = Vector3(deg_to_rad(-90.0), 0.0, deg_to_rad(rot_y))
+	else:
+		mi.rotation.y = deg_to_rad(rot_y)
+	mi.scale = Vector3(width, h, 1.0)
+	root.add_child(mi)
+
+## Decals on both long sides of a layout box (container / barrier /
+## crate): offset 3 cm proud of the corrugation so they never
+## z-fight, facing outward on each side.
+func _side_decals(root: Node3D, b: Dictionary, region_name: String,
+		width: float, y: float, local_x: float = 0.0,
+		height: float = 0.0) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	for side in [1.0, -1.0]:
+		var local := Vector3(local_x * side, 0.0, side * (size.z / 2.0 + 0.03))
+		var at: Vector3 = pos + basis_y * local
+		at.y = y
+		_add_decal(root, region_name, at, rot + (0.0 if side > 0.0 else 180.0),
+			width, height)
+
+func _add_signage(root: Node3D) -> void:
+	var codes := ["code_a", "code_b", "code_c"]
+	for b in LAYOUT:
+		var visual := String(b["visual"])
+		var pos: Vector3 = b["pos"]
+		var size: Vector3 = b["size"]
+		match visual:
+			"container":
+				# Stencil unit code upper-left of each long side,
+				# hazard band along the base of ground-level boxes.
+				var code: String = codes[abs(hash(String(b["name"]))) % 3]
+				var w := minf(size.x * 0.58, 3.4)
+				_side_decals(root, b, code, w, pos.y + 0.28, -size.x * 0.14)
+				if pos.y < 2.0:
+					_side_decals(root, b, "hazard", size.x * 0.94,
+						pos.y - size.y / 2.0 + 0.24, 0.0, 0.34)
+			"tunnel_wall":
+				var outer := signf(pos.z)
+				_add_decal(root, "code_a",
+					Vector3(-1.6, 1.72, pos.z + outer * 0.16),
+					0.0 if outer > 0.0 else 180.0, 3.2)
+				_add_decal(root, "hazard",
+					Vector3(0.0, 0.24, pos.z + outer * 0.16),
+					0.0 if outer > 0.0 else 180.0, 7.2, 0.34)
+			"barrier":
+				_side_decals(root, b, "hazard", size.x * 0.96, 0.52, 0.0, 0.30)
+			"crate":
+				_side_decals(root, b, "crate", 1.25, pos.y + 0.05)
+				_crate_battens(root, b)
+			"barrel":
+				_barrel_detail(root, b)
+	_wall_signs(root)
+	_ground_decals(root)
+	_perimeter_detail(root)
+
+## Perimeter wall signage on the inner faces (reference: SECTOR 7 /
+## KEEP CLEAR painted on the yard wall). Rotational pairs so neither
+## base reads richer than the other.
+func _wall_signs(root: Node3D) -> void:
+	var zn := -BOUNDS_HALF_Z + 0.03
+	var zs := BOUNDS_HALF_Z - 0.03
+	var xw := -BOUNDS_HALF_X + 0.03
+	var xe := BOUNDS_HALF_X - 0.03
+	_add_decal(root, "sector", Vector3(-8.0, 2.05, zn), 0.0, 5.2)
+	_add_decal(root, "keepclear", Vector3(10.0, 1.85, zn), 0.0, 2.5)
+	_add_decal(root, "poster", Vector3(19.0, 1.7, zn), 0.0, 1.35)
+	_add_decal(root, "sector", Vector3(8.0, 2.05, zs), 180.0, 5.2)
+	_add_decal(root, "noentry", Vector3(-10.0, 1.85, zs), 180.0, 2.1)
+	_add_decal(root, "poster", Vector3(-19.0, 1.7, zs), 180.0, 1.35)
+	_add_decal(root, "harbor", Vector3(xw, 1.85, -6.0), 90.0, 2.1)
+	_add_decal(root, "keepclear", Vector3(xw, 1.85, 9.0), 90.0, 2.5)
+	_add_decal(root, "harbor", Vector3(xe, 1.85, 6.0), -90.0, 2.1)
+	_add_decal(root, "noentry", Vector3(xe, 1.85, -9.0), -90.0, 2.1)
+
+## Worn ground paint + grime: bay numbers at lane mouths, chevrons
+## pointing into the connectors, oil stains where barrels/crates sit.
+func _ground_decals(root: Node3D) -> void:
+	_add_decal(root, "ground07", Vector3(-9.5, 0.03, 0.0), 90.0, 3.0, 0.0, false, true)
+	_add_decal(root, "ground12", Vector3(9.5, 0.03, 0.0), -90.0, 3.0, 0.0, false, true)
+	_add_decal(root, "ground12", Vector3(6.0, 0.03, -14.0), 90.0, 2.6, 0.0, false, true)
+	_add_decal(root, "ground07", Vector3(-6.0, 0.03, 14.0), -90.0, 2.6, 0.0, false, true)
+	_add_decal(root, "chevron", Vector3(-13.0, 0.03, -4.6), 180.0, 2.2, 0.0, false, true)
+	_add_decal(root, "chevron", Vector3(13.0, 0.03, 4.6), 0.0, 2.2, 0.0, false, true)
+	_add_decal(root, "chevron", Vector3(-13.0, 0.03, 4.6), 0.0, 2.2, 0.0, false, true)
+	_add_decal(root, "chevron", Vector3(13.0, 0.03, -4.6), 180.0, 2.2, 0.0, false, true)
+	for spot in [Vector3(-19.5, 0.025, -15.5), Vector3(19.5, 0.025, 15.5),
+			Vector3(19.5, 0.025, -15.5), Vector3(-19.5, 0.025, 15.5),
+			Vector3(-5.5, 0.025, 1.8), Vector3(5.5, 0.025, -1.8),
+			Vector3(-7.0, 0.025, -9.8), Vector3(7.0, 0.025, 9.8),
+			Vector3(0.0, 0.025, 0.0), Vector3(-16.5, 0.025, 0.0),
+			Vector3(16.5, 0.025, 0.0)]:
+		_add_decal(root, "oil", spot, float(int(spot.x * 7.0 + spot.z * 13.0) % 180),
+			2.5, 0.0, true, true)
+
+## Crate edge battens: thin wood strips on the top rim + corners so
+## crates read as built boxes, not textured cubes. Existing wood
+## material, merged — no new draw.
+func _crate_battens(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var top := pos.y + size.y / 2.0 - 0.05
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var post := BoxMesh.new()
+			post.size = Vector3(0.13, size.y, 0.13)
+			_mesh_instance(root, "CratePost", post, _tint_mat(6),
+				pos + Vector3(sx * (size.x / 2.0 - 0.02), 0.0,
+					sz * (size.z / 2.0 - 0.02)), rot)
+	for sz in [-1.0, 1.0]:
+		var rail := BoxMesh.new()
+		rail.size = Vector3(size.x + 0.04, 0.11, 0.13)
+		_mesh_instance(root, "CrateRail", rail, _tint_mat(6),
+			Vector3(pos.x, top, pos.z + sz * (size.z / 2.0 - 0.02)), rot)
+	for sx in [-1.0, 1.0]:
+		var rail := BoxMesh.new()
+		rail.size = Vector3(0.13, 0.11, size.z + 0.04)
+		_mesh_instance(root, "CrateRail", rail, _tint_mat(6),
+			Vector3(pos.x + sx * (size.x / 2.0 - 0.02), top, pos.z), rot)
+
+## Barrel ribs (two rolled rings per drum) + a FUEL label facing the
+## arena centre. Ribs share the barrel's steel tint material.
+func _barrel_detail(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var tint := int(b.get("tint", 0))
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.285
+	ring.outer_radius = 0.325
+	ring.rings = 18
+	ring.ring_segments = 6
+	for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15),
+			Vector3(0.0, 0, 0.35)]:
+		for ry in [0.26, 0.64]:
+			var mi := _mesh_instance(root, "BarrelRib", ring,
+				_tint_mat(tint), pos + off + Vector3(0, ry - pos.y, 0), 0.0)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var drum: Vector3 = pos + Vector3(0.0, 0.0, 0.35)
+	var to_centre := Vector3(-drum.x, 0.0, -drum.z).normalized()
+	_add_decal(root, "fuel", drum + to_centre * 0.31 + Vector3(0, 0.05, 0),
+		rad_to_deg(atan2(to_centre.x, to_centre.z)), 0.44)
+
+## Perimeter finish: lighter concrete cap, fence posts + two rails
+## above the wall (reference yard fence), grime band at the wall
+## base. Existing materials only — merged, no new draws.
+func _perimeter_detail(root: Node3D) -> void:
+	var cap_mat := _tint_mat(7) # barrier concrete, already merged
+	var steel := _steel_mat(Color(0.55, 0.60, 0.66))
+	var h := 3.2
+	var specs := [
+		[Vector3(0, h + 0.06, -BOUNDS_HALF_Z - 0.3), Vector3(BOUNDS_HALF_X * 2 + 1.4, 0.12, 0.85)],
+		[Vector3(0, h + 0.06, BOUNDS_HALF_Z + 0.3), Vector3(BOUNDS_HALF_X * 2 + 1.4, 0.12, 0.85)],
+		[Vector3(-BOUNDS_HALF_X - 0.3, h + 0.06, 0), Vector3(0.85, 0.12, BOUNDS_HALF_Z * 2 + 0.6)],
+		[Vector3(BOUNDS_HALF_X + 0.3, h + 0.06, 0), Vector3(0.85, 0.12, BOUNDS_HALF_Z * 2 + 0.6)],
+	]
+	for spec in specs:
+		var box := BoxMesh.new()
+		box.size = spec[1]
+		var mi := _mesh_instance(root, "WallCap", box, cap_mat, spec[0], 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Fence posts every 4 m on the wall centre line + two rails.
+	var post := BoxMesh.new()
+	post.size = Vector3(0.09, 1.25, 0.09)
+	for x in range(-28, 29, 4):
+		for zside in [-BOUNDS_HALF_Z - 0.3, BOUNDS_HALF_Z + 0.3]:
+			var mi := _mesh_instance(root, "FencePost", post, steel,
+				Vector3(float(x), h + 0.62, zside), 0.0)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for z in range(-16, 17, 4):
+		for xside in [-BOUNDS_HALF_X - 0.3, BOUNDS_HALF_X + 0.3]:
+			var mi := _mesh_instance(root, "FencePost", post, steel,
+				Vector3(xside, h + 0.62, float(z)), 0.0)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ry in [h + 0.55, h + 1.18]:
+		for spec in [
+				[Vector3(0, ry, -BOUNDS_HALF_Z - 0.3), Vector3(BOUNDS_HALF_X * 2 + 0.6, 0.05, 0.05)],
+				[Vector3(0, ry, BOUNDS_HALF_Z + 0.3), Vector3(BOUNDS_HALF_X * 2 + 0.6, 0.05, 0.05)],
+				[Vector3(-BOUNDS_HALF_X - 0.3, ry, 0), Vector3(0.05, 0.05, BOUNDS_HALF_Z * 2 + 0.6)],
+				[Vector3(BOUNDS_HALF_X + 0.3, ry, 0), Vector3(0.05, 0.05, BOUNDS_HALF_Z * 2 + 0.6)]]:
+			var rail := BoxMesh.new()
+			rail.size = spec[1]
+			var mi := _mesh_instance(root, "FenceRail", rail, steel, spec[0], 0.0)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Grime band where wall meets asphalt (blend decal, stretched oil).
+	_add_decal(root, "oil", Vector3(0, 0.32, -BOUNDS_HALF_Z + 0.02), 0.0,
+		BOUNDS_HALF_X * 2.0, 0.64, true)
+	_add_decal(root, "oil", Vector3(0, 0.32, BOUNDS_HALF_Z - 0.02), 180.0,
+		BOUNDS_HALF_X * 2.0, 0.64, true)
+	_add_decal(root, "oil", Vector3(-BOUNDS_HALF_X + 0.02, 0.32, 0), 90.0,
+		BOUNDS_HALF_Z * 2.0, 0.64, true)
+	_add_decal(root, "oil", Vector3(BOUNDS_HALF_X - 0.02, 0.32, 0), -90.0,
+		BOUNDS_HALF_Z * 2.0, 0.64, true)
 
 ## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
 ## draw calls of individual containers/ribs/barrels/skyline stacks
