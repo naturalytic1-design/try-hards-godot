@@ -1,8 +1,9 @@
 extends GutTest
 
 const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
-## BlendSpace wiring (Worker 8/10, 2026-12-20): harvested WZ 8-dir
-## samples + fresh gaits in one shared consolidated library,
+## BlendSpace wiring (Worker 8/10, 2026-12-20; bs8 folded into the
+## shared container triage-close-bs8, 2026-12-21): harvested WZ
+## 8-dir samples + fresh gaits in shared prefix "bs8",
 ## BlendSpace2D speed x direction for walk/run/sprint/crouch/slide,
 ## additive lean Add2 with per-bone spine filters. Source bank is
 ## read-only: 86 clips before and after.
@@ -38,8 +39,16 @@ func test_harvest_inventory_and_shared_library() -> void:
 		"res://assets/characters/wz_fullbody_library_ual.res")
 	assert_eq(bank.get_animation_list().size(), 86,
 		"source bank untouched (86 clips, nothing deleted)")
-	var bs8: AnimationLibrary = load(
-		"res://assets/characters/blendspace_library_ual.res")
+	var bs8: AnimationLibrary = SharedAnimLibraries.shared_library("bs8")
+	assert_not_null(bs8, "bs8 prefix in shared container")
+	assert_false(ResourceLoader.exists(
+		"res://assets/characters/blendspace_library_ual.res"),
+		"loose bs8 file folded away")
+	var bs8fix: AnimationLibrary = SharedAnimLibraries.derived_library("bs8fix|1")
+	assert_not_null(bs8fix, "bs8fix|1 baked in derived container")
+	if bs8fix != null:
+		assert_eq(bs8fix.get_animation_list().size(), 24,
+			"24 grip-fixed bs8 copies baked (no startup re-solve)")
 	assert_eq(bs8.get_animation_list().size(), 49,
 		"49 harvested samples (walk/run/sprint/slide 8 + crouch 9"
 		+ " + fresh 5 + lean 3)")

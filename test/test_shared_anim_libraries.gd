@@ -1,6 +1,7 @@
-## Shared AnimationLibrary containers (mech-animlib, 2026-12-20):
-## no-clip-loss guard for the consolidation of the 16 loose UAL
-## runtime/derived .res libraries into shared_ual_libraries.res +
+## Shared AnimationLibrary containers (mech-animlib, 2026-12-20;
+## bs8/bs8fix fold-in triage-close-bs8, 2026-12-21): no-clip-loss
+## guard for the consolidation of the loose UAL runtime/derived
+## .res libraries into shared_ual_libraries.res +
 ## derived/derived_shared_libraries.res. The manifest below is the
 ## pre-consolidation inventory (clip -> [length, tracks, loop] per
 ## runtime prefix / derived cache key; wz includes the six
@@ -22,6 +23,57 @@ const SHARED_MANIFEST := {
 		"sprint_stop": [0.9200, 66, 0],
 		"sprint_stop_left": [0.9200, 66, 0],
 		"sprint_stop_right": [0.9200, 66, 0],
+	},
+	"bs8": {
+		"Crouch_Fresh": [0.8333, 50, 1],
+		"Crouch_Idle": [2.9333, 56, 1],
+		"Slide_Fresh": [0.6333, 51, 0],
+		"Slide_Sustain_Fresh": [0.1000, 51, 1],
+		"Sprint_Fresh": [0.5667, 50, 1],
+		"TacSprint_Fresh": [0.5667, 50, 1],
+		"WZ_Crouch_Backward": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Back_Left": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Back_Right": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Forward_Left": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Forward_Right": [2.0000, 53, 1],
+		"WZ_Crouch_Forward": [2.0000, 53, 1],
+		"WZ_Crouch_Left": [2.0000, 53, 1],
+		"WZ_Crouch_Right": [2.0000, 53, 1],
+		"WZ_Run_Backward": [0.5667, 53, 1],
+		"WZ_Run_Diagonal_Back_Left": [0.9333, 195, 1],
+		"WZ_Run_Diagonal_Back_Right": [0.9333, 195, 1],
+		"WZ_Run_Diagonal_Fwd_Left": [0.9333, 195, 1],
+		"WZ_Run_Diagonal_Fwd_Right": [0.9333, 195, 1],
+		"WZ_Run_Forward": [0.9333, 195, 1],
+		"WZ_Run_Left": [0.9333, 195, 1],
+		"WZ_Run_Right": [0.9333, 195, 1],
+		"WZ_Slide_Backward": [2.0000, 195, 1],
+		"WZ_Slide_Backward_Left": [2.0000, 195, 1],
+		"WZ_Slide_Backward_Right": [2.0000, 195, 1],
+		"WZ_Slide_Forward_Left": [2.0000, 195, 1],
+		"WZ_Slide_Forward_Right": [2.0000, 195, 1],
+		"WZ_Slide_Left": [2.0000, 195, 1],
+		"WZ_Slide_Loop": [2.0000, 195, 1],
+		"WZ_Slide_Right": [2.0000, 195, 1],
+		"WZ_Sprint_Backward": [0.6667, 195, 1],
+		"WZ_Sprint_Diagonal_Back_Left": [0.6667, 195, 1],
+		"WZ_Sprint_Diagonal_Back_Right": [0.6667, 195, 1],
+		"WZ_Sprint_Diagonal_Fwd_Left": [0.6667, 195, 1],
+		"WZ_Sprint_Diagonal_Fwd_Right": [0.6667, 195, 1],
+		"WZ_Sprint_Forward": [0.6667, 195, 1],
+		"WZ_Sprint_Left": [0.6667, 195, 1],
+		"WZ_Sprint_Right": [0.6667, 195, 1],
+		"WZ_Walk_Backward": [1.4333, 53, 1],
+		"WZ_Walk_Diagonal_Back_Left": [1.3333, 195, 1],
+		"WZ_Walk_Diagonal_Back_Right": [1.3333, 195, 1],
+		"WZ_Walk_Diagonal_Fwd_Left": [1.3333, 195, 1],
+		"WZ_Walk_Diagonal_Fwd_Right": [1.3333, 195, 1],
+		"WZ_Walk_Forward": [1.3333, 195, 1],
+		"WZ_Walk_Left": [1.3333, 195, 1],
+		"WZ_Walk_Right": [1.3333, 195, 1],
+		"lean_left": [1.0000, 5, 1],
+		"lean_neutral": [1.0000, 5, 1],
+		"lean_right": [1.0000, 5, 1],
 	},
 	"cinevva": {
 		"crouch_back": [2.0000, 53, 1],
@@ -139,7 +191,7 @@ const SHARED_MANIFEST := {
 		"Prone_Idle_Fresh": [2.0333, 50, 1],
 		"Slide_Fresh": [0.6333, 52, 0],
 		"Slide_Recover_Fresh": [0.1666, 52, 0],
-		"Slide_Sustain_Fresh": [0.1000, 51, 1],
+		"Slide_Sustain_Fresh": [0.1000, 52, 1], # 51->52 in slide iterate, manifest missed it
 		"Sprint_Fresh": [0.5667, 50, 1],
 		"TacSprint_Fresh": [0.5667, 50, 1],
 	},
@@ -224,6 +276,32 @@ const DERIVED_MANIFEST := {
 	"aimfix": {
 		"AimFixed": [0.1667, 57, 1],
 		"FireFixed": [0.6333, 57, 0],
+	},
+	"bs8fix|1": {
+		"WZ_Crouch_Backward": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Back_Left": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Back_Right": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Forward_Left": [2.0000, 53, 1],
+		"WZ_Crouch_Diagonal_Forward_Right": [2.0000, 53, 1],
+		"WZ_Crouch_Forward": [2.0000, 53, 1],
+		"WZ_Crouch_Left": [2.0000, 53, 1],
+		"WZ_Crouch_Right": [2.0000, 53, 1],
+		"WZ_Slide_Backward": [2.0000, 195, 1],
+		"WZ_Slide_Backward_Left": [2.0000, 195, 1],
+		"WZ_Slide_Backward_Right": [2.0000, 195, 1],
+		"WZ_Slide_Forward_Left": [2.0000, 195, 1],
+		"WZ_Slide_Forward_Right": [2.0000, 195, 1],
+		"WZ_Slide_Left": [2.0000, 195, 1],
+		"WZ_Slide_Loop": [2.0000, 195, 1],
+		"WZ_Slide_Right": [2.0000, 195, 1],
+		"WZ_Sprint_Diagonal_Fwd_Left": [0.6667, 195, 1],
+		"WZ_Sprint_Diagonal_Fwd_Right": [0.6667, 195, 1],
+		"WZ_Sprint_Left": [0.6667, 195, 1],
+		"WZ_Sprint_Right": [0.6667, 195, 1],
+		"WZ_Walk_Diagonal_Back_Left": [1.3333, 195, 1],
+		"WZ_Walk_Diagonal_Back_Right": [1.3333, 195, 1],
+		"WZ_Walk_Diagonal_Fwd_Left": [1.3333, 195, 1],
+		"WZ_Walk_Diagonal_Fwd_Right": [1.3333, 195, 1],
 	},
 	"jumpfix|1": {
 		"JumpFixed": [2.5000, 57, 0],
@@ -328,3 +406,11 @@ func test_separate_libraries_stay_separate() -> void:
 		"res://assets/characters/weapon_library.res"))
 	assert_true(ResourceLoader.exists(
 		"res://assets/characters/wz_fullbody_library_ual.res"))
+	# bs8/bs8fix folded into the containers (2026-12-21): the loose
+	# files must stay gone, or runtime/builders drift back to them.
+	assert_false(ResourceLoader.exists(
+		"res://assets/characters/blendspace_library_ual.res"),
+		"loose bs8 library folded into shared container")
+	assert_false(ResourceLoader.exists(
+		"res://assets/characters/derived/bs8fix_1.res"),
+		"loose bs8fix library folded into derived container")
