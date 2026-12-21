@@ -47,7 +47,7 @@
 ## perimeter, distant container stacks + gantry crane skyline outside
 ## the walls for depth, sun + sky IBL + ACES grade from GraphicsAAA.
 ## Signage/decals (2026-12-21, docs/map-visual-dec21.md): stencilled
-## unit codes + hazard base bands, sector/keep-clear/bay wall signs,
+## unit codes (hazard bands removed visual2), sector/keep-clear/bay signs,
 ## worn ground numbers, oil grime, crate battens, barrel ribs/labels,
 ## wall cap + fence rails — one original atlas, merged, +2 draws.
 ## No external map asset: geometry is original code, textures are the
@@ -181,13 +181,16 @@ const LAYOUT: Array = [
 ## albedo read near-black on shadow sides (enemies invisible against
 ## them). West base = rust red, east base = shipping blue: side
 ## identity you can call out ("blue screen", "rust door").
+## visual2 (2026-12-21 night): desaturated + darkened toward the
+## reference yard — faded rust, dull blue, grey-green, charcoal.
+## The lifted BO6 tints read cartoon teal/orange in Patrick's render.
 const TINTS: Array[Color] = [
-	Color(1.35, 0.82, 0.66), # rust red, sun-faded (west identity)
-	Color(0.52, 0.82, 1.42), # shipping blue (east identity)
-	Color(0.58, 0.92, 0.70), # faded green
-	Color(1.35, 1.02, 0.72), # weathered orange
-	Color(1.25, 1.27, 1.30), # grey
-	Color(0.56, 1.02, 1.08), # teal
+	Color(0.80, 0.68, 0.64), # faded rust red (west identity)
+	Color(0.44, 0.58, 0.74), # dull shipping blue (east identity)
+	Color(0.46, 0.54, 0.48), # grey-green
+	Color(0.66, 0.54, 0.43), # weathered brown-grey (was orange/tan)
+	Color(0.60, 0.62, 0.64), # charcoal grey
+	Color(0.40, 0.50, 0.50), # slate teal-grey (was saturated teal)
 ]
 
 var _built := false
@@ -402,10 +405,12 @@ static func _strip_mat() -> StandardMaterial3D:
 static func _tint_mat(i: int) -> StandardMaterial3D:
 	if _mats.is_empty():
 		for ti in TINTS.size():
-			# 0 rust + 3 orange keep the rust albedo; cool tints desat.
-			_mats.append(_steel_mat(TINTS[ti], ti != 0 and ti != 3))
-		_mats.append(_pbr_mat("planks", Color(1.25, 1.08, 0.88), 0.55, 0.9, 0.0)) # crate: weathered wood
-		_mats.append(_concrete_mat(Color(0.88, 0.86, 0.82))) # barrier: stained concrete
+			# 0 rust keeps the rust albedo; every other tint desat.
+			_mats.append(_steel_mat(TINTS[ti], ti != 0))
+		_mats.append(_pbr_mat("planks", Color(0.86, 0.75, 0.62), 0.55, 0.9, 0.0)) # crate: weathered wood
+		# visual2: stained GREY concrete (was tan — centre barrier
+		# read as a sand block). Shared by caps/pilasters/walls.
+		_mats.append(_concrete_mat(Color(0.42, 0.47, 0.58))) # cool tint cancels warm concrete albedo -> grey # barrier: stained concrete
 	return _mats[clampi(i, 0, _mats.size() - 1)]
 
 static var _shadow: StandardMaterial3D
@@ -432,15 +437,17 @@ static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 static var _ground: StandardMaterial3D
 static func _ground_mat() -> StandardMaterial3D:
 	if _ground == null:
-		# Worn asphalt: aggregate, cracks, oil-dark patches.
-		_ground = _pbr_mat("asphalt", Color(0.84, 0.85, 0.87), 0.16, 0.94, 0.0, 0.6)
+		# visual2: DARK cracked asphalt (reference). The old tint
+		# washed to flat lavender-grey; finer uv + stronger normal
+		# so aggregate/cracks read at eye height.
+		_ground = _pbr_mat("asphalt", Color(0.43, 0.43, 0.44), 0.30, 0.94, 0.0, 0.85)
 		# Desaturated derivative of the same CC0 asphalt: the source
 		# diff is red-brown and tint alone kept the yard floor rusty
 		# red against the reference's grey asphalt (2026-12-21).
 		var alb := _tex("res://assets/textures/asphalt_desat_512.jpg")
 		if alb != null:
 			_ground.albedo_texture = alb
-		_ground.metallic_specular = 0.32
+		_ground.metallic_specular = 0.38
 	return _ground
 
 # --- Container geometry ---------------------------------------------
@@ -561,44 +568,118 @@ func _add_ground(root: Node3D) -> void:
 	_mesh_instance(root, "Ground", ground, _ground_mat(), Vector3.ZERO, 0.0)
 	var apron := PlaneMesh.new()
 	apron.size = Vector2(220, 160)
-	var apron_mi := _mesh_instance(root, "Apron", apron, _concrete_mat(Color(0.42, 0.42, 0.40)), Vector3(0, -0.05, 0), 0.0)
+	# visual2: apron darkened toward the yard asphalt so the world
+	# outside the walls is not a pale tan void (overview defect).
+	var apron_mi := _mesh_instance(root, "Apron", apron, _concrete_mat(Color(0.26, 0.29, 0.35)), Vector3(0, -0.05, 0), 0.0)
 	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# visual2: worn OFF-WHITE painted lines only. Cyan connector
+	# guides and the pink/blue base slabs are GONE (Patrick render).
+	# Low roughness on the whole paint family = cheap sun/sky sheen
+	# on the dark tar/puddle patches below, same tint-bake draw.
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.85, 0.82, 0.72, 0.55)
+	paint.albedo_color = Color(0.82, 0.80, 0.74, 0.34)
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	paint.roughness = 0.9
-	paint.set_meta("tint_bake_group", "paint") # B2: markings merge to 1 draw
-	# BO6 pass: no yellow anywhere. White lane edges on the flank
-	# inner lines, cyan connector guides, and rust/blue base paint
-	# so spawn side reads from the ground. All paint shares the
-	# tint-bake group: still one merged draw.
-	var cyan := paint.duplicate() as StandardMaterial3D
-	cyan.albedo_color = Color(0.15, 0.75, 0.85, 0.50)
-	var rust := paint.duplicate() as StandardMaterial3D
-	rust.albedo_color = Color(0.72, 0.30, 0.20, 0.17)
-	var blue := paint.duplicate() as StandardMaterial3D
-	blue.albedo_color = Color(0.20, 0.40, 0.80, 0.17)
-	var paint_mats := {"white": paint, "cyan": cyan, "rust": rust, "blue": blue}
+	paint.roughness = 0.52
+	paint.metallic_specular = 0.45
+	paint.set_meta("tint_bake_group", "paint") # markings merge to 1 draw
+	var paint_faint := paint.duplicate() as StandardMaterial3D
+	paint_faint.albedo_color = Color(0.80, 0.78, 0.72, 0.20)
+	var tar := paint.duplicate() as StandardMaterial3D
+	tar.albedo_color = Color(0.09, 0.09, 0.09, 0.34) # tar repair / puddle-dark
+	var dirt := paint.duplicate() as StandardMaterial3D
+	dirt.albedo_color = Color(0.16, 0.14, 0.11, 0.42) # gravel/dirt wash
+	# Legacy colour keys from map defs (Dry Dock): cyan/rust/blue
+	# must never reach the screen again — remap/drop them here so
+	# no map-catalog edit is needed for the visual rule.
+	var paint_mats := {"white": paint, "cyan": paint_faint}
 	var marking_specs: Array = []
 	if map_def.has("markings"):
 		for m in map_def["markings"]:
-			marking_specs.append([m[0], m[1], paint_mats[String(m[2])]])
+			var key := String(m[2])
+			if key == "rust" or key == "blue":
+				continue # base slabs removed entirely
+			marking_specs.append([m[0], m[1], paint_mats.get(key, paint)])
 	else:
 		marking_specs = [
-			[Vector3(0, 0.015, -10.0), Vector2(50, 0.18), paint],
-			[Vector3(0, 0.015, 10.0), Vector2(50, 0.18), paint],
-			[Vector3(-15.0, 0.015, 0), Vector2(0.18, 28), cyan],
-			[Vector3(15.0, 0.015, 0), Vector2(0.18, 28), cyan],
-			[Vector3(0, 0.012, -4.5), Vector2(16, 0.18), cyan],
-			[Vector3(0, 0.012, 4.5), Vector2(16, 0.18), cyan],
-			[Vector3(-24.6, 0.010, 0), Vector2(6.4, 34), rust],
-			[Vector3(24.6, 0.010, 0), Vector2(6.4, 34), blue],
+			[Vector3(0, 0.015, -10.0), Vector2(50, 0.16), paint],
+			[Vector3(0, 0.015, 10.0), Vector2(50, 0.16), paint],
+			[Vector3(-15.0, 0.015, 0), Vector2(0.16, 28), paint_faint],
+			[Vector3(15.0, 0.015, 0), Vector2(0.16, 28), paint_faint],
+			[Vector3(0, 0.012, -4.5), Vector2(16, 0.16), paint_faint],
+			[Vector3(0, 0.012, 4.5), Vector2(16, 0.16), paint_faint],
+			# Bay ticks in both bases (worn parking-bay rhythm,
+			# reference) instead of coloured base slabs.
+			[Vector3(-24.6, 0.013, -9.0), Vector2(5.6, 0.15), paint_faint],
+			[Vector3(-24.6, 0.013, 9.0), Vector2(5.6, 0.15), paint_faint],
+			[Vector3(24.6, 0.013, -9.0), Vector2(5.6, 0.15), paint_faint],
+			[Vector3(24.6, 0.013, 9.0), Vector2(5.6, 0.15), paint_faint],
 		]
+	# Broken/worn lines: split every line into ~3 m dashes with
+	# gaps and occasional missing dashes (seeded, deterministic).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261221
 	for spec in marking_specs:
-		var line := PlaneMesh.new()
-		line.size = spec[1]
-		var mi := _mesh_instance(root, "Marking", line, spec[2], spec[0], 0.0)
+		var centre: Vector3 = spec[0]
+		var size: Vector2 = spec[1]
+		var along_x := size.x >= size.y
+		var length := maxf(size.x, size.y)
+		var width := minf(size.x, size.y)
+		var t := -length / 2.0
+		while t < length / 2.0 - 0.4:
+			var dash := minf(rng.randf_range(2.2, 3.8), length / 2.0 - t)
+			if rng.randf() > 0.16: # missing dash = worn through
+				var line := PlaneMesh.new()
+				line.size = Vector2(dash, width) if along_x else Vector2(width, dash)
+				var at := centre + (Vector3(t + dash / 2.0, 0, 0) if along_x else Vector3(0, 0, t + dash / 2.0))
+				var mat: Material = spec[2] if rng.randf() > 0.35 else paint_faint
+				var mi := _mesh_instance(root, "Marking", line, mat, at, 0.0)
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			t += dash + rng.randf_range(0.7, 1.6)
+	# Large-scale breakup: tar-repair rectangles + puddle-sheen
+	# patches (dark, low-roughness paint family) scattered in the
+	# lanes, rotational pairs so neither base reads richer.
+	var patches := [
+		[Vector3(-9.0, 0.011, -3.4), Vector2(5.2, 2.6), 4.0],
+		[Vector3(9.0, 0.011, 3.4), Vector2(5.2, 2.6), 4.0],
+		[Vector3(-4.0, 0.011, 12.6), Vector2(6.0, 3.0), -3.0],
+		[Vector3(4.0, 0.011, -12.6), Vector2(6.0, 3.0), -3.0],
+		[Vector3(-17.0, 0.011, 4.2), Vector2(4.4, 2.4), 7.0],
+		[Vector3(17.0, 0.011, -4.2), Vector2(4.4, 2.4), 7.0],
+		[Vector3(0.0, 0.010, -13.8), Vector2(7.0, 2.8), 2.0],
+		[Vector3(0.0, 0.010, 13.8), Vector2(7.0, 2.8), 2.0],
+		[Vector3(-22.0, 0.011, -13.0), Vector2(4.6, 3.2), -6.0],
+		[Vector3(22.0, 0.011, 13.0), Vector2(4.6, 3.2), -6.0],
+		[Vector3(-11.5, 0.010, 0.0), Vector2(3.6, 4.6), 0.0],
+		[Vector3(11.5, 0.010, 0.0), Vector2(3.6, 4.6), 0.0],
+		[Vector3(-23.5, 0.010, -1.0), Vector2(4.2, 3.0), 5.0],
+		[Vector3(23.5, 0.010, 1.0), Vector2(4.2, 3.0), 5.0],
+	]
+	for spec in patches:
+		var patch := PlaneMesh.new()
+		patch.size = spec[1]
+		var mi := _mesh_instance(root, "TarPatch", patch, tar, spec[0], spec[2])
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Gravel/dirt wash along all four wall bases (broken strips,
+	# never a clean straight edge).
+	for side in [-1.0, 1.0]:
+		var t2 := -_bounds.x + 1.0
+		while t2 < _bounds.x - 2.0:
+			var seg := rng.randf_range(3.0, 6.0)
+			var strip := PlaneMesh.new()
+			strip.size = Vector2(seg, rng.randf_range(0.9, 1.7))
+			var mi := _mesh_instance(root, "DirtEdge", strip, dirt,
+				Vector3(t2 + seg / 2.0, 0.009, side * (_bounds.y - 0.75)), rng.randf_range(-2.0, 2.0))
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			t2 += seg + rng.randf_range(0.2, 1.2)
+		var t3 := -_bounds.y + 1.0
+		while t3 < _bounds.y - 2.0:
+			var seg := rng.randf_range(3.0, 6.0)
+			var strip := PlaneMesh.new()
+			strip.size = Vector2(rng.randf_range(0.9, 1.7), seg)
+			var mi := _mesh_instance(root, "DirtEdge", strip, dirt,
+				Vector3(side * (_bounds.x - 0.75), 0.009, t3 + seg / 2.0), rng.randf_range(-2.0, 2.0))
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			t3 += seg + rng.randf_range(0.2, 1.2)
 
 func _add_layout(root: Node3D) -> void:
 	for b in _layout:
@@ -1112,43 +1193,39 @@ func _add_signage(root: Node3D) -> void:
 		var size: Vector3 = b["size"]
 		match visual:
 			"container":
-				# Stencil unit code upper-left of each long side,
-				# hazard band along the base of ground-level boxes.
+				# visual2: smaller weathered unit code upper-left.
+				# Hazard base bands REMOVED (giant cartoon bands in
+				# Patrick's render); only tunnel mouths keep a thin
+				# worn strip.
 				var code: String = codes[abs(hash(String(b["name"]))) % 3]
-				var w := minf(size.x * 0.58, 3.4)
-				_side_decals(root, b, code, w, pos.y + 0.28, -size.x * 0.14)
-				if pos.y < 2.0:
-					_side_decals(root, b, "hazard", size.x * 0.94,
-						pos.y - size.y / 2.0 + 0.24, 0.0, 0.34)
+				var w := minf(size.x * 0.40, 2.3)
+				_side_decals(root, b, code, w, pos.y + 0.52, -size.x * 0.20)
 			"tunnel_wall":
 				var outer := signf(pos.z)
 				_add_decal(root, "code_a",
-					Vector3(-1.6, 1.72, pos.z + outer * 0.16),
-					0.0 if outer > 0.0 else 180.0, 3.2)
-				_add_decal(root, "hazard",
-					Vector3(0.0, 0.24, pos.z + outer * 0.16),
-					0.0 if outer > 0.0 else 180.0, 7.2, 0.34)
+					Vector3(-2.2, 1.95, pos.z + outer * 0.16),
+					0.0 if outer > 0.0 else 180.0, 2.2)
+				# Thin worn hazard strip at the tunnel MOUTHS only.
+				for mx in [-3.15, 3.15]:
+					_add_decal(root, "hazard",
+						Vector3(mx, 0.16, pos.z + outer * 0.16),
+						0.0 if outer > 0.0 else 180.0, 1.15, 0.13)
 			"barrier":
-				_side_decals(root, b, "hazard", size.x * 0.96, 0.52, 0.0, 0.30)
+				# No hazard band: oil/grime wash at the base only.
+				_side_decals(root, b, "oil", size.x * 0.80, 0.24, 0.0, 0.42)
 			"crate":
-				_side_decals(root, b, "crate", 1.25, pos.y + 0.05)
+				_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
 				_crate_battens(root, b)
 			"barrel":
 				_barrel_detail(root, b)
 			"cladding":
-				# Unit code + hazard base band, same language as
-				# containers; elevated cladding (firewalls) skips
-				# the ground band.
+				# Smaller unit code, no hazard band (visual2).
 				var code: String = codes[abs(hash(String(b["name"]))) % 3]
 				if size.x >= 4.0:
-					_side_decals(root, b, code, minf(size.x * 0.5, 3.2),
-						pos.y + size.y * 0.22, -size.x * 0.18)
-				if pos.y - size.y / 2.0 < 0.5:
-					_side_decals(root, b, "hazard", size.x * 0.94,
-						pos.y - size.y / 2.0 + 0.62, 0.0, 0.34)
+					_side_decals(root, b, code, minf(size.x * 0.36, 2.3),
+						pos.y + size.y * 0.26, -size.x * 0.22)
 			"platform":
-				_side_decals(root, b, "hazard", size.x * 0.96,
-					pos.y + 0.02, 0.0, 0.3)
+				pass # hazard edge band removed (visual2)
 	_wall_signs(root)
 	_ground_decals(root)
 	_perimeter_detail(root)
@@ -1192,14 +1269,39 @@ func _ground_decals(root: Node3D) -> void:
 	_add_decal(root, "chevron", Vector3(13.0, 0.03, 4.6), 0.0, 2.2, 0.0, false, true)
 	_add_decal(root, "chevron", Vector3(-13.0, 0.03, 4.6), 0.0, 2.2, 0.0, false, true)
 	_add_decal(root, "chevron", Vector3(13.0, 0.03, -4.6), 180.0, 2.2, 0.0, false, true)
-	for spot in [Vector3(-19.5, 0.025, -15.5), Vector3(19.5, 0.025, 15.5),
-			Vector3(19.5, 0.025, -15.5), Vector3(-19.5, 0.025, 15.5),
-			Vector3(-5.5, 0.025, 1.8), Vector3(5.5, 0.025, -1.8),
-			Vector3(-7.0, 0.025, -9.8), Vector3(7.0, 0.025, 9.8),
-			Vector3(0.0, 0.025, 0.0), Vector3(-16.5, 0.025, 0.0),
-			Vector3(16.5, 0.025, 0.0)]:
-		_add_decal(root, "oil", spot, float(int(spot.x * 7.0 + spot.z * 13.0) % 180),
-			2.5, 0.0, true, true)
+	# visual2: larger-scale dirt/oil breakup (4-7 m), rotational
+	# pairs, so the asphalt never reads as one flat sheet.
+	var oil_spots := [
+		Vector3(-19.5, 0.025, -15.5), Vector3(19.5, 0.025, 15.5),
+		Vector3(19.5, 0.025, -15.5), Vector3(-19.5, 0.025, 15.5),
+		Vector3(-5.5, 0.025, 2.6), Vector3(5.5, 0.025, -2.6),
+		Vector3(-7.0, 0.025, -10.4), Vector3(7.0, 0.025, 10.4),
+		Vector3(0.0, 0.025, 0.0),
+		Vector3(-16.5, 0.025, -1.5), Vector3(16.5, 0.025, 1.5),
+		Vector3(-12.0, 0.024, -14.2), Vector3(12.0, 0.024, 14.2),
+		Vector3(-12.0, 0.024, 14.2), Vector3(12.0, 0.024, -14.2),
+		Vector3(-24.0, 0.024, 5.0), Vector3(24.0, 0.024, -5.0),
+		Vector3(-2.5, 0.024, -6.2), Vector3(2.5, 0.024, 6.2),
+	]
+	for i in oil_spots.size():
+		var spot: Vector3 = oil_spots[i]
+		_add_decal(root, "oil", spot,
+			float(int(spot.x * 7.0 + spot.z * 13.0) % 180),
+			2.7 + float(i % 4) * 0.5, 0.0, true, true)
+	# Dirt/contact wash under every ground-level container and
+	# barrier: grounds the boxes on the asphalt (baked contact,
+	# no dynamic shadows) and breaks the clean footprint edge.
+	for b in _layout:
+		var visual := String(b["visual"])
+		if visual != "container" and visual != "barrier":
+			continue
+		var pos: Vector3 = b["pos"]
+		var size: Vector3 = b["size"]
+		if pos.y - size.y / 2.0 > 0.3:
+			continue # stacked boxes get no ground wash
+		var rot := float(b.get("rot", 0.0))
+		_add_decal(root, "oil", Vector3(pos.x, 0.021, pos.z), rot,
+			size.x + 0.55, size.z + 0.65, true, true)
 
 ## Crate edge battens: thin wood strips on the top rim + corners so
 ## crates read as built boxes, not textured cubes. Existing wood
