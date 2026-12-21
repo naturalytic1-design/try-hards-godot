@@ -1435,7 +1435,7 @@ func _apply_viewmodel_layers(n: Node) -> void:
 				var mat := mi.mesh.surface_get_material(surf) \
 					as StandardMaterial3D
 				if mat != null:
-					mat.metallic = clampf(mat.metallic, 0.25, 0.5)
+					mat.metallic = clampf(mat.metallic, 0.25, 0.85)
 					mat.roughness = clampf(mat.roughness, 0.3, 0.55)
 					# Lift near-black gunmetal so the key light reads
 					# (Iron Rift look). Skip surfaces with an override

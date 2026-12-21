@@ -295,7 +295,7 @@ func _build() -> void:
 				var sm := m.mesh.surface_get_material(surf) as StandardMaterial3D
 				if sm != null:
 					var dup := sm.duplicate() as StandardMaterial3D
-					dup.metallic = clampf(dup.metallic, 0.25, 0.5)
+					dup.metallic = clampf(dup.metallic, 0.25, 0.85)
 					dup.roughness = clampf(dup.roughness, 0.3, 0.55)
 					dup.albedo_color = Color(1.2, 1.2, 1.25,
 						dup.albedo_color.a)
