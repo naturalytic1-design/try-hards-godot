@@ -858,7 +858,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif state == GameState.PAUSED:
 			resume_game()
 
-func _end_match(p_rows: Array = [], p_winner: String = "") -> void:
+func _end_match(p_rows: Array = [], p_winner: String = "", p_local_won: int = -1) -> void:
 	state = GameState.MENU
 	match_time_left = match_length_secs
 	if _spawner != null:
@@ -887,12 +887,16 @@ func _end_match(p_rows: Array = [], p_winner: String = "") -> void:
 		var top_kills := 0
 		for r in rows:
 			top_kills = maxi(top_kills, int((r as Dictionary).get("kills", 0)))
+		# p_local_won: -1 unknown (derive from winner name, FFA/solo),
+		# else main's verdict — Hardpoint's winner is a team name.
+		var local_won := winner == local_player_name \
+			if p_local_won < 0 else p_local_won == 1
 		var report := progress.record_match_result({
 			"kills": kills, "deaths": deaths,
 			"shots": c0.shots if c0 != null else 0,
 			"hits": c0.hits if c0 != null else 0,
-			"won": winner == local_player_name,
-			"mvp": winner == local_player_name and kills >= top_kills and kills > 0,
+			"won": local_won,
+			"mvp": local_won and kills >= top_kills and kills > 0,
 			"weapon_kind": c0.current_weapon if c0 != null else -1,
 		})
 		is_best = bool(report["is_best"])
@@ -935,10 +939,10 @@ func _progression_text(report: Dictionary) -> String:
 
 ## PvP match end (Play stream): the MatchController owns the rules and
 ## hands us the real standings; the screen is the same one.
-func show_pvp_match_end(winner_name: String, rows: Array) -> void:
+func show_pvp_match_end(winner_name: String, rows: Array, local_won: int = -1) -> void:
 	if state != GameState.PLAYING:
 		return
-	_end_match(rows, winner_name)
+	_end_match(rows, winner_name, local_won)
 
 func _process(_delta: float) -> void:
 	# Match timer: counts down while PLAYING, clamps at 0, never below.

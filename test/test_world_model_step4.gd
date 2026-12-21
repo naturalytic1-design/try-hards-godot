@@ -214,10 +214,10 @@ func test_hitbox_zones_through_pipeline() -> void:
 	var chest := _shoot_at(wm.hitboxes.box_for_bone("spine_03"), Vector3(0, 0, -5))
 	print("[STEP4] chest shot zone=%s dmg=%.1f" % [chest["zone"], chest["damage"]])
 	assert_eq(chest["zone"], "chest")
-	assert_almost_eq(float(chest["damage"]), 10.0, 2.0, "chest takes base damage")
+	assert_almost_eq(float(chest["damage"]), 15.0, 2.0, "chest takes base damage (TTK Wave 3 AK 15)")
 	var abdomen := _shoot_at(wm.hitboxes.box_for_bone("spine_01"), Vector3(0, 0, -5))
 	assert_eq(abdomen["zone"], "abdomen")
-	assert_almost_eq(float(abdomen["damage"]), 9.5, 2.0, "abdomen takes torso x0.95 damage")
+	assert_almost_eq(float(abdomen["damage"]), 14.25, 2.0, "abdomen takes torso x0.95 damage")
 	# Limb: thigh from the front.
 	var thigh := _shoot_at(wm.hitboxes.box_for_bone("thigh_l"), Vector3(0, 0, -5))
 	print("[STEP4] thigh shot zone=%s dmg=%.1f" % [thigh["zone"], thigh["damage"]])

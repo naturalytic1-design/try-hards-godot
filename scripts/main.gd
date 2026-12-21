@@ -433,15 +433,26 @@ func _scoreboard_timer_text() -> String:
 	var total := int(ceil(_match_controller.time_left))
 	return "%d:%02d" % [total / 60, total % 60]
 
+## Scoreboard header per mode (merge coherence: Hardpoint is
+## first to HP_SCORE_TO_WIN team points, not 10 kills).
+func _scoreboard_mode() -> Array:
+	return ["HARDPOINT", MatchController.HP_SCORE_TO_WIN] \
+		if _match_controller.is_hardpoint() \
+		else ["FREE FOR ALL", MatchController.KILLS_TO_WIN]
+
 func _on_scoreboard_pressed() -> void:
 	if _touch_ui != null:
+		var mode := _scoreboard_mode()
 		_touch_ui.toggle_scoreboard(_match_controller.get_standings(),
-			_scoreboard_timer_text(), MatchController.KILLS_TO_WIN, _rewards.streak)
+			_scoreboard_timer_text(), int(mode[1]), _rewards.streak,
+			String(mode[0]))
 
 func _on_score_changed_refresh_board(_player_id: String, _kills: int, _deaths: int) -> void:
 	if _touch_ui != null:
+		var mode := _scoreboard_mode()
 		_touch_ui.refresh_scoreboard(_match_controller.get_standings(),
-			_scoreboard_timer_text(), MatchController.KILLS_TO_WIN, _rewards.streak)
+			_scoreboard_timer_text(), int(mode[1]), _rewards.streak,
+			String(mode[0]))
 
 func _on_local_died() -> void:
 	AudioManager.register_local_death()
@@ -498,17 +509,21 @@ func _on_match_started() -> void:
 	TelemetryLog.log_event("MATCH", "started")
 
 func _on_match_ended(winner_id: String, winner_name: String, _reason: String) -> void:
-	# Rewards announcer text + audio motif; Hardpoint can DRAW.
+	# Rewards announcer text + audio motif; Hardpoint can DRAW and
+	# its winner is a team, so local-won checks the local team too
+	# (merge coherence: modes x rewards x meta progression).
+	var local_won := winner_id == "local" or winner_id == \
+		"team%d" % _match_controller.get_team("local")
 	if _touch_ui != null:
 		_touch_ui.reward_announcer(
-			"VICTORY" if winner_name == "YOU" else \
+			"VICTORY" if local_won else \
 				"DRAW" if winner_name == "DRAW" else "DEFEAT",
 			"Honours even" if winner_name == "DRAW" \
 				else "%s takes the match" % winner_name)
 	AudioManager.play_match_end()
 	if winner_name != "DRAW":
 		AudioManager.play_announcer(
-			"victory" if winner_id == "local" else "defeat")
+			"victory" if local_won else "defeat")
 	TelemetryLog.log_event("MATCH", "ended winner=%s" % winner_name)
 	# Host only: the clients' matches end from this broadcast, not
 	# from their own timers/kills — send the full snapshot (state
@@ -526,7 +541,7 @@ func _on_match_ended(winner_id: String, winner_name: String, _reason: String) ->
 		rows.append({"name": row_name, "kills": s["kills"], "deaths": s["deaths"]})
 	if _hardpoint_zone != null:
 		_hardpoint_zone.hide_zone()
-	_menu.show_pvp_match_end(winner_name, rows)
+	_menu.show_pvp_match_end(winner_name, rows, 1 if local_won else 0)
 
 func _on_respawn_ready(player_id: String, spawn_point: Vector3) -> void:
 	# Bots only — the local player is teleported by _on_local_respawned.

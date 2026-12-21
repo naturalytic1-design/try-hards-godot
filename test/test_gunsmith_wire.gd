@@ -335,7 +335,7 @@ func test_combat_reads_tuned_damage() -> void:
 	l.set_attachment(AK, "ammo", "hollow_point")
 	var c := _make_combat()
 	c.apply_loadout(l)
-	assert_almost_eq(c._def()["damage"], 10.0 * 1.08, 0.001, "hollow point raises combat damage")
+	assert_almost_eq(c._def()["damage"], 15.0 * 1.08, 0.001, "hollow point raises combat damage (TTK Wave 3 AK 15)")
 	c.try_fire(true)
 	assert_eq(c.ammo_in_mag, 29, "one shot from the tuned 30-round mag")
 

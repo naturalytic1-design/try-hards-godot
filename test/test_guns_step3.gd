@@ -45,7 +45,7 @@ func _step(c: PlayerCombat, secs: float) -> void:
 func test_gun_data_migrated_values() -> void:
 	var ak := GunData.load_for_kind(AK)
 	assert_eq(ak.mag_size, 30)
-	assert_almost_eq(ak.base_damage, 10.0, 0.001)
+	assert_almost_eq(ak.base_damage, 15.0, 0.001) # TTK Wave 3 (merge 2026-12-21)
 	assert_almost_eq(ak.rpm, 600.0, 0.001)
 	assert_almost_eq(ak.reload_tactical_secs, 2.3, 0.001)
 	assert_almost_eq(ak.reload_empty_secs, 2.9, 0.001)

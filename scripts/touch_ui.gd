@@ -1856,18 +1856,18 @@ func reward_clear() -> void:
 		scoreboard.set_open(false)
 
 ## Feed fresh standings and flip the overlay. Returns open state.
-func toggle_scoreboard(rows: Array, timer_text: String, target_kills: int, local_streak: int) -> bool:
+func toggle_scoreboard(rows: Array, timer_text: String, target_kills: int, local_streak: int, mode_label: String = "FREE FOR ALL") -> bool:
 	if scoreboard == null:
 		return false
 	scoreboard.set_rows(rows, "local")
-	scoreboard.set_header("FREE FOR ALL", timer_text, target_kills, local_streak)
+	scoreboard.set_header(mode_label, timer_text, target_kills, local_streak)
 	return scoreboard.toggle()
 
 ## Live-refresh rows while the board is open (score changed).
-func refresh_scoreboard(rows: Array, timer_text: String, target_kills: int, local_streak: int) -> void:
+func refresh_scoreboard(rows: Array, timer_text: String, target_kills: int, local_streak: int, mode_label: String = "FREE FOR ALL") -> void:
 	if scoreboard != null and scoreboard.is_open():
 		scoreboard.set_rows(rows, "local")
-		scoreboard.set_header("FREE FOR ALL", timer_text, target_kills, local_streak)
+		scoreboard.set_header(mode_label, timer_text, target_kills, local_streak)
 
 ## Called by the menu controller (it owns the countdown) when the
 ## displayed second changes. M:SS, e.g. 4:37.

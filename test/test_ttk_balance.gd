@@ -86,15 +86,15 @@ func test_shotgun_one_shot_close_dead_far() -> void:
 	var shotguns := _guns_in(GunData.Category.SHOTGUN)
 	assert_eq(shotguns.size(), 3, "3 shotguns")
 	for sg in shotguns:
-		var close := sg.damage_for(0.0, "torso", false) \
+		var close: float = sg.damage_for(0.0, "torso", false) \
 			* float(sg.pellet_count)
 		assert_gte(close, HP,
 			"%s one-shots close, full pellets (%.0f)" % [sg.display_name, close])
-		var at_10 := sg.damage_for(10.0, "torso", false) \
+		var at_10: float = sg.damage_for(10.0, "torso", false) \
 			* float(sg.pellet_count)
 		assert_lt(at_10, HP, "%s needs 2 shots by 10m" % sg.display_name)
 		assert_gte(at_10 * 2.0, HP, "%s 2 shots kill at 10m" % sg.display_name)
-		var at_25 := sg.damage_for(25.0, "torso", false) \
+		var at_25: float = sg.damage_for(25.0, "torso", false) \
 			* float(sg.pellet_count)
 		assert_lt(at_25, 30.0, "%s tickle at 25m" % sg.display_name)
 
