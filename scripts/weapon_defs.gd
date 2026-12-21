@@ -7,7 +7,10 @@ class_name WeaponDefs
 extends RefCounted
 
 ## COLT1911 appended last so saved kind ints never shift.
-enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911 }
+## Mega LMG/SMG kinds appended after COLT1911 (Patrick 2026-12-21
+## Mega wiring) so saved kind ints never shift.
+enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911,
+	GPMG, BULLPUP_SMG, CLASSIC_SMG, FOLDING_SMG }
 
 static var _cache: Dictionary = {}
 

@@ -368,6 +368,126 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"mag_offset_scale": Vector3(0.3, 0.65, -0.6),
 				"charge_offset_scale": Vector3(0.0, 0.0, 0.0),
 			}
+		"gpmg":
+			# Mega GPMG low-5k (Patrick 2026-12-21 under-5k flip):
+			# model muzzle +Z, length 1.20, receiver centre x 0.031,
+			# grip z-0.30, belt box z-0.17, charge z-0.33, sight
+			# line y0.25 (measured part bounds). Scale 0.70 + yaw PI:
+			# muzzle rig z-0.63, sight line rig y0.175. Belt reload:
+			# no magazine part — feed tray + ChargingHandle only.
+			return {
+				"path": "res://assets/weapons/gpmg.glb",
+				"xf": Transform3D(
+					Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 0.70),
+					Vector3(0.022, 0.0, -0.21)),
+				"mag_node": "", "charge_node": "ChargingHandle",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"reload_style": "belt", "metal_lift": 1.4,
+				"hp_gun": Vector3(0.0, 0.049, 0.0),
+				"hp_foregrip": Vector3(0.0, 0.077, -0.224),
+				"hp_tip": Vector3(0.0, 0.105, -0.63),
+				"hp_mag": Vector3(0.0, 0.07, -0.091),
+				"hp_sight": Vector3(0.0, 0.175, -0.014),
+				"hp_sight_front": Vector3(0.0, 0.168, -0.434),
+				"hp_eject": Vector3(0.03, 0.119, -0.091),
+				"hp_trigger": Vector3(0.0, 0.077, -0.028),
+				"hp_charge": Vector3(-0.013, 0.147, 0.021),
+				"contact_right_grip": Vector3(0.027, 0.042, -0.007),
+				"contact_left_support": Vector3(-0.048, 0.085, -0.215),
+				"contact_left_mag": Vector3(-0.045, 0.13, -0.12),
+				"contact_right_charge": Vector3(-0.001, 0.161, 0.031),
+				"mag_offset_scale": Vector3.ONE,
+				"charge_offset_scale": Vector3(1.0, 1.0, 1.4),
+				"hand_scale": 1.0,
+			}
+		"bullpup_smg":
+			# Mega bullpup SMG low-5k: length 0.504, mag BEHIND grip
+			# (model z-0.178), grip z-0.03, sight y0.215. Scale 1.35
+			# + yaw PI, muzzle rig z-0.381, mag rig z+0.20 (reload
+			# hand travels back — bullpup identity, own timeline).
+			return {
+				"path": "res://assets/weapons/bullpup-smg.glb",
+				"xf": Transform3D(
+					Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 1.35),
+					Vector3(0.0, -0.115, -0.041)),
+				"mag_node": "Magazine", "charge_node": "ChargingHandle",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"reload_style": "mag", "metal_lift": 2.4,
+				"hp_gun": Vector3(0.0, -0.034, 0.0),
+				"hp_foregrip": Vector3(0.0, 0.047, -0.216),
+				"hp_tip": Vector3(0.0, 0.101, -0.381),
+				"hp_mag": Vector3(0.0, -0.032, 0.20),
+				"hp_sight": Vector3(0.0, 0.175, 0.23),
+				"hp_sight_front": Vector3(0.0, 0.168, -0.297),
+				"hp_eject": Vector3(0.03, 0.101, 0.027),
+				"hp_trigger": Vector3(0.0, 0.02, -0.041),
+				"hp_charge": Vector3(0.0, 0.129, -0.151),
+				"contact_right_grip": Vector3(0.027, -0.041, -0.007),
+				"contact_left_support": Vector3(-0.044, 0.055, -0.207),
+				"contact_left_mag": Vector3(-0.032, -0.044, 0.209),
+				"contact_right_charge": Vector3(0.012, 0.143, -0.141),
+				"mag_offset_scale": Vector3(1.0, 0.9, 0.7),
+				"charge_offset_scale": Vector3.ONE,
+				"hand_scale": 0.95,
+			}
+		"classic_smg":
+			# Mega classic SMG low-5k (walnut accent kept): length
+			# 0.65, mag z+0.038, grip z-0.09, sight y0.215.
+			# Scale 1.05 + yaw PI, muzzle rig z-0.436.
+			return {
+				"path": "res://assets/weapons/classic-smg.glb",
+				"xf": Transform3D(
+					Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 1.05),
+					Vector3(0.0, -0.051, -0.095)),
+				"mag_node": "Magazine", "charge_node": "ChargingHandle",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"reload_style": "mag", "metal_lift": 2.4,
+				"hp_gun": Vector3(0.0, 0.012, 0.0),
+				"hp_foregrip": Vector3(0.0, 0.065, -0.304),
+				"hp_tip": Vector3(0.0, 0.117, -0.436),
+				"hp_mag": Vector3(0.0, 0.011, -0.134),
+				"hp_sight": Vector3(0.0, 0.175, -0.01),
+				"hp_sight_front": Vector3(0.0, 0.17, -0.378),
+				"hp_eject": Vector3(0.03, 0.117, -0.116),
+				"hp_trigger": Vector3(0.0, 0.054, -0.052),
+				"hp_charge": Vector3(0.0, 0.137, 0.003),
+				"contact_right_grip": Vector3(0.027, 0.005, -0.007),
+				"contact_left_support": Vector3(-0.046, 0.073, -0.295),
+				"contact_left_mag": Vector3(-0.032, -0.001, -0.125),
+				"contact_right_charge": Vector3(0.012, 0.151, 0.013),
+				"mag_offset_scale": Vector3(1.0, 0.95, 0.9),
+				"charge_offset_scale": Vector3.ONE,
+				"hand_scale": 0.97,
+			}
+		"folding_smg":
+			# Mega folding-stock SMG low-5k: length 0.453, mag
+			# z+0.052, grip z-0.03, ribbed handguard z+0.14,
+			# sight y0.205. Scale 1.35 + yaw PI, muzzle z-0.347.
+			return {
+				"path": "res://assets/weapons/folding-smg.glb",
+				"xf": Transform3D(
+					Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * 1.35),
+					Vector3(0.0, -0.102, -0.041)),
+				"mag_node": "Magazine", "charge_node": "ChargingHandle",
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"reload_style": "mag", "metal_lift": 2.4,
+				"hp_gun": Vector3(0.0, -0.021, 0.0),
+				"hp_foregrip": Vector3(0.0, 0.06, -0.23),
+				"hp_tip": Vector3(0.0, 0.108, -0.347),
+				"hp_mag": Vector3(0.0, -0.025, -0.111),
+				"hp_sight": Vector3(0.0, 0.175, 0.027),
+				"hp_sight_front": Vector3(0.0, 0.168, -0.283),
+				"hp_eject": Vector3(0.03, 0.108, -0.081),
+				"hp_trigger": Vector3(0.0, 0.033, -0.054),
+				"hp_charge": Vector3(0.0, 0.129, 0.043),
+				"contact_right_grip": Vector3(0.026, -0.028, -0.007),
+				"contact_left_support": Vector3(-0.042, 0.068, -0.221),
+				"contact_left_mag": Vector3(-0.03, -0.037, -0.102),
+				"contact_right_charge": Vector3(0.012, 0.143, 0.053),
+				"mag_offset_scale": Vector3(1.0, 0.85, 0.75),
+				"charge_offset_scale": Vector3.ONE,
+				"hand_scale": 0.92,
+			}
 	return {}
 
 
@@ -417,6 +537,10 @@ const POSE_DATA_PATHS := {
 	"mp5a5": "res://resources/fpv_hand_poses_mp5a5.json",
 	"madson_d9": "res://resources/fpv_hand_poses_madson_d9.json",
 	"colt_1911": "res://resources/fpv_hand_poses_colt_1911.json",
+	"gpmg": "res://resources/fpv_hand_poses_gpmg.json",
+	"bullpup_smg": "res://resources/fpv_hand_poses_bullpup_smg.json",
+	"classic_smg": "res://resources/fpv_hand_poses_classic_smg.json",
+	"folding_smg": "res://resources/fpv_hand_poses_folding_smg.json",
 }
 var pose_data: Dictionary = {}
 var pose_data_loaded := false
@@ -586,7 +710,8 @@ func _build() -> void:
 		"root": _gun_root, "mag": part_mag, "charge": part_charge,
 		"mag_base": _mag_base, "charge_base": _charge_base,
 	}
-	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911"]:
+	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911",
+			"gpmg", "bullpup_smg", "classic_smg", "folding_smg"]:
 		_build_alt_gun(alt_id)
 
 	# --- Hands rig ---
@@ -767,6 +892,31 @@ func _build_alt_gun(viewmodel_id: String) -> void:
 	scene.name = "Model_" + viewmodel_id
 	scene.transform = prof["xf"]
 	root.add_child(scene)
+	# Patrick 2026-12-21: guns black like CoD, only accents change.
+	# The bake-first metallic albedo is near-black (diffuse bake
+	# attenuates by 1-metallic), so metal/olive surfaces get an
+	# albedo lift + metallic cap to read as dark gunmetal, not a
+	# void; walnut/ember/polymer/rubber accents untouched.
+	var metal_lift := float(prof.get("metal_lift", 0.0))
+	if metal_lift > 0.0:
+		for mi in scene.find_children("*", "MeshInstance3D", true, false):
+			var m := mi as MeshInstance3D
+			if m.mesh == null:
+				continue
+			for surf in m.mesh.get_surface_count():
+				var orig := m.mesh.surface_get_material(surf) \
+					as StandardMaterial3D
+				if orig == null:
+					continue
+				var mat_name := orig.resource_name.to_lower()
+				if not ("gunmetal" in mat_name or "alloy" in mat_name
+						or "steel" in mat_name or "olive" in mat_name):
+					continue
+				var dup := orig.duplicate() as StandardMaterial3D
+				dup.albedo_color = Color(metal_lift, metal_lift,
+					metal_lift * 1.05)
+				dup.metallic = minf(orig.metallic, 0.4)
+				m.set_surface_override_material(surf, dup)
 	var hide_name: String = prof["hide_node"]
 	if hide_name != "":
 		var dup := _find_named(scene, hide_name) as Node3D
@@ -829,6 +979,7 @@ func _prewarm_swap_caches() -> void:
 			continue
 		_apply_hand_scale(hand_scale_for(vid))
 		_load_pose_data(vid)
+		_baking_viewmodel_id = vid
 		_library_cache[vid] = _build_library()
 	_apply_hand_scale(hand_scale_for("car15"))
 	_load_pose_data("car15")
@@ -838,9 +989,12 @@ func _prewarm_swap_caches() -> void:
 ## after build), never on a repeat swap.
 func _library_for(viewmodel_id: String) -> AnimationLibrary:
 	if not _library_cache.has(viewmodel_id):
+		_baking_viewmodel_id = viewmodel_id
 		_library_cache[viewmodel_id] = _build_library()
 	return _library_cache[viewmodel_id]
 
+
+var _baking_viewmodel_id := "car15"
 
 func _build_library() -> AnimationLibrary:
 	perf_library_bakes += 1
@@ -1160,6 +1314,10 @@ func _clip_shot() -> Animation:
 ## charging handle, pulls it, releases, and returns. Normalized
 ## 1.0 s clip; viewmodel rescales to GunData reload time.
 func _clip_reload(full: bool) -> Animation:
+	# Belt-fed (GPMG): feed-cover/belt/charge OneShot, no mag part.
+	if String(weapon_profile(_baking_viewmodel_id).get(
+			"reload_style", "mag")) == "belt":
+		return _clip_reload_belt(full)
 	var a := _anim(1.0, false)
 	# Centre protection: the gun cants and shifts RIGHT/DOWN in
 	# the lower-right quadrant; it never lifts toward camera/
@@ -1227,6 +1385,55 @@ func _clip_reload(full: bool) -> Animation:
 			[0.54, Vector3(0.5, 0, 0.25)], [0.62, Vector3(0.5, 0, 0.25)],
 			[0.76, Vector3.ZERO], [1.0, Vector3.ZERO]])
 		_track(a, "charge_offset", [[0.0, Vector3.ZERO]])
+	return a
+
+
+## Belt reload OneShot (GPMG, Patrick 2026-12-21): the gun cants
+## top-toward the shooter in the lower-right quadrant, LEFT hand
+## leaves the handguard for the feed tray (contact_left_mag is the
+## tray contact for this profile), two press beats seat the belt /
+## close the cover, then the RIGHT hand racks the ChargingHandle
+## (charge part moves only under full charge weight). Tactical and
+## empty share the sequence; empty cants harder and racks twice as
+## long. Normalized 1.0 s; viewmodel rescales to GunData belt time
+## (5.6/6.4 s), so beats read at belt pace, not mag pace. Cancel
+## rules are ActionCancel's — this clip adds no cancel logic.
+func _clip_reload_belt(full: bool) -> Animation:
+	var a := _anim(1.0, false)
+	var cant := -0.42 if full else -0.34
+	_track(a, "clip_rot", [
+		[0.0, Vector3.ZERO], [0.14, Vector3(0.16, -0.12, cant)],
+		[0.55, Vector3(0.18, -0.10, cant - 0.02)],
+		[0.72, Vector3(0.10, -0.05, -0.16)],
+		[0.88, Vector3(0.03, 0.0, -0.05)], [1.0, Vector3.ZERO]])
+	_track(a, "clip_pos", [
+		[0.0, Vector3.ZERO], [0.2, Vector3(0.07, -0.07, 0.0)],
+		[0.7, Vector3(0.07, -0.07, 0.0)],
+		[0.92, Vector3(0.02, -0.01, 0.0)], [1.0, Vector3.ZERO]])
+	# Left: support -> transit -> feed tray (press beats ride the
+	# gun cant; contact holds 0.26..0.62) -> transit -> support.
+	# Right: grip -> transit -> charge pull -> grip.
+	_interaction_tracks(a,
+		_pose_timeline("belt", "support", [[0.0, 1.0], [0.08, 1.0], [0.16, 0.0], [0.68, 0.0], [0.76, 1.0], [1.0, 1.0]]),
+		_pose_timeline("belt", "magazine", [[0.0, 0.0], [0.16, 0.0], [0.26, 1.0], [0.62, 1.0], [0.68, 0.0], [1.0, 0.0]]),
+		_pose_timeline("belt", "left_transit", [[0.0, 0.0], [0.08, 0.0], [0.16, 1.0], [0.26, 0.0], [0.62, 0.0], [0.68, 1.0], [0.76, 0.0], [1.0, 0.0]]),
+		_pose_timeline("belt", "charge", [[0.0, 0.0], [0.78, 0.0], [0.85, 1.0], [0.93, 1.0], [0.955, 0.0], [1.0, 0.0]]),
+		_pose_timeline("belt", "right_transit", [[0.0, 0.0], [0.72, 0.0], [0.78, 1.0], [0.85, 0.0], [0.93, 0.0], [0.955, 1.0], [1.0, 0.0]]))
+	# No magazine part on a belt gun: mag rig stays seated.
+	_track(a, "mag_offset", [[0.0, Vector3.ZERO]])
+	_track(a, "mag_rot", [[0.0, Vector3.ZERO]])
+	# Charge handle pulls only while right charge weight is 1;
+	# empty holds the rack longer (second beat) before release.
+	if full:
+		_track(a, "charge_offset", [
+			[0.0, Vector3.ZERO], [0.86, Vector3.ZERO],
+			[0.905, Vector3(0, 0, 0.055)], [0.935, Vector3(0, 0, 0.055)],
+			[0.97, Vector3.ZERO], [1.0, Vector3.ZERO]])
+	else:
+		_track(a, "charge_offset", [
+			[0.0, Vector3.ZERO], [0.86, Vector3.ZERO],
+			[0.91, Vector3(0, 0, 0.05)], [0.93, Vector3(0, 0, 0.05)],
+			[0.965, Vector3.ZERO], [1.0, Vector3.ZERO]])
 	return a
 
 func _clip_draw() -> Animation:

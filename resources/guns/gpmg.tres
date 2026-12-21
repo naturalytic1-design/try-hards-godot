@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/fire_ak47.ogg" id="1_fire"]
+[ext_resource type="AudioStream" path="res://audio/fire_ak47_far.ogg" id="4_far"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_dry"]
+[ext_resource type="AudioStream" path="res://audio/reload_ak47.ogg" id="2_reload"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_gun"]
+[ext_resource type="Curve" path="res://resources/recoil/gpmg_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/gpmg_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/gpmg_recovery.tres" id="rc_recovery"]
+
+[resource]
+script = ExtResource("3_gun")
+viewmodel_id = "gpmg"
+gun_id = "gpmg"
+display_name = "GPMG"
+category = 2
+ads_fov = 50.0
+fire_modes = Array[int]([0])
+rpm = 750.0
+mag_size = 100
+reload_style = "belt"
+reload_tactical_secs = 5.6
+reload_empty_secs = 6.4
+ads_time_secs = 0.42
+swap_time_secs = 0.85
+sprint_out_time_secs = 0.32
+base_damage = 9.0
+falloff_table = PackedVector2Array(0, 1, 15, 0.97, 30, 0.93, 50, 0.86, 75, 0.78, 100, 0.68)
+headshot_mult = 1.8
+penetration_depth_m = 0.25
+recoil_pattern_pitch_deg = PackedFloat32Array(0.38, 0.44, 0.48, 0.46, 0.42, 0.4, 0.38, 0.36)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.02, 0.04, 0.05, 0.03, 0.0, -0.03, -0.04, -0.02)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
+viewmodel_kick_rot = Vector3(0.055, 0.02, 0)
+hip_spread_deg = 0.55
+ads_spread_deg = 0.16
+movement_penalty_deg = 2.2
+jump_penalty_deg = 7.0
+bloom_per_shot_deg = 0.1
+move_speed_mult = 0.92
+ads_move_speed_mult = 0.45
+sway_amount = 0.6
+base_pose_pos = Vector3(0.09, -0.14, -0.46)
+base_pose_rot = Vector3(0.05, 0.14, 0.02)
+breathing_amp_m = 0.005
+bob_scale = 0.6
+strafe_tilt_gain = 0.6
+recoil_decay_secs = 0.45
+projectile_speed_mps = 700.0
+fire_near = ExtResource("1_fire")
+fire_far = ExtResource("4_far")
+fire_pitch = 0.85
+dry_fire = ExtResource("5_dry")
+reload_steps = Array[AudioStream]([ExtResource("2_reload")])

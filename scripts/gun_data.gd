@@ -40,6 +40,10 @@ const GUN_PATHS := {
 	WeaponDefs.WeaponKind.MP5: "res://resources/guns/mp5.tres",
 	WeaponDefs.WeaponKind.GLOCK: "res://resources/guns/glock.tres",
 	WeaponDefs.WeaponKind.COLT1911: "res://resources/guns/colt1911.tres",
+	WeaponDefs.WeaponKind.GPMG: "res://resources/guns/gpmg.tres",
+	WeaponDefs.WeaponKind.BULLPUP_SMG: "res://resources/guns/bullpup_smg.tres",
+	WeaponDefs.WeaponKind.CLASSIC_SMG: "res://resources/guns/classic_smg.tres",
+	WeaponDefs.WeaponKind.FOLDING_SMG: "res://resources/guns/folding_smg.tres",
 }
 
 static func load_for_kind(kind: int) -> GunData:
@@ -76,6 +80,9 @@ static func load_path(path: String) -> GunData:
 @export var reserve_cap := -1
 ## A round stays chambered on a tactical reload (mag+1 after reload).
 @export var chambered_round := false
+## Reload OneShot style: "mag" (magazine swap) or "belt"
+## (GPMG feed-cover/belt/charge sequence, fpv_bs_rig belt clip).
+@export var reload_style := "mag"
 @export var reload_tactical_secs := 2.3
 @export var reload_empty_secs := 2.9
 @export var ads_time_secs := 0.28
@@ -385,6 +392,8 @@ func validate() -> Array[String]:
 		errors.append("rpm <= 0")
 	if mag_size <= 0:
 		errors.append("mag_size <= 0")
+	if reload_style not in ["mag", "belt"]:
+		errors.append("reload_style not mag/belt")
 	if reload_tactical_secs <= 0.0 or reload_empty_secs <= 0.0:
 		errors.append("reload time <= 0")
 	if base_damage <= 0.0:

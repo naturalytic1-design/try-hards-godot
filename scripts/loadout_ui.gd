@@ -36,10 +36,16 @@ const WEAPON_NAMES := {
 	WeaponDefs.WeaponKind.MP5: "MP5",
 	WeaponDefs.WeaponKind.GLOCK: "GLOCK",
 	WeaponDefs.WeaponKind.COLT1911: "1911",
+	WeaponDefs.WeaponKind.GPMG: "GPMG",
+	WeaponDefs.WeaponKind.BULLPUP_SMG: "BULLPUP",
+	WeaponDefs.WeaponKind.CLASSIC_SMG: "CLASSIC",
+	WeaponDefs.WeaponKind.FOLDING_SMG: "FOLDING",
 }
 const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5,
 	WeaponDefs.WeaponKind.GLOCK, WeaponDefs.WeaponKind.COLT1911,
+	WeaponDefs.WeaponKind.GPMG, WeaponDefs.WeaponKind.BULLPUP_SMG,
+	WeaponDefs.WeaponKind.CLASSIC_SMG, WeaponDefs.WeaponKind.FOLDING_SMG,
 ]
 
 var loadout: Loadout
@@ -107,50 +113,50 @@ func _build() -> void:
 
 	TryHardsUiKit.centred_label(_root, vp, scale, "LOADOUT", Vector2(0, -470), Vector2(600, 56), 56)
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "PRIMARY", Vector2(0, -405), Vector2(600, 40), 32)
+	TryHardsUiKit.centred_label(_root, vp, scale, "PRIMARY", Vector2(0, -428), Vector2(600, 36), 30)
 	for i in GUN_KINDS.size():
 		var kind: int = GUN_KINDS[i]
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-320 + i * 320, -355), Vector2(280, 80), 36, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-480 + (i % 4) * 320, -392 + (i / 4) * 68), Vector2(280, 60), 32, false)
 		b.name = "Primary_%s" % WEAPON_NAMES[kind]
 		b.pressed.connect(_on_primary_pressed.bind(kind))
 		_primary_buttons[kind] = b
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "SECONDARY", Vector2(0, -270), Vector2(600, 40), 32)
+	TryHardsUiKit.centred_label(_root, vp, scale, "SECONDARY", Vector2(0, -258), Vector2(600, 36), 30)
 	for i in GUN_KINDS.size():
 		var kind2: int = GUN_KINDS[i]
-		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-320 + i * 320, -220), Vector2(280, 80), 36, false)
+		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-480 + (i % 4) * 320, -222 + (i / 4) * 68), Vector2(280, 60), 32, false)
 		b2.name = "Secondary_%s" % WEAPON_NAMES[kind2]
 		b2.pressed.connect(_on_secondary_pressed.bind(kind2))
 		_secondary_buttons[kind2] = b2
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(0, -135), Vector2(900, 40), 32)
+	TryHardsUiKit.centred_label(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(0, -118), Vector2(900, 36), 30)
 	for i in AttachmentDefs.SLOTS.size():
 		var slot: String = AttachmentDefs.SLOTS[i]
-		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(-480 + i * 240, -85), Vector2(220, 80), 26, false)
+		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(-480 + i * 240, -76), Vector2(220, 64), 26, false)
 		sb.name = "Slot_%s" % slot
 		sb.pressed.connect(_on_slot_pressed.bind(slot))
 		_slot_buttons[slot] = sb
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "PERKS — PICK UP TO 2", Vector2(0, 5), Vector2(900, 40), 32)
+	TryHardsUiKit.centred_label(_root, vp, scale, "PERKS — PICK UP TO 2", Vector2(0, -22), Vector2(900, 36), 30)
 	var perk_ids := PerkDefs.all_ids()
 	for i in perk_ids.size():
 		var pid: String = perk_ids[i]
 		var perk: Dictionary = PerkDefs.by_id(pid)
 		var row: int = i / 3
 		var col: int = i % 3
-		var pb := TryHardsUiKit.centred_button(_root, vp, scale, String(perk["name"]), Vector2(-320 + col * 320, 55 + row * 80), Vector2(280, 64), 26, false)
+		var pb := TryHardsUiKit.centred_button(_root, vp, scale, String(perk["name"]), Vector2(-320 + col * 320, 22 + row * 68), Vector2(280, 58), 26, false)
 		pb.name = "Perk_%s" % pid
 		pb.pressed.connect(_on_perk_pressed.bind(pid))
 		_perk_buttons[pid] = pb
 
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 222), Vector2(820, 96), 28)
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 196), Vector2(820, 96), 28)
 	_stats_label.name = "StatsLabel"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	# Equipment (Phase 6): cycle FRAG/FLASH/SMOKE/STUN with the
 	# spawn count each carries.
-	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(520, 235), Vector2(360, 80), 28, false)
+	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(520, 208), Vector2(360, 72), 28, false)
 	_equipment_button.name = "EquipmentButton"
 	_equipment_button.pressed.connect(_on_equipment_pressed)
 

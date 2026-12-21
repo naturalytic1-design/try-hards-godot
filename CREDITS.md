@@ -29,6 +29,10 @@ Audio credits are also listed in `audio/README.md`.
   (`assets/weapons/colt-1911.glb`, 1911 viewmodel).
 - **Mega AK wood-stock rifle** from the 3dassets.dev Mega Weapon Pack,
   CC0 (`assets/weapons/mega-ak-wood-stock-rifle.glb`, AK viewmodel).
+- **Mega GPMG / bullpup SMG / classic SMG / folding-stock SMG** from
+  the 3dassets.dev Mega Weapon Pack, CC0
+  (`assets/weapons/gpmg.glb`, `bullpup-smg.glb`, `classic-smg.glb`,
+  `folding-smg.glb`; under-5k bake-first FPV viewmodels).
 - **Rifle** by **Quaternius**, CC0
   (`assets/weapons/rifle-quaternius-zombie.glb`, third-person rifle prop).
 

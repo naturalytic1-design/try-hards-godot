@@ -45,7 +45,11 @@ static func is_gun_kind(kind: int) -> bool:
 	return kind == WeaponDefs.WeaponKind.AK \
 		or kind == WeaponDefs.WeaponKind.MP5 \
 		or kind == WeaponDefs.WeaponKind.GLOCK \
-		or kind == WeaponDefs.WeaponKind.COLT1911
+		or kind == WeaponDefs.WeaponKind.COLT1911 \
+		or kind == WeaponDefs.WeaponKind.GPMG \
+		or kind == WeaponDefs.WeaponKind.BULLPUP_SMG \
+		or kind == WeaponDefs.WeaponKind.CLASSIC_SMG \
+		or kind == WeaponDefs.WeaponKind.FOLDING_SMG
 
 func set_primary(kind: int) -> bool:
 	if not is_gun_kind(kind):

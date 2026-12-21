@@ -2017,6 +2017,10 @@ static func weapon_punch_mult(weapon_kind: int) -> float:
 			return 0.65
 		WeaponDefs.WeaponKind.COLT1911:
 			return 0.85
+		WeaponDefs.WeaponKind.GPMG:
+			return 1.15
+		WeaponDefs.WeaponKind.BULLPUP_SMG, WeaponDefs.WeaponKind.CLASSIC_SMG, WeaponDefs.WeaponKind.FOLDING_SMG:
+			return 0.8
 		WeaponDefs.WeaponKind.KNIFE:
 			return 0.5
 		WeaponDefs.WeaponKind.GRENADE:

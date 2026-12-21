@@ -48,6 +48,14 @@ in `CREDITS.md`; audio detail is in `audio/README.md`.
   Mega Weapon Pack, licence **CC0**. Blender re-export of the pack model
   (the pack GLB's KHR_mesh_quantization is not accepted by Godot's
   importer), with named charge/magazine pivots. AK viewmodel.
+- **Mega GPMG / bullpup SMG / classic SMG / folding-stock SMG**
+  (`assets/weapons/gpmg.glb`, `bullpup-smg.glb`, `classic-smg.glb`,
+  `folding-smg.glb`) from the 3dassets.dev Mega Weapon Pack, licence
+  **CC0**. Under-5k bake-first reduction (4,713-4,718 tris, 2048
+  bake atlas downscaled to 1024 on export, metal/olive materials
+  darkened to black per Patrick 2026-12-21, walnut/ember accents
+  kept), loose-part split in Blender so Magazine/ChargingHandle
+  are named movable parts for the reload OneShots.
 - **Quaternius rifle** (`assets/weapons/rifle-quaternius-zombie.glb`,
   plus its extracted atlas texture `rifle-quaternius-zombie_0.png`),
   licence **CC0** (Quaternius zombie-apocalypse kit, via
