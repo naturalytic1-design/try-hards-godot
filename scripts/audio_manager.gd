@@ -71,6 +71,18 @@ const AMBIENT_PATH := "res://audio/ambient.ogg"
 ## Sources/credits: audio/README.md + SOURCES.md.
 const GUN_IDS: Array[String] = ["ak47", "mp5", "glock", "colt1911",
 	"pump_shotgun", "mag_shotgun", "semi_shotgun"]
+## Mega class guns share class audio (unique pitch is
+## GunData.fire_pitch; fire streams ride the .tres): AR bases /
+## snipers / marksman / GPMG -> ak47, SMGs -> mp5, service
+## pistol -> glock. No per-gun audio files until recorded.
+const GUN_STREAM_ALIAS := {
+	"mega_ar": "ak47", "short_carbine": "ak47",
+	"service_pistol": "glock",
+	"chassis_sniper": "ak47", "wood_sniper": "ak47",
+	"battle_marksman": "ak47", "gpmg": "ak47",
+	"bullpup_smg": "mp5", "classic_smg": "mp5",
+	"folding_smg": "mp5",
+}
 const ACTION_PATHS := {
 	"slide": "res://audio/slide.ogg",
 	"land_soft": "res://audio/land_soft.ogg",
@@ -1172,6 +1184,11 @@ func _load_streams() -> void:
 		_gun_streams["fire_" + gun_id] = _load_one("res://audio/fire_%s.ogg" % gun_id)
 		_gun_streams["fire_" + gun_id + "_far"] = _load_one("res://audio/fire_%s_far.ogg" % gun_id)
 		_gun_streams["reload_" + gun_id] = _load_one("res://audio/reload_%s.ogg" % gun_id)
+	for alias_id in GUN_STREAM_ALIAS:
+		var src: String = GUN_STREAM_ALIAS[alias_id]
+		for prefix in ["fire_", "reload_"]:
+			_gun_streams[prefix + alias_id] = _gun_streams.get(prefix + src)
+		_gun_streams["fire_" + alias_id + "_far"] = _gun_streams.get("fire_" + src + "_far")
 	for surf in SURFACES:
 		_surface_streams[surf] = [
 			_load_one("res://audio/step_%s_a.ogg" % surf),

@@ -1,0 +1,59 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/fire_glock.ogg" id="1_svc"]
+[ext_resource type="AudioStream" path="res://audio/fire_glock_far.ogg" id="4_svcfar"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_svcdry"]
+[ext_resource type="AudioStream" path="res://audio/reload_glock.ogg" id="2_svc"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_svc"]
+
+[ext_resource type="Curve" path="res://resources/recoil/glock_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/glock_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/glock_recovery.tres" id="rc_recovery"]
+
+[resource]
+script = ExtResource("3_svc")
+viewmodel_id = "service_pistol"
+gun_id = "service_pistol"
+display_name = "Service Pistol"
+category = 5
+ads_fov = 57.0
+fire_modes = Array[int]([2])
+rpm = 500.0
+mag_size = 15
+reload_tactical_secs = 1.7
+reload_empty_secs = 2.3
+ads_time_secs = 0.2
+swap_time_secs = 0.32
+sprint_out_time_secs = 0.12
+base_damage = 12.0
+falloff_table = PackedVector2Array(0, 1, 10, 0.94, 20, 0.87, 30, 0.8, 45, 0.69, 60, 0.59, 100, 0.4)
+headshot_mult = 2.0
+penetration_depth_m = 0.06
+recoil_pattern_pitch_deg = PackedFloat32Array(0.34, 0.36)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.02, -0.02)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
+viewmodel_kick_rot = Vector3(0.03, 0.012, 0)
+hip_spread_deg = 0.45
+ads_spread_deg = 0.135
+movement_penalty_deg = 1.35
+jump_penalty_deg = 5.55
+crouch_spread_mult = 0.75
+bloom_per_shot_deg = 0.15
+bloom_max_deg = 1.5
+bloom_recovery_deg_per_sec = 4.0
+sway_amount = 0.7
+projectile_speed_mps = 360.0
+base_pose_pos = Vector3(0.07, -0.13, -0.36)
+base_pose_rot = Vector3(0.05, 0.16, 0.03)
+breathing_amp_m = 0.003
+bob_scale = 1.2
+strafe_tilt_gain = 1.2
+recoil_decay_secs = 0.25
+attachment_slots = Array[String](["optic", "muzzle", "underbarrel", "magazine"])
+fire_near = ExtResource("1_svc")
+fire_far = ExtResource("4_svcfar")
+fire_pitch = 0.95
+dry_fire = ExtResource("5_svcdry")
+reload_steps = Array[AudioStream]([ExtResource("2_svc")])

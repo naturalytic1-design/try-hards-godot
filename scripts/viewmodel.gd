@@ -290,9 +290,9 @@ const KICK_DECAY := 9.0
 ## muzzle tip lands at (0, -0.059, -0.378) in gun-root space.
 ## MP5 / Glock stay procedural for now (their Mega models follow
 ## after the AK proves out in the MP4); _apply_weapon_shape toggles.
-const MEGA_AK_PATH := "res://assets/weapons/mega-ak-wood-stock-rifle.glb"
-const MEGA_AK_POS := Vector3(0.0, -0.166, 0.007)
-const MEGA_AK_MUZZLE := Vector3(0.0, -0.059, -0.378)
+const MEGA_AK_PATH := "res://assets/weapons/mega-ak-low5k.glb" # low5k black retrofit 2026-12-21
+const MEGA_AK_POS := Vector3(0.0, -0.155, 0.02) # grip local (0,0.065,-0.10) -> MEGA_GRIP_POS
+const MEGA_AK_MUZZLE := Vector3(0.0, 0.008, -0.365) # muzzle local (0,0.163,0.385) transformed
 const MEGA_GRIP_POS := Vector3(0.0, -0.09, 0.12)
 const MEGA_FOREGRIP_POS := Vector3(0.0, -0.051, -0.168)
 
@@ -676,7 +676,8 @@ func _pose_extra(state_name: String, key: String, fallback: float) -> float:
 
 static func _is_pistol_kind(kind: int) -> bool:
 	return kind == WeaponDefs.WeaponKind.GLOCK \
-		or kind == WeaponDefs.WeaponKind.COLT1911
+		or kind == WeaponDefs.WeaponKind.COLT1911 \
+		or kind == WeaponDefs.WeaponKind.SERVICE_PISTOL
 
 
 ## Base hip pose: pistol entry for the pistols, hip otherwise.

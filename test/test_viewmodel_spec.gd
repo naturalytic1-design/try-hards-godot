@@ -13,7 +13,7 @@ func test_profiles_and_guns() -> void:
 		for hp in ["HP_gun", "HP_Hand_Left_IK", "HP_tip", "HP_mag",
 				"HP_sight", "HP_sight_front", "HP_eject", "HP_trigger", "HP_charge"]:
 			assert_true(g.has(hp), vid + " " + hp)
-	assert_eq(VmSpec.profile_key_for("mega_ak"), "ak74u")
+	assert_eq(VmSpec.profile_key_for("mega_ak"), "modular_rifle") # low5k retrofit 2026-12-21
 	assert_eq(VmSpec.recoil_scale_for("mp5a5"), 0.8)
 
 ## Leaned-gun regression (Patrick 2026-12-19): sustained fast

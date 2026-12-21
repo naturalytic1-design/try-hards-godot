@@ -50,6 +50,9 @@ const GUN_PATHS := {
 	WeaponDefs.WeaponKind.BULLPUP_SMG: "res://resources/guns/bullpup_smg.tres",
 	WeaponDefs.WeaponKind.CLASSIC_SMG: "res://resources/guns/classic_smg.tres",
 	WeaponDefs.WeaponKind.FOLDING_SMG: "res://resources/guns/folding_smg.tres",
+	WeaponDefs.WeaponKind.MEGA_AR: "res://resources/guns/mega_ar.tres",
+	WeaponDefs.WeaponKind.SHORT_CARBINE: "res://resources/guns/short_carbine.tres",
+	WeaponDefs.WeaponKind.SERVICE_PISTOL: "res://resources/guns/service_pistol.tres",
 }
 
 static func load_for_kind(kind: int) -> GunData:

@@ -46,6 +46,9 @@ const WEAPON_NAMES := {
 	WeaponDefs.WeaponKind.BULLPUP_SMG: "BULLPUP",
 	WeaponDefs.WeaponKind.CLASSIC_SMG: "CLASSIC",
 	WeaponDefs.WeaponKind.FOLDING_SMG: "FOLDING",
+	WeaponDefs.WeaponKind.MEGA_AR: "MEGA AR",
+	WeaponDefs.WeaponKind.SHORT_CARBINE: "CARBINE",
+	WeaponDefs.WeaponKind.SERVICE_PISTOL: "SERVICE",
 }
 const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5,
@@ -56,6 +59,8 @@ const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.BATTLE_MARKSMAN,
 	WeaponDefs.WeaponKind.GPMG, WeaponDefs.WeaponKind.BULLPUP_SMG,
 	WeaponDefs.WeaponKind.CLASSIC_SMG, WeaponDefs.WeaponKind.FOLDING_SMG,
+	WeaponDefs.WeaponKind.MEGA_AR, WeaponDefs.WeaponKind.SHORT_CARBINE,
+	WeaponDefs.WeaponKind.SERVICE_PISTOL,
 ]
 
 var loadout: Loadout

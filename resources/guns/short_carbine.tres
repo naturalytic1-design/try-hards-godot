@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/fire_ak47.ogg" id="1_carb"]
+[ext_resource type="AudioStream" path="res://audio/fire_ak47_far.ogg" id="4_carbfar"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_carbdry"]
+[ext_resource type="AudioStream" path="res://audio/reload_ak47.ogg" id="2_carb"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_carb"]
+
+[ext_resource type="Curve" path="res://resources/recoil/ak47_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/ak47_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/ak47_recovery.tres" id="rc_recovery"]
+
+[resource]
+script = ExtResource("3_carb")
+viewmodel_id = "short_carbine"
+gun_id = "short_carbine"
+display_name = "Short Carbine"
+fire_modes = Array[int]([0, 2])
+category = 0
+ads_fov = 54.0
+rpm = 750.0
+mag_size = 25
+reload_tactical_secs = 1.9
+reload_empty_secs = 2.5
+ads_time_secs = 0.22
+swap_time_secs = 0.42
+sprint_out_time_secs = 0.14
+base_damage = 8.5
+headshot_mult = 2.0
+falloff_table = PackedVector2Array(0, 1, 10, 0.96, 20, 0.92, 30, 0.87, 45, 0.79, 60, 0.71, 100, 0.55)
+penetration_depth_m = 0.12
+recoil_pattern_pitch_deg = PackedFloat32Array(0.3, 0.36, 0.4, 0.38, 0.34, 0.3, 0.28, 0.26)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.02, 0.05, 0.07, 0.06, 0.03, 0.0, -0.03, -0.05)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
+viewmodel_kick_rot = Vector3(0.038, 0.018, 0)
+hip_spread_deg = 0.35
+movement_penalty_deg = 2.4
+sway_amount = 0.9
+recoil_decay_secs = 0.3
+bob_scale = 1.05
+strafe_tilt_gain = 1.1
+move_speed_mult = 1.03
+fire_near = ExtResource("1_carb")
+fire_far = ExtResource("4_carbfar")
+fire_pitch = 1.12
+dry_fire = ExtResource("5_carbdry")
+reload_steps = Array[AudioStream]([ExtResource("2_carb")])

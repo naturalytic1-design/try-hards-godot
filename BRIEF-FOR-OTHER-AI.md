@@ -54,16 +54,20 @@ only; the code on `main` is the source of truth.
   comes from `WZAnimationProfile`; the table calls it, never forks it.
   New weapon classes inherit this table and add no cancel logic.
 - **Grips:** each gun its own authored grip
-  (`resources/fpv_hand_poses_car15.json`, `_mega_ak`, `_mp5a5`,
-  `_madson_d9`, `_colt_1911`, `_pump_shotgun`, `_mag_shotgun`,
-  `_semi_shotgun`); never one shared pose. The AK74U grip is
-  the do-not-alter reference standard.
-- **Guns:** CAR-15, AK74U, MP5A5, Madson D9, Colt 1911, pump / mag /
-  semi shotguns (viewmodel ids `car15`, `mega_ak`, `mp5a5`,
-  `madson_d9`, `colt_1911`, `pump_shotgun`, `mag_shotgun`,
-  `semi_shotgun`). Shotguns: per-pellet damage + cone in GunData,
-  pump cycle OneShot, tube shell-by-shell reload (fire interrupts),
-  all cancels through the one ActionCancel table.
+  (`resources/fpv_hand_poses_*.json` per gun); never one shared
+  pose. The AK74U grip is the do-not-alter reference standard.
+- **Guns (17 GunData guns, WeaponKind 0-18 with knife/grenade):**
+  AK (mega-ak class base), MP5, Glock, Colt 1911, pump / mag / semi
+  shotguns (per-pellet damage + cone, pump cycle OneShot, tube
+  shell-by-shell reload), chassis / wood snipers + battle marksman
+  (scope ADS, bolt OneShot), GPMG (belt reload) + bullpup / classic /
+  folding SMGs, Mega AR + short carbine (AR class bases), service
+  pistol (pistol class base) — Mega low5k black assets,
+  procedural-first on the modular rig, shared class pose/defaults
+  with per-gun unique hardpoints/contacts/overrides only; plus
+  CAR-15 / MP5A5 / Madson D9 viewmodels. AK74U external rig is
+  empty-rig fallback only; its grip remains the do-not-alter
+  reference. All cancels through the one ActionCancel table.
 - **Gun asset standard:** black guns, under 5k triangles, bake-first —
   surface detail lives in baked textures, geometry stays lean.
 - **Map / flow:** own Shipment-style container map, lobby + loading

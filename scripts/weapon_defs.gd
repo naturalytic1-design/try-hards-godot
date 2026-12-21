@@ -8,11 +8,14 @@ extends RefCounted
 
 ## Appended only, so saved kind ints never shift (COLT1911=5).
 ## Mega wiring 2026-12-21 merge order: shotguns 6-8, snipers/
-## marksman 9-11, LMG/SMG 12-15; later classes append after.
+## marksman 9-11, LMG/SMG 12-15, AR/pistol bases 16-18. The AK
+## kind itself is the mega-ak class base (ak47.tres -> mega_ak);
+## AK74U external rig is empty-rig fallback only, grip untouched.
 enum WeaponKind { AK, MP5, GLOCK, KNIFE, GRENADE, COLT1911,
 	PUMP_SHOTGUN, MAG_SHOTGUN, SEMI_SHOTGUN,
 	CHASSIS_SNIPER, WOOD_SNIPER, BATTLE_MARKSMAN,
-	GPMG, BULLPUP_SMG, CLASSIC_SMG, FOLDING_SMG }
+	GPMG, BULLPUP_SMG, CLASSIC_SMG, FOLDING_SMG,
+	MEGA_AR, SHORT_CARBINE, SERVICE_PISTOL }
 
 static var _cache: Dictionary = {}
 
