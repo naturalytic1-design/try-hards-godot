@@ -46,7 +46,7 @@ func _build() -> void:
 	env.background_color = Color(0, 0, 0, 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.65, 0.72, 0.85)
-	env.ambient_light_energy = 0.42
+	env.ambient_light_energy = 0.66
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	we.environment = env
 	_viewport.add_child(we)
@@ -56,28 +56,29 @@ func _build() -> void:
 	# shadow map (PSSM default, 2048 atlas) for a menu turntable —
 	# the contact blob on the podium grounds the character instead,
 	# same baked-lighting language as the arena/blob shadows.
-	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.98, 0.95), 1.1)
-	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.45) # rim kept low: 0.9 blew the lobby gun pink-white
-	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.45)
+	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.98, 0.95), 1.65)
+	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.65) # rim kept under 0.9: that blew the lobby gun pink-white
+	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.70)
+	_add_light(Vector3(-12, 8, 0), Color(0.92, 0.95, 1.0), 0.45) # camera fill: face/gun read
 
 	# Podium: dark disc + emissive orange ring (studio, not a map).
 	var podium := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.62
-	cyl.bottom_radius = 0.70
+	cyl.top_radius = 0.58
+	cyl.bottom_radius = 0.66
 	cyl.height = 0.09
 	var pm := StandardMaterial3D.new()
-	pm.albedo_color = Color(0.10, 0.11, 0.14)
-	pm.metallic = 0.55
-	pm.roughness = 0.35
+	pm.albedo_color = Color(0.055, 0.065, 0.085)
+	pm.metallic = 0.35
+	pm.roughness = 0.5
 	cyl.material = pm
 	podium.mesh = cyl
 	podium.position.y = -0.045
 	_viewport.add_child(podium)
 	var ring := MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.59
-	torus.outer_radius = 0.64
+	torus.inner_radius = 0.545
+	torus.outer_radius = 0.585
 	var rm := StandardMaterial3D.new()
 	rm.albedo_color = Color(1.0, 0.30, 0.0)
 	rm.emission_enabled = true
@@ -104,6 +105,24 @@ func _build() -> void:
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_viewport.add_child(blob)
 
+	# Halo ring behind the operator (CoD operator-plate read):
+	# thin emissive torus, static — the character sways inside it.
+	var halo := MeshInstance3D.new()
+	halo.name = "OperatorHalo"
+	var halo_torus := TorusMesh.new()
+	halo_torus.inner_radius = 0.765
+	halo_torus.outer_radius = 0.775
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = Color(1.0, 0.30, 0.0)
+	hm.emission_enabled = true
+	hm.emission = Color(1.0, 0.30, 0.0)
+	hm.emission_energy_multiplier = 0.30
+	halo_torus.material = hm
+	halo.mesh = halo_torus
+	halo.position = Vector3(0, 1.00, 0.72)
+	halo.rotation_degrees = Vector3(90, 0, 0)
+	_viewport.add_child(halo)
+
 	# Character: real rig + idle + outfit + loadout gun in hands.
 	_body = Node3D.new()
 	_body.name = "LobbyCharacter"
@@ -127,8 +146,8 @@ func _build() -> void:
 
 	var cam := Camera3D.new()
 	cam.name = "LobbyCamera"
-	cam.fov = 34.0
-	cam.position = Vector3(0, 1.38, -3.85) # character faces -Z
+	cam.fov = 32.0
+	cam.position = Vector3(0, 1.36, -3.55) # character faces -Z
 	cam.current = true
 	_viewport.add_child(cam)
 	cam.look_at(Vector3(0, 0.92, 0), Vector3.UP)
