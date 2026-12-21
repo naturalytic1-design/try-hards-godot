@@ -162,7 +162,6 @@ const GUNS := {
 		"HP_sight": Vector3(0, SIGHT_LINE_Y, 0.027), "HP_sight_front": Vector3(0, 0.168, -0.283),
 		"HP_eject": Vector3(0.03, 0.108, -0.081), "HP_trigger": Vector3(0, 0.033, -0.054),
 		"HP_charge": Vector3(0, 0.129, 0.043)},
-	"mega_ak": {"profile": "ak74u", "hand_scale": 1.0, "recoil": 1.25},
 	"pump_shotgun": {"profile": "modular_rifle", "hand_scale": 1.0, "recoil": 1.6,
 		"r_contact": Vector3(0.024, 0.076, -0.082),
 		"l_contact": Vector3(-0.042, 0.12, -0.261),
