@@ -64,6 +64,9 @@ const GUN_KINDS: Array[int] = [
 ]
 
 var loadout: Loadout
+## Meta slice: optional progression (menu passes its TryHardsProgress)
+## for the level/XP/weapon-level/daily-missions strip. Null = hidden.
+var progress: TryHardsProgress
 
 var _root: Control
 var _primary_buttons: Dictionary = {} # kind -> Button
@@ -72,9 +75,11 @@ var _slot_buttons: Dictionary = {} # slot -> Button
 var _perk_buttons: Dictionary = {} # perk id -> Button
 var _stats_label: Label
 var _equipment_button: Button # Phase 6 equipment cycle
+var _progression_label: Label # meta strip: level/XP/weapon level/missions
 
-func setup(p_loadout: Loadout) -> void:
+func setup(p_loadout: Loadout, p_progress: TryHardsProgress = null) -> void:
 	loadout = p_loadout
+	progress = p_progress
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 30
 	visible = false
@@ -164,7 +169,7 @@ func _build() -> void:
 		pb.pressed.connect(_on_perk_pressed.bind(pid))
 		_perk_buttons[pid] = pb
 
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 196), Vector2(820, 96), 28)
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(-190, 182), Vector2(900, 96), 24)
 	_stats_label.name = "StatsLabel"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -174,6 +179,9 @@ func _build() -> void:
 	_equipment_button = TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(520, 208), Vector2(360, 72), 28, false)
 	_equipment_button.name = "EquipmentButton"
 	_equipment_button.pressed.connect(_on_equipment_pressed)
+
+	_progression_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, 300), Vector2(1700, 76), 25, TryHardsUiKit.COL_OK)
+	_progression_label.name = "ProgressionLabel"
 
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(-260, 380), Vector2(300, 80), 44, false)
 	close.name = "CloseButton"
@@ -204,6 +212,31 @@ func _refresh_all() -> void:
 			Grenade.SPAWN_COUNTS[loadout.equipment_kind]]
 		_set_selected(_equipment_button, loadout.equipment_kind != Grenade.Kind.FRAG)
 	_refresh_stats()
+	_refresh_progression()
+
+## Meta strip: player level/title + XP bar, primary weapon level,
+## next rank unlock, and today's three daily missions with progress.
+func _refresh_progression() -> void:
+	if _progression_label == null:
+		return
+	if progress == null:
+		_progression_label.text = ""
+		return
+	var lp := progress.level_progress()
+	var filled := int(round(10.0 * float(lp.x) / float(maxi(lp.y, 1))))
+	var bar := "#".repeat(filled) + "-".repeat(10 - filled)
+	var nxt := TryHardsProgress.next_unlock(progress.level())
+	var next_txt := "  ·  NEXT LV %d %s" % [int(nxt["level"]), String(nxt["name"])] if not nxt.is_empty() else "  ·  MAX LEVEL"
+	var line1 := "LV %d %s  ·  XP %d/%d [%s]  ·  %s LV %d%s  ·  MEDALS %d" % [
+		progress.level(), progress.title(), lp.x, lp.y, bar,
+		String(WEAPON_NAMES.get(loadout.primary_kind, "GUN")),
+		progress.weapon_level(loadout.primary_kind), next_txt,
+		progress.total_medals()]
+	var parts: Array[String] = []
+	for m in progress.daily_missions():
+		parts.append("%s %d/%d%s" % [String(m["name"]), int(m["progress"]),
+			int(m["target"]), " DONE" if bool(m["done"]) else ""])
+	_progression_label.text = line1 + "\nDAILY: " + "  ·  ".join(parts)
 
 func _refresh_stats() -> void:
 	if _stats_label == null:

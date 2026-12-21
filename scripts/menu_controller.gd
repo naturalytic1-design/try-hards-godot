@@ -328,14 +328,18 @@ func _lobby_backdrop() -> Texture2D:
 	return _lobby_bg_tex
 
 func _player_stats_text() -> String:
-	if progress != null and progress.matches_played > 0:
-		return "BEST KILLS %d  ·  %d MATCHES" % [progress.best_kills, progress.matches_played]
-	return "LEVEL 1"
+	# Real progression (meta slice): level/title/XP from the save,
+	# never the old hardcoded "LEVEL 1".
+	if progress == null:
+		return "LV 1 RECRUIT"
+	var lp := progress.level_progress()
+	var base := "LV %d %s  ·  XP %d/%d" % [progress.level(), progress.title(), lp.x, lp.y]
+	if progress.matches_played > 0:
+		base += "  ·  BEST KILLS %d  ·  %d MATCHES" % [progress.best_kills, progress.matches_played]
+	return base
 
 func _player_card_text() -> String:
-	if progress != null and progress.matches_played > 0:
-		return "%s  ·  BEST KILLS %d  ·  %d MATCHES" % [local_player_name, progress.best_kills, progress.matches_played]
-	return local_player_name
+	return "%s  ·  %s" % [local_player_name, _player_stats_text()]
 
 func _loadout_card_text() -> String:
 	if loadout == null:
@@ -440,7 +444,7 @@ func _on_loadout_pressed() -> void:
 		_loadout_ui = LoadoutUI.new()
 		_loadout_ui.name = "LoadoutUI"
 		add_child(_loadout_ui)
-		_loadout_ui.setup(loadout)
+		_loadout_ui.setup(loadout, progress)
 		_loadout_ui.loadout_changed.connect(_on_loadout_changed)
 		_loadout_ui.closed.connect(_on_loadout_closed)
 		_loadout_ui.deploy_requested.connect(_on_loadout_deploy)
@@ -626,10 +630,7 @@ func _refresh_best_label() -> void:
 		_rebuild_menu()
 	if _best_label == null:
 		return
-	if progress != null and progress.matches_played > 0:
-		_best_label.text = "BEST KILLS %d  •  %d %s" % [progress.best_kills, progress.matches_played, "MATCH" if progress.matches_played == 1 else "MATCHES"]
-	else:
-		_best_label.text = ""
+	_best_label.text = _player_stats_text() if progress != null else ""
 
 func _set_status(s: String) -> void:
 	if _status_label != null:
@@ -825,11 +826,6 @@ func _end_match(p_rows: Array = [], p_winner: String = "") -> void:
 	if _touch_ui != null and _touch_ui.combat != null:
 		kills = _touch_ui.combat.kills
 		deaths = _touch_ui.combat.deaths
-	var is_best := false
-	if progress != null:
-		is_best = progress.record_match(kills)
-	if match_end_ui == null:
-		_build_match_end()
 	# Solo table when the caller passes no rows (the timer path and the
 	# old tests); the MatchController passes the real standings instead.
 	var rows: Array = p_rows
@@ -837,12 +833,60 @@ func _end_match(p_rows: Array = [], p_winner: String = "") -> void:
 	if rows.is_empty():
 		rows = [{"name": local_player_name, "kills": kills, "deaths": deaths}]
 		winner = local_player_name if kills > 0 else "NOBODY"
+	# Progression (meta slice): XP/level/medals/missions/weapon XP
+	# from the real stat line, persisted by TryHardsProgress.
+	var is_best := false
+	var progression := ""
+	if progress != null:
+		var c0 = _touch_ui.combat if _touch_ui != null else null
+		var top_kills := 0
+		for r in rows:
+			top_kills = maxi(top_kills, int((r as Dictionary).get("kills", 0)))
+		var report := progress.record_match_result({
+			"kills": kills, "deaths": deaths,
+			"shots": c0.shots if c0 != null else 0,
+			"hits": c0.hits if c0 != null else 0,
+			"won": winner == local_player_name,
+			"mvp": winner == local_player_name and kills >= top_kills and kills > 0,
+			"weapon_kind": c0.current_weapon if c0 != null else -1,
+		})
+		is_best = bool(report["is_best"])
+		progression = _progression_text(report)
+	if match_end_ui == null:
+		_build_match_end()
 	var local_stats := ""
 	if _touch_ui != null and _touch_ui.combat != null:
 		var c := _touch_ui.combat
 		local_stats = "DEATHS %d  •  ACCURACY %d%%" % [c.deaths, int(round(c.accuracy() * 100.0))]
-	match_end_ui.show_match_end(winner, rows, is_best, local_stats)
+	match_end_ui.show_match_end(winner, rows, is_best, local_stats, progression)
 	_set_status("Match over — tap PLAY to restart.")
+
+## Render a TryHardsProgress report as the match-end progression
+## block (max 4 lines): XP total + level, breakdown, medals/missions,
+## level-ups.
+func _progression_text(report: Dictionary) -> String:
+	var lp := progress.level_progress()
+	var lines: Array[String] = []
+	lines.append("+%d XP  •  LV %d %s  •  XP %d/%d" % [
+		int(report["xp_gained"]), progress.level(), progress.title(), lp.x, lp.y])
+	var parts: Array[String] = []
+	for label in report["breakdown"]:
+		parts.append("%s +%d" % [String(label), int(report["breakdown"][label])])
+	lines.append("  •  ".join(parts))
+	var medal_names: Array[String] = []
+	for id in report["medals_earned"]:
+		medal_names.append(String(TryHardsProgress.MEDALS[id]["name"]))
+	if not medal_names.is_empty():
+		lines.append("MEDALS: " + "  •  ".join(medal_names))
+	if not (report["missions_completed"] as Array).is_empty():
+		lines.append("DAILY MISSION COMPLETE x%d" % (report["missions_completed"] as Array).size())
+	if int(report["level_after"]) > int(report["level_before"]):
+		var ups: Array[String] = []
+		for u in report["unlocks"]:
+			ups.append(String(u))
+		lines.append("LEVEL UP! LV %d%s" % [int(report["level_after"]),
+			"  •  " + "  •  ".join(ups) if not ups.is_empty() else ""])
+	return "\n".join(lines.slice(0, 4))
 
 ## PvP match end (Play stream): the MatchController owns the rules and
 ## hands us the real standings; the screen is the same one.

@@ -18,6 +18,10 @@ static func save(loadout: Loadout) -> bool:
 	cfg.set_value("loadout", "secondary", int(d["secondary"]))
 	cfg.set_value("loadout", "attachments", JSON.stringify(d["attachments"]))
 	cfg.set_value("loadout", "perks", JSON.stringify(d["perks"]))
+	# outfit/equipment were in to_dict() but never saved (meta audit
+	# 2026-12-21): the equipment choice reset to FRAG every restart.
+	cfg.set_value("loadout", "outfit_id", String(d["outfit_id"]))
+	cfg.set_value("loadout", "equipment", int(d["equipment"]))
 	return cfg.save(PATH) == OK
 
 ## Load the saved loadout, or the default when the file is missing,
@@ -32,6 +36,8 @@ static func load() -> Loadout:
 		"secondary": int(cfg.get_value("loadout", "secondary", WeaponDefs.WeaponKind.GLOCK)),
 		"attachments": {},
 		"perks": [],
+		"outfit_id": String(cfg.get_value("loadout", "outfit_id", "default")),
+		"equipment": int(cfg.get_value("loadout", "equipment", Grenade.Kind.FRAG)),
 	}
 	# Instance API, not JSON.parse_string: the static call prints an
 	# engine error on bad JSON, and a corrupt save must load silently.
