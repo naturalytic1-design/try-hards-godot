@@ -48,7 +48,7 @@ func test_profiles_monotonic_and_complete() -> void:
 	var low := FeelAdaptiveQuality.profile_for(0)
 	var med := FeelAdaptiveQuality.profile_for(1)
 	var high := FeelAdaptiveQuality.profile_for(2)
-	for key in ["msaa", "render_scale", "shadows", "shadow_distance",
+	for key in ["msaa", "screen_aa", "render_scale", "shadows", "shadow_distance",
 			"shadow_atlas", "vm_msaa", "vm_render_scale",
 			"particle_spark", "particle_death", "particle_smoke",
 			"particle_total", "ik_by_lod"]:
@@ -66,7 +66,11 @@ func test_profiles_monotonic_and_complete() -> void:
 		"Medium VM: scale lever, no MSAA fill")
 	assert_eq(int(high["vm_msaa"]), Viewport.MSAA_DISABLED)
 	assert_false(bool(low["shadows"]), "Low: sun shadows off")
-	assert_true(bool(med["shadows"]) and bool(high["shadows"]))
+	assert_false(bool(med["shadows"]) or bool(high["shadows"]),
+		"baked sun: no dynamic shadows on Medium/High either")
+	assert_eq(int(low["screen_aa"]), Viewport.SCREEN_SPACE_AA_DISABLED,
+		"Low: screen-AA off (FXAA no-op in Compatibility)")
+	assert_eq(int(high["screen_aa"]), Viewport.SCREEN_SPACE_AA_DISABLED)
 	assert_eq(int(low["particle_total"]), 108)
 	assert_eq(int(med["particle_total"]), 168)
 	assert_eq(int(high["particle_total"]), 216)
@@ -90,6 +94,10 @@ func test_apply_level_drives_vm_viewport_and_particles() -> void:
 	FeelAdaptiveQuality.apply_level(0, sun, world_vp, -1.0, vm_vp, fx)
 	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "Low VM scale (black fix)")
 	assert_eq(vm_vp.msaa_3d, Viewport.MSAA_DISABLED)
+	assert_eq(world_vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED,
+		"world viewport screen-AA pinned off")
+	assert_eq(vm_vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED,
+		"transparent VM viewport: screen-AA stays off")
 	assert_eq(fx.max_total_particles(), 108, "Low particle budget live")
 	assert_eq(FeelAdaptiveQuality.current_level, 0)
 	FeelAdaptiveQuality.apply_level(1, sun, world_vp, -1.0, vm_vp, fx)

@@ -6,7 +6,8 @@ extends RefCounted
 ## How AAA mobile actually does it, mapped to what Compatibility has:
 ## - PBR materials (albedo/normal/ORM, triplanar world-scale UV so
 ##   detail density is constant) instead of flat colours.
-## - One shadow-casting sun + sky ambient (image-based fill) +
+## - One baked sun (shadowless directional; footprints/AO baked in
+##   add_static_gi) + sky ambient (image-based fill) +
 ##   ReflectionProbe (baked once) instead of dynamic GI. SDFGI /
 ##   VoxelGI / SSR / volumetric fog do not exist in Compatibility;
 ##   LightmapGI rendering works but baking needs RenderingDevice
@@ -16,12 +17,14 @@ extends RefCounted
 ## - ACES tonemapping + exposure/contrast/saturation grade, depth+
 ##   height fog with sun scatter (aerial perspective), simplified
 ##   glow for emissive/sun only.
-## - Cost control: SSAO/glow only on Medium/High, shadow cascades
-##   and atlas from FeelAdaptiveQuality, visibility-range LOD on map
-##   meshes, ArrayOccluder boxes on cover, ETC2/ASTC VRAM texture
-##   compression + mipmaps (project setting + .import), anisotropic
-##   filtering capped. MSAA/render-scale stay OFF (black-screen
-##   lesson, Godot #126228 on Mali).
+## - Cost control: SSAO/glow High only, fog/grade Medium+, shadow
+##   atlases capped by FeelAdaptiveQuality, visibility-range LOD on
+##   map meshes, ETC2/ASTC VRAM texture compression + mipmaps
+##   (project setting + .import), anisotropic filtering capped.
+##   MSAA stays OFF at every tier (black-screen lesson, Godot
+##   #126228 on Mali) and FXAA/SMAA do not exist in Compatibility,
+##   so tiered world render scale carries the fill trade alone
+##   (see FeelAdaptiveQuality.SCREEN_AA_LEVELS).
 static var _env: Environment
 static var _probe: ReflectionProbe
 ## PBR materials whose normal/roughness maps tier with graphics
@@ -100,12 +103,16 @@ static func make_world_environment() -> WorldEnvironment:
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = 1.0
 	e.tonemap_white = 5.0
-	e.adjustment_enabled = true
+	e.adjustment_enabled = false # Medium+ via apply_level
 	e.adjustment_brightness = 1.02
 	e.adjustment_contrast = 1.09
 	e.adjustment_saturation = 1.10
 	# Aerial perspective: distance desaturates toward warm haze.
-	e.fog_enabled = true
+	# Post defaults are the LOW tier: apply_level (called from
+	# _stage_menu) owns the tiers, and the staged boot renders the
+	# arena behind the loading screen before that — Low/Medium must
+	# not pay High post for those frames.
+	e.fog_enabled = false # Medium+ via apply_level
 	e.fog_mode = Environment.FOG_MODE_DEPTH
 	e.fog_light_color = Color(0.74, 0.78, 0.84)
 	e.fog_light_energy = 1.0
@@ -117,12 +124,12 @@ static func make_world_environment() -> WorldEnvironment:
 	e.fog_height = 1.2
 	e.fog_height_density = 0.012
 	# Simplified Compatibility glow: emissive strips/sun bloom only.
-	e.glow_enabled = true
+	e.glow_enabled = false # High only via apply_level
 	e.glow_intensity = 0.35
 	e.glow_bloom = 0.06
 	e.glow_hdr_threshold = 1.05
 	# SSAO exists in Compatibility (4.7); tier-gated in apply_level.
-	e.ssao_enabled = true
+	e.ssao_enabled = false # High only via apply_level
 	e.ssao_radius = 1.1
 	e.ssao_intensity = 1.35
 	e.ssao_power = 1.4
@@ -134,8 +141,8 @@ static func make_world_environment() -> WorldEnvironment:
 	we.environment = e
 	return we
 
-## Tier the post stack: Low keeps grade+fog (free-ish), drops
-## SSAO/glow; Medium/High add them back. Called by
+## Tier the post stack: Low drops fog/grade/SSAO/glow; Medium adds
+## fog+grade; High adds SSAO+glow. Called by
 ## FeelAdaptiveQuality.apply_level so adaptive steps move post too.
 static func apply_level(level: int) -> void:
 	var l := clampi(level, 0, 2)
@@ -309,9 +316,9 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 	probe.enable_shadows = false
 	root.add_child(probe)
 	_probe = probe
-	# BAKED LIGHTING (Patrick 2026-12-19): LightmapGI does not run
-	# in the Compatibility renderer, so static sun shadows + contact
-	# AO are baked into ONE merged unshaded mesh (1 draw call,
+	# BAKED LIGHTING (Patrick 2026-12-19): LightmapGI baking needs
+	# RenderingDevice hardware + UV2 on every map mesh, so static
+	# sun shadows + contact AO are baked into ONE merged unshaded mesh (1 draw call,
 	# replaces ~40 transparent AO quads + their overdraw, and the
 	# ArrayOccluders whose CPU raster cost bought nothing once the
 	# static map merged into per-material draws). Shadow footprint =

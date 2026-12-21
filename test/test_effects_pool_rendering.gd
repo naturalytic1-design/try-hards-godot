@@ -121,16 +121,24 @@ func test_graphics_profiles_scale_monotonically() -> void:
 	var low := FeelAdaptiveQuality.profile_for(0)
 	var med := FeelAdaptiveQuality.profile_for(1)
 	var high := FeelAdaptiveQuality.profile_for(2)
+	# MSAA banned at every tier (Dec 17 Mali black-screen lesson);
+	# FXAA/SMAA are Compatibility no-ops (render-verified
+	# 2026-12-21), so screen-AA pins off instead of placebo-on.
 	assert_eq(low["msaa"], Viewport.MSAA_DISABLED, "Low: MSAA off")
-	assert_eq(med["msaa"], Viewport.MSAA_2X, "Medium: MSAA 2x")
-	assert_eq(high["msaa"], Viewport.MSAA_4X, "High: MSAA 4x")
+	assert_eq(med["msaa"], Viewport.MSAA_DISABLED, "Medium: MSAA off (Mali lesson)")
+	assert_eq(high["msaa"], Viewport.MSAA_DISABLED, "High: MSAA off (Mali lesson)")
+	assert_eq(low["screen_aa"], Viewport.SCREEN_SPACE_AA_DISABLED, "Low: screen-AA off (FXAA no-op in Compatibility)")
+	assert_eq(med["screen_aa"], Viewport.SCREEN_SPACE_AA_DISABLED, "Medium: screen-AA off")
+	assert_eq(high["screen_aa"], Viewport.SCREEN_SPACE_AA_DISABLED, "High: screen-AA off")
+	assert_true(high["positional_atlas"] <= 256,
+		"no positional shadow lights: atlas capped tiny")
 	# Baked sun (Patrick 2026-12-20): no dynamic shadows any tier.
 	assert_false(low["shadows"], "Low: shadows baked/off")
 	assert_false(med["shadows"], "Medium: shadows baked/off")
 	assert_false(high["shadows"], "High: shadows baked/off")
 	assert_true(low["render_scale"] < med["render_scale"],
 		"Low renders 3D below native resolution (fill-rate lever)")
-	assert_eq(med["render_scale"], 1.0, "Medium (default) stays native res")
+	assert_eq(med["render_scale"], 0.70, "Medium renders 3D at 0.70 (CODM scaling)")
 	assert_eq(high["render_scale"], 1.0, "High stays native res")
 	assert_true(med["shadow_atlas"] <= 256,
 		"baked sun: directional atlas kept tiny/unused")
@@ -153,10 +161,12 @@ func test_apply_level_drives_sun_and_viewport() -> void:
 	assert_false(sun.shadow_enabled, "Medium: sun baked, shadows off")
 	assert_eq(sun.directional_shadow_mode,
 		DirectionalLight3D.SHADOW_ORTHOGONAL, "Medium: no cascades")
-	assert_eq(sun.directional_shadow_max_distance, 65.0,
-		"Medium: 65 m shadow distance (was engine-default 100)")
-	assert_eq(vp.msaa_3d, Viewport.MSAA_2X)
-	assert_eq(vp.scaling_3d_scale, 1.0)
+	assert_eq(sun.directional_shadow_max_distance, 50.0,
+		"Medium: 50 m shadow distance (unused, baked sun)")
+	assert_eq(vp.msaa_3d, Viewport.MSAA_DISABLED)
+	assert_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED,
+		"Medium: world screen-AA pinned off")
+	assert_almost_eq(vp.scaling_3d_scale, 0.70, 0.001)
 	FeelAdaptiveQuality.apply_level(0, sun, vp)
 	assert_false(sun.shadow_enabled, "Low: sun shadows off")
 	assert_eq(vp.msaa_3d, Viewport.MSAA_DISABLED)
@@ -164,7 +174,9 @@ func test_apply_level_drives_sun_and_viewport() -> void:
 	FeelAdaptiveQuality.apply_level(2, sun, vp)
 	assert_false(sun.shadow_enabled, "High: sun baked, shadows off")
 	assert_eq(sun.directional_shadow_max_distance, 80.0)
-	assert_eq(vp.msaa_3d, Viewport.MSAA_4X)
+	assert_eq(vp.msaa_3d, Viewport.MSAA_DISABLED)
+	assert_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED,
+		"High: world screen-AA pinned off")
 	assert_eq(vp.scaling_3d_scale, 1.0)
 
 
@@ -177,7 +189,7 @@ func test_apply_level_shadow_distance_override_is_the_slider() -> void:
 	assert_eq(sun.directional_shadow_max_distance, 42.0,
 		"manual slider value wins over the level default")
 	FeelAdaptiveQuality.apply_level(1, sun, null, -1.0)
-	assert_eq(sun.directional_shadow_max_distance, 65.0,
+	assert_eq(sun.directional_shadow_max_distance, 50.0,
 		"no override: level distance rules")
 
 

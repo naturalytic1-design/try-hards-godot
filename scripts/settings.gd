@@ -12,7 +12,9 @@ extends RefCounted
 const PATH := "user://settings.cfg"
 
 # 0 = Low, 1 = Medium, 2 = High. Default Medium: the target phone is a
-# 2019 low-end device, and High (MSAA 4x) is a guess until the phone test.
+# 2019 low-end device; High (native res + SSAO/glow; MSAA banned by
+# the Mali black-screen lesson, FXAA a Compatibility no-op) is unproven
+# until the phone test.
 const GRAPHICS_LOW := 0
 const GRAPHICS_MEDIUM := 1
 const GRAPHICS_HIGH := 2
