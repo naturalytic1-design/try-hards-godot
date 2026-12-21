@@ -185,13 +185,15 @@ const LAYOUT: Array = [
 ## reference yard — faded rust, dull blue, grey-green, charcoal.
 ## The lifted BO6 tints read cartoon teal/orange in Patrick's render.
 const TINTS: Array[Color] = [
-	Color(0.88, 0.74, 0.68), # faded rust red (west identity)
-	Color(0.56, 0.68, 0.82), # dull shipping blue (east identity)
-	Color(0.56, 0.64, 0.56), # grey-green
-	Color(0.66, 0.54, 0.43), # weathered brown-grey (was orange/tan)
-	Color(0.70, 0.72, 0.74), # charcoal grey
-	Color(0.50, 0.60, 0.60), # slate teal-grey (was saturated teal)
-]
+	Color(0.85, 0.73, 0.67), # faded rust red (west identity)
+	Color(0.66, 0.78, 0.92), # dull shipping blue (east identity)
+	Color(0.62, 0.67, 0.64), # grey-green
+	Color(0.64, 0.55, 0.46), # weathered brown-grey (was orange/tan)
+	Color(0.74, 0.76, 0.78), # charcoal grey
+	Color(0.56, 0.66, 0.66), # slate teal-grey (was saturated teal)
+] # visual3 Dry Dock: blue/green/teal/charcoal lifted - shade sides
+# rendered near-black navy/green slabs in the map2 captures (east
+# screens, alley wall, hall cladding) while sun sides were fine.
 
 var _built := false
 var _footprints: Array = []
@@ -258,6 +260,7 @@ func build() -> void:
 	_add_perimeter(root)
 	_add_skyline(root)
 	_add_backdrop(root)
+	_add_cc0_dressing(root)
 	_add_ladders(root)
 	_add_signage(root)
 	var sun := DirectionalLight3D.new()
@@ -275,6 +278,21 @@ func build() -> void:
 	fill.light_energy = 1.00 # coordinator merge pass: shadow sides crushed with darkened tints; still no shadow cost
 	fill.shadow_enabled = false
 	root.add_child(fill)
+	if int(map_def.get("id", 0)) == 1:
+		# visual3 Dry Dock lighting: 4.4 m walls + roofed hall put
+		# far more of this map in shade than the open yard - east
+		# screens/alley wall rendered near-black navy and the hall
+		# ceiling a black void at yard fill levels. Stronger sky
+		# fill + a weak upward ground-bounce (no shadows, two
+		# shadowless directionals are near-free on the 2019 phone).
+		fill.light_energy = 1.45
+		var bounce := DirectionalLight3D.new()
+		bounce.name = "GroundBounce"
+		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
+		bounce.light_color = Color(0.72, 0.66, 0.56)
+		bounce.light_energy = 0.42
+		bounce.shadow_enabled = false
+		root.add_child(bounce)
 	GraphicsAAA.add_static_gi(root, _gi_blocks())
 	_merge_static(root)
 	_bake_navmesh(root)
@@ -285,6 +303,13 @@ func _gi_blocks() -> Array:
 	var out: Array = []
 	for b in _layout:
 		if not bool(b.get("gi", true)):
+			continue
+		# visual3 Dry Dock: roof/awning/cladding/beam/pipe/strip
+		# footprints stamped giant hard-edged chevrons across the
+		# hall floor, alley and spawn aprons (their hulls are the
+		# whole lane). Cover blocks keep their baked shadows.
+		if int(map_def.get("id", 0)) == 1 and String(b["visual"]) in \
+				["roof", "awning", "cladding", "beam", "pipe", "strip"]:
 			continue
 		var pos: Vector3 = b["pos"]
 		var size: Vector3 = b["size"]
@@ -400,7 +425,7 @@ static func _strip_mat() -> StandardMaterial3D:
 	if _strip == null:
 		_strip = StandardMaterial3D.new()
 		_strip.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_strip.albedo_color = Color(0.88, 0.94, 1.0)
+		_strip.albedo_color = Color(0.74, 0.80, 0.86) # visual3: full-white tubes blew out as bars
 	return _strip
 
 static func _tint_mat(i: int) -> StandardMaterial3D:
@@ -408,7 +433,7 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 		for ti in TINTS.size():
 			# 0 rust keeps the rust albedo; every other tint desat.
 			_mats.append(_steel_mat(TINTS[ti], ti != 0))
-		_mats.append(_pbr_mat("planks", Color(0.86, 0.75, 0.62), 0.55, 0.9, 0.0)) # crate: weathered wood
+		_mats.append(_pbr_mat("planks", Color(0.63, 0.61, 0.57), 0.55, 0.9, 0.0)) # crate: weathered wood
 		# visual2: stained GREY concrete (was tan — centre barrier
 		# read as a sand block). Shared by caps/pilasters/walls.
 		_mats.append(_concrete_mat(Color(0.34, 0.40, 0.52))) # cool tint cancels warm concrete albedo -> grey # barrier: stained concrete
@@ -682,6 +707,149 @@ func _add_ground(root: Node3D) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			t3 += seg + rng.randf_range(0.2, 1.2)
 
+# --- CC0 asset cover (visual3 Dry Dock pivot, Patrick 2026-12-21) --
+## Real modelled props replace boxy procedural cover on Dry Dock:
+## Zombie Quarantine Streets (3DAssets.dev, CC0 1.0, licence in
+## assets/props/zombie-quarantine-streets/README.md + CREDITS.md).
+## The pack is flat-colour with a shared 7-colour palette; palette
+## roles are remapped onto the existing Poly Haven PBR tint-bake
+## families, so modelled silhouettes get photographic materials
+## and the merged draw count does not move. Load pattern copied
+## from arena_pvp.gd (PackedScene first for exported packs, raw
+## GLB fallback, static template cache). Design/licence record:
+## docs/visual3-drydock-cc0-dec21.md.
+const CC0_DIR := "res://assets/props/zombie-quarantine-streets/"
+const CC0_CONTAINER := CC0_DIR + "zombie-quarantine-streets-shipping-container-barricade-f9f58463.glb"
+const CC0_CRATE := CC0_DIR + "zombie-quarantine-streets-sealed-supply-crate-e2af1a24.glb"
+const CC0_DRUMS := CC0_DIR + "zombie-quarantine-streets-fuel-drum-pair-8591f276.glb"
+const CC0_JERSEY := CC0_DIR + "zombie-quarantine-streets-concrete-jersey-barrier-fe81cf2f.glb"
+const CC0_GENERATOR := CC0_DIR + "zombie-quarantine-streets-diesel-generator-b63e7795.glb"
+const CC0_REEL := CC0_DIR + "zombie-quarantine-streets-empty-cable-reel-aabe27c2.glb"
+const CC0_SANDBAG := CC0_DIR + "zombie-quarantine-streets-sandbag-wall-6c08585c.glb"
+const CC0_PLATES := CC0_DIR + "zombie-quarantine-streets-stacked-road-plates-ff335a1c.glb"
+const CC0_BOOTH := CC0_DIR + "zombie-quarantine-streets-guard-booth-0f9d35d9.glb"
+const CC0_TOWER := CC0_DIR + "zombie-quarantine-streets-searchlight-tower-a4ecd9f5.glb"
+static var _cc0_templates: Dictionary = {}
+
+static func _cc0_template(path: String) -> Dictionary:
+	if _cc0_templates.has(path):
+		return _cc0_templates[path]
+	var scene: Node3D = null
+	if ResourceLoader.exists(path, "PackedScene"):
+		var packed := ResourceLoader.load(path, "PackedScene") as PackedScene
+		if packed != null:
+			scene = packed.instantiate() as Node3D
+	if scene == null:
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(path, state) == OK:
+			scene = doc.generate_scene(state) as Node3D
+	if scene == null:
+		push_error("[ArenaNeon] CC0 GLB failed to load: %s" % path)
+		_cc0_templates[path] = {}
+		return {}
+	var aabb := AABB()
+	var first := true
+	for m in scene.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		var t := Transform3D.IDENTITY
+		var n := mi as Node3D
+		while n != null and n != scene:
+			t = n.transform * t
+			n = n.get_parent() as Node3D
+		var ga: AABB = t * mi.get_aabb()
+		aabb = ga if first else aabb.merge(ga)
+		first = false
+	var entry := {"scene": scene, "aabb": aabb}
+	_cc0_templates[path] = entry
+	return entry
+
+## Palette-role material for a CC0 surface: the pack's slate is the
+## primary (caller-chosen identity material); every other palette
+## colour maps to a fixed muted PBR family member.
+func _cc0_role_mat(col: Color, primary: Material) -> Material:
+	# Nearest palette colour (exact is_equal_approx never matched:
+	# GLB linear->sRGB conversion shifts the 4th decimal, cc0b).
+	var palette := [
+		[Color(0.5838, 0.6343, 0.5371), primary], # green-grey body
+		[Color(0.4366, 0.4956, 0.5169), _tint_mat(4)], # slate frame
+		[Color(0.821, 0.7152, 0.41), _tint_mat(3)], # tan accent
+		[Color(0.65, 0.5657, 0.4614), _tint_mat(6)], # brown planks
+		[Color(0.7484, 0.7484, 0.7152), _tint_mat(7)], # light concrete
+		[Color(0.865, 0.865, 0.8095), _tint_mat(4)], # cream
+	]
+	var best: Material = _tint_mat(5)
+	var best_d := 1e9
+	for entry in palette:
+		var pc: Color = entry[0]
+		var d := Vector3(col.r - pc.r, col.g - pc.g, col.b - pc.b).length()
+		if d < best_d:
+			best_d = d
+			best = entry[1]
+	return best
+
+## Place a CC0 prop fitted to `size` (centred on pos, base at
+## pos.y - size.y/2), materials remapped, merged by _merge_static
+## like all layout cover. Returns false if the GLB failed so the
+## caller keeps the procedural visual (never a hole in cover).
+func _cc0_prop(root: Node3D, node_name: String, path: String,
+		pos: Vector3, size: Vector3, rot_deg: float,
+		primary: Material, shadow_off: bool = false) -> bool:
+	var entry := _cc0_template(path)
+	if entry.is_empty():
+		return false
+	var aabb: AABB = entry["aabb"]
+	var inst := (entry["scene"] as Node3D).duplicate() as Node3D
+	inst.name = node_name
+	var scl := Vector3(size.x / aabb.size.x, size.y / aabb.size.y,
+		size.z / aabb.size.z)
+	inst.scale = scl
+	inst.rotation.y = deg_to_rad(rot_deg)
+	var centre_off := Basis(Vector3.UP, deg_to_rad(rot_deg)) * Vector3(
+		aabb.get_center().x * scl.x, 0.0, aabb.get_center().z * scl.z)
+	inst.position = Vector3(pos.x - centre_off.x,
+		pos.y - size.y / 2.0 - aabb.position.y * scl.y,
+		pos.z - centre_off.z)
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			if shadow_off else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		for surf in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(surf) as StandardMaterial3D
+			if mat != null:
+				mi.set_surface_override_material(surf,
+					_cc0_role_mat(mat.albedo_color, primary))
+	root.add_child(inst)
+	return true
+
+## Dry Dock CC0 dressing: mirrored pairs in dead pockets (visual
+## only, no collision/footprint/navmesh change), plus guard
+## booths/searchlight towers outside the walls in the backdrop.
+func _add_cc0_dressing(root: Node3D) -> void:
+	if int(map_def.get("id", 0)) != 1:
+		return
+	var props := [
+		[CC0_GENERATOR, Vector3(-19.0, 0.9, -16.6), Vector3(1.8, 1.8, 1.0), 0.0, 2],
+		[CC0_GENERATOR, Vector3(19.0, 0.9, -16.6), Vector3(1.8, 1.8, 1.0), 180.0, 2],
+		[CC0_REEL, Vector3(-19.0, 0.4, 16.7), Vector3(1.4, 0.8, 1.33), 20.0, 3],
+		[CC0_REEL, Vector3(19.0, 0.4, 16.7), Vector3(1.4, 0.8, 1.33), 200.0, 3],
+		[CC0_SANDBAG, Vector3(-6.8, 0.38, -7.6), Vector3(2.98, 0.75, 0.45), 0.0, 2],
+		[CC0_SANDBAG, Vector3(6.8, 0.38, 7.6), Vector3(2.98, 0.75, 0.45), 180.0, 2],
+		[CC0_PLATES, Vector3(-23.5, 0.16, 3.4), Vector3(2.18, 0.32, 1.5), 90.0, 4],
+		[CC0_PLATES, Vector3(23.5, 0.16, -3.4), Vector3(2.18, 0.32, 1.5), 270.0, 4],
+	]
+	for spec in props:
+		_cc0_prop(root, "CC0Dressing", spec[0], spec[1], spec[2],
+			spec[3], _tint_mat(int(spec[4])))
+	# Outside the walls: real booths/towers in the backdrop ring.
+	for side in [-1.0, 1.0]:
+		_cc0_prop(root, "CC0Booth", CC0_BOOTH,
+			Vector3(side * 32.5, 1.45, -6.0), Vector3(2.3, 2.9, 2.3),
+			-90.0 * side, _tint_mat(4), true)
+		_cc0_prop(root, "CC0Tower", CC0_TOWER,
+			Vector3(side * 32.5, 2.8, 10.0), Vector3(2.0, 5.6, 2.0),
+			0.0, _tint_mat(4), true)
+
 func _add_layout(root: Node3D) -> void:
 	for b in _layout:
 		var pos: Vector3 = b["pos"]
@@ -704,8 +872,14 @@ func _add_layout(root: Node3D) -> void:
 		var tint := int(b.get("tint", 0))
 		match visual:
 			"container":
-				var scl := Vector3(size.x / 6.1, size.y / 2.6, size.z / 2.44)
-				_mesh_instance(root, String(b["name"]) + "Mesh", container_mesh(), _tint_mat(tint), pos, rot, scl)
+				# visual3 CC0: real container model on Dry Dock.
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_CONTAINER, pos,
+						size, rot, _tint_mat(tint)):
+					pass
+				else:
+					var scl := Vector3(size.x / 6.1, size.y / 2.6, size.z / 2.44)
+					_mesh_instance(root, String(b["name"]) + "Mesh", container_mesh(), _tint_mat(tint), pos, rot, scl)
 			"tunnel_wall", "tunnel_roof":
 				var box := BoxMesh.new()
 				box.size = size
@@ -716,27 +890,28 @@ func _add_layout(root: Node3D) -> void:
 						rib.size = Vector3(0.14, size.y, 0.34)
 						_mesh_instance(root, "TunnelRib", rib, _tint_mat(tint), pos + Vector3(float(i) * 1.05, 0, 0), rot)
 			"crate":
-				var box := BoxMesh.new()
-				box.size = size
-				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(6), pos, rot)
-				# BO6 pass: lid plank flush with the collision top.
-				# The old stacked lid rendered to 1.71 m over a 1.1 m
-				# collision box — shots passed through visible wood.
-				var lid := BoxMesh.new()
-				lid.size = Vector3(size.x * 0.82, 0.12, size.z * 0.82)
-				_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6), pos + Vector3(0, size.y * 0.5 - 0.06, 0), rot)
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_CRATE, pos, size,
+						rot, _tint_mat(6)):
+					pass
+				else:
+					_crate_box_visual(root, b)
 			"barrier":
-				var box := BoxMesh.new()
-				box.size = size
-				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(7), pos, rot)
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_JERSEY, pos, size,
+						rot, _tint_mat(7)):
+					pass
+				else:
+					var box := BoxMesh.new()
+					box.size = size
+					_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(7), pos, rot)
 			"barrel":
-				var cyl := CylinderMesh.new()
-				cyl.top_radius = 0.30
-				cyl.bottom_radius = 0.30
-				cyl.height = 0.9
-				cyl.radial_segments = 14
-				for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15), Vector3(0.0, 0, 0.35)]:
-					_mesh_instance(root, String(b["name"]) + "Mesh", cyl, _tint_mat(tint), pos + off, rot)
+				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+						String(b["name"]) + "CC0", CC0_DRUMS, pos, size,
+						rot, _tint_mat(3 if tint == 0 else 5)):
+					pass
+				else:
+					_barrel_cyl_visual(root, b)
 			"cladding":
 				_cladding_visual(root, b)
 			"wall":
@@ -761,14 +936,44 @@ func _add_layout(root: Node3D) -> void:
 				_pipe_visual(root, b)
 			"strip":
 				var housing := BoxMesh.new()
-				housing.size = Vector3(size.x, 0.08, size.z + 0.18)
+				housing.size = Vector3(size.x + 0.15, 0.1, size.z + 0.34)
 				_mesh_instance(root, String(b["name"]) + "Housing", housing,
 					_tint_mat(4), pos + Vector3(0, 0.07, 0), rot)
 				var tube := BoxMesh.new()
-				tube.size = Vector3(size.x - 0.2, 0.06, size.z)
+				tube.size = Vector3(size.x - 0.1, 0.07, size.z + 0.22)
 				var tube_mi := _mesh_instance(root, String(b["name"]) + "Mesh",
 					tube, _strip_mat(), pos - Vector3(0, 0.02, 0), rot)
 				tube_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Procedural drums (map 1 + CC0 fallback): three cylinders in
+## brown-grey/slate, not saturated rust-orange/navy paint.
+func _barrel_cyl_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var rot := float(b.get("rot", 0.0))
+	var tint := int(b.get("tint", 0))
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.30
+	cyl.bottom_radius = 0.30
+	cyl.height = 0.9
+	cyl.radial_segments = 14
+	var drum_mat := _tint_mat(3 if tint == 0 else 5)
+	for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15),
+			Vector3(0.0, 0, 0.35)]:
+		_mesh_instance(root, String(b["name"]) + "Mesh", cyl, drum_mat,
+			pos + off, rot)
+
+## Procedural crate (map 1 + CC0 fallback): box + flush lid.
+func _crate_box_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var box := BoxMesh.new()
+	box.size = size
+	_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(6), pos, rot)
+	var lid := BoxMesh.new()
+	lid.size = Vector3(size.x * 0.82, 0.12, size.z * 0.82)
+	_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6),
+		pos + Vector3(0, size.y * 0.5 - 0.06, 0), rot)
 
 ## Ribbed steel wall (warehouse/shed cladding, base screens):
 ## corrugation ribs on both faces, cap rail, concrete plinth.
@@ -795,6 +1000,27 @@ func _cladding_visual(root: Node3D, b: Dictionary) -> void:
 	cap.size = Vector3(size.x + 0.1, 0.16, size.z + 0.16)
 	_mesh_instance(root, String(b["name"]) + "Cap", cap, mat,
 		pos + Vector3(0, size.y / 2.0 - 0.03, 0), rot)
+	# visual3 warehouse detail: horizontal girt rails + kick plate
+	# on both faces in charcoal steel. Shade-side cladding (east
+	# screens, alley shed) read as one flat navy slab; the girts
+	# catch the sky fill and give the wall a built rhythm.
+	var girt_mat := _tint_mat(4)
+	for gy in [-size.y * 0.18, size.y * 0.22]:
+		for side in [1.0, -1.0]:
+			var girt := BoxMesh.new()
+			girt.size = Vector3(size.x - 0.05, 0.14, 0.07)
+			var gat: Vector3 = pos + basis_y * Vector3(0.0, gy,
+				side * (size.z / 2.0 + 0.06))
+			_mesh_instance(root, String(b["name"]) + "Girt", girt,
+				girt_mat, gat, rot)
+	if size.y > 3.0:
+		for side in [1.0, -1.0]:
+			var kick := BoxMesh.new()
+			kick.size = Vector3(size.x - 0.05, 0.5, 0.05)
+			var kat: Vector3 = pos + basis_y * Vector3(0.0,
+				-size.y / 2.0 + 0.55, side * (size.z / 2.0 + 0.045))
+			_mesh_instance(root, String(b["name"]) + "Kick", kick,
+				girt_mat, kat, rot)
 	if pos.y - size.y / 2.0 < 0.5:
 		var plinth := BoxMesh.new()
 		plinth.size = Vector3(size.x + 0.08, 0.36, size.z + 0.14)
@@ -806,7 +1032,9 @@ func _roof_visual(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var size: Vector3 = b["size"]
 	var rot := float(b.get("rot", 0.0))
-	var mat := _tint_mat(int(b.get("tint", 4)))
+	# visual3: weathered grey steel deck (layout tint 2 grey-green
+	# rendered pale streaky mint on top and a black void below).
+	var mat := _steel_mat(Color(0.34, 0.39, 0.46), true)
 	var box := BoxMesh.new()
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
@@ -822,7 +1050,42 @@ func _roof_visual(root: Node3D, b: Dictionary) -> void:
 		var fascia := BoxMesh.new()
 		fascia.size = Vector3(size.x + 0.06, 0.4, 0.1)
 		var at: Vector3 = pos + basis_y * Vector3(0.0, -0.04, side * (size.z / 2.0 + 0.02))
-		_mesh_instance(root, String(b["name"]) + "Fascia", fascia, mat, at, rot)
+		_mesh_instance(root, String(b["name"]) + "Fascia", fascia,
+			_tint_mat(4), at, rot)
+	# visual3 hall ceiling: light-grey underside panel + purlin
+	# beams + two extra light-strip rows. The bare slab underside
+	# was a pure-black void over the whole hall lane; purlins and
+	# strips give it structure at zero new draws (steel_desat /
+	# strip families already merge).
+	var under := BoxMesh.new()
+	under.size = Vector3(size.x - 0.1, 0.05, size.z - 0.1)
+	_mesh_instance(root, String(b["name"]) + "Ceiling", under,
+		_steel_mat(Color(0.80, 0.83, 0.86), true),
+		pos + Vector3(0, -size.y / 2.0 - 0.01, 0), rot)
+	var purlins := maxi(2, int(size.x / 2.3))
+	for i in purlins + 1:
+		var lx := -size.x / 2.0 + size.x * float(i) / float(purlins)
+		var purlin := BoxMesh.new()
+		purlin.size = Vector3(0.16, 0.3, size.z - 0.15)
+		_mesh_instance(root, String(b["name"]) + "Purlin", purlin,
+			_concrete_mat(Color(0.34, 0.38, 0.46)),
+			pos + basis_y * Vector3(lx, -size.y / 2.0 - 0.16, 0.0), rot)
+	for lz in [-size.z * 0.28, size.z * 0.28]:
+		# Segmented fixtures with gaps, not one continuous bar.
+		var fixtures := maxi(2, int(size.x / 4.6))
+		for fi in fixtures:
+			var lx := -size.x / 2.0 + size.x * (float(fi) + 0.5) / float(fixtures)
+			var housing := BoxMesh.new()
+			housing.size = Vector3(3.1, 0.09, 0.58)
+			_mesh_instance(root, String(b["name"]) + "StripHousing",
+				housing, _tint_mat(4),
+				pos + basis_y * Vector3(lx, -size.y / 2.0 - 0.3, lz), rot)
+			var tube := BoxMesh.new()
+			tube.size = Vector3(2.9, 0.06, 0.4)
+			var tube_mi := _mesh_instance(root,
+				String(b["name"]) + "StripTube", tube, _strip_mat(),
+				pos + basis_y * Vector3(lx, -size.y / 2.0 - 0.36, lz), rot)
+			tube_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Column (hall pillar / crane leg / awning post): steel shaft,
 ## concrete base plate, capital plate.
@@ -830,7 +1093,9 @@ func _pillar_visual(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var size: Vector3 = b["size"]
 	var rot := float(b.get("rot", 0.0))
-	var mat := _tint_mat(int(b.get("tint", 4)))
+	# visual3: cast-concrete columns (hall pillars, crane legs,
+	# roller posts) - tint-4 steel streak albedo read as tan timber.
+	var mat := _concrete_mat(Color(0.45, 0.49, 0.57))
 	var box := BoxMesh.new()
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
@@ -850,7 +1115,11 @@ func _beam_visual(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var size: Vector3 = b["size"]
 	var rot := float(b.get("rot", 0.0))
-	var mat := _tint_mat(int(b.get("tint", 4)))
+	# visual3: long beams (gantry crane bridge/rails) galvanised
+	# steel; layout tint 3 brown-grey read as rusty timber. Short
+	# beams (roller lintels) keep their base-identity tint.
+	var mat := _steel_mat(Color(0.56, 0.61, 0.68), true) \
+		if maxf(size.x, size.z) >= 6.0 else _tint_mat(int(b.get("tint", 4)))
 	var box := BoxMesh.new()
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
@@ -913,6 +1182,13 @@ func _awning_visual(root: Node3D, b: Dictionary) -> void:
 	box.size = size
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
+	# visual3: light underside so awnings are not black slabs
+	# from the alley floor (same treatment as the hall ceiling).
+	var under := BoxMesh.new()
+	under.size = Vector3(size.x - 0.08, 0.04, size.z - 0.08)
+	_mesh_instance(root, String(b["name"]) + "Underside", under,
+		_steel_mat(Color(0.72, 0.75, 0.78), true),
+		pos + Vector3(0, -size.y / 2.0 - 0.01, 0), rot)
 	var edge := BoxMesh.new()
 	edge.size = Vector3(size.x, 0.3, 0.12)
 	_mesh_instance(root, String(b["name"]) + "Edge", edge, mat,
@@ -987,7 +1263,7 @@ func _add_perimeter(root: Node3D) -> void:
 	# This blue-weighted tint lands the albedo at neutral weathered
 	# grey (~85,88,90) like the reference yard wall; the warm sun
 	# re-warms it in frame without turning it sand-coloured.
-	var wall_mat := _concrete_mat(Color(0.38, 0.46, 0.62)) # coordinator: rendered cream-tan at 0.52/0.60/0.78
+	var wall_mat := _concrete_mat(Color(0.52, 0.56, 0.66)) # visual3: shade face was navy void at 0.38/0.46/0.62 # coordinator: rendered cream-tan at 0.52/0.60/0.78
 	for spec in specs:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
@@ -1206,10 +1482,12 @@ func _add_signage(root: Node3D) -> void:
 				# No hazard band: oil/grime wash at the base only.
 				_side_decals(root, b, "oil", size.x * 0.80, 0.24, 0.0, 0.42)
 			"crate":
-				_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
-				_crate_battens(root, b)
+				if int(map_def.get("id", 0)) != 1:
+					_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
+					_crate_battens(root, b) # CC0 crate has its own lid/latches
 			"barrel":
-				_barrel_detail(root, b)
+				if int(map_def.get("id", 0)) != 1:
+					_barrel_detail(root, b) # CC0 drums are ribbed already
 			"cladding":
 				# Smaller unit code, no hazard band (visual2).
 				var code: String = codes[abs(hash(String(b["name"]))) % 3]
@@ -1331,6 +1609,7 @@ func _crate_battens(root: Node3D, b: Dictionary) -> void:
 func _barrel_detail(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var tint := int(b.get("tint", 0))
+	tint = 3 if tint == 0 else 5 # visual3 drum palette (see layout)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.285
 	ring.outer_radius = 0.325
@@ -1516,7 +1795,7 @@ func _add_backdrop(root: Node3D) -> void:
 	_bd_warehouse(root, Vector3(-12, 0, bz + 23.0), 180.0, Vector3(40, 8, 12))
 	_bd_warehouse(root, Vector3(bx + 19.0, 0, 6), -90.0, Vector3(34, 8.5, 12))
 	_bd_warehouse(root, Vector3(-bx - 20.0, 0, -14), 90.0, Vector3(28, 7, 11))
-	var far_mat := _concrete_mat(Color(0.32, 0.37, 0.47))
+	var far_mat := _concrete_mat(Color(0.41, 0.45, 0.53))
 	for spec in [
 			[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
 			[Vector3(2, 9, -64), Vector3(30, 18, 12)],
@@ -1548,9 +1827,9 @@ func _add_backdrop(root: Node3D) -> void:
 func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 		size: Vector3) -> void:
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
-	var wall_mat := _concrete_mat(Color(0.44, 0.50, 0.64))
-	var roof_mat := _steel_mat(Color(0.34, 0.38, 0.44), true)
-	var door_mat := _steel_mat(Color(0.30, 0.34, 0.40), true)
+	var wall_mat := _concrete_mat(Color(0.51, 0.56, 0.67))
+	var roof_mat := _steel_mat(Color(0.42, 0.46, 0.52), true)
+	var door_mat := _steel_mat(Color(0.40, 0.45, 0.52), true)
 	_bd_shadow(root, pos + Vector3(0, 0.015, 0),
 		Vector2(size.x + 3.0, size.z + 3.0), rot_deg)
 	_bd_box(root, "Warehouse", pos + Vector3(0, size.y / 2.0, 0), size,
@@ -1582,6 +1861,32 @@ func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 	var win_at: Vector3 = pos + basis_y * Vector3(0, size.y - 1.1, size.z / 2.0 + 0.05)
 	_bd_box(root, "WarehouseWindows", win_at, Vector3(size.x * 0.9, 0.9, 0.1),
 		door_mat, rot_deg)
+	# visual3 warehouse detail: pilaster rhythm + roller-door slats
+	# + window mullions, so the backdrop blocks read as built sheds
+	# from the roof/overview instead of flat slabs. Existing
+	# concrete/steel families, shadow OFF - no new draws.
+	var pil_mat := _concrete_mat(Color(0.58, 0.62, 0.70))
+	var bays := maxi(3, int(size.x / 5.5))
+	for i in bays + 1:
+		var lx := -size.x / 2.0 + size.x * float(i) / float(bays)
+		var pil_at: Vector3 = pos + basis_y * Vector3(lx, size.y / 2.0,
+			size.z / 2.0 + 0.09)
+		_bd_box(root, "WarehousePilaster", pil_at,
+			Vector3(0.55, size.y, 0.18), pil_mat, rot_deg)
+	for i in doors:
+		var lx := -size.x / 2.0 + size.x * (float(i) + 0.5) / float(doors)
+		for slat in 5:
+			var slat_at: Vector3 = pos + basis_y * Vector3(lx,
+				0.7 + float(slat) * 0.95, size.z / 2.0 + 0.14)
+			_bd_box(root, "WarehouseDoorSlat", slat_at,
+				Vector3(4.6, 0.09, 0.05), pil_mat, rot_deg)
+	var mullions := maxi(4, int(size.x / 3.0))
+	for i in mullions + 1:
+		var lx := -size.x * 0.45 + size.x * 0.9 * float(i) / float(mullions)
+		var mull_at: Vector3 = pos + basis_y * Vector3(lx, size.y - 1.1,
+			size.z / 2.0 + 0.11)
+		_bd_box(root, "WarehouseMullion", mull_at,
+			Vector3(0.14, 0.9, 0.06), pil_mat, rot_deg)
 
 ## Original gantry crane from merged boxes/beams: four legs with
 ## X-braced sides, portal beams, truss boom toward the yard
@@ -1847,7 +2152,7 @@ func _perimeter_detail(root: Node3D) -> void:
 	# Tints are blue-weighted to cancel the warm concrete albedo
 	# (see _add_perimeter): cap reads light grey, plinth near-black
 	# grime, seam a dark panel line.
-	var cap_mat := _concrete_mat(Color(0.68, 0.76, 0.98))
+	var cap_mat := _concrete_mat(Color(0.63, 0.69, 0.84))
 	var grime_mat := _concrete_mat(Color(0.34, 0.37, 0.44))
 	var steel := _steel_mat(Color(0.55, 0.60, 0.68), true)
 	var h := _perimeter_h
@@ -1955,6 +2260,16 @@ func _perimeter_detail(root: Node3D) -> void:
 		bz * 2.0, 0.52, true)
 	_add_decal(root, "oil", Vector3(bx - 0.02, 0.88, 0), -90.0,
 		bz * 2.0, 0.52, true)
+	if int(map_def.get("id", 0)) == 1:
+		# visual3 Dry Dock: 4.4 m walls need a second panel seam
+		# or the alley/hall faces read as one flat slab (map1's
+		# 3.2 m wall does not).
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "WallSeamLow", Vector3(0, h * 0.30,
+				side * (bz - 0.02)), Vector3(bx * 2 + 0.6, 0.06, 0.04),
+				grime_mat)
+			_bd_box(root, "WallSeamLow", Vector3(side * (bx - 0.02),
+				h * 0.30, 0), Vector3(0.04, 0.06, bz * 2), grime_mat)
 
 ## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
 ## draw calls of individual containers/ribs/barrels/skyline stacks
