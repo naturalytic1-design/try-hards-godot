@@ -2150,11 +2150,23 @@ func _update_pose_height(delta: float) -> void:
 	var collider_height: float = 1.8
 	match state:
 		State.PRONE, State.DOWNED, State.DEAD:
-			collider_height = 0.68
+			collider_height = GameConfig.PRONE_CAPSULE_HEIGHT
 		State.CROUCH_IDLE, State.CROUCH_WALK:
 			collider_height = 1.34
 		State.SLIDE:
 			collider_height = GameConfig.SLIDE_CAPSULE_HEIGHT
+		State.AIR:
+			# Dive capsule shrink (triage-close-bs8): mirror the
+			# eye-height case above — prone height only while
+			# diving, stand height for a plain jump. Safe because
+			# shape.position.y = height/2 below keeps the capsule
+			# bottom at the body origin (top lowers only, no
+			# ground penetration or pop-up), the ease rate is the
+			# existing 4 m/s, and the real dive exit lands prone
+			# (same 0.68, no restore pop); any other exit restores
+			# gradually like crouch/slide stand-up.
+			if _diving:
+				collider_height = GameConfig.PRONE_CAPSULE_HEIGHT
 	var shape: CollisionShape3D = get_node_or_null("CollisionShape3D") as CollisionShape3D
 	if shape != null and shape.shape is CapsuleShape3D:
 		var capsule: CapsuleShape3D = shape.shape as CapsuleShape3D
