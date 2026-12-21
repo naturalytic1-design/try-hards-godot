@@ -60,6 +60,57 @@ func test_3d_textures_import_vram_compressed() -> void:
 	assert_gt(checked, 60, "expected the full 3D texture set to be audited")
 
 
+## Import size caps (texture-caps-dec21). One cap per texture ships
+## in the APK; the graphics tiers then sample down from it via
+## FeelAdaptiveQuality.TEXTURE_MIPMAP_BIAS (world Low +1.0 = half
+## res, Med +0.5, High 0; viewmodel bias 0 at every tier, so FPV
+## caps are the on-screen caps). Caps exist so a future 2048 source
+## cannot silently quadruple a gun's VRAM: size_limit=0 (uncapped)
+## is a failure in every capped category.
+##   FPV albedo/normal 1024 (screen-filling, bake-first detail)
+##   FPV roughness/AO   512 (low-frequency data, black guns)
+##   character         1024 (2048 sources; Low tier samples 512)
+##   world/props/iron  512 (bias halves again on Low)
+##   sky EXR           1024
+##   loading_bg        1280 ETC2 (was 1600x900 lossless, no mips)
+const CAP_CATEGORIES := {
+	"res://assets/weapons": 1024,
+	"res://assets/viewmodel": 1024,
+	"res://assets/characters": 1024,
+	"res://assets/textures": 512,
+	"res://assets/props": 512,
+	"res://assets/iron-rift/models": 512,
+	"res://assets/sky": 1024,
+}
+
+
+func _size_limit_of(import_text: String) -> int:
+	for line in import_text.split("\n"):
+		if line.begins_with("process/size_limit="):
+			return int(line.trim_prefix("process/size_limit="))
+	return -1
+
+
+func test_texture_import_caps() -> void:
+	var checked := 0
+	for category in CAP_CATEGORIES:
+		var files: Array = []
+		_import_files_under(category, files)
+		for path in files:
+			var cap: int = CAP_CATEGORIES[category]
+			if path.contains("bake_rough") or path.contains("_AO-"):
+				cap = 512
+			var limit := _size_limit_of(FileAccess.get_file_as_string(path))
+			checked += 1
+			assert_true(limit > 0 and limit <= cap,
+				"%s size_limit=%d must be capped at <= %d (0 = uncapped)" % [path, limit, cap])
+	assert_gt(checked, 100, "expected the full capped texture set to be audited")
+	var bg := FileAccess.get_file_as_string("res://assets/ui/loading_bg.jpg.import")
+	assert_true(bg.contains("compress/mode=2"),
+		"loading_bg is a full-screen photo: ETC2, not lossless RGB8")
+	assert_eq(_size_limit_of(bg), 1280, "loading_bg capped at 1280")
+
+
 func test_no_dds_sources() -> void:
 	# DDS carries desktop BC formats only; it cannot become ETC2 and
 	# would break the mobile texture path. Keep sources PNG/JPG/WebP.
