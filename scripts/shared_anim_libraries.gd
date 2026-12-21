@@ -17,9 +17,14 @@
 ## Two containers, matching the resource_packs preload discipline:
 ## - SHARED_PATH (essential): extra/rifle/kevin/shooter/cinevva/
 ##   authored/wz (wz_authored's 6 clips pre-merged in, exactly the
-##   merge _attach_wz_library used to do per spawn)/wzfull/fresh.
+##   merge _attach_wz_library used to do per spawn)/wzfull/fresh/
+##   bs8 (BlendSpace 8-dir harvest, folded in 2026-12-21 — it had
+##   landed loose as blendspace_library_ual.res after the first
+##   consolidation and was loaded by its own path).
 ## - DERIVED_PATH (lazy on low RAM): the baked grip-pose fix libs,
-##   keyed by their CharacterAnimation cache keys.
+##   keyed by their CharacterAnimation cache keys (incl. bs8fix|1,
+##   folded in 2026-12-21; its loose bs8fix_1.res was never loaded,
+##   so startup re-solved the bs8 grip fix every run).
 ## weapon_library.res (different skeleton, viewmodel arms) and
 ## wz_fullbody_library_ual.res (86-clip bank, not runtime-loaded)
 ## stay separate files on purpose.

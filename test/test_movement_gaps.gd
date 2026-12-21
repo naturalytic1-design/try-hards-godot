@@ -148,6 +148,41 @@ func test_prone_entry_from_dive_landing() -> void:
 	assert_true(landed, "the dive lands")
 	assert_eq(m.current_pose, PlayerMovement.Pose.PRONE, "a dive landing ends prone")
 
+func test_dive_capsule_shrinks_to_prone_height_and_restores() -> void:
+	# Dive is AIR + _diving: eye height already dropped to prone,
+	# but the movement capsule stayed 1.8 m through the dive
+	# (triage-close-bs8). It must shrink to the prone height only
+	# while diving and restore on exit.
+	var m := _make_movement()
+	await get_tree().physics_frame
+	m.global_position.y = 6.0
+	assert_almost_eq(_capsule_height(m), 1.8, 0.01, "stand capsule 1.8 m")
+	# Plain AIR (jump) is not a dive: capsule stays stand height.
+	assert_true(m.request_state(PlayerMovement.State.AIR))
+	_step_movement(m, 10)
+	assert_eq(m.current_pose, PlayerMovement.Pose.STAND, "AIR, not diving")
+	assert_almost_eq(_capsule_height(m), 1.8, 0.01,
+		"non-diving AIR keeps the 1.8 m capsule")
+	# Diving: capsule eases to prone height, bottom anchored at the
+	# body origin (shape y = height/2), so shrinking never pushes
+	# the body up or into the floor.
+	m.current_pose = PlayerMovement.Pose.DIVE
+	_step_movement(m, 20)
+	assert_eq(m.current_pose, PlayerMovement.Pose.DIVE, "still diving")
+	assert_false(m.is_on_floor(), "still airborne while diving")
+	assert_almost_eq(_capsule_height(m), 0.68,
+		0.05, "dive capsule shrinks to prone height 0.68 m")
+	var shape: CollisionShape3D = m.get_node("CollisionShape3D")
+	assert_almost_eq(shape.position.y, _capsule_height(m) / 2.0, 0.01,
+		"capsule bottom stays at body origin while shrinking")
+	# Exit dive (stand): capsule restores to stand height. (The
+	# real dive exit lands prone, which keeps 0.68 — see
+	# test_prone_entry_from_dive_landing + prone capsule test.)
+	m.current_pose = PlayerMovement.Pose.STAND
+	_step_movement(m, 30)
+	assert_almost_eq(_capsule_height(m), 1.8, 0.05,
+		"capsule restores to 1.8 m after dive exit")
+
 func test_drop_shot_fires_while_shooting() -> void:
 	var m := _make_movement()
 	var c := _make_combat(m)

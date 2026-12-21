@@ -222,6 +222,7 @@ const COYOTE_SECS := 0.12 # jump still fires this long after leaving a ledge; AI
 const JUMP_BUFFER_SECS := 0.12 # jump pressed this long before landing still fires on touchdown (bhop)
 const ADS_MOVE_MULT := 0.55 # ADS target-speed multiplier (was missing: ADS never slowed movement)
 const SLIDE_CAPSULE_HEIGHT := 0.9 # slide capsule shrink (was missing: slide kept stand height)
+const PRONE_CAPSULE_HEIGHT := 0.68 # prone/downed/dead capsule; dive (AIR+diving) uses it too (was missing: dive kept stand height 1.8)
 const LANDING_DIP_MIN_FALL := 6.0 # legacy alias of the soft-tier threshold
 const LANDING_DIP_DEPTH := 0.05 # legacy alias of the soft-tier dip depth
 const LANDING_DIP_SECS := 0.18 # legacy alias of the soft-tier dip duration

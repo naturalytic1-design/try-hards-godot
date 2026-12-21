@@ -450,16 +450,17 @@ const WZ_AUTHORED_RUN_PIVOT_SECS := 0.44
 # BlendSpace harvest (Worker 8/10, 2026-12-20): key 8-dir samples
 # duplicated out of the WZ full-body bank + fresh gaits into ONE
 # consolidated library (tools/build_blendspace_library.gd; bank and
-# fresh sources untouched, nothing deleted). Loaded once and SHARED
-# across every CharacterAnimation (static cache below) as "bs8";
-# grip-fixed runtime copies live in the shared derived "bs8fix"
-# library. Wiring: walk diagonals in Locomotion, sprint fwd
+# fresh sources untouched, nothing deleted). Folded into the shared
+# container as prefix "bs8" (triage-close-bs8, 2026-12-21 — it had
+# landed loose as blendspace_library_ual.res after the mech-animlib
+# consolidation); grip-fixed copies are the baked derived
+# "bs8fix|1" library (runtime solve in _build_bs8_fix_clips stays
+# as fallback). Wiring: walk diagonals in Locomotion, sprint fwd
 # hemisphere + L/R in SprintLocomotion (fresh fwd anchor), crouch
 # 8-dir in CrouchLocomotion (fresh fwd), slide 8-dir in
 # SlideLocomotion (fresh fwd/centre), lean via BlendSpace1D -> Add2
 # with per-bone spine-chain filters. Backward sprint samples are
 # harvested but deliberately unwired (tac forward-only invariant).
-const BS8_LIBRARY_PATH := "res://assets/characters/blendspace_library_ual.res"
 const BS8_WALK_DIAG_COMPONENT := 0.62 # walk native 0.87 / sqrt(2)
 const BS8_SPRINT_SIDE_NATIVE := 2.96 # = FRESH_SPRINT_NATIVE ring radius
 const BS8_FIX_CLIPS := ["WZ_Walk_Diagonal_Fwd_Left",
@@ -1417,18 +1418,18 @@ func _wz_fullbody_source(clip_name: String) -> String:
 		return "wzfull/" + clip_name
 	return ""
 
-## Attach the consolidated blendspace library as "bs8". The
-## AnimationLibrary resource is loaded ONCE into a static cache and
-## the same instance is shared by every player/bot/remote (playback
-## never mutates an Animation; the only runtime mutation is
-## _loop_clip setting loop_mode, idempotent and already the pattern
-## for the other shared libraries). Packed-bot path re-attaches
-## through here (pack() drops runtime libraries).
+## Attach the consolidated blendspace library as "bs8", from the
+## shared container (SharedAnimLibraries prefix "bs8", folded in
+## 2026-12-21). The same instance is shared by every
+## player/bot/remote (playback never mutates an Animation; the only
+## runtime mutation is _loop_clip setting loop_mode, idempotent and
+## already the pattern for the other shared libraries). Packed-bot
+## path re-attaches through here (pack() drops runtime libraries).
 func _attach_blendspace_library() -> void:
 	if anim_player == null or _rig_profile != RigProfile.UAL:
 		return
-	if _bs8_lib_cache == null and ResourceLoader.exists(BS8_LIBRARY_PATH):
-		_bs8_lib_cache = ResourceLoader.load(BS8_LIBRARY_PATH) as AnimationLibrary
+	if _bs8_lib_cache == null:
+		_bs8_lib_cache = SharedAnimLibraries.shared_library("bs8")
 		if _bs8_lib_cache != null:
 			perf_bs8_lib_loads += 1
 	if _bs8_lib_cache == null:

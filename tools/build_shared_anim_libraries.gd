@@ -4,7 +4,8 @@
 ##
 ## Sources are the individual builder outputs (build_ual_library,
 ## retarget_*, author_*, build_fresh_jump_library, bake_derived_libs
-## intermediates). A prefix whose loose source is absent is carried
+## intermediates, build_blendspace_library's bs8 harvest). A prefix
+## whose loose source is absent is carried
 ## over from the existing container, so re-running after rebuilding
 ## ONE library (e.g. fresh) folds just that one in. "wz" pre-merges
 ## wz_authored's six clips, exactly the merge CharacterAnimation
@@ -30,6 +31,13 @@ const SHARED_SOURCES := {
 	"wz": "res://assets/characters/wz_library_ual.res",
 	"wzfull": "res://assets/characters/wz_fullbody_wired_ual.res",
 	"fresh": "res://assets/characters/fresh_jump_library_ual.res",
+	# bs8 fold-in (triage-close-bs8, 2026-12-21): the BlendSpace
+	# harvest landed loose after the consolidation and was never
+	# folded in. build_blendspace_library.gd now writes the "bs8"
+	# prefix straight into the shared container; this loose path
+	# stays so a regenerated loose harvest can still be packed
+	# (absent loose source = carried over, never dropped).
+	"bs8": "res://assets/characters/blendspace_library_ual.res",
 }
 const WZ_AUTHORED_SOURCE := "res://assets/characters/wz_authored_library_ual.res"
 const WZ_AUTHORED_CLIPS: Array[String] = [
@@ -44,6 +52,12 @@ const DERIVED_SOURCES := {
 	"aimfix": "res://assets/characters/derived/aimfix.res",
 	"slidefix|1|extra/Slide_Start|extra/Slide|extra/Slide_Exit":
 		"res://assets/characters/derived/slidefix_1_extra_Slide_Start_extra_Slide_extra_Slide_Exit.res",
+	# bs8fix fold-in (triage-close-bs8, 2026-12-21): grip-fixed bs8
+	# copies, keyed by the CharacterAnimation cache key. The loose
+	# bs8fix_1.res was never runtime-loaded (startup re-solved the
+	# grip fix every run); folded in, _derived_lib("bs8fix|1") hits
+	# the baked container like every other fix lib.
+	"bs8fix|1": "res://assets/characters/derived/bs8fix_1.res",
 }
 
 
