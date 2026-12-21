@@ -26,6 +26,11 @@ sit on y = 0 unless noted.
   `clean_asphalt_diff_1k.jpg` for the street texture in
   `scripts/arena_pvp.gd`. Loaded by `scripts/arena_neon.gd` and
   `scripts/graphics_aaa.gd` with triplanar UVs, tinted per use.
+- Arena ground (visual3, 2026-12-21): Poly Haven Road Damaged
+  (Dimitrios Savva, CC0) 1K diff/normal + 512 rough as base at ~4.3 m
+  tile (desaturated/contrast diff derivative), Asphalt 07
+  (Charlotte Baglioni, CC0) 512 detail normal on UV2 ~1.1 m tile. ETC2+mips, ~2.0 MB + ~0.5 MB;
+  1024 cap exception documented in test_texture_vram_imports.
 - Sky: `assets/sky/kloofendal_puresky_1k.exr` (Poly Haven "Kloofendal
   48d Partly Cloudy (Pure Sky)", CC0, 1K HDR converted to EXR), loaded
   as the panorama sky in `scripts/graphics_aaa.gd`.

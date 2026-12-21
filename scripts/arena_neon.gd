@@ -195,6 +195,10 @@ const TINTS: Array[Color] = [
 
 var _built := false
 var _footprints: Array = []
+## Paint-family soft-stain materials, created in _add_ground and
+## reused by _ground_decals / barrier washes (same merged draw).
+var _stain_mat: StandardMaterial3D
+var _wash_mat: StandardMaterial3D
 ## Map definition (MapCatalog.def); {} = this yard (map 1 default).
 var map_def: Dictionary = {}
 var _layout: Array = LAYOUT
@@ -438,18 +442,294 @@ static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 static var _ground: StandardMaterial3D
 static func _ground_mat() -> StandardMaterial3D:
 	if _ground == null:
-		# visual2: DARK cracked asphalt (reference). The old tint
-		# washed to flat lavender-grey; finer uv + stronger normal
-		# so aggregate/cracks read at eye height.
-		_ground = _pbr_mat("asphalt", Color(0.63, 0.62, 0.61), 0.30, 0.94, 0.0, 0.85) # coordinator merge pass: 0.43 read near-black under new grade
-		# Desaturated derivative of the same CC0 asphalt: the source
-		# diff is red-brown and tint alone kept the yard floor rusty
-		# red against the reference's grey asphalt (2026-12-21).
-		var alb := _tex("res://assets/textures/asphalt_desat_512.jpg")
-		if alb != null:
-			_ground.albedo_texture = alb
+		# visual3 asset pivot (Patrick: assets problem, not AAA
+		# tuning): the old ground was Asphalt 03 desaturated to
+		# 512 — measured albedo std 0.019, i.e. a flat sheet no
+		# tint/vertex trick can save. Replaced with real CC0
+		# Poly Haven sets (licence verified polyhaven.com/license,
+		# CC0 1.0; see CREDITS.md):
+		# - Base: Road Damaged by Dimitrios Savva (cracked,
+		#   patchy, pothole-worn; large features survive the
+		#   aniso-2 grazing-angle mip blur that erased Asphalt
+		#   02's thin cracks in v3ground2/3) diff+normal at 1024
+		#   (ground fills half the screen — signage-atlas class
+		#   exception to the 512 world cap, ETC2+mips ~2.0 MB,
+		#   Low tier mip-bias halves it), rough 512. Diff is a
+		#   desaturated/contrast derivative (mean 0.23).
+		# - Detail: Asphalt 07 by Charlotte Baglioni (fine
+		#   granular aggregate) 512 normal on UV2 at ~1.1 m tile
+		#   + base self-mix to break tile repetition.
+		# Large-scale variation stays vertex colour on the grid.
+		_ground = StandardMaterial3D.new()
+		_ground.albedo_color = Color(0.92, 0.96, 1.05)
+		_ground.albedo_texture = _tex(
+			"res://assets/textures/polyhaven/road_damaged_diff_1k.jpg")
+		_ground.normal_enabled = true
+		_ground.normal_texture = _tex(
+			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
+		_ground.normal_scale = 1.3
+		_ground.roughness = 0.96
+		_ground.roughness_texture = _tex(
+			"res://assets/textures/polyhaven/road_damaged_rough_512.jpg")
+		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		_ground.metallic = 0.0
 		_ground.metallic_specular = 0.38
+		_ground.uv1_triplanar = true
+		_ground.uv1_world_triplanar = true
+		_ground.uv1_scale = Vector3.ONE * 0.23 # ~4.3 m tile (native 2.2 m; large features survive mip/aniso-2)
+		_ground.detail_enabled = true
+		# detail_albedo MUST be set: MIX with none mixes toward
+		# white. Self-mix at the ~1.1 m UV2 tile breaks base
+		# repetition; detail normal adds aggregate relief.
+		_ground.detail_albedo = _ground.albedo_texture
+		# Mask = rough map scaled: detail mixes in with the
+		# base's own wear variation.
+		_ground.detail_mask = _tex(
+			"res://assets/textures/polyhaven/road_damaged_detail_mask_512.jpg")
+		_ground.detail_normal = _tex(
+			"res://assets/textures/polyhaven/asphalt_07_nor_gl_512.jpg")
+		# detail_blend_mode defaults to MIX (0)
+		_ground.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+		# Grid UVs are world/56, so 52 repeats = ~1.1 m detail tile.
+		_ground.uv2_scale = Vector3(52.0, 52.0, 52.0)
+		_ground.texture_filter = \
+			BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		GraphicsAAA.register_pbr_material(_ground)
+		_ground.set_meta("tint_bake_group", "ground")
 	return _ground
+
+## Deterministic value noise (build-time only) for large-scale
+## ground albedo variation. Rotationally symmetrised by the
+## caller so neither base reads richer than the other.
+static func _vnoise(p: Vector2) -> float:
+	var ip := Vector2(floor(p.x), floor(p.y))
+	var fp := p - ip
+	var u := fp * fp * (Vector2(3.0, 3.0) - 2.0 * fp)
+	var h := func(q: Vector2) -> float:
+		var s := sin(q.dot(Vector2(127.1, 311.7))) * 43758.5453
+		return s - floor(s)
+	return lerpf(lerpf(h.call(ip), h.call(ip + Vector2(1, 0)), u.x),
+		lerpf(h.call(ip + Vector2(0, 1)), h.call(ip + Vector2(1, 1)), u.x), u.y)
+
+static func _ground_variation(p: Vector2) -> Color:
+	# Three octaves of broad tonal drift (damp patches, dusty
+	# patches, repair history) — the reference yard floor is
+	# never one value for more than a few metres.
+	var n := 0.0
+	for oct in [[16.0, 0.16], [8.0, 0.10], [4.0, 0.06]]:
+		var q: Vector2 = p / float(oct[0])
+		n += ((_vnoise(q) + _vnoise(-q)) * 0.5 - 0.5) * 2.0 * float(oct[1])
+	# Traffic polish: lane centres slightly darker/cooler.
+	for lane_z in [0.0, -10.0, 10.0]:
+		n -= 0.05 * exp(-pow((p.y - lane_z) / 2.6, 2.0))
+	var v := clampf(1.0 + n, 0.68, 1.22)
+	# Hue drift with the same field: bright = warm dust,
+	# dark = cool damp. Keeps variation from reading as
+	# a grey checkerboard.
+	var warm := clampf(n * 1.6, -0.07, 0.07)
+	return Color(v * (1.0 + warm), v, v * (1.0 - warm * 1.2), 1.0)
+
+## Subdivided ground plane carrying _ground_variation in vertex
+## colours (multiplied over the asphalt PBR by the tint-bake
+## merge). 2 m cells inside the arena (~1k tris), coarser on
+## the apron. World-triplanar UVs make the uv channel moot.
+static func _ground_grid_mesh(size: Vector2, cell: float) -> ArrayMesh:
+	var nx := maxi(1, int(round(size.x / cell)))
+	var nz := maxi(1, int(round(size.y / cell)))
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for iz in nz + 1:
+		for ix in nx + 1:
+			var x := -size.x * 0.5 + size.x * float(ix) / float(nx)
+			var z := -size.y * 0.5 + size.y * float(iz) / float(nz)
+			verts.append(Vector3(x, 0.0, z))
+			normals.append(Vector3.UP)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(_ground_variation(Vector2(x, z)))
+			uvs.append(Vector2(x, z) / 56.0) # world-proportional: uniform detail tile
+	for iz in nz:
+		for ix in nx:
+			var a := iz * (nx + 1) + ix
+			var b := a + 1
+			var c := a + nx + 1
+			var d := c + 1
+			index.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+## Soft-edged ground stain: irregular disc whose vertex alpha
+## falls centre -> rim (1 / 0.55 / 0.18 / 0), replacing the
+## alpha-scissor atlas oil speckle (hard black dots in redo4).
+## Paint-family material supplies colour+peak alpha; the merge
+## multiplies tint by these vertex colours, same one draw.
+static var _stain_meshes: Dictionary = {}
+static func _soft_stain_mesh(variant: int) -> ArrayMesh:
+	if _stain_meshes.has(variant):
+		return _stain_meshes[variant]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7101 + variant * 131
+	var segs := 18
+	var rings := [[0.42, 0.92], [0.72, 0.52], [1.0, 0.0]]
+	var jitter: Array[float] = []
+	for i in segs:
+		jitter.append(rng.randf_range(0.78, 1.12))
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	verts.append(Vector3.ZERO)
+	normals.append(Vector3.UP)
+	tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+	colors.append(Color(1, 1, 1, 1.0))
+	uvs.append(Vector2(0.5, 0.5))
+	for r in rings.size():
+		for i in segs:
+			var ang := TAU * float(i) / float(segs)
+			# Jitter fades toward the centre so rings never cross.
+			var rad: float = rings[r][0] * lerpf(1.0, jitter[i], 0.35 + 0.65 * rings[r][0])
+			verts.append(Vector3(cos(ang) * rad, 0.0, sin(ang) * rad))
+			normals.append(Vector3.UP)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(Color(1, 1, 1, rings[r][1]))
+			uvs.append(Vector2(0.5, 0.5))
+	for i in segs:
+		var j := (i + 1) % segs
+		index.append_array(PackedInt32Array([0, 1 + i, 1 + j]))
+		for r in rings.size() - 1:
+			var a := 1 + r * segs + i
+			var b := 1 + r * segs + j
+			var c := a + segs
+			var d := b + segs
+			index.append_array(PackedInt32Array([a, c, d, a, d, b]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_stain_meshes[variant] = mesh
+	return mesh
+
+## Unit soft strip (length X, width Z, both -0.5..0.5) with
+## vertex alpha fading across the width and at both ends:
+## dirt washes and worn paint dashes without a hard rectangle
+## edge anywhere. `end_fade` 0 = ends stay, 1 = fully worn ends.
+static var _strip_meshes: Dictionary = {}
+static func _soft_strip_mesh(end_fade: float) -> ArrayMesh:
+	var key := int(end_fade * 100.0)
+	if _strip_meshes.has(key):
+		return _strip_meshes[key]
+	var xs := [-0.5, -0.38, 0.0, 0.38, 0.5]
+	var xa := [1.0 - end_fade, 1.0, 1.0, 1.0, 1.0 - end_fade]
+	var zs := [-0.5, -0.28, 0.0, 0.28, 0.5]
+	var za := [0.0, 0.72, 1.0, 0.72, 0.0]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for iz in zs.size():
+		for ix in xs.size():
+			verts.append(Vector3(xs[ix], 0.0, zs[iz]))
+			normals.append(Vector3.UP)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(Color(1, 1, 1, xa[ix] * za[iz]))
+			uvs.append(Vector2(xs[ix] + 0.5, zs[iz] + 0.5))
+	for iz in zs.size() - 1:
+		for ix in xs.size() - 1:
+			var a := iz * xs.size() + ix
+			var b := a + 1
+			var c := a + xs.size()
+			var d := c + 1
+			index.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_strip_meshes[key] = mesh
+	return mesh
+
+## Unit vertical grime wash (XY, facing +Z): vertex alpha full
+## at the base, fading to zero at the top and both ends.
+## Replaces stretched atlas-oil speckle on barrier faces and
+## the perimeter plinth.
+static var _wash_mesh: ArrayMesh
+static func _soft_wash_mesh() -> ArrayMesh:
+	if _wash_mesh != null:
+		return _wash_mesh
+	var xs := [-0.5, -0.42, 0.0, 0.42, 0.5]
+	var xa := [0.0, 1.0, 1.0, 1.0, 0.0]
+	var ys := [-0.5, -0.18, 0.18, 0.5]
+	var ya := [1.0, 0.62, 0.24, 0.0]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for iy in ys.size():
+		for ix in xs.size():
+			verts.append(Vector3(xs[ix], ys[iy], 0.0))
+			normals.append(Vector3.BACK)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(Color(1, 1, 1, xa[ix] * ya[iy]))
+			uvs.append(Vector2(xs[ix] + 0.5, ys[iy] + 0.5))
+	for iy in ys.size() - 1:
+		for ix in xs.size() - 1:
+			var a := iy * xs.size() + ix
+			var b := a + 1
+			var c := a + xs.size()
+			var d := c + 1
+			index.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	_wash_mesh = ArrayMesh.new()
+	_wash_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return _wash_mesh
+
+func _add_soft_wash(root: Node3D, pos: Vector3, rot_y: float,
+		width: float, height: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = "GrimeWash"
+	mi.mesh = _soft_wash_mesh()
+	mi.set_surface_override_material(0, _wash_mat)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	mi.rotation.y = deg_to_rad(rot_y)
+	mi.scale = Vector3(width, height, 1.0)
+	root.add_child(mi)
 
 # --- Container geometry ---------------------------------------------
 ## One shared corrugated container mesh, unit size 6.1 x 2.6 x 2.44
@@ -564,31 +844,45 @@ func _mesh_instance(root: Node3D, node_name: String, mesh: Mesh, mat: Material, 
 
 func _add_ground(root: Node3D) -> void:
 	_add_box_body(root, "Floor", Vector3(0, -0.41, 0), Vector3(_bounds.x * 2.0, 0.82, _bounds.y * 2.0), 0.0)
-	var ground := PlaneMesh.new()
-	ground.size = Vector2(_bounds.x * 2.0, _bounds.y * 2.0)
-	_mesh_instance(root, "Ground", ground, _ground_mat(), Vector3.ZERO, 0.0)
-	var apron := PlaneMesh.new()
-	apron.size = Vector2(220, 160)
-	# visual2: apron darkened toward the yard asphalt so the world
-	# outside the walls is not a pale tan void (overview defect).
-	var apron_mi := _mesh_instance(root, "Apron", apron, _concrete_mat(Color(0.26, 0.29, 0.35)), Vector3(0, -0.05, 0), 0.0)
+	# visual3: subdivided grid with large-scale vertex-colour
+	# albedo variation instead of one flat plane (flat brown-grey
+	# sheet in redo4). Apron gets the same field at coarse cells
+	# so the overview outside the walls is not a flat slab.
+	var ground_mi := _mesh_instance(root, "Ground",
+		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 2.0),
+		_ground_mat(), Vector3.ZERO, 0.0)
+	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Apron shares the asphalt ground material (same merged
+	# draw): the yard surface continues past the walls instead
+	# of ending at a flat concrete slab in overview.
+	var apron_mi := _mesh_instance(root, "Apron",
+		_ground_grid_mesh(Vector2(220, 160), 8.0),
+		_ground_mat(), Vector3(0, -0.05, 0), 0.0)
 	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# visual2: worn OFF-WHITE painted lines only. Cyan connector
 	# guides and the pink/blue base slabs are GONE (Patrick render).
 	# Low roughness on the whole paint family = cheap sun/sky sheen
 	# on the dark tar/puddle patches below, same tint-bake draw.
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.82, 0.80, 0.74, 0.34)
+	paint.albedo_color = Color(0.85, 0.83, 0.77, 0.52)
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.roughness = 0.52
 	paint.metallic_specular = 0.45
 	paint.set_meta("tint_bake_group", "paint") # markings merge to 1 draw
 	var paint_faint := paint.duplicate() as StandardMaterial3D
-	paint_faint.albedo_color = Color(0.80, 0.78, 0.72, 0.20)
+	paint_faint.albedo_color = Color(0.82, 0.80, 0.74, 0.32)
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.09, 0.09, 0.09, 0.34) # tar repair / puddle-dark
+	tar.albedo_color = Color(0.07, 0.07, 0.08, 0.55) # tar repair / puddle-dark (vertex alpha softens rim)
 	var dirt := paint.duplicate() as StandardMaterial3D
-	dirt.albedo_color = Color(0.16, 0.14, 0.11, 0.42) # gravel/dirt wash
+	dirt.albedo_color = Color(0.16, 0.14, 0.11, 0.46) # gravel/dirt wash
+	# visual3 soft stains (replace atlas oil speckle everywhere):
+	# near-black oil with a long falloff, and a weaker dirt wash
+	# for under-box grounding. Peak alphas are higher than the
+	# old flat values because vertex alpha now does the fading.
+	_stain_mat = paint.duplicate() as StandardMaterial3D
+	_stain_mat.albedo_color = Color(0.05, 0.045, 0.04, 0.62)
+	_wash_mat = paint.duplicate() as StandardMaterial3D
+	_wash_mat.albedo_color = Color(0.12, 0.10, 0.08, 0.40)
 	# Legacy colour keys from map defs (Dry Dock): cyan/rust/blue
 	# must never reach the screen again — remap/drop them here so
 	# no map-catalog edit is needed for the visual rule.
@@ -629,11 +923,12 @@ func _add_ground(root: Node3D) -> void:
 		while t < length / 2.0 - 0.4:
 			var dash := minf(rng.randf_range(2.2, 3.8), length / 2.0 - t)
 			if rng.randf() > 0.16: # missing dash = worn through
-				var line := PlaneMesh.new()
-				line.size = Vector2(dash, width) if along_x else Vector2(width, dash)
+				# visual3: soft strip, alpha worn at both ends and
+				# feathered across — no hard rectangle dash ends.
 				var at := centre + (Vector3(t + dash / 2.0, 0, 0) if along_x else Vector3(0, 0, t + dash / 2.0))
 				var mat: Material = spec[2] if rng.randf() > 0.35 else paint_faint
-				var mi := _mesh_instance(root, "Marking", line, mat, at, 0.0)
+				var mi := _mesh_instance(root, "Marking", _soft_strip_mesh(0.85), mat, at,
+					0.0 if along_x else 90.0, Vector3(dash, 1.0, width * 1.7))
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			t += dash + rng.randf_range(0.7, 1.6)
 	# Large-scale breakup: tar-repair rectangles + puddle-sheen
@@ -655,30 +950,33 @@ func _add_ground(root: Node3D) -> void:
 		[Vector3(-23.5, 0.010, -1.0), Vector2(4.2, 3.0), 5.0],
 		[Vector3(23.5, 0.010, 1.0), Vector2(4.2, 3.0), 5.0],
 	]
-	for spec in patches:
-		var patch := PlaneMesh.new()
-		patch.size = spec[1]
-		var mi := _mesh_instance(root, "TarPatch", patch, tar, spec[0], spec[2])
+	for i in patches.size():
+		var spec: Array = patches[i]
+		# visual3: irregular soft-rim stain instead of a tar
+		# rectangle (rectangular edge showed at glancing sun).
+		var mi := _mesh_instance(root, "TarPatch", _soft_stain_mesh(i % 3), tar,
+			spec[0], spec[2],
+			Vector3(spec[1].x * 0.58, 1.0, spec[1].y * 0.62))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Gravel/dirt wash along all four wall bases (broken strips,
-	# never a clean straight edge).
+	# Gravel/dirt wash along all four wall bases (broken soft
+	# strips, never a clean straight edge).
 	for side in [-1.0, 1.0]:
 		var t2 := -_bounds.x + 1.0
 		while t2 < _bounds.x - 2.0:
 			var seg := rng.randf_range(3.0, 6.0)
-			var strip := PlaneMesh.new()
-			strip.size = Vector2(seg, rng.randf_range(0.9, 1.7))
-			var mi := _mesh_instance(root, "DirtEdge", strip, dirt,
-				Vector3(t2 + seg / 2.0, 0.009, side * (_bounds.y - 0.75)), rng.randf_range(-2.0, 2.0))
+			var mi := _mesh_instance(root, "DirtEdge", _soft_strip_mesh(0.7), dirt,
+				Vector3(t2 + seg / 2.0, 0.009, side * (_bounds.y - 0.75)),
+				rng.randf_range(-2.0, 2.0),
+				Vector3(seg, 1.0, rng.randf_range(1.4, 2.4)))
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			t2 += seg + rng.randf_range(0.2, 1.2)
 		var t3 := -_bounds.y + 1.0
 		while t3 < _bounds.y - 2.0:
 			var seg := rng.randf_range(3.0, 6.0)
-			var strip := PlaneMesh.new()
-			strip.size = Vector2(rng.randf_range(0.9, 1.7), seg)
-			var mi := _mesh_instance(root, "DirtEdge", strip, dirt,
-				Vector3(side * (_bounds.x - 0.75), 0.009, t3 + seg / 2.0), rng.randf_range(-2.0, 2.0))
+			var mi := _mesh_instance(root, "DirtEdge", _soft_strip_mesh(0.7), dirt,
+				Vector3(side * (_bounds.x - 0.75), 0.009, t3 + seg / 2.0),
+				90.0 + rng.randf_range(-2.0, 2.0),
+				Vector3(seg, 1.0, rng.randf_range(1.4, 2.4)))
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			t3 += seg + rng.randf_range(0.2, 1.2)
 
@@ -1203,8 +1501,17 @@ func _add_signage(root: Node3D) -> void:
 						Vector3(mx, 0.16, pos.z + outer * 0.16),
 						0.0 if outer > 0.0 else 180.0, 1.15, 0.13)
 			"barrier":
-				# No hazard band: oil/grime wash at the base only.
-				_side_decals(root, b, "oil", size.x * 0.80, 0.24, 0.0, 0.42)
+				# No hazard band: soft grime wash at the base only
+				# (visual3 vertex-alpha; atlas oil speckled blue).
+				var brot := float(b.get("rot", 0.0))
+				var bbasis := Basis(Vector3.UP, deg_to_rad(brot))
+				for side in [1.0, -1.0]:
+					var at: Vector3 = pos + bbasis * Vector3(0.0, 0.0,
+						side * (size.z / 2.0 + 0.03))
+					at.y = 0.26
+					_add_soft_wash(root, at,
+						brot + (0.0 if side > 0.0 else 180.0),
+						size.x * 0.94, 0.52)
 			"crate":
 				_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
 				_crate_battens(root, b)
@@ -1255,8 +1562,16 @@ func _wall_signs(root: Node3D) -> void:
 func _ground_decals(root: Node3D) -> void:
 	if map_def.has("ground_decals"):
 		for spec in map_def["ground_decals"]:
-			_add_decal(root, String(spec[0]), spec[1], float(spec[2]),
-				float(spec[3]), 0.0, false, true)
+			if String(spec[0]) == "oil":
+				# Dry Dock inherits the soft stain (no speckle).
+				var d := float(spec[3]) * 1.25
+				var mi := _mesh_instance(root, "OilStain",
+					_soft_stain_mesh(1), _stain_mat, spec[1],
+					float(spec[2]), Vector3(d * 0.5, 1.0, d * 0.36))
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				_add_decal(root, String(spec[0]), spec[1], float(spec[2]),
+					float(spec[3]), 0.0, false, true)
 		return
 	_add_decal(root, "ground07", Vector3(-9.5, 0.03, 0.0), 90.0, 3.0, 0.0, false, true)
 	_add_decal(root, "ground12", Vector3(9.5, 0.03, 0.0), -90.0, 3.0, 0.0, false, true)
@@ -1282,12 +1597,18 @@ func _ground_decals(root: Node3D) -> void:
 	]
 	for i in oil_spots.size():
 		var spot: Vector3 = oil_spots[i]
-		_add_decal(root, "oil", spot,
+		# visual3: soft oil stain (vertex-alpha falloff), larger
+		# and elliptical — the atlas speckle read as gravel dots.
+		var d := 2.7 + float(i % 4) * 0.45
+		var mi := _mesh_instance(root, "OilStain", _soft_stain_mesh(i % 3),
+			_stain_mat, spot,
 			float(int(spot.x * 7.0 + spot.z * 13.0) % 180),
-			1.8 + float(i % 4) * 0.35, 0.0, true, true) # coordinator: 4m speckle read as gravel blob
+			Vector3(d * 0.5, 1.0, d * 0.36))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Dirt/contact wash under every ground-level container and
-	# barrier: grounds the boxes on the asphalt (baked contact,
-	# no dynamic shadows) and breaks the clean footprint edge.
+	# barrier: soft stain peeking past the footprint, grounding
+	# the boxes on the asphalt (baked contact ring in
+	# GraphicsAAA does the tight seam; this is the broad dirt).
 	for b in _layout:
 		var visual := String(b["visual"])
 		if visual != "container" and visual != "barrier":
@@ -1297,8 +1618,11 @@ func _ground_decals(root: Node3D) -> void:
 		if pos.y - size.y / 2.0 > 0.3:
 			continue # stacked boxes get no ground wash
 		var rot := float(b.get("rot", 0.0))
-		_add_decal(root, "oil", Vector3(pos.x, 0.021, pos.z), rot,
-			size.x * 0.94, size.z + 0.4, true, true)
+		var mi := _mesh_instance(root, "GroundWash",
+			_soft_stain_mesh(abs(hash(String(b["name"]))) % 3), _wash_mat,
+			Vector3(pos.x, 0.013, pos.z), rot,
+			Vector3(size.x * 0.56, 1.0, (size.z + 1.1) * 0.5))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Crate edge battens: thin wood strips on the top rim + corners so
 ## crates read as built boxes, not textured cubes. Existing wood
@@ -1945,16 +2269,22 @@ func _perimeter_detail(root: Node3D) -> void:
 		_bd_box(root, "FenceRail", Vector3(0, ry, bz + 0.3), Vector3(bx * 2 + 0.6, 0.045, 0.045), steel)
 		_bd_box(root, "FenceRail", Vector3(-bx - 0.3, ry, 0), Vector3(0.045, 0.045, bz * 2 + 0.6), steel)
 		_bd_box(root, "FenceRail", Vector3(bx + 0.3, ry, 0), Vector3(0.045, 0.045, bz * 2 + 0.6), steel)
-	# Oil/grime streaks bleeding down from the plinth line (the
-	# plinth covers the old base band; this sits just above it).
-	_add_decal(root, "oil", Vector3(0, 0.88, -bz + 0.02), 0.0,
-		bx * 2.0, 0.52, true)
-	_add_decal(root, "oil", Vector3(0, 0.88, bz - 0.02), 180.0,
-		bx * 2.0, 0.52, true)
-	_add_decal(root, "oil", Vector3(-bx + 0.02, 0.88, 0), 90.0,
-		bz * 2.0, 0.52, true)
-	_add_decal(root, "oil", Vector3(bx - 0.02, 0.88, 0), -90.0,
-		bz * 2.0, 0.52, true)
+	# Grime wash bleeding up from the plinth line (the plinth
+	# covers the old base band; this sits just above it).
+	# visual3: segmented soft washes — one 56 m stretched atlas
+	# oil quad speckled; segments also break the uniform band.
+	for seg_i in 8:
+		var fx2 := -bx + (float(seg_i) + 0.5) * (bx * 2.0 / 8.0)
+		_add_soft_wash(root, Vector3(fx2, 0.88, -bz + 0.02), 0.0,
+			bx * 2.0 / 8.0 + 0.6, 0.62)
+		_add_soft_wash(root, Vector3(-fx2, 0.88, bz - 0.02), 180.0,
+			bx * 2.0 / 8.0 + 0.6, 0.62)
+	for seg_i in 6:
+		var fz2 := -bz + (float(seg_i) + 0.5) * (bz * 2.0 / 6.0)
+		_add_soft_wash(root, Vector3(-bx + 0.02, 0.88, fz2), 90.0,
+			bz * 2.0 / 6.0 + 0.6, 0.62)
+		_add_soft_wash(root, Vector3(bx - 0.02, 0.88, -fz2), -90.0,
+			bz * 2.0 / 6.0 + 0.6, 0.62)
 
 ## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
 ## draw calls of individual containers/ribs/barrels/skyline stacks

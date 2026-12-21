@@ -142,7 +142,11 @@ the following third-party textures and dressing:
   (https://polyhaven.com/a/rusty_painted_metal, containers/barrels,
   desaturated derivative tinted per container), Weathered Planks
   (https://polyhaven.com/a/weathered_planks, crates), Asphalt 03
-  (https://polyhaven.com/a/asphalt_03, ground), Concrete Wall 008
+  (https://polyhaven.com/a/asphalt_03, legacy ground), Road Damaged
+  by Dimitrios Savva (https://polyhaven.com/a/road_damaged, arena ground
+  base: 1K diff/normal, 512 rough + scaled detail mask), Asphalt 07
+  by Charlotte Baglioni (https://polyhaven.com/a/asphalt_07, arena
+  ground detail: 512 normal), Concrete Wall 008
   (https://polyhaven.com/a/concrete_wall_008, barriers/perimeter),
   Metal Plate (https://polyhaven.com/a/metal_plate, diamond plate).
 - **Sky HDRI**: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal

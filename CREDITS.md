@@ -76,7 +76,11 @@ Audio credits are also listed in `audio/README.md`.
   `assets/textures/polyhaven/`): Rusty Painted Metal by Amal Kumar
   (https://polyhaven.com/a/rusty_painted_metal, containers/barrels),
   Weathered Planks (https://polyhaven.com/a/weathered_planks, crates),
-  Asphalt 03 (https://polyhaven.com/a/asphalt_03, ground),
+  Asphalt 03 (https://polyhaven.com/a/asphalt_03, legacy ground),
+  Road Damaged by Dimitrios Savva (https://polyhaven.com/a/road_damaged,
+  arena ground base, 1K diff/normal + 512 rough) and Asphalt 07
+  by Charlotte Baglioni (https://polyhaven.com/a/asphalt_07,
+  arena ground detail layer, 512 normal),
   Concrete Wall 008 (https://polyhaven.com/a/concrete_wall_008,
   barriers/perimeter), Metal Plate (https://polyhaven.com/a/metal_plate,
   diamond plate), and Clean Asphalt by Dimitrios Savva

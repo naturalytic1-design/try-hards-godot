@@ -389,62 +389,122 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 		for p in corners:
 			hull_pts.append(p)
 			hull_pts.append(p + off)
-		# Penumbra in four small steps so the baked edge falls
-		# off soft like the reference's long diagonal shadows
-		# instead of banded decal stamps (two steps banded
-		# visibly in the light3 capture). Steps stack, so the
-		# alphas are small: penumbra total ~0.23 at the core.
-		# Core alpha 0.42: at the old 0.24 containers floated —
-		# the footprint barely read against the ground.
-		for pen in [[1.25, 1.27, 0.025], [0.90, 1.19, 0.045], [0.60, 1.12, 0.07], [0.35, 1.06, 0.10]]:
-			var pen_pts: Array[Vector2] = []
-			for p in corners:
-				var grow_dir := (p - Vector2(pos.x, pos.z)).normalized()
-				pen_pts.append(p + grow_dir * pen[0])
-				pen_pts.append(p + grow_dir * pen[0] + off * pen[1])
-			_baked_poly(st, _convex_hull(pen_pts), 0.018, pen[2])
-		_baked_poly(st, _convex_hull(hull_pts), 0.020, 0.28) # coordinator: 0.42 stepped slabs on darkened ground
+		# visual3: TRUE vertex-alpha penumbra. The old stack of
+		# 4 flat-alpha stepped polygons read as chevron slabs in
+		# the redo4 centre_lane frame no matter how small each
+		# step was. Now: one core fill + two concentric offset
+		# rings whose shared vertices carry matching alphas, so
+		# alpha interpolates continuously to zero at the outer
+		# edge — no band exists to see. Per-vertex alpha also
+		# fades toward the shadow tip (penumbra widens with
+		# distance from the caster, reference long shadows).
+		# Same single merged mesh / 1 draw; ~3x the tris of the
+		# stepped version on a mesh that was ~2k tris total.
+		var hull := _convex_hull(hull_pts)
+		var core_a := 0.42
+		var hull_alphas: Array[float] = []
+		for p in hull:
+			var t: float = clampf((p - Vector2(pos.x, pos.z)).dot(sun_xz)
+				/ maxf(off.length(), 0.001), 0.0, 1.0)
+			hull_alphas.append(core_a * (1.0 - 0.30 * t))
+		var pen_w := clampf(0.55 + top_y * 0.20, 0.85, 1.55)
+		var mid := _offset_poly(hull, pen_w * 0.38)
+		var outer := _offset_poly(hull, pen_w)
+		var mid_alphas: Array[float] = []
+		var zero_alphas: Array[float] = []
+		for a in hull_alphas:
+			mid_alphas.append(a * 0.42)
+			zero_alphas.append(0.0)
+		_baked_ring(st, hull, mid, 0.019, hull_alphas, mid_alphas)
+		_baked_ring(st, mid, outer, 0.018, mid_alphas, zero_alphas)
+		_baked_fill(st, hull, 0.020, hull_alphas, core_a * 0.94)
 		# Contact AO only where the block meets the ground.
 		if b.get("kind", "") == "solid":
-			# Three contact steps: wide soft skirt to tight dark
-			# seam at the base, so the block visibly sits ON the
-			# ground instead of hovering over a faint stain.
-			for contact in [[0.85, 0.10], [0.55, 0.12], [0.30, 0.14]]:
-				var ao_pts: Array[Vector2] = []
-				var grow: float = contact[0]
+			# Same continuous-ring treatment: tight dark seam at
+			# the base fading to nothing ~1 m out, replacing the
+			# 3 stepped contact slabs.
+			var rings: Array = []
+			for grow in [0.10, 0.50, 1.05]:
+				var rect: Array[Vector2] = []
 				for lx in [-0.5, 0.5]:
 					for lz in [-0.5, 0.5]:
 						var local := Vector2(lx * (size.x + grow * 2.0),
 							lz * (size.z + grow * 2.0))
-						ao_pts.append(Vector2(
+						rect.append(Vector2(
 							pos.x + local.x * cos(rot) + local.y * sin(rot),
 							pos.z - local.x * sin(rot) + local.y * cos(rot)))
 				# Order corners as a quad (lx/lz loop gives bowtie).
-				_baked_poly(st, [ao_pts[0], ao_pts[1], ao_pts[3], ao_pts[2]], 0.015, contact[1])
+				rings.append([rect[0], rect[1], rect[3], rect[2]])
+			_baked_ring(st, rings[0], rings[1], 0.021,
+				[0.30, 0.30, 0.30, 0.30], [0.13, 0.13, 0.13, 0.13])
+			_baked_ring(st, rings[1], rings[2], 0.021,
+				[0.13, 0.13, 0.13, 0.13], [0.0, 0.0, 0.0, 0.0])
+			_baked_fill(st, rings[0], 0.021,
+				[0.30, 0.30, 0.30, 0.30], 0.30)
 	var baked := MeshInstance3D.new()
 	baked.name = "BakedLighting"
 	baked.mesh = st.commit()
 	baked.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(baked)
 
-static func _baked_poly(st: SurfaceTool, pts: Array, y: float, alpha: float) -> void:
+static func _baked_vert(st: SurfaceTool, p: Vector2, y: float, alpha: float) -> void:
+	st.set_normal(Vector3.UP)
+	st.set_color(Color(0.03, 0.02, 0.015, alpha)) # warm near-black, not void black
+	st.add_vertex(Vector3(p.x, y, p.y))
+
+## Fan fill with per-vertex alpha (centroid alpha given) so the
+## core can fade toward the shadow tip without a visible edge.
+static func _baked_fill(st: SurfaceTool, pts: Array, y: float,
+		alphas: Array, centre_alpha: float) -> void:
 	if pts.size() < 3:
 		return
-	# Ensure CCW in XZ viewed from above (+Y normal): signed area.
-	var area := 0.0
+	var centre := Vector2.ZERO
+	for p in pts:
+		centre += p
+	centre /= float(pts.size())
 	for i in pts.size():
+		var j := (i + 1) % pts.size()
+		_baked_vert(st, centre, y, centre_alpha)
+		_baked_vert(st, pts[i], y, alphas[i])
+		_baked_vert(st, pts[j], y, alphas[j])
+
+## Quad-strip ring between two same-count, same-order polygons
+## with per-vertex alpha on both loops — the continuous
+## penumbra/contact falloff. Shared-edge alphas match the
+## neighbouring ring/fill exactly, so no step can appear.
+static func _baked_ring(st: SurfaceTool, inner: Array, outer: Array,
+		y: float, inner_alphas: Array, outer_alphas: Array) -> void:
+	if inner.size() < 3 or inner.size() != outer.size():
+		return
+	for i in inner.size():
+		var j := (i + 1) % inner.size()
+		_baked_vert(st, inner[i], y, inner_alphas[i])
+		_baked_vert(st, outer[i], y, outer_alphas[i])
+		_baked_vert(st, outer[j], y, outer_alphas[j])
+		_baked_vert(st, inner[i], y, inner_alphas[i])
+		_baked_vert(st, outer[j], y, outer_alphas[j])
+		_baked_vert(st, inner[j], y, inner_alphas[j])
+
+## Miter offset of a convex polygon (shadow hull) by `dist`,
+## preserving vertex count/order so rings correspond 1:1.
+static func _offset_poly(pts: Array, dist: float) -> Array:
+	var n := pts.size()
+	var area := 0.0
+	for i in n:
 		var a: Vector2 = pts[i]
-		var b: Vector2 = pts[(i + 1) % pts.size()]
+		var b: Vector2 = pts[(i + 1) % n]
 		area += a.x * b.y - b.x * a.y
-	var ordered: Array = pts.duplicate()
-	if area > 0.0:
-		ordered.reverse()
-	for i in range(1, ordered.size() - 1):
-		for p in [ordered[0], ordered[i], ordered[i + 1]]:
-			var v: Vector2 = p
-			st.set_normal(Vector3.UP)
-			st.set_color(Color(0.03, 0.02, 0.015, alpha)) # warm near-black, not void black
-			st.add_vertex(Vector3(v.x, y, v.y))
+	var side := 1.0 if area > 0.0 else -1.0 # CCW: outward is right of edge
+	var normals: Array[Vector2] = []
+	for i in n:
+		var e: Vector2 = pts[(i + 1) % n] - pts[i]
+		normals.append(Vector2(e.y, -e.x).normalized() * side)
+	var out: Array = []
+	for i in n:
+		var dir := (normals[(i + n - 1) % n] + normals[i]).normalized()
+		var miter := dist / maxf(dir.dot(normals[i]), 0.4)
+		out.append(pts[i] + dir * miter)
+	return out
 
 static func _convex_hull(points: Array[Vector2]) -> Array:
 	var pts: Array[Vector2] = points.duplicate()
