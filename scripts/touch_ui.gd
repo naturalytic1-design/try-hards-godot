@@ -48,6 +48,8 @@ extends CanvasLayer
 
 signal pause_pressed # Round-3 F2: the HUD pause button asks the menu to pause the match.
 signal ping_pressed # Minimap ping button: main raycasts crosshair and drops a ping marker.
+signal scoreboard_pressed # SCORE button: main feeds standings + toggles the in-match scoreboard.
+signal streak_pill_pressed # RewardHud pill: main calls in the banked streak (UAV).
 signal hud_edit_finished # Fix-all 2026-12-15: DONE pressed; the settings panel restores menu/pause overlays it hid to reach the editor.
 
 # Round-3 F8: the brief's monospace display type — JetBrains Mono Bold
@@ -265,6 +267,9 @@ var _match_hint: Label # Round-3 F3: the opening cue ("PUSH THE LEFT STICK TO MO
 var _match_hint_timer := 0.0
 var minimap: Minimap # radar top-left, HUD-editor movable (MINIMAP key); main feeds actors/reveals/pings.
 var kill_feed: KillFeed # UI stream: the kill feed (top-left, under the score). Fed by the MatchController's kill_feed signal (via kill_feed_add) — the single feed source.
+var reward_hud: RewardHud # Wave 3: medal banner / announcer / score popups / streak pill. Fed by main from RewardLayer signals.
+var scoreboard: Scoreboard # Wave 3: in-match standings overlay (SCORE button, top-right).
+var _scoreboard_button: Button
 var effects: EffectsManager = null # set by main.gd; kill-confirm banner on a confirmed kill.
 var _damage_flash: ColorRect
 var _armor_bar: ColorRect
@@ -922,6 +927,26 @@ func _build_hud() -> void:
 	ping_btn.button_down.connect(func() -> void:
 		if not hud_edit_mode and not get_tree().paused:
 			ping_pressed.emit())
+
+	# Reward layer HUD (Wave 3): medals/announcer/popups/streak pill.
+	# Full-rect glass; only the streak pill catches touch.
+	reward_hud = RewardHud.new()
+	reward_hud.name = "RewardHud"
+	reward_hud.setup(_scale)
+	reward_hud.streak_pill_tapped.connect(func() -> void:
+		if not hud_edit_mode and not get_tree().paused:
+			streak_pill_pressed.emit())
+	_hud_root.add_child(reward_hud)
+	# In-match scoreboard overlay + its SCORE button under the timer.
+	scoreboard = Scoreboard.new()
+	scoreboard.name = "Scoreboard"
+	scoreboard.setup(_scale)
+	_hud_root.add_child(scoreboard)
+	_scoreboard_button = _make_button("SCORE", Vector2(660.0, -452.0),
+		Vector2(220.0, 62.0), Color(0.0, 0.0, 0.0, 0.45), false)
+	_scoreboard_button.button_down.connect(func() -> void:
+		if not hud_edit_mode and not get_tree().paused:
+			scoreboard_pressed.emit())
 
 	# Match timer (top-right, M:SS — the menu owns the countdown).
 	# Ref x=700, not 820: at 820 the 220-wide label ran off the right
@@ -1791,6 +1816,55 @@ func kill_feed_add(killer: String, victim: String, headshot: bool = false) -> vo
 	if kill_feed != null:
 		kill_feed.add_kill(killer, victim, headshot)
 
+# --- Reward layer pass-throughs (Wave 3; main forwards RewardLayer) --
+func reward_medal(medal_id: String, title: String, subtitle: String, points: int, tier: int) -> void:
+	if reward_hud != null:
+		reward_hud.show_medal(medal_id, title, subtitle, points, tier)
+
+func reward_announcer(text: String, subtitle: String) -> void:
+	if reward_hud != null:
+		reward_hud.show_announcer(text, subtitle)
+
+func reward_popup(points: int, label: String) -> void:
+	if reward_hud != null:
+		reward_hud.show_popup(points, label)
+
+func reward_set_banked(kind: String) -> void:
+	if reward_hud != null:
+		reward_hud.set_banked(kind)
+
+func reward_set_uav(active: bool, advanced: bool, secs_left: float) -> void:
+	if reward_hud != null:
+		reward_hud.set_uav(active, advanced, secs_left)
+	if minimap != null:
+		minimap.set_uav(active, advanced)
+
+func reward_set_streak(streak: int, next_kind: String, to_next: int) -> void:
+	if reward_hud != null:
+		reward_hud.set_streak(streak, next_kind, to_next)
+
+func reward_clear() -> void:
+	if reward_hud != null:
+		reward_hud.clear_all()
+	if minimap != null:
+		minimap.set_uav(false)
+	if scoreboard != null:
+		scoreboard.set_open(false)
+
+## Feed fresh standings and flip the overlay. Returns open state.
+func toggle_scoreboard(rows: Array, timer_text: String, target_kills: int, local_streak: int) -> bool:
+	if scoreboard == null:
+		return false
+	scoreboard.set_rows(rows, "local")
+	scoreboard.set_header("FREE FOR ALL", timer_text, target_kills, local_streak)
+	return scoreboard.toggle()
+
+## Live-refresh rows while the board is open (score changed).
+func refresh_scoreboard(rows: Array, timer_text: String, target_kills: int, local_streak: int) -> void:
+	if scoreboard != null and scoreboard.is_open():
+		scoreboard.set_rows(rows, "local")
+		scoreboard.set_header("FREE FOR ALL", timer_text, target_kills, local_streak)
+
 ## Called by the menu controller (it owns the countdown) when the
 ## displayed second changes. M:SS, e.g. 4:37.
 func set_timer(secs_left: float) -> void:
@@ -2242,8 +2316,14 @@ func _is_on_hud_button(screen_pos: Vector2) -> bool:
 		if btn != null and btn.is_visible_in_tree() \
 				and btn.get_global_rect().has_point(screen_pos):
 			return true
-	return _pause_button != null and _pause_button.is_visible_in_tree() \
-		and _pause_button.get_global_rect().has_point(screen_pos)
+	if _pause_button != null and _pause_button.is_visible_in_tree() \
+			and _pause_button.get_global_rect().has_point(screen_pos):
+		return true
+	if _scoreboard_button != null and _scoreboard_button.is_visible_in_tree() \
+			and _scoreboard_button.get_global_rect().has_point(screen_pos):
+		return true
+	return reward_hud != null and reward_hud.pill_visible() \
+		and reward_hud.pill_rect().has_point(screen_pos)
 
 ## Button (or joystick) under a screen point, "" when none. The DONE
 ## button is not editable, so it never matches here.

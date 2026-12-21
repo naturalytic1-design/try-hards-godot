@@ -9,8 +9,15 @@
 ## reads by height — tall/full cover solid, low crouch cover dim,
 ## overhead high ground outlined — over rust-west / blue-east base
 ## tints matching the yard paint. Pure Control drawing, 15 Hz;
+## no textures,
 ## no placeholders. HUD-editor movable/resizable via the MINIMAP
 ## layout key (FeelHudLayout), like every other HUD element.
+##
+## UAV streak (Wave 3): set_uav(true) runs a rotating sweep — an
+## enemy blip lights as the sweep passes its bearing from map centre
+## and fades over UAV_BLIP_SECS (classic COD recon). Advanced UAV
+## shows every enemy continuously with a facing tick. RewardLayer
+## owns the timer; this node only renders the state it is given.
 class_name Minimap
 extends Control
 
@@ -21,6 +28,8 @@ const LOW_COVER_COLOR := Color(0.92, 0.60, 0.30, 0.38) # crouch cover
 const HIGH_GROUND_COLOR := Color(0.55, 0.85, 1.0, 0.9) # overhead outline
 const PING_SECS := 5.0
 const REDRAW_HZ := 15.0
+const UAV_SWEEP_SECS := 4.0 # one full sweep revolution
+const UAV_BLIP_SECS := 2.2 # blip fade after the sweep passes
 
 enum Kind { SELF, TEAMMATE, ENEMY }
 
@@ -28,9 +37,13 @@ var _actors: Dictionary = {} # id -> {node, kind, reveal_until, alive_fn}
 var _pings: Array = [] # {pos: Vector3, until: float, label: String}
 var _redraw_acc := 0.0
 var _time := 0.0
+var _uav_active := false
+var _uav_advanced := false
+var _sweep_angle := 0.0 # radians, 0 = north, clockwise
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true # UAV sweep wedge must not spill past the map
 	custom_minimum_size = Vector2(340, 219)
 
 ## Register/update an actor. node is any Node3D (player/bot/remote);
@@ -59,6 +72,21 @@ func reveal(id: String, secs: float = REVEAL_SECS) -> void:
 		_actors[id]["reveal_until"] = _time + secs
 		queue_redraw()
 
+## UAV streak state from RewardLayer (timer lives there).
+func set_uav(active: bool, advanced: bool = false) -> void:
+	_uav_active = active
+	_uav_advanced = active and advanced
+	queue_redraw()
+
+func uav_active() -> bool:
+	return _uav_active
+
+func uav_advanced() -> bool:
+	return _uav_active and _uav_advanced
+
+func sweep_angle() -> float:
+	return _sweep_angle
+
 func is_revealed(id: String) -> bool:
 	if not _actors.has(id):
 		return false
@@ -77,6 +105,8 @@ func actor_visible(id: String) -> bool:
 	if "health" in node and float(node.health) <= 0.0:
 		return false
 	if int(a.get("kind", Kind.ENEMY)) == Kind.ENEMY:
+		if _uav_active and _uav_advanced:
+			return true
 		return is_revealed(id)
 	return true
 
@@ -97,6 +127,28 @@ func world_to_map(world_pos: Vector3) -> Vector2:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _uav_active and not _uav_advanced:
+		var prev := _sweep_angle
+		_sweep_angle = fmod(_sweep_angle + TAU * delta / UAV_SWEEP_SECS, TAU)
+		# Light every enemy whose bearing the sweep just crossed.
+		for id in _actors:
+			var a: Dictionary = _actors[id]
+			if int(a.get("kind", Kind.ENEMY)) != Kind.ENEMY:
+				continue
+			var node: Node = a.get("node")
+			if node == null or not is_instance_valid(node):
+				continue
+			var at := world_to_map((node as Node3D).global_position)
+			var rel := at - size / 2.0
+			if rel.length() < 4.0:
+				continue
+			# bearing: 0 = north (up), clockwise to match sweep
+			var bearing := fmod(atan2(rel.x, -rel.y) + TAU, TAU)
+			var crossed := (prev < bearing and bearing <= _sweep_angle) \
+				or (_sweep_angle < prev and (bearing > prev or bearing <= _sweep_angle))
+			if crossed:
+				a["reveal_until"] = _time + UAV_BLIP_SECS
+				_actors[id] = a
 	_redraw_acc += delta
 	# Expire pings in place (B2: was a fresh Array allocation
 	# every _process frame, pings or not).
@@ -140,7 +192,23 @@ func _draw() -> void:
 			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), col, 2.0)
 		else:
 			draw_colored_polygon(pts, col)
-	draw_rect(rect, Color(0.4, 0.85, 1.0, 0.9), false, 2.0)
+	# UAV sweep wedge under the blips.
+	if _uav_active and not _uav_advanced:
+		var centre := size / 2.0
+		var radius := size.length() / 2.0
+		var wedge := PackedVector2Array([centre])
+		for i in 13:
+			var ang := _sweep_angle - 0.55 + 0.55 * float(i) / 12.0
+			wedge.append(centre + Vector2(sin(ang), -cos(ang)) * radius)
+		draw_colored_polygon(wedge, Color(0.0, 0.90, 1.0, 0.10))
+		draw_line(centre, centre + Vector2(sin(_sweep_angle), -cos(_sweep_angle)) * radius,
+			Color(0.0, 0.90, 1.0, 0.75), 2.0)
+	draw_rect(rect, Color(0.0, 0.90, 1.0, 1.0) if _uav_active else Color(0.4, 0.85, 1.0, 0.9),
+		false, 3.0 if _uav_active else 2.0)
+	if _uav_active:
+		draw_string(get_theme_default_font(), Vector2(8.0, 20.0),
+			"ADV UAV" if _uav_advanced else "UAV",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.0, 0.90, 1.0, 1.0))
 	# North marker.
 	draw_string(get_theme_default_font(), Vector2(size.x / 2.0 - 5.0, 16.0), "N",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.7, 0.95, 1.0, 0.95))
@@ -179,5 +247,12 @@ func _draw() -> void:
 				draw_arc(at, _blip(), 0, TAU, 20, Color.WHITE, 1.5)
 			Kind.ENEMY:
 				var left := clampf((float(a["reveal_until"]) - _time) / REVEAL_SECS, 0.0, 1.0)
+				if _uav_active and _uav_advanced:
+					left = 1.0
 				draw_circle(at, _blip() * 1.1, Color(1.0, 0.2, 0.15, 0.35 + 0.65 * left))
 				draw_arc(at, _blip() * 1.1, 0, TAU, 20, Color(1, 1, 1, left), 1.5)
+				if _uav_active and _uav_advanced:
+					# facing tick: advanced UAV shows where they look
+					var yaw := (node as Node3D).global_rotation.y
+					var dir := Vector2(-sin(yaw), -cos(yaw))
+					draw_line(at, at + dir * _blip() * 2.2, Color(1.0, 0.2, 0.15, 1.0), 2.5)
