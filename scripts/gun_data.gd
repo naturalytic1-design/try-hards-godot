@@ -153,7 +153,7 @@ static func load_path(path: String) -> GunData:
 @export var move_speed_mult := 1.0
 @export var ads_move_speed_mult := 0.55
 @export var sway_amount := 1.0
-@export var ads_fov := 48.0 # was 60: ADS zoom too weak (Patrick playtest)
+@export var ads_fov := 55.0 # per-weapon ADS world FOV; .tres overrides (AK 52/MP5 55/pistols 57). Was 48 data-only: live path ignored it and used fixed 55
 @export var ads_sensitivity_mult := 0.75
 
 ## ONE base pose per weapon (Patrick 2026-12-20): every FPV state

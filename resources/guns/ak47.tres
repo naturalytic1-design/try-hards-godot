@@ -17,6 +17,7 @@ gun_id = "ak47"
 display_name = "AK"
 fire_modes = Array[int]([0, 1, 2])
 category = 0
+ads_fov = 52.0
 rpm = 600.0
 mag_size = 30
 reload_tactical_secs = 2.3

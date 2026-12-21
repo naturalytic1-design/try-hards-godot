@@ -757,6 +757,14 @@ func _equip_weapon(res: Resource, with_draw := true) -> void:
 		var ads_raw: Variant = res.get("ads_time_secs") if res != null else null
 		if ads_raw != null and float(ads_raw) > 0.05:
 			_pivot.ads_speed = clampf(2.0 / float(ads_raw), 4.0, 16.0)
+		# Per-weapon ADS world FOV (WZ feel pass 2026-12-21):
+		# GunData.ads_fov was data-only on the live path — every
+		# gun zoomed to the controller's fixed 55. Now AK 52 /
+		# MP5 55 / pistols 57 (resources/guns/*.tres); camera FOV
+		# only, viewmodel framing/grips untouched.
+		var ads_fov_raw: Variant = res.get("ads_fov") if res != null else null
+		if ads_fov_raw != null and float(ads_fov_raw) > 20.0:
+			_pivot.ads_world_fov = clampf(float(ads_fov_raw), 30.0, 80.0)
 		var prof: Dictionary = VmSpec.ACTIVE_PIVOT_PROFILES[
 			VmSpec.profile_key_for(vid)]
 		_pivot.hip_position = prof["hip_pos"]

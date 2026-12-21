@@ -112,14 +112,15 @@ func _stance_target() -> Array:
 @export var hip_world_fov := 90.0
 @export var ads_world_fov := 55.0
 ## ADS FOV sync (Phase 3, settings): OFF (default) ADS world FOV
-## is the fixed 55 above whatever the hip FOV. ON: ADS FOV scales
-## with the hip FOV slider at the tuned 55/90 ratio, so the zoom
-## amount feels identical at any hip FOV (at hip 90 both agree).
+## is the per-weapon ads_world_fov above (55 until a gun equips;
+## CodVmVariant feeds GunData.ads_fov) whatever the hip FOV. ON:
+## ADS FOV scales with the hip FOV slider at that weapon's
+## ads/90 ratio, so each gun's zoom amount feels identical at
+## any hip FOV (at hip 90 both agree; default 55 keeps 55/90).
 var ads_fov_sync := false
-const ADS_FOV_RATIO := 55.0 / 90.0
 func effective_ads_world_fov() -> float:
 	if ads_fov_sync:
-		return clampf(hip_world_fov * ADS_FOV_RATIO, 30.0, 100.0)
+		return clampf(hip_world_fov * ads_world_fov / 90.0, 30.0, 100.0)
 	return ads_world_fov
 
 @export_group("Spring Physics")

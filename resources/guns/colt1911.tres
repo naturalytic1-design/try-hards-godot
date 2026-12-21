@@ -16,6 +16,7 @@ viewmodel_id = "colt_1911"
 gun_id = "colt1911"
 display_name = "1911"
 category = 5
+ads_fov = 57.0
 fire_modes = Array[int]([2])
 rpm = 352.94117647058823
 mag_size = 7

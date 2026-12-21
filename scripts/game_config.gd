@@ -35,11 +35,25 @@ const GRAVITY := 29.0
 const DEFAULT_FOV := 90.0 # 2026-12-11: raised 80 -> 90 as a measured step toward Blood Strike's 100-120 (BS-FPV-STUDY.md); the viewmodel renders at its own 77 via the E19 clip shader, so this is the WORLD hip FOV. Final FOV call needs a phone test.
 const KILL_HEIGHT := -15.0
 
-# --- FOV kick ---
+# --- FOV kick (WZ feel pass 2026-12-21) ---
+# Magnitudes unchanged (sprint +5 / tac +8 already in the subtle
+# band); the EASE changed. Was linear move_toward at 8 deg/s:
+# sprint took 0.63 s to arrive and slide (+10 over a 0.95 s slide)
+# peaked at +7.6 as the slide ENDED. Now exponential damping
+# (frame-rate independent): attack 10/s = 93% of sprint kick in
+# 0.25 s, release 6/s settles without a snap. Slide is an entry
+# PUNCH: target starts at +10 and decays (3/s) to a +6 sustain,
+# chased at 20/s, so realised peak is ~+8.8-9.2 in the first
+# 0.1 s and ~+6.4 by slide end — speed read, not cartoon FOV.
 const FOV_KICK_SPRINT_DEG := 5.0
 const FOV_KICK_TAC_DEG := 8.0
-const FOV_KICK_SLIDE_DEG := 10.0
-const FOV_KICK_RATE := 8.0
+const FOV_KICK_SLIDE_DEG := 10.0 # slide-entry punch peak target
+const FOV_KICK_SLIDE_SUSTAIN_DEG := 6.0
+const FOV_KICK_SLIDE_PUNCH_DECAY := 3.0 # punch term exp decay /s
+const FOV_KICK_ATTACK_RATE := 10.0 # exp-damp rate /s, sprint/tac
+const FOV_KICK_SLIDE_ATTACK_RATE := 20.0 # exp-damp rate /s, slide
+const FOV_KICK_RELEASE_RATE := 6.0 # exp-damp rate /s back to 0/ADS
+const FOV_KICK_RATE := 8.0 # legacy viewmodel.gd mirror only
 
 # --- Tac-sprint stamina: ONE shared pool for tac sprint + slide ---
 # BUILD 11 (Stream A): 3 s max tac sprint, matching the COD Movement in

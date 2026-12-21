@@ -55,6 +55,20 @@ const ANIM_RATE_MID_HZ := 30.0
 const ANIM_RATE_FAR_HZ := 15.0
 ## Slots hidden in the far low-detail tier (head/torso/legs stay).
 const FAR_HIDDEN_SLOTS: Array[String] = ["gloves", "boots", "hair_helmet", "backpack"]
+## TPV rim/fresnel readability (WZ feel pass 2026-12-21): built-in
+## BaseMaterial3D rim on the character materials ONLY (merged bot/
+## remote body + outfit slots incl. own-legs). No custom shader,
+## no extra pass/draw/geometry/texture; Compatibility-safe.
+## Probe (dark olive capsule, Compatibility): rim 0.35 lifted the
+## shadow-side edge luminance 37 -> ~68 with centre +5; 0.6 gave
+## edge 89 (too strong). FPV viewmodel/lobby rim LIGHTS untouched.
+const TPV_RIM_AMOUNT := 0.35
+const TPV_RIM_TINT := 0.5
+
+static func _apply_tpv_rim(mat: StandardMaterial3D) -> void:
+	mat.rim_enabled = true
+	mat.rim = TPV_RIM_AMOUNT
+	mat.rim_tint = TPV_RIM_TINT
 
 var character_anim: CharacterAnimation = null
 var owner_body: Node = null
@@ -406,6 +420,7 @@ func _refresh_merged_body(outfit: OutfitData) -> void:
 		var mat := StandardMaterial3D.new()
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = outfit.roughness
+		_apply_tpv_rim(mat) # bots/remotes: the body enemies read
 		mesh.surface_set_material(0, mat)
 		# Decimated twin for mid/far tiers: 13.7k tris x 20 bots
 		# is 275k prims before the map — the many-bots vertex cost.
@@ -504,6 +519,7 @@ static func _slot_material(outfit: OutfitData, slot: String) -> Material:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = outfit.color_for(slot)
 	mat.roughness = outfit.roughness
+	_apply_tpv_rim(mat) # owner slots/own-legs + lobby preview
 	_material_cache[key] = mat
 	return mat
 

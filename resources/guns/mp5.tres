@@ -16,6 +16,7 @@ viewmodel_id = "mp5a5"
 gun_id = "mp5"
 display_name = "MP5"
 category = 1
+ads_fov = 55.0
 fire_modes = Array[int]([0, 1])
 rpm = 800.0
 reload_tactical_secs = 2.0

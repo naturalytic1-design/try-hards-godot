@@ -2238,13 +2238,26 @@ func _update_fov_and_roll(delta: float) -> void:
 	# its state so offsets always ease back to nothing.
 	var scale: float = 0.0 if ads_active else motion_scale()
 	var target_kick: float = 0.0
+	var attack_rate: float = GameConfig.FOV_KICK_ATTACK_RATE
 	if state == State.SLIDE:
-		target_kick = GameConfig.FOV_KICK_SLIDE_DEG
+		# Entry punch decaying to sustain (see GameConfig): the
+		# punch term keys off slide age, so no entry-edge state.
+		target_kick = GameConfig.FOV_KICK_SLIDE_SUSTAIN_DEG \
+			+ (GameConfig.FOV_KICK_SLIDE_DEG
+				- GameConfig.FOV_KICK_SLIDE_SUSTAIN_DEG) \
+				* exp(-_slide_age * GameConfig.FOV_KICK_SLIDE_PUNCH_DECAY)
+		attack_rate = GameConfig.FOV_KICK_SLIDE_ATTACK_RATE
 	elif _want_tac:
 		target_kick = GameConfig.FOV_KICK_TAC_DEG
 	elif state == State.SPRINT or speed > GameConfig.RUN_SPEED * 0.9:
 		target_kick = GameConfig.FOV_KICK_SPRINT_DEG
-	_fov_kick = move_toward(_fov_kick, target_kick * scale, GameConfig.FOV_KICK_RATE * delta)
+	target_kick *= scale # ADS zeroes, reduced-motion scales punch too
+	# Exponential damping, not linear move_toward: fast attack,
+	# soft arrival, frame-rate independent at any physics tick.
+	var rate: float = attack_rate if target_kick > _fov_kick \
+		else GameConfig.FOV_KICK_RELEASE_RATE
+	_fov_kick = lerpf(_fov_kick, target_kick,
+		1.0 - exp(-rate * maxf(delta, 0.0)))
 	# FOV single owner: ViewmodelController writes the main camera
 	# FOV (hip/ADS lerp + this kick). Movement only writes when no
 	# viewmodel is wired (bots/tools/tests), never fighting it.
