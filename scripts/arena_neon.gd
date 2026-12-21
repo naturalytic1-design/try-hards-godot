@@ -254,6 +254,7 @@ func build() -> void:
 	_add_layout(root)
 	_add_perimeter(root)
 	_add_skyline(root)
+	_add_backdrop(root)
 	_add_ladders(root)
 	_add_signage(root)
 	var sun := DirectionalLight3D.new()
@@ -900,42 +901,25 @@ func _add_perimeter(root: Node3D) -> void:
 	]
 	# B2: ONE shared perimeter material — _concrete_mat() per wall
 	# made 4 identical materials = 4 merged draws for one look.
-	var wall_mat := _concrete_mat(Color(0.58, 0.60, 0.62)) # BO6 pass: cooler/darker than ground, silhouettes pop
+	# Visual redo C: the concrete albedo itself is warm tan
+	# (141,133,112 avg), so a near-neutral tint still rendered tan.
+	# This blue-weighted tint lands the albedo at neutral weathered
+	# grey (~85,88,90) like the reference yard wall; the warm sun
+	# re-warms it in frame without turning it sand-coloured.
+	var wall_mat := _concrete_mat(Color(0.52, 0.60, 0.78))
 	for spec in specs:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
 		box.size = spec[2]
 		_mesh_instance(root, spec[0] + "Mesh", box, wall_mat, spec[1], 0.0)
 
-## Outside-the-walls depth: aligned container rows, gantry crane,
-## light poles. No collision, no shadow casting (fake contact quads).
+## Yard light poles + Iron Rift dressing. The outside-the-walls
+## container rows that used to live here were scattered bays at
+## +/-30..41 m with random gaps — from the overview they floated on
+## a void apron, and from inside the horizon was empty fog. They are
+## replaced by _add_backdrop (visual redo C): aligned stack rows
+## tight behind the walls, warehouses, gantry cranes, light masts.
 func _add_skyline(root: Node3D) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 777
-	# Aligned port rows outside each wall (not scattered): stacks in
-	# bays along the yard, like a real container terminal.
-	var rows: Array = []
-	for x in range(-36, 37, 9):
-		rows.append([Vector3(x, 1.3, -30.0), 0.0])
-		rows.append([Vector3(x + 4, 1.3, 31.0), 0.0])
-	for z in range(-24, 25, 9):
-		rows.append([Vector3(-40.0, 1.3, z), 90.0])
-		rows.append([Vector3(41.0, 1.3, z + 4), 90.0])
-	for row in rows:
-		if rng.randf() < 0.18:
-			continue # gaps in the rows read as terminal aisles
-		var pos: Vector3 = row[0]
-		var rot: float = row[1]
-		var shadow_quad := PlaneMesh.new()
-		shadow_quad.size = Vector2(8.5, 5.0)
-		var sq := _mesh_instance(root, "SkylineShadow", shadow_quad, _shadow_mat(), pos + Vector3(0, -1.27, 0), rot)
-		sq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var stack := rng.randi_range(1, 3)
-		for s in stack:
-			var mi := _mesh_instance(root, "SkylineStack", container_mesh(),
-				_tint_mat(rng.randi_range(0, 5)),
-				pos + Vector3(0, float(s) * 2.6, 0), rot)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Iron Rift cranes/props skyline dressing (outside walls, no
 	# collision). No procedural fallback if a GLB fails to load.
 	IronRiftDressing.add_skyline(root)
@@ -956,6 +940,14 @@ func _add_skyline(root: Node3D) -> void:
 		var head := BoxMesh.new()
 		head.size = Vector3(0.9, 0.18, 0.4)
 		_mesh_instance(root, "LightHead", head, crane_mat, p + Vector3(0, 7.05, 0), 0.0)
+		# Twin lamp housings under the head bar so the pole reads as
+		# a yard floodlight from below, not a bare T.
+		for dx in [-0.28, 0.28]:
+			var lamp := BoxMesh.new()
+			lamp.size = Vector3(0.34, 0.12, 0.3)
+			var lmi := _mesh_instance(root, "LightLamp", lamp,
+				_tint_mat(4), p + Vector3(dx, 6.9, 0), 0.0)
+			lmi.rotation = Vector3(deg_to_rad(24.0), 0.0, 0.0)
 
 ## Ladders from the map def: [volume pos, volume size, climb_dir,
 ## visual base pos, visual height, visual rot_y]. Default is map 1's
@@ -1165,16 +1157,21 @@ func _wall_signs(root: Node3D) -> void:
 	var zs := _bounds.y - 0.03
 	var xw := -_bounds.x + 0.03
 	var xe := _bounds.x - 0.03
-	_add_decal(root, "sector", Vector3(-8.0, 2.05, zn), 0.0, 5.2)
-	_add_decal(root, "keepclear", Vector3(10.0, 1.85, zn), 0.0, 2.5)
-	_add_decal(root, "poster", Vector3(19.0, 1.7, zn), 0.0, 1.35)
-	_add_decal(root, "sector", Vector3(8.0, 2.05, zs), 180.0, 5.2)
-	_add_decal(root, "noentry", Vector3(-10.0, 1.85, zs), 180.0, 2.1)
-	_add_decal(root, "poster", Vector3(-19.0, 1.7, zs), 180.0, 1.35)
-	_add_decal(root, "harbor", Vector3(xw, 1.85, -6.0), 90.0, 2.1)
-	_add_decal(root, "keepclear", Vector3(xw, 1.85, 9.0), 90.0, 2.5)
-	_add_decal(root, "harbor", Vector3(xe, 1.85, 6.0), -90.0, 2.1)
-	_add_decal(root, "noentry", Vector3(xe, 1.85, -9.0), -90.0, 2.1)
+	# Visual redo C: signs shrunk to painted-wall scale (the 5.2 m
+	# SECTOR banner read as a billboard, not yard paint) and seated
+	# between pilaster bays at a consistent datum line.
+	_add_decal(root, "sector", Vector3(-8.0, 2.25, zn), 0.0, 3.8)
+	_add_decal(root, "keepclear", Vector3(10.0, 2.0, zn), 0.0, 1.9)
+	_add_decal(root, "poster", Vector3(19.0, 1.85, zn), 0.0, 1.1)
+	_add_decal(root, "harbor", Vector3(-19.0, 2.0, zn), 0.0, 1.7)
+	_add_decal(root, "sector", Vector3(8.0, 2.25, zs), 180.0, 3.8)
+	_add_decal(root, "noentry", Vector3(-10.0, 2.0, zs), 180.0, 1.7)
+	_add_decal(root, "poster", Vector3(-19.0, 1.85, zs), 180.0, 1.1)
+	_add_decal(root, "keepclear", Vector3(19.0, 2.0, zs), 180.0, 1.9)
+	_add_decal(root, "harbor", Vector3(xw, 2.0, -6.0), 90.0, 1.7)
+	_add_decal(root, "keepclear", Vector3(xw, 2.0, 9.0), 90.0, 1.9)
+	_add_decal(root, "harbor", Vector3(xe, 2.0, 6.0), -90.0, 1.7)
+	_add_decal(root, "noentry", Vector3(xe, 2.0, -9.0), -90.0, 1.7)
 
 ## Worn ground paint + grime: bay numbers at lane mouths, chevrons
 ## pointing into the connectors, oil stains where barrels/crates sit.
@@ -1248,71 +1245,614 @@ func _barrel_detail(root: Node3D, b: Dictionary) -> void:
 	_add_decal(root, "fuel", drum + to_centre * 0.31 + Vector3(0, 0.05, 0),
 		rad_to_deg(atan2(to_centre.x, to_centre.z)), 0.44)
 
-## Perimeter finish: lighter concrete cap, fence posts + two rails
-## above the wall (reference yard fence), grime band at the wall
-## base. Existing materials only — merged, no new draws.
-func _perimeter_detail(root: Node3D) -> void:
-	var cap_mat := _tint_mat(7) # barrier concrete, already merged
-	var steel := _steel_mat(Color(0.60, 0.64, 0.70))
-	var h := _perimeter_h
-	var specs := [
-		[Vector3(0, h + 0.06, -_bounds.y - 0.3), Vector3(_bounds.x * 2 + 1.4, 0.12, 0.85)],
-		[Vector3(0, h + 0.06, _bounds.y + 0.3), Vector3(_bounds.x * 2 + 1.4, 0.12, 0.85)],
-		[Vector3(-_bounds.x - 0.3, h + 0.06, 0), Vector3(0.85, 0.12, _bounds.y * 2 + 0.6)],
-		[Vector3(_bounds.x + 0.3, h + 0.06, 0), Vector3(0.85, 0.12, _bounds.y * 2 + 0.6)],
-	]
-	for spec in specs:
-		var box := BoxMesh.new()
-		box.size = spec[1]
-		var mi := _mesh_instance(root, "WallCap", box, cap_mat, spec[0], 0.0)
+## --- Backdrop + prop density (visual redo C, 2026-12-21) ----------
+## The horizon must read as a working port, not fog void: aligned
+## container stack rows tight behind every wall (row A real
+## corrugated containers, rows B/C plain steel boxes — at that
+## distance the PBR carries it and a box is 12 tris vs ~366), two
+## original gantry cranes, warehouse blocks with roofs/roller doors,
+## light masts, distant stacks/blocks, and a dark apron with lane
+## dashes + expansion joints so the overview never shows void.
+## Inside: crate/barrel/pallet/sandbag/block clusters hugging walls
+## and container faces in dead pockets (180-degree rotational pairs,
+## clear of lanes, connectors and spawns).
+## Rules kept: NO collision anywhere here, layout/spawns/sightlines
+## untouched, existing material families only and cast-shadow flags
+## matched to groups that already exist (backdrop OFF like the old
+## skyline, props ON like layout cover), so merged draws do not move.
+## Backdrop runs on both maps (same bounds); inside props are
+## container-yard only — Dry Dock's layout owns its interior.
+
+## One backdrop/detail box. shadow_off=false only for solid inside
+## props that must merge with the layout-cover groups.
+func _bd_box(root: Node3D, node_name: String, pos: Vector3, size: Vector3,
+		mat: Material, rot_deg: float = 0.0, shadow_off: bool = true) -> MeshInstance3D:
+	var box := BoxMesh.new()
+	box.size = size
+	var mi := _mesh_instance(root, node_name, box, mat, pos, rot_deg)
+	if shadow_off:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Fence posts every 4 m on the wall centre line + two rails.
-	var post := BoxMesh.new()
-	post.size = Vector3(0.09, 1.25, 0.09)
-	for x in range(-int(_bounds.x), int(_bounds.x) + 1, 4):
-		for zside in [-_bounds.y - 0.3, _bounds.y + 0.3]:
-			var mi := _mesh_instance(root, "FencePost", post, steel,
-				Vector3(float(x), h + 0.62, zside), 0.0)
+	return mi
+
+func _bd_cyl(root: Node3D, node_name: String, pos: Vector3, radius: float,
+		height: float, mat: Material, shadow_off: bool = true,
+		segments: int = 12) -> MeshInstance3D:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = height
+	cyl.radial_segments = segments
+	var mi := _mesh_instance(root, node_name, cyl, mat, pos, 0.0)
+	if shadow_off:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+## Beam between two points (crane truss/braces/ties/cables): a box
+## stretched along the segment. Original clean-room geometry.
+func _bd_beam(root: Node3D, a: Vector3, b: Vector3, thick: float,
+		mat: Material) -> void:
+	var dir := b - a
+	var len := dir.length()
+	if len < 0.01:
+		return
+	var z_axis := dir / len
+	var ref := Vector3.UP if absf(z_axis.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+	var x_axis := ref.cross(z_axis).normalized()
+	var y_axis := z_axis.cross(x_axis).normalized()
+	var box := BoxMesh.new()
+	box.size = Vector3(thick, thick, len)
+	var mid := (a + b) * 0.5
+	var mi := _mesh_instance(root, "BackdropBeam", box, mat, mid, 0.0)
+	mi.transform = Transform3D(Basis(x_axis, y_axis, z_axis), mid)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Baked contact shadow quad (no dynamic shadow map): grounds
+## stacks, warehouses, cranes and prop clusters.
+func _bd_shadow(root: Node3D, pos: Vector3, size: Vector2,
+		rot_deg: float = 0.0) -> void:
+	var quad := PlaneMesh.new()
+	quad.size = size
+	var mi := _mesh_instance(root, "ContactShadow", quad, _shadow_mat(),
+		pos, rot_deg)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Deterministic muted tint pick for backdrop stacks: mostly grey/
+## green/rust/blue, teal/orange rare — never the saturated scatter
+## of the old skyline. Index is a pure function of position+level.
+func _bd_tint(pos: Vector3, level: int) -> StandardMaterial3D:
+	var pattern := [4, 4, 0, 4, 1, 4, 2, 4, 0, 4, 1, 4, 4, 2, 4, 0]
+	var idx := absi(int(pos.x * 3.0 + pos.z * 7.0) + level * 5) % pattern.size()
+	return _tint_mat(pattern[idx])
+
+## One stack bay: contact shadow + `height` containers. real_mesh
+## uses the corrugated container mesh (row A, seen over the wall);
+## plain rows are steel boxes with a darker roof slab on top.
+func _bd_stack(root: Node3D, pos: Vector3, rot_deg: float, height: int,
+		real_mesh: bool) -> void:
+	_bd_shadow(root, pos + Vector3(0, 0.015, 0), Vector2(7.0, 3.6), rot_deg)
+	for level in height:
+		var at := pos + Vector3(0, 1.3 + float(level) * 2.6, 0)
+		if real_mesh:
+			var mi := _mesh_instance(root, "BackdropStack", container_mesh(),
+				_bd_tint(pos, level), at, rot_deg)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for z in range(-int(_bounds.y) + 2, int(_bounds.y) - 1, 4):
-		for xside in [-_bounds.x - 0.3, _bounds.x + 0.3]:
-			var mi := _mesh_instance(root, "FencePost", post, steel,
-				Vector3(xside, h + 0.62, float(z)), 0.0)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for ry in [h + 0.55, h + 1.18]:
-		for spec in [
-				[Vector3(0, ry, -_bounds.y - 0.3), Vector3(_bounds.x * 2 + 0.6, 0.05, 0.05)],
-				[Vector3(0, ry, _bounds.y + 0.3), Vector3(_bounds.x * 2 + 0.6, 0.05, 0.05)],
-				[Vector3(-_bounds.x - 0.3, ry, 0), Vector3(0.05, 0.05, _bounds.y * 2 + 0.6)],
-				[Vector3(_bounds.x + 0.3, ry, 0), Vector3(0.05, 0.05, _bounds.y * 2 + 0.6)]]:
-			var rail := BoxMesh.new()
-			rail.size = spec[1]
-			var mi := _mesh_instance(root, "FenceRail", rail, steel, spec[0], 0.0)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Pilasters on the inner faces: panel rhythm so the long
-	# perimeter walls read as built concrete, not one flat slab.
-	# Same cap material, merged — no new draw.
-	var pil := BoxMesh.new()
-	pil.size = Vector3(0.34, h, 0.14)
-	for x in range(-int(_bounds.x) + 4, int(_bounds.x), 8):
-		for zside in [-_bounds.y + 0.07, _bounds.y - 0.07]:
-			var pmi := _mesh_instance(root, "WallPilaster", pil, cap_mat,
-				Vector3(float(x), h / 2.0, zside), 0.0)
-			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for z in range(-int(_bounds.y) + 4, int(_bounds.y), 8):
-		for xside in [-_bounds.x + 0.07, _bounds.x - 0.07]:
-			var pmi := _mesh_instance(root, "WallPilaster", pil, cap_mat,
-				Vector3(xside, h / 2.0, float(z)), 90.0)
-			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Grime band where wall meets asphalt (blend decal, stretched oil).
-	_add_decal(root, "oil", Vector3(0, 0.32, -_bounds.y + 0.02), 0.0,
-		_bounds.x * 2.0, 0.64, true)
-	_add_decal(root, "oil", Vector3(0, 0.32, _bounds.y - 0.02), 180.0,
-		_bounds.x * 2.0, 0.64, true)
-	_add_decal(root, "oil", Vector3(-_bounds.x + 0.02, 0.32, 0), 90.0,
-		_bounds.y * 2.0, 0.64, true)
-	_add_decal(root, "oil", Vector3(_bounds.x - 0.02, 0.32, 0), -90.0,
-		_bounds.y * 2.0, 0.64, true)
+		else:
+			_bd_box(root, "BackdropStack", at, Vector3(6.1, 2.6, 2.44),
+				_bd_tint(pos, level), rot_deg)
+	if not real_mesh:
+		_bd_box(root, "BackdropStackRoof",
+			pos + Vector3(0, float(height) * 2.6 + 0.05, 0),
+			Vector3(6.2, 0.1, 2.54), _steel_mat(Color(0.42, 0.46, 0.52), true), rot_deg)
+
+func _add_backdrop(root: Node3D) -> void:
+	var bx := _bounds.x
+	var bz := _bounds.y
+	# Dark apron beyond the walls: covers the pale void slab so the
+	# overview reads as port concrete. Sits above the old apron
+	# (-0.05) and below the arena ground (0.0); concrete family,
+	# shadow OFF — merges into the existing apron/cap draw.
+	var apron := PlaneMesh.new()
+	apron.size = Vector2(280, 210)
+	var apron_mi := _mesh_instance(root, "BackdropApron", apron,
+		_concrete_mat(Color(0.40, 0.44, 0.52)), Vector3(0, -0.02, 0), 0.0)
+	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Apron lane dashes (worn white-grey) + expansion joints in the
+	# aisles between stack rows: the overview ground gets scale.
+	var dash_mat := _concrete_mat(Color(0.72, 0.74, 0.76))
+	var joint_mat := _concrete_mat(Color(0.22, 0.24, 0.28))
+	var dx := -42.0
+	while dx <= 42.0:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "ApronDash", Vector3(dx, 0.005, side * (bz + 8.2)),
+				Vector3(3.0, 0.02, 0.2), dash_mat)
+			_bd_box(root, "ApronJoint", Vector3(dx + 3.0, 0.0, side * (bz + 8.2)),
+				Vector3(0.18, 0.02, 13.0), joint_mat)
+		dx += 6.0
+	var dz := -30.0
+	while dz <= 30.0:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "ApronDash", Vector3(side * (bx + 12.2), 0.005, dz),
+				Vector3(0.2, 0.02, 3.0), dash_mat)
+			_bd_box(root, "ApronJoint", Vector3(side * (bx + 12.2), 0.0, dz + 3.0),
+				Vector3(13.0, 0.02, 0.18), joint_mat)
+		dz += 6.0
+	# --- Container rows tight behind the walls. Row A face sits
+	# ~0.9 m off the wall outer face: from inside, 2-3 high stacks
+	# fill the skyline over the cap; from the overview the yard is
+	# ringed by the terminal it belongs to. Bays are aligned on a
+	# 6.3 m grid (6.1 container + 0.2 gap), no random scatter.
+	var heights_a := [2, 2, 3, 2, 2, 3, 2, 2, 2]
+	var heights_b := [3, 2, 3, 2, 3, 2, 3, 2]
+	for side in [-1.0, 1.0]:
+		for i in 9:
+			var x := -25.2 + float(i) * 6.3
+			_bd_stack(root, Vector3(x, 0, side * (bz + 2.7)), 0.0,
+				heights_a[i] if side < 0.0 else heights_a[8 - i], true)
+		for i in 8:
+			var x := -22.05 + float(i) * 6.3
+			_bd_stack(root, Vector3(x, 0, side * (bz + 5.9)), 0.0,
+				heights_b[i] if side < 0.0 else heights_b[7 - i], false)
+		# Row C segments leave the centre open for warehouse/crane.
+		for x in [-25.2, -18.9, 18.9, 25.2]:
+			_bd_stack(root, Vector3(x, 0, side * (bz + 10.6)), 0.0, 3, false)
+		for i in 6:
+			var z := -15.75 + float(i) * 6.3
+			_bd_stack(root, Vector3(side * (bx + 2.7), 0, z), 90.0,
+				heights_a[i + 1] if side < 0.0 else heights_a[7 - i], false)
+		for i in 5:
+			var z := -12.6 + float(i) * 6.3
+			_bd_stack(root, Vector3(side * (bx + 5.9), 0, z), 90.0,
+				heights_b[i + 1] if side < 0.0 else heights_b[6 - i], false)
+		for z in [-12.6, 0.0, 12.6]:
+			_bd_stack(root, Vector3(side * (bx + 9.4), 0, z), 90.0, 3, false)
+	# Corner stacks close the ring where the rows meet.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_bd_stack(root, Vector3(sx * (bx + 3.6), 0, sz * (bz + 2.7)), 0.0, 3, false)
+	# --- Warehouses + distant port blocks.
+	_bd_warehouse(root, Vector3(12, 0, -bz - 22.0), 0.0, Vector3(44, 9, 13))
+	_bd_warehouse(root, Vector3(-12, 0, bz + 23.0), 180.0, Vector3(40, 8, 12))
+	_bd_warehouse(root, Vector3(bx + 19.0, 0, 6), -90.0, Vector3(34, 8.5, 12))
+	_bd_warehouse(root, Vector3(-bx - 20.0, 0, -14), 90.0, Vector3(28, 7, 11))
+	var far_mat := _concrete_mat(Color(0.32, 0.37, 0.47))
+	for spec in [
+			[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
+			[Vector3(2, 9, -64), Vector3(30, 18, 12)],
+			[Vector3(38, 6, -60), Vector3(22, 12, 12)],
+			[Vector3(-30, 6, 62), Vector3(24, 12, 12)],
+			[Vector3(8, 8, 64), Vector3(28, 16, 12)],
+			[Vector3(64, 7, -20), Vector3(12, 14, 28)],
+			[Vector3(-64, 8, 16), Vector3(12, 16, 30)]]:
+		_bd_box(root, "BackdropFarBlock", spec[0], spec[1], far_mat)
+		_bd_box(root, "BackdropFarRoof",
+			spec[0] + Vector3(0, spec[1].y / 2.0 + 0.15, 0),
+			Vector3(spec[1].x + 0.4, 0.3, spec[1].z + 0.4),
+			_steel_mat(Color(0.42, 0.46, 0.52), true))
+	# --- Gantry cranes: NW crane booms over the north rows with a
+	# container on the spreader; SE crane answers it. Silhouettes
+	# against the sky from every lane, like the reference.
+	_bd_crane(root, Vector3(-19, 0, -bz - 17.0), 1.0, 1.0, true)
+	_bd_crane(root, Vector3(21, 0, bz + 18.0), -1.0, 0.88, false)
+	# --- Light masts outside the corners.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_bd_mast(root, Vector3(sx * (bx + 7.0), 0, sz * (bz + 7.0)))
+	if int(map_def.get("id", 0)) == 0:
+		_add_props(root)
+
+## Warehouse block: concrete walls, shallow pitched steel roof,
+## roller doors + window strip on the yard face, parapet. Local +Z
+## is the yard face; rot_deg turns it to face the arena.
+func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
+		size: Vector3) -> void:
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
+	var wall_mat := _concrete_mat(Color(0.44, 0.50, 0.64))
+	var roof_mat := _steel_mat(Color(0.34, 0.38, 0.44), true)
+	var door_mat := _steel_mat(Color(0.30, 0.34, 0.40), true)
+	_bd_shadow(root, pos + Vector3(0, 0.015, 0),
+		Vector2(size.x + 3.0, size.z + 3.0), rot_deg)
+	_bd_box(root, "Warehouse", pos + Vector3(0, size.y / 2.0, 0), size,
+		wall_mat, rot_deg)
+	# Plinth + parapet bands.
+	_bd_box(root, "WarehousePlinth", pos + Vector3(0, 0.4, 0),
+		Vector3(size.x + 0.2, 0.8, size.z + 0.2),
+		_concrete_mat(Color(0.34, 0.37, 0.44)), rot_deg)
+	_bd_box(root, "WarehouseParapet", pos + Vector3(0, size.y + 0.18, 0),
+		Vector3(size.x + 0.3, 0.36, size.z + 0.3), wall_mat, rot_deg)
+	# Pitched roof: two slabs meeting at a ridge.
+	for s in [-1.0, 1.0]:
+		var slab_at: Vector3 = pos + basis_y * Vector3(0, size.y + 0.85,
+			s * size.z * 0.24)
+		var slab := _bd_box(root, "WarehouseRoof", slab_at,
+			Vector3(size.x + 0.6, 0.18, size.z * 0.56), roof_mat, rot_deg)
+		slab.rotation = Vector3(deg_to_rad(-s * 10.0), deg_to_rad(rot_deg), 0.0)
+	# Roller doors with lintels on the yard face.
+	var doors := maxi(2, int(size.x / 9.0))
+	for i in doors:
+		var lx := -size.x / 2.0 + size.x * (float(i) + 0.5) / float(doors)
+		var door_at: Vector3 = pos + basis_y * Vector3(lx, 2.5, size.z / 2.0 + 0.06)
+		_bd_box(root, "WarehouseDoor", door_at, Vector3(4.6, 5.0, 0.12),
+			door_mat, rot_deg)
+		var lintel_at: Vector3 = pos + basis_y * Vector3(lx, 5.25, size.z / 2.0 + 0.1)
+		_bd_box(root, "WarehouseLintel", lintel_at, Vector3(5.0, 0.5, 0.2),
+			wall_mat, rot_deg)
+	# Window strip under the parapet.
+	var win_at: Vector3 = pos + basis_y * Vector3(0, size.y - 1.1, size.z / 2.0 + 0.05)
+	_bd_box(root, "WarehouseWindows", win_at, Vector3(size.x * 0.9, 0.9, 0.1),
+		door_mat, rot_deg)
+
+## Original gantry crane from merged boxes/beams: four legs with
+## X-braced sides, portal beams, truss boom toward the yard
+## (toward = +1 booms toward +Z), A-frame tower with tie rods,
+## machinery house, trolley, cables, spreader, optional suspended
+## container. Steel family, shadow OFF — one existing merged draw.
+func _bd_crane(root: Node3D, centre: Vector3, toward: float, s: float,
+		loaded: bool) -> void:
+	var steel := _steel_mat(Color(0.55, 0.60, 0.68), true)
+	var accent := _tint_mat(0) # rust spreader/trolley
+	_bd_shadow(root, centre + Vector3(0, 0.015, 0), Vector2(18, 12), 0.0)
+	# Local point: lx lateral, ly up, lz toward the yard.
+	var leg_x := 7.0
+	var leg_z := 4.0
+	var leg_h := 15.0
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var foot := centre + Vector3(sx * leg_x * s, 0, toward * sz * leg_z * s)
+			_bd_box(root, "CraneFoot", foot + Vector3(0, 0.2, 0),
+				Vector3(1.7, 0.4, 1.7), _concrete_mat(Color(0.44, 0.47, 0.54)))
+			_bd_box(root, "CraneLeg", foot + Vector3(0, leg_h * s / 2.0, 0),
+				Vector3(0.55, leg_h * s, 0.55), steel)
+		# X-brace on each side frame.
+		var a := centre + Vector3(sx * leg_x * s, 0.6 * s, toward * -leg_z * s)
+		var b := centre + Vector3(sx * leg_x * s, (leg_h - 0.6) * s, toward * leg_z * s)
+		var c := centre + Vector3(sx * leg_x * s, 0.6 * s, toward * leg_z * s)
+		var d := centre + Vector3(sx * leg_x * s, (leg_h - 0.6) * s, toward * -leg_z * s)
+		_bd_beam(root, a, b, 0.22, steel)
+		_bd_beam(root, c, d, 0.22, steel)
+	# Back-face brace (yard face stays open portal).
+	_bd_beam(root,
+		centre + Vector3(-leg_x * s, 1.0 * s, toward * -leg_z * s),
+		centre + Vector3(leg_x * s, (leg_h - 1.0) * s, toward * -leg_z * s), 0.22, steel)
+	_bd_beam(root,
+		centre + Vector3(leg_x * s, 1.0 * s, toward * -leg_z * s),
+		centre + Vector3(-leg_x * s, (leg_h - 1.0) * s, toward * -leg_z * s), 0.22, steel)
+	# Portal top beams.
+	for sz in [-1.0, 1.0]:
+		_bd_box(root, "CraneBeam",
+			centre + Vector3(0, leg_h * s, toward * sz * leg_z * s),
+			Vector3((leg_x * 2.0 + 0.8) * s, 0.7, 0.7), steel)
+	for sx in [-1.0, 1.0]:
+		_bd_box(root, "CraneBeam",
+			centre + Vector3(sx * leg_x * s, leg_h * s, 0),
+			Vector3(0.7, 0.7, (leg_z * 2.0 + 0.8) * s), steel)
+	# Truss boom: twin lower chords + single top chord, verticals
+	# and diagonals between them.
+	var boom_y := (leg_h + 0.8) * s
+	var top_y := (leg_h + 2.8) * s
+	for sx in [-1.0, 1.0]:
+		_bd_box(root, "CraneBoom",
+			centre + Vector3(sx * 1.3 * s, boom_y, toward * 3.5 * s),
+			Vector3(0.45, 0.45, 25.0 * s), steel)
+	_bd_box(root, "CraneBoomTop",
+		centre + Vector3(0, top_y, toward * 3.5 * s),
+		Vector3(0.35, 0.35, 19.0 * s), steel)
+	var tz := -5.5
+	while tz <= 12.5:
+		for sx in [-1.0, 1.0]:
+			_bd_beam(root,
+				centre + Vector3(sx * 1.3 * s, boom_y, toward * tz * s),
+				centre + Vector3(0, top_y, toward * tz * s), 0.16, steel)
+			_bd_beam(root,
+				centre + Vector3(sx * 1.3 * s, boom_y, toward * tz * s),
+				centre + Vector3(0, top_y, toward * (tz + 3.0) * s), 0.13, steel)
+		tz += 3.0
+	# A-frame tower + tie rods to boom tip + back stays.
+	var apex := centre + Vector3(0, (leg_h + 6.0) * s, toward * -2.0 * s)
+	for sx in [-1.0, 1.0]:
+		_bd_beam(root,
+			centre + Vector3(sx * 5.0 * s, leg_h * s, toward * -2.0 * s),
+			apex, 0.34, steel)
+		_bd_beam(root, apex,
+			centre + Vector3(sx * 1.3 * s, boom_y + 0.4, toward * 15.5 * s),
+			0.12, steel)
+		_bd_beam(root, apex,
+			centre + Vector3(sx * 6.0 * s, leg_h * s, toward * -8.0 * s),
+			0.12, steel)
+	# Machinery house behind the tower.
+	_bd_box(root, "CraneHouse",
+		centre + Vector3(0, (leg_h + 1.6) * s, toward * -6.0 * s),
+		Vector3(5.0 * s, 2.6 * s, 5.5 * s), _tint_mat(4))
+	_bd_box(root, "CraneHouseRoof",
+		centre + Vector3(0, (leg_h + 3.05) * s, toward * -6.0 * s),
+		Vector3(5.4 * s, 0.3, 5.9 * s), steel)
+	# Trolley, cab, cables, spreader (+ suspended container).
+	var trolley_z := toward * 10.0 * s
+	_bd_box(root, "CraneTrolley",
+		centre + Vector3(0, boom_y - 0.7, trolley_z),
+		Vector3(3.2 * s, 0.8, 2.2 * s), accent)
+	_bd_box(root, "CraneCab",
+		centre + Vector3(1.9 * s, boom_y - 1.9, trolley_z),
+		Vector3(1.4, 1.6, 1.4), _tint_mat(4))
+	var spreader_y := 11.0 * s
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_bd_beam(root,
+				centre + Vector3(sx * 2.6 * s, boom_y - 1.1, trolley_z + sz * 0.9 * s),
+				centre + Vector3(sx * 2.6 * s, spreader_y + 0.25, trolley_z + sz * 0.9 * s),
+				0.07, steel)
+	_bd_box(root, "CraneSpreader",
+		centre + Vector3(0, spreader_y, trolley_z),
+		Vector3(6.2 * s, 0.45, 2.4 * s), accent)
+	if loaded:
+		var load := _mesh_instance(root, "CraneLoad", container_mesh(),
+			_tint_mat(2),
+			centre + Vector3(0, spreader_y - 1.55, trolley_z), 0.0)
+		load.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Tall yard light mast outside the walls: tapered pole, head frame
+## with four lamp housings. Steel family, shadow OFF.
+func _bd_mast(root: Node3D, pos: Vector3) -> void:
+	var steel := _steel_mat(Color(0.55, 0.60, 0.68), true)
+	_bd_shadow(root, pos + Vector3(0, 0.015, 0), Vector2(2.4, 2.4), 0.0)
+	_bd_box(root, "MastBase", pos + Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.9),
+		_concrete_mat(Color(0.44, 0.47, 0.54)))
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.09
+	pole.bottom_radius = 0.16
+	pole.height = 12.0
+	pole.radial_segments = 8
+	var pole_mi := _mesh_instance(root, "LightMast", pole, steel,
+		pos + Vector3(0, 6.0, 0), 0.0)
+	pole_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bd_box(root, "MastHead", pos + Vector3(0, 12.1, 0), Vector3(1.7, 0.14, 0.14), steel)
+	_bd_box(root, "MastHead", pos + Vector3(0, 12.1, 0), Vector3(0.14, 0.14, 1.7), steel)
+	for dx in [-0.65, 0.65]:
+		for dz in [-0.65, 0.65]:
+			_bd_box(root, "MastLamp", pos + Vector3(dx, 11.92, dz),
+				Vector3(0.42, 0.16, 0.42), _tint_mat(4))
+
+## --- Inside prop density -------------------------------------------
+## Clusters hug walls/container faces in dead pockets; every spot is
+## listed once and mirrored 180 degrees (rotational fairness, same
+## as the layout). Visual only, no collision: depth is kept <=0.95 m
+## against the face so lanes, connectors, doors and spawns stay
+## clear. Cast-shadow ON to merge with layout cover groups; contact
+## shadow quad under each cluster grounds it.
+func _add_props(root: Node3D) -> void:
+	# [kind, pos, rot_deg] — pos is the cluster centre on the ground.
+	var spots := [
+		["crates", Vector3(-18.5, 0, -17.35), 0.0], # north wall
+		["barrels", Vector3(-9.5, 0, -17.45), 0.0], # north wall
+		["sandbags", Vector3(3.5, 0, -17.4), 0.0], # north wall
+		["pallet", Vector3(14.5, 0, -17.35), 0.0], # north wall
+		["blocks", Vector3(21.0, 0, -17.5), 0.0], # north wall, east end
+		["barrels", Vector3(-27.45, 0, -10.0), 90.0], # west wall, between spawns
+		["crates", Vector3(-27.4, 0, 3.0), 90.0], # west wall
+		["pallet", Vector3(-26.7, 0, -17.2), 0.0], # NW corner pocket
+		["sandbags", Vector3(1.85, 0, -17.4), 90.0], # flank block / wall pocket
+		["crates", Vector3(-9.3, 0, -8.65), 0.0], # divider north face
+		["barrels", Vector3(-20.7, 0, -13.6), 90.0], # spawn screen inner face
+		["pallet", Vector3(-3.4, 0, -2.0), 0.0], # tunnel north wall, west end
+		["blocks", Vector3(-15.1, 0, -9.75), 0.0], # connector barrier corner
+		["sandbags", Vector3(-17.9, 0, -4.9), 90.0], # shoulder block west face
+		["pallet", Vector3(-3.5, 0, -17.35), 0.0], # north wall, centre-west
+		["barrels", Vector3(8.5, 0, -17.45), 0.0], # north wall, centre-east
+		["sandbags", Vector3(-27.4, 0, -3.0), 90.0], # west wall, between spawns
+	]
+	for spot in spots:
+		_prop_cluster(root, String(spot[0]), spot[1], float(spot[2]))
+		var p: Vector3 = spot[1]
+		_prop_cluster(root, String(spot[0]), Vector3(-p.x, 0, -p.z),
+			float(spot[2]) + 180.0)
+
+func _prop_cluster(root: Node3D, kind: String, pos: Vector3,
+		rot_deg: float) -> void:
+	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(2.3, 1.7), rot_deg)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
+	match kind:
+		"crates":
+			_prop_crate(root, pos + basis_y * Vector3(-0.45, 0, 0), rot_deg, 0.95)
+			_prop_crate(root, pos + basis_y * Vector3(0.5, 0, 0.08), rot_deg + 6.0, 0.8)
+			_prop_crate(root, pos + basis_y * Vector3(-0.42, 0.95, 0), rot_deg - 9.0, 0.7)
+		"barrels":
+			var tints := [4, 2, 0]
+			var offs := [Vector3(-0.36, 0, -0.1), Vector3(0.34, 0, -0.16),
+				Vector3(0.02, 0, 0.34)]
+			for i in 3:
+				_prop_barrel(root, pos + basis_y * offs[i], tints[i])
+		"sandbags":
+			var bag_mat := _concrete_mat(Color(0.52, 0.58, 0.54))
+			var rows := [4, 3, 3, 2]
+			for r in rows.size():
+				var n: int = rows[r]
+				for i in n:
+					var lx := (float(i) - float(n - 1) / 2.0) * 0.62
+					var jitter := float((r * 7 + i * 3) % 5 - 2) * 2.5
+					_bd_box(root, "Sandbag",
+						pos + basis_y * Vector3(lx, 0.11 + float(r) * 0.2,
+							float(r % 2) * 0.08 - 0.04),
+						Vector3(0.66, 0.21, 0.44), bag_mat,
+						rot_deg + jitter, false)
+		"pallet":
+			_prop_pallet(root, pos, rot_deg)
+			# Tarp-covered stack on the pallet.
+			var tarp_mat := _concrete_mat(Color(0.50, 0.58, 0.60))
+			_bd_box(root, "TarpStack", pos + Vector3(0, 0.58, 0),
+				Vector3(1.25, 0.72, 1.0), tarp_mat, rot_deg, false)
+			var top := _bd_box(root, "TarpTop", pos + Vector3(0, 1.0, 0),
+				Vector3(1.3, 0.14, 0.72), tarp_mat, rot_deg, false)
+			top.rotation = Vector3(deg_to_rad(9.0), deg_to_rad(rot_deg), 0.0)
+			_prop_barrel(root, pos + basis_y * Vector3(0.95, 0, 0.25), 1)
+		"blocks":
+			var block_mat := _concrete_mat(Color(0.52, 0.57, 0.70))
+			_bd_box(root, "ConcreteBlock", pos + basis_y * Vector3(-0.42, 0.26, 0),
+				Vector3(0.8, 0.52, 0.55), block_mat, rot_deg, false)
+			_bd_box(root, "ConcreteBlock", pos + basis_y * Vector3(0.42, 0.26, 0.04),
+				Vector3(0.8, 0.52, 0.55), block_mat, rot_deg + 4.0, false)
+			_bd_box(root, "ConcreteBlock", pos + basis_y * Vector3(0.0, 0.78, 0),
+				Vector3(0.8, 0.52, 0.55), block_mat, rot_deg - 5.0, false)
+
+## Wood crate with corner posts + top rails (built-box read, same
+## language as layout crates). Wood family, cast-shadow ON.
+func _prop_crate(root: Node3D, pos: Vector3, rot_deg: float,
+		size: float) -> void:
+	var wood := _tint_mat(6)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
+	_bd_box(root, "PropCrate", pos + Vector3(0, size / 2.0, 0),
+		Vector3(size, size, size * 0.85), wood, rot_deg, false)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_bd_box(root, "PropCratePost",
+				pos + basis_y * Vector3(sx * (size / 2.0 - 0.03), size / 2.0,
+					sz * (size * 0.425 - 0.03)),
+				Vector3(0.11, size, 0.11), wood, rot_deg, false)
+	for sz in [-1.0, 1.0]:
+		_bd_box(root, "PropCrateRail",
+			pos + basis_y * Vector3(0, size - 0.05, sz * (size * 0.425 - 0.03)),
+			Vector3(size + 0.03, 0.1, 0.11), wood, rot_deg, false)
+
+## Steel drum with two rolled band rings (cylinder bands, not torus
+## — a torus ring costs ~216 tris, a band ~48).
+func _prop_barrel(root: Node3D, pos: Vector3, tint: int) -> void:
+	var mat := _tint_mat(tint)
+	_bd_cyl(root, "PropBarrel", pos + Vector3(0, 0.45, 0), 0.3, 0.9, mat, false, 10)
+	for ry in [0.26, 0.64]:
+		_bd_cyl(root, "PropBarrelBand", pos + Vector3(0, ry, 0), 0.318, 0.07,
+			mat, false, 10)
+
+## Wood pallet: five deck slats on three bearers.
+func _prop_pallet(root: Node3D, pos: Vector3, rot_deg: float) -> void:
+	var wood := _tint_mat(6)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
+	for i in 5:
+		var lz := -0.48 + float(i) * 0.24
+		_bd_box(root, "PalletSlat", pos + basis_y * Vector3(0, 0.16, lz),
+			Vector3(1.35, 0.045, 0.17), wood, rot_deg, false)
+	for lx in [-0.55, 0.0, 0.55]:
+		_bd_box(root, "PalletBearer", pos + basis_y * Vector3(lx, 0.07, 0),
+			Vector3(0.14, 0.14, 1.1), wood, rot_deg, false)
+
+## Perimeter finish (visual redo C): weathered grey concrete read —
+## light cap + dark coping, panel pilasters and a horizontal seam on
+## BOTH faces (overview sees the outer face), dark grime plinth at
+## the base inside and out, corner pillars, and a denser fence
+## (posts + 3 rails + vertical wires) above the cap. Reference: grey
+## grime-based wall with chain-link above. Existing material
+## families only, cast-shadow OFF like the old detail pass, so the
+## merged draw count does not move. Visual only: wall collision and
+## height are _add_perimeter's, unchanged.
+func _perimeter_detail(root: Node3D) -> void:
+	# Tints are blue-weighted to cancel the warm concrete albedo
+	# (see _add_perimeter): cap reads light grey, plinth near-black
+	# grime, seam a dark panel line.
+	var cap_mat := _concrete_mat(Color(0.68, 0.76, 0.98))
+	var grime_mat := _concrete_mat(Color(0.34, 0.37, 0.44))
+	var steel := _steel_mat(Color(0.55, 0.60, 0.68), true)
+	var h := _perimeter_h
+	var bx := _bounds.x
+	var bz := _bounds.y
+	# Cap slab overhanging both faces + dark coping strip the fence
+	# posts sit in.
+	var caps := [
+		[Vector3(0, h + 0.07, -bz - 0.3), Vector3(bx * 2 + 1.6, 0.14, 1.0)],
+		[Vector3(0, h + 0.07, bz + 0.3), Vector3(bx * 2 + 1.6, 0.14, 1.0)],
+		[Vector3(-bx - 0.3, h + 0.07, 0), Vector3(1.0, 0.14, bz * 2 + 0.6)],
+		[Vector3(bx + 0.3, h + 0.07, 0), Vector3(1.0, 0.14, bz * 2 + 0.6)],
+	]
+	for spec in caps:
+		_bd_box(root, "WallCap", spec[0], spec[1], cap_mat)
+		var coping: Vector3 = spec[1]
+		coping.y = 0.06
+		coping.x = coping.x if coping.x > coping.z else 0.5
+		coping.z = coping.z if coping.z > spec[1].x else 0.5
+		_bd_box(root, "WallCoping", spec[0] + Vector3(0, 0.1, 0), coping, grime_mat)
+	# Grime plinth + panel seam, inner and outer faces. The plinth
+	# is 8 cm proud of the wall face: it grounds the wall in the
+	# asphalt (no dynamic shadows to do it) and hides the wall/
+	# ground seam. Inner protrusion is visual only, below knee
+	# height against the wall line.
+	for side in [-1.0, 1.0]:
+		_bd_box(root, "WallPlinth", Vector3(0, 0.31, side * (bz - 0.04)),
+			Vector3(bx * 2 + 0.6, 0.62, 0.08), grime_mat)
+		_bd_box(root, "WallPlinth", Vector3(0, 0.31, side * (bz + 0.64)),
+			Vector3(bx * 2 + 1.2, 0.62, 0.08), grime_mat)
+		_bd_box(root, "WallPlinth", Vector3(side * (bx - 0.04), 0.31, 0),
+			Vector3(0.08, 0.62, bz * 2), grime_mat)
+		_bd_box(root, "WallPlinth", Vector3(side * (bx + 0.64), 0.31, 0),
+			Vector3(0.08, 0.62, bz * 2 + 1.2), grime_mat)
+		_bd_box(root, "WallSeam", Vector3(0, h * 0.58, side * (bz - 0.02)),
+			Vector3(bx * 2 + 0.6, 0.07, 0.04), grime_mat)
+		_bd_box(root, "WallSeam", Vector3(0, h * 0.58, side * (bz + 0.62)),
+			Vector3(bx * 2 + 1.2, 0.07, 0.04), grime_mat)
+		_bd_box(root, "WallSeam", Vector3(side * (bx - 0.02), h * 0.58, 0),
+			Vector3(0.04, 0.07, bz * 2), grime_mat)
+		_bd_box(root, "WallSeam", Vector3(side * (bx + 0.62), h * 0.58, 0),
+			Vector3(0.04, 0.07, bz * 2 + 1.2), grime_mat)
+	# Pilasters every 4 m on both faces: panel rhythm so the long
+	# walls read as cast concrete panels, not one flat slab.
+	var pil := Vector3(0.36, h, 0.1)
+	var px := -bx + 2.0
+	while px < bx - 1.0:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "WallPilaster", Vector3(px, h / 2.0, side * (bz - 0.05)), pil, cap_mat)
+			_bd_box(root, "WallPilaster", Vector3(px, h / 2.0, side * (bz + 0.65)), pil, cap_mat)
+		px += 4.0
+	var pz := -bz + 2.0
+	while pz < bz - 1.0:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "WallPilaster", Vector3(side * (bx - 0.05), h / 2.0, pz), pil, cap_mat, 90.0)
+			_bd_box(root, "WallPilaster", Vector3(side * (bx + 0.65), h / 2.0, pz), pil, cap_mat, 90.0)
+		pz += 4.0
+	# Corner pillars: slightly taller than the wall, capped — the
+	# yard corners read as built gate posts from inside and out.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var at := Vector3(sx * (bx + 0.3), 0.0, sz * (bz + 0.3))
+			_bd_box(root, "WallCorner", at + Vector3(0, (h + 0.55) / 2.0, 0),
+				Vector3(0.95, h + 0.55, 0.95), cap_mat, 0.0, false)
+			_bd_box(root, "WallCornerCap", at + Vector3(0, h + 0.62, 0),
+				Vector3(1.15, 0.16, 1.15), grime_mat)
+	# Fence above the cap: posts every 2.8 m, three rails, vertical
+	# wires every 1.4 m — at yard distance this reads as the
+	# reference chain-link without a transparent texture or a new
+	# material. ~190 thin boxes, ~2.3k tris, one merged steel draw.
+	var post := Vector3(0.09, 1.3, 0.09)
+	var wire := Vector3(0.025, 1.18, 0.025)
+	var fx := -bx - 0.3
+	while fx <= bx + 0.31:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "FencePost", Vector3(fx, h + 0.72, side * (bz + 0.3)), post, steel)
+		fx += 2.8
+	var fz := -bz - 0.3
+	while fz <= bz + 0.31:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "FencePost", Vector3(side * (bx + 0.3), h + 0.72, fz), post, steel)
+		fz += 2.8
+	fx = -bx + 0.4
+	while fx < bx:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "FenceWire", Vector3(fx, h + 0.68, side * (bz + 0.3)), wire, steel)
+		fx += 1.4
+	fz = -bz + 0.4
+	while fz < bz:
+		for side in [-1.0, 1.0]:
+			_bd_box(root, "FenceWire", Vector3(side * (bx + 0.3), h + 0.68, fz), wire, steel)
+		fz += 1.4
+	for ry in [h + 0.38, h + 0.8, h + 1.22]:
+		_bd_box(root, "FenceRail", Vector3(0, ry, -bz - 0.3), Vector3(bx * 2 + 0.6, 0.045, 0.045), steel)
+		_bd_box(root, "FenceRail", Vector3(0, ry, bz + 0.3), Vector3(bx * 2 + 0.6, 0.045, 0.045), steel)
+		_bd_box(root, "FenceRail", Vector3(-bx - 0.3, ry, 0), Vector3(0.045, 0.045, bz * 2 + 0.6), steel)
+		_bd_box(root, "FenceRail", Vector3(bx + 0.3, ry, 0), Vector3(0.045, 0.045, bz * 2 + 0.6), steel)
+	# Oil/grime streaks bleeding down from the plinth line (the
+	# plinth covers the old base band; this sits just above it).
+	_add_decal(root, "oil", Vector3(0, 0.88, -bz + 0.02), 0.0,
+		bx * 2.0, 0.52, true)
+	_add_decal(root, "oil", Vector3(0, 0.88, bz - 0.02), 180.0,
+		bx * 2.0, 0.52, true)
+	_add_decal(root, "oil", Vector3(-bx + 0.02, 0.88, 0), 90.0,
+		bz * 2.0, 0.52, true)
+	_add_decal(root, "oil", Vector3(bx - 0.02, 0.88, 0), -90.0,
+		bz * 2.0, 0.52, true)
 
 ## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
 ## draw calls of individual containers/ribs/barrels/skyline stacks
