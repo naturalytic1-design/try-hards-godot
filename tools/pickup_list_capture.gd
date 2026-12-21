@@ -57,8 +57,8 @@ func _ready() -> void:
 	add_child(layer)
 	var list := PickupList.new()
 	list.ui_scale = 900.0 / 1080.0
-	list.position = Vector2(1600.0 / 2.0 + 330.0 * list.ui_scale,
-		900.0 / 2.0 - 310.0 * list.ui_scale)
+	list.position = Vector2(1600.0 - 588.0 * list.ui_scale - 36.0,
+		64.0)
 	layer.add_child(list)
 	for i in 40:
 		await get_tree().process_frame

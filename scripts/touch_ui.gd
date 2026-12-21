@@ -970,7 +970,7 @@ func _build_hud() -> void:
 	# WZ pickup list: nearby drops right-of-centre, tap row to take.
 	_pickup_list = PickupList.new()
 	_pickup_list.ui_scale = _scale
-	_pickup_list.position = _to_screen(Vector2(330.0, -310.0))
+	_pickup_list.position = _to_screen(Vector2(336.0, -500.0))
 	_hud_root.add_child(_pickup_list)
 	# Tac-sprint stamina (BUILD 11, Stream A): the shared tac+slide
 	# pool (GameConfig.TAC_STAMINA_SECS = 3 s) as a bar under the
