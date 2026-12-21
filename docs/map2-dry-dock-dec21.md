@@ -137,3 +137,40 @@ controller, menu/lobby, bot spawner. Eye-level renders via
 `tools/map2_capture.tscn` (spawn, hall interior, apron/crane,
 alley, roof, overview), judged by eye, iterated. Map-1 render
 regression compared before/after the data-driven refactor.
+
+## Measured results (2026-12-21, built + iterated)
+
+- Tests: `test_map2_dry_dock.gd` 12/12 pass. Lane/connector axis
+  sightlines all blocked before centre; spawn/power open pairs
+  2 (the south diagonal through each offset centre door — same
+  allowance map 1 carries); BFS connectivity spawns/doors/
+  hills/dom; navmesh 466 polys, spawn→every hill/dom point
+  pathed (centre platform ends at platform edge ~2.9 m, bots
+  steer the last metres); team/FFA spawn logic + snapshot
+  map_id round-trip; lobby select_map signal/clamp.
+- Perf: 16 merged draws / 49,372 tris (budget ≤16 / <80k).
+  Map 1 unchanged: 14 draws / 35,076 tris, identical to the
+  pre-refactor baseline measured in this worktree.
+- Regression: bo6-map + arena-neon + minimap suites 32/32 with
+  the dock suite; match-controller 30/32 and lobby failures are
+  the same pre-existing fresh-worktree import-cache failures as
+  baseline (missing .godot/imported audio/glb/icons — the editor
+  import never completed in this worktree), not new.
+- Iteration from eye-level renders (out/map2/final-*.jpg):
+  iter1 spawn faced a container slit, crane legs read as timber,
+  alley camera inside a crate; iter2 spawn face-planted a base
+  container; final = south-offset centre doors + single interior
+  container per base, grey crane legs / orange bridge, muted
+  cladding palette, perimeter pilasters, roof tint settled.
+- Honest score: 7.5/10. Lanes read distinct (roofed hall /
+  crane apron / awning alley), cover/signage density matches
+  map 1, no yellow, no untextured walls. Gaps: east blue
+  cladding goes very dark navy in shade; roof deck streaks
+  bright; sky is the shared flat env; hall interior light is
+  baked AO + emissive strips only (no dynamic lights, by perf
+  design); roof/stack ladders are player-only (bots nav ground
+  routes, same as map 1); LAN map sync rides the match snapshot
+  (host map_id applied before snapshot) but two-phone proof is
+  outstanding, same as existing LAN; lobby MAP cards verified
+  by unit test + code path, not visually (import cache missing
+  in this worktree blocked the lobby render).
