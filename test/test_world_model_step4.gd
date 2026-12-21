@@ -208,7 +208,7 @@ func test_hitbox_zones_through_pipeline() -> void:
 	print("[STEP4] head shot zone=%s dmg=%.1f dist=%.2f" % [head["zone"], head["damage"], head["distance_m"]])
 	assert_true(head["hit"], "head ray hits")
 	assert_eq(head["zone"], "head", "head zone resolved from hitbox")
-	assert_almost_eq(float(head["damage"]), 20.0, 2.0, "headshot damage is x2.0 (10*2=20 at point blank)")
+	assert_almost_eq(float(head["damage"]), 22.5, 2.0, "headshot damage is x1.5 (15*1.5=22.5 at point blank)")
 	# Chest / abdomen: torso multiplier.
 	var chest := _shoot_at(wm.hitboxes.box_for_bone("spine_03"), Vector3(0, 0, -5))
 	print("[STEP4] chest shot zone=%s dmg=%.1f" % [chest["zone"], chest["damage"]])
