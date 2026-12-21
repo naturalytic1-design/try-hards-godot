@@ -33,6 +33,16 @@ const UAV_BLIP_SECS := 2.2 # blip fade after the sweep passes
 
 enum Kind { SELF, TEAMMATE, ENEMY }
 
+## Per-map data (BO6 wave 3 second map): bounds + cover layout,
+## injected via set_map(); defaults are the Container Yard.
+var _bounds := Vector2(ArenaNeon.BOUNDS_HALF_X, ArenaNeon.BOUNDS_HALF_Z)
+var _layout: Array = ArenaNeon.LAYOUT
+
+func set_map(def: Dictionary) -> void:
+	_bounds = def.get("bounds", _bounds)
+	_layout = def.get("layout", _layout)
+	queue_redraw()
+
 var _actors: Dictionary = {} # id -> {node, kind, reveal_until, alive_fn}
 var _pings: Array = [] # {pos: Vector3, until: float, label: String}
 var _redraw_acc := 0.0
@@ -140,12 +150,13 @@ func add_ping(world_pos: Vector3, label: String = "") -> void:
 func ping_count() -> int:
 	return _pings.size()
 
-## World (x,z) -> minimap px, north-up (no rotation). North (-z)
-## is up, east (+x) right. UAV bearing math uses this form: the
-## sweep is north-referenced regardless of display rotation.
+## World (x,z) -> minimap px, north-up (no rotation), per-map
+## bounds (map2). North (-z) is up, east (+x) right. UAV bearing
+## math uses this form: the sweep is north-referenced regardless
+## of display rotation (camo-settings minimap rotation).
 func world_to_map_north(world_pos: Vector3) -> Vector2:
-	var u := clampf((world_pos.x + ArenaNeon.BOUNDS_HALF_X) / (2.0 * ArenaNeon.BOUNDS_HALF_X), 0.0, 1.0)
-	var v := clampf((world_pos.z + ArenaNeon.BOUNDS_HALF_Z) / (2.0 * ArenaNeon.BOUNDS_HALF_Z), 0.0, 1.0)
+	var u := clampf((world_pos.x + _bounds.x) / (2.0 * _bounds.x), 0.0, 1.0)
+	var v := clampf((world_pos.z + _bounds.y) / (2.0 * _bounds.y), 0.0, 1.0)
 	return Vector2(u * size.x, v * size.y)
 
 ## World (x,z) -> minimap px as drawn (rotation applied).
@@ -204,18 +215,20 @@ func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_rect(rect, Color(0.02, 0.05, 0.09, 0.72))
 	# Base identity tints (match the yard ground paint).
-	var base_w := 6.4 / (2.0 * ArenaNeon.BOUNDS_HALF_X) * size.x
+	var base_w := 6.4 / (2.0 * _bounds.x) * size.x
 	_draw_map_rect(Rect2(0, 0, base_w, size.y), Color(0.80, 0.32, 0.20, 0.20))
 	_draw_map_rect(Rect2(size.x - base_w, 0, base_w, size.y), Color(0.20, 0.42, 0.85, 0.20))
 	# Cover footprints by height (BO6 pass): tall = solid, low =
 	# dim (crouch cover), overhead = outlined high ground. The old
 	# single orange made a 1.0 m barrier read like a container.
-	for b in ArenaNeon.LAYOUT:
+	for b in _layout:
+		if not bool(b.get("minimap", true)):
+			continue # roof furniture / crane beams: clutter, not cover
 		var c: Vector3 = b["pos"]
 		var s: Vector3 = b["size"]
 		var centre := world_to_map(Vector3(c.x, 0.0, c.z))
-		var w := s.x / (2.0 * ArenaNeon.BOUNDS_HALF_X) * size.x
-		var h := s.z / (2.0 * ArenaNeon.BOUNDS_HALF_Z) * size.y
+		var w := s.x / (2.0 * _bounds.x) * size.x
+		var h := s.z / (2.0 * _bounds.y) * size.y
 		var rot := deg_to_rad(float(b.get("rot", 0.0)))
 		var top := c.y + s.y * 0.5
 		var overhead := String(b.get("kind", "solid")) != "solid"

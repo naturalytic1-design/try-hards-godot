@@ -107,6 +107,7 @@ var adaptive_quality := true # step graphics down when fps sags
 # OFF (tap-toggle sprint + jump+forward mantle stand), crouch
 # assist ON (slide ends crouched, as before), corner slice ON.
 var training_bot_count := 4 # lobby stepper (Patrick 2026-12-19): bots in Training Ground, 0-20, default 4 = old behaviour
+var selected_map := 0 # lobby MAP selector (2026-12-21): MapCatalog.MapId, 0 = Container Yard
 var sprint_assist := false # any stick push sprints (walk unreachable)
 var mantle_assist := false # running into a ledge mantles (no jump)
 var crouch_assist := true # slide/dive end crouched if crouch held
@@ -341,6 +342,7 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.animation_rate = clampi(int(cfg.get_value("graphics", "animation_rate", 0)), 0, 2)
 	s.adaptive_quality = bool(cfg.get_value("graphics", "adaptive_quality", true))
 	s.training_bot_count = clampi(int(cfg.get_value("training", "bot_count", 4)), 0, 20)
+	s.selected_map = clampi(int(cfg.get_value("training", "map", 0)), 0, 1)
 	s.sprint_assist = bool(cfg.get_value("movement", "sprint_assist", false))
 	s.mantle_assist = bool(cfg.get_value("movement", "mantle_assist", false))
 	s.crouch_assist = bool(cfg.get_value("movement", "crouch_assist", true))
@@ -501,6 +503,7 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("graphics", "animation_rate", animation_rate)
 	cfg.set_value("graphics", "adaptive_quality", adaptive_quality)
 	cfg.set_value("training", "bot_count", clampi(training_bot_count, 0, 20))
+	cfg.set_value("training", "map", clampi(selected_map, 0, 1))
 	cfg.set_value("movement", "sprint_assist", sprint_assist)
 	cfg.set_value("movement", "mantle_assist", mantle_assist)
 	cfg.set_value("movement", "crouch_assist", crouch_assist)

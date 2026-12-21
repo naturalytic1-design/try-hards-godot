@@ -35,10 +35,38 @@ const EXTRA_SPAWNS: Array[Vector3] = [
 	Vector3(13.0, 0.9, -4.5), Vector3(-6.0, 0.9, -14.0),
 ]
 var _specs_cache: Array = []
+## Per-map spawn data (BO6 wave 3 second map): injected by main
+## from MapCatalog via set_map_spawns(); defaults are the
+## Container Yard consts above.
+var _team1_spawns: Array = HP_TEAM1_SPAWNS.duplicate()
+var _team2_spawns: Array = HP_TEAM2_SPAWNS.duplicate()
+var _bot_ffa_spawns: Array[Vector3] = [] # empty = shipped BOTS+EXTRA_SPAWNS
+var _patrol_points: Array[Vector3] = [] # empty = ArenaNeon spawns
+
+func set_map_spawns(def: Dictionary) -> void:
+	_team1_spawns = (def.get("team1_spawns", HP_TEAM1_SPAWNS) as Array).duplicate()
+	_team2_spawns = (def.get("team2_spawns", HP_TEAM2_SPAWNS) as Array).duplicate()
+	_bot_ffa_spawns.clear()
+	for pos in def.get("bot_ffa_spawns", []):
+		_bot_ffa_spawns.append(pos)
+	_patrol_points.clear()
+	for pos in def.get("patrol", []):
+		_patrol_points.append(pos)
+	_specs_cache.clear()
 
 ## All 20 slot specs [pos, yaw_deg, pattern, tier, gun].
 func _specs() -> Array:
 	if not _specs_cache.is_empty():
+		return _specs_cache
+	if not _bot_ffa_spawns.is_empty():
+		var pats := [BotController.BotPattern.WALK, BotController.BotPattern.STRAFE,
+			BotController.BotPattern.RUN, BotController.BotPattern.CROUCH]
+		for i in range(_bot_ffa_spawns.size()):
+			var pos := _bot_ffa_spawns[i]
+			var d := Vector3(-pos.x, 0.0, -pos.z).normalized()
+			_specs_cache.append([pos, rad_to_deg(atan2(-d.x, -d.z)), pats[i % 4],
+				BotDifficulty.Tier.EASY,
+				WeaponDefs.WeaponKind.AK if i % 2 == 0 else WeaponDefs.WeaponKind.MP5])
 		return _specs_cache
 	_specs_cache = BOTS.duplicate()
 	var patterns := [BotController.BotPattern.WALK, BotController.BotPattern.STRAFE,
@@ -139,7 +167,7 @@ func spawn_next() -> bool:
 	var spawn_yaw: float = spec[1]
 	if team >= 1 and team <= 2:
 		# Team modes: spawn at the team's base, facing centre.
-		var team_spawns := HP_TEAM1_SPAWNS if team == 1 else HP_TEAM2_SPAWNS
+		var team_spawns: Array = _team1_spawns if team == 1 else _team2_spawns
 		var idx := 0
 		for other in spawned_bots:
 			if is_instance_valid(other) and other.team_id == team:
@@ -178,7 +206,8 @@ func spawn_next() -> bool:
 	bot.tracer_pool = tracer_pool
 	bot.match_controller = match_controller
 	bot.effects = effects
-	bot.patrol_points = ArenaNeon.get_spawn_points()
+	bot.patrol_points = _patrol_points.duplicate() if not _patrol_points.is_empty() \
+		else ArenaNeon.get_spawn_points()
 	# Gun Game: bots climb the same ladder — spawn on their rung
 	# gun, weapon locked (no swap/pickup off the ladder).
 	if match_controller != null and match_controller.is_gun_game():
