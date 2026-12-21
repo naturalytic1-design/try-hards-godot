@@ -282,22 +282,42 @@ class Predictor:
 	## carries a monotonic seq; the client records its predicted
 	## (locally simulated) position per seq here, the server acks
 	## seq + its validated position, and correction_for_ack()
-	## turns the drift at that seq into a delta the caller adds
-	## to the CURRENT position — movement since the acked seq is
-	## preserved, no input replay needed (inputs are not on the
-	## wire yet; reconcile() below is the later replay seam).
-	## 128 entries at 20 Hz = 6.4 s of unacked history, far past
-	## any LAN RTT; older entries prune instead of growing.
+	## turns the drift at that seq into a delta for the CURRENT
+	## position — movement since the acked seq is preserved, no
+	## input replay needed (inputs are not on the wire yet;
+	## reconcile() below is the later replay seam). 128 entries
+	## at 20 Hz = 6.4 s of unacked history, far past any LAN RTT.
+	##
+	## Phase B accounting: with smoothed application a correction
+	## is still partly pending while later claims/acks fly, and
+	## each ack's raw auth-minus-predicted repeats drift already
+	## issued (ack bursts after a latency spike multi-applied one
+	## clamp in Phase A; a continuing burst over-corrected by the
+	## pending remainder). So each record also stores the
+	## cumulative correction APPLIED when the claim was sent, and
+	## the Predictor tracks cumulative correction ISSUED:
+	##   desired_total = auth - (predicted - applied_at_send)
+	##   delta         = desired_total - issued_cum
+	## i.e. only the not-yet-issued part of the drift is issued.
+	## A delta that would claw back an issued correction (server
+	## baseline moved toward the claim) is dropped, never applied
+	## in reverse. Acks that merely ratify a claim unchanged
+	## (reason accepted/spawn_reset) carry no correction
+	## information — the baseline follows claims — so the caller
+	## marks them correction_bearing=false; they only advance
+	## the watermark and never cancel a pending correction.
 	const MAX_PREDICTED := 128
 	const DEFAULT_DEADBAND_M := 0.02 # below this, drift is noise
 
-	var _predicted: Dictionary = {} # seq/tick -> Vector3
+	var _predicted: Dictionary = {} # seq -> {pos, applied_cum}
 	var last_acked_tick := -1
+	var _issued_cum := Vector3.ZERO
 
-	func record_prediction(tick: int, position: Vector3) -> void:
+	func record_prediction(tick: int, position: Vector3,
+			applied_cum: Vector3 = Vector3.ZERO) -> void:
 		if tick <= last_acked_tick or not position.is_finite():
 			return # already acked (or garbage): never resurrect it
-		_predicted[tick] = position
+		_predicted[tick] = {"pos": position, "applied_cum": applied_cum}
 		while _predicted.size() > MAX_PREDICTED:
 			var oldest := tick
 			for t in _predicted.keys():
@@ -311,21 +331,27 @@ class Predictor:
 	## the caller's seq counter keeps climbing): respawn / match
 	## start teleports the player, so a pre-teleport ack must
 	## never yank the new life back, while a stale ack arriving
-	## after it is still recognised as stale.
+	## after it is still recognised as stale. Issued-correction
+	## accounting resets with the life (caller zeroes its
+	## applied cumulative to match).
 	func clear_pending() -> void:
 		_predicted.clear()
+		_issued_cum = Vector3.ZERO
 
 	## Server acked `seq` at authoritative `auth_position`.
-	## Returns {ok, stale, reason, error_m, delta}: delta is
-	## auth - predicted[seq] (ZERO inside the deadband), to be
-	## added to the caller's current position. A stale ack
-	## (seq at/behind the watermark — reordered unreliable
-	## packets) changes nothing. An ack for a seq we no longer
-	## hold (pruned / cleared on respawn) advances the watermark
-	## but applies no delta: without the predicted position the
-	## drift is unknowable and guessing would yank the player.
+	## Returns {ok, stale, reason, error_m, delta}: delta is the
+	## not-yet-issued part of the drift (ZERO inside the
+	## deadband / already issued / not correction-bearing), to
+	## be queued for smoothed application to the current
+	## position. A stale ack (seq at/behind the watermark —
+	## reordered unreliable packets) changes nothing. An ack
+	## for a seq we no longer hold (pruned / cleared on respawn)
+	## advances the watermark but applies no delta: without the
+	## predicted position the drift is unknowable and guessing
+	## would yank the player.
 	func correction_for_ack(seq: int, auth_position: Vector3,
-			deadband_m: float = DEFAULT_DEADBAND_M) -> Dictionary:
+			deadband_m: float = DEFAULT_DEADBAND_M,
+			correction_bearing: bool = true) -> Dictionary:
 		if seq <= last_acked_tick:
 			return {"ok": false, "stale": true, "reason": "stale_ack",
 				"error_m": 0.0, "delta": Vector3.ZERO}
@@ -335,18 +361,30 @@ class Predictor:
 		var known: bool = _predicted.has(seq)
 		var delta := Vector3.ZERO
 		var error_m := 0.0
+		var reason := "unknown_seq"
 		if known:
-			delta = auth_position - (_predicted[seq] as Vector3)
-			error_m = delta.length()
-			if error_m <= deadband_m:
-				delta = Vector3.ZERO
+			var rec: Dictionary = _predicted[seq]
+			var raw: Vector3 = auth_position - (rec["pos"] as Vector3)
+			error_m = raw.length()
+			if not correction_bearing:
+				reason = "accepted_no_correction"
+			elif error_m <= deadband_m:
+				reason = "within_deadband"
+			else:
+				var desired: Vector3 = auth_position \
+					- ((rec["pos"] as Vector3) - (rec["applied_cum"] as Vector3))
+				delta = desired - _issued_cum
+				if delta.length() <= deadband_m or delta.dot(desired) <= 0.0:
+					delta = Vector3.ZERO
+					reason = "already_corrected"
+				else:
+					_issued_cum += delta
+					reason = "corrected"
 		last_acked_tick = seq
 		for t in _predicted.keys():
 			if int(t) <= seq:
 				_predicted.erase(t)
-		return {"ok": known, "stale": false,
-			"reason": "corrected" if delta != Vector3.ZERO else \
-				("within_deadband" if known else "unknown_seq"),
+		return {"ok": known, "stale": false, "reason": reason,
 			"error_m": error_m, "delta": delta}
 
 	## Server confirmed authoritative position at `auth_tick`.
@@ -361,7 +399,8 @@ class Predictor:
 				"replayed_ticks": 0, "stale": true}
 		var error_m := 0.0
 		if _predicted.has(auth_tick):
-			error_m = (_predicted[auth_tick] as Vector3).distance_to(auth_position)
+			error_m = ((_predicted[auth_tick] as Dictionary)["pos"] as Vector3) \
+				.distance_to(auth_position)
 		last_acked_tick = maxi(last_acked_tick, auth_tick)
 		for t in _predicted.keys():
 			if int(t) <= auth_tick:
@@ -375,10 +414,76 @@ class Predictor:
 			if (f as InputFrame).tick <= auth_tick:
 				continue
 			pos = step.call(pos, f)
-			_predicted[(f as InputFrame).tick] = pos
+			_predicted[(f as InputFrame).tick] = \
+				{"pos": pos, "applied_cum": _issued_cum}
 			replayed += 1
 		return {"error_m": error_m, "corrected_position": pos,
 			"replayed_ticks": replayed, "stale": false}
+
+# --- Phase B: smoothed correction application -----------------------
+#
+# Phase A applied the whole correction delta in one frame: a 0.5 m
+# clamp read as a visible rubber-band snap. Production shooters
+# spread reconciliation error over ~100-200 ms and snap only when
+# the error is too large to hide (teleport reject / respawn-grade
+# drift). CorrectionSmoother is that spread, pure and testable:
+# add() queues a delta (returning the portion to snap instantly),
+# step(dt) returns this frame's slice — exponential decay (tau
+# 60 ms, ~95% applied in 180 ms) hard-capped at MAX_APPLY_SPEED so
+# no single frame moves the player faster than a walk, which also
+# keeps the correction's own motion inside the server's speed
+# credit instead of spending it in one packet and re-clamping.
+# Pending remainder is NOT cancelled by later acks that merely
+# ratify partially-corrected claims (auth == predicted): the
+# server baseline follows claims, so only a fresh clamp carries
+# new information (see Predictor's Phase B accounting).
+
+class CorrectionSmoother:
+	extends RefCounted
+
+	const SNAP_THRESHOLD_M := 1.25 # beyond this, hiding it is worse
+	const MAX_APPLY_SPEED_MPS := 3.5
+	const TAU_SECS := 0.06
+	const FLUSH_M := 0.002 # remainder below this applies whole
+
+	var _pending := Vector3.ZERO
+
+	## Queue <delta>; returns the portion to apply instantly
+	## (the whole accumulated error when it exceeds the snap
+	## threshold, else ZERO).
+	func add(delta: Vector3) -> Vector3:
+		if not delta.is_finite():
+			return Vector3.ZERO
+		_pending += delta
+		if _pending.length() > SNAP_THRESHOLD_M:
+			var snap := _pending
+			_pending = Vector3.ZERO
+			return snap
+		return Vector3.ZERO
+
+	## This frame's slice of the pending correction.
+	func step(dt: float) -> Vector3:
+		if _pending == Vector3.ZERO or dt <= 0.0 or is_nan(dt):
+			return Vector3.ZERO
+		var want := _pending * (1.0 - exp(-dt / TAU_SECS))
+		var cap := MAX_APPLY_SPEED_MPS * dt
+		if want.length() > cap:
+			want = want.normalized() * cap
+		if (_pending - want).length() < FLUSH_M:
+			want = _pending
+		_pending -= want
+		return want
+
+	func pending() -> Vector3:
+		return _pending
+
+	func pending_m() -> float:
+		return _pending.length()
+
+	## Respawn / match start / match end: a queued correction
+	## belongs to the old life/position, never the new one.
+	func clear() -> void:
+		_pending = Vector3.ZERO
 
 # --- Offline loopback transport --------------------------------------
 

@@ -166,13 +166,20 @@ func test_handle_state_ack_corrects_current_position_by_delta() -> void:
 	_net._predictor.record_prediction(3, Vector3(0, 0, -3.5))
 	var r := _net.handle_state_ack(3, Vector3(0, 0, -3.0))
 	assert_eq(r["delta"], Vector3(0, 0, 0.5))
-	assert_almost_eq(movement.global_position.z, -3.7, 0.001,
-		"delta on current position: travel since seq 3 preserved")
+	# Phase B: 0.5 m is smoothed, not snapped — position has not
+	# moved yet, the delta is queued (see phase_b tests).
+	assert_almost_eq(movement.global_position.z, -4.2, 0.001,
+		"small correction does not rubber-band in one frame")
+	assert_almost_eq(float(r["pending_m"]), 0.5, 0.001)
+	for i in 60:
+		_net._apply_pending_correction(1.0 / 60.0)
+	assert_almost_eq(movement.global_position.z, -3.7, 0.01,
+		"smoothed delta lands on current position: travel preserved")
 	assert_eq(_net.corrections_applied, 1)
 	# Same ack again (reordered duplicate): stale, no double-apply.
 	r = _net.handle_state_ack(3, Vector3(0, 0, -3.0))
 	assert_true(bool(r["stale"]))
-	assert_almost_eq(movement.global_position.z, -3.7, 0.001)
+	assert_almost_eq(movement.global_position.z, -3.7, 0.01)
 	assert_eq(_net.corrections_applied, 1)
 
 func test_host_never_corrects_itself() -> void:

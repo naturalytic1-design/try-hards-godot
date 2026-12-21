@@ -680,13 +680,13 @@ func _rpc_state_to_server(pos: Vector3, yaw: float, pitch: float,
 ## and only our own local node consumes it.
 @rpc("any_peer", "unreliable")
 func _rpc_state_ack(seq: int, auth_position: Vector3,
-		_reason: String = "") -> void:
+		reason: String = "") -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != 0 and sender != 1:
 		return
 	if net_manager == null or peer_id != net_manager.local_peer_id():
 		return
-	net_manager.handle_state_ack(seq, auth_position)
+	net_manager.handle_state_ack(seq, auth_position, reason)
 
 ## Client -> server: I threw a grenade from <origin> at <velocity>.
 ## Sender is the thrower; the server registers it (origin checked

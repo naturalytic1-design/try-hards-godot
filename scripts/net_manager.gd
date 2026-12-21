@@ -218,8 +218,9 @@ signal grenade_replica_spawned(grenade_id: int,
 	thrower_peer_id: int, kind: int)
 ## Phase A prediction: the server acked one of our state seqs and
 ## its validated position had drifted <error_m> from our predicted
-## position at that seq; the correction delta was applied to the
-## local movement (movement since the acked seq preserved).
+## position at that seq; the correction delta was queued for
+## Phase B smoothed application (movement since the acked seq
+## preserved; only >1.25 m errors snap instantly).
 signal prediction_corrected(seq: int, error_m: float)
 
 var state: int = NetState.OFFLINE
@@ -275,6 +276,13 @@ var _next_drop_id := 1
 ## prediction bookkeeping.
 var _state_seq := -1
 var _predictor := NetSeams.Predictor.new()
+## Phase B: correction deltas spread over ~180 ms (snap >1.25 m)
+## instead of Phase A's one-frame rubber-band.
+var _correction := NetSeams.CorrectionSmoother.new()
+## Cumulative correction actually applied to the movement node;
+## stamped into each prediction record so ack accounting can tell
+## drift already issued from drift still owed (Phase B).
+var _correction_applied_cum := Vector3.ZERO
 var corrections_applied := 0 # telemetry/tests
 var last_correction_error_m := 0.0
 var _last_reject_log_msec := -100000 # telemetry throttle
@@ -299,6 +307,8 @@ func _process(delta: float) -> void:
 		_prune_stale_hosts()
 	if state == NetState.OFFLINE:
 		return
+	if not is_server():
+		_apply_pending_correction(delta)
 	if is_server():
 		_tick_server_health(delta)
 	_state_send_t += delta
@@ -389,7 +399,7 @@ func start_match_for_all() -> void:
 		_lag.break_history(peer_id, Time.get_ticks_msec(),
 			"match_start")
 	_grenades.clear()
-	_predictor.clear_pending() # spawn teleport: no pre-start ack yanks us
+	_reset_prediction() # spawn teleport: no pre-start ack yanks us
 	TelemetryLog.log_event("NET", "match start broadcast players=%d" \
 		% _players.size())
 	rpc("_rpc_match_started")
@@ -828,7 +838,7 @@ func _remove_remote_player(peer_id: int) -> void:
 		node.queue_free()
 
 func _clear_match_state() -> void:
-	_predictor.clear_pending() # seq counter keeps climbing (Phase A)
+	_reset_prediction() # seq counter keeps climbing (Phase A)
 	_players.clear()
 	_lag.clear()
 	_damage_next_allowed_msec.clear()
@@ -882,7 +892,8 @@ func _broadcast_local_state() -> void:
 	if not is_server():
 		# Predicted position for this seq: the server ack will be
 		# measured against exactly this (Phase A correction).
-		_predictor.record_prediction(_state_seq, pos)
+		_predictor.record_prediction(_state_seq, pos,
+			_correction_applied_cum)
 	elif _players.has(local_peer_id()):
 		(_players[local_peer_id()] as Dictionary)["last_state_seq"] = _state_seq
 	_local_sync.broadcast_state(pos, yaw, pitch,
@@ -1260,28 +1271,61 @@ func _store_validated_state(entry: Dictionary, pos: Vector3, yaw: float,
 	if GunData.GUN_PATHS.has(weapon_kind):
 		entry["weapon_kind"] = weapon_kind
 
-## Phase A client correction: the server acked our state <seq> at
+## Respawn / match start / match end: drop pending predictions
+## AND any queued smoothed correction — both belong to the old
+## position. Seq counter and ack watermark keep climbing.
+func _reset_prediction() -> void:
+	_predictor.clear_pending()
+	_correction.clear()
+	_correction_applied_cum = Vector3.ZERO
+
+## Phase B client correction: the server acked our state <seq> at
 ## authoritative <auth_position> (PlayerSync._rpc_state_ack, sender
 ## already checked to be the server). Drift at that seq becomes a
-## delta added to the CURRENT movement position, so travel since
-## the acked packet is preserved; velocity is untouched and the
-## next move_and_slide depenetrates. Inside the deadband, stale
-## acks and acks for cleared/pruned seqs move nothing. The host
-## never corrects (it is the authority). Returns the Predictor
-## verdict {ok, stale, reason, error_m, delta}.
-func handle_state_ack(seq: int, auth_position: Vector3) -> Dictionary:
+## delta queued in the CorrectionSmoother and spread over the
+## following frames by _apply_pending_correction (travel since the
+## acked packet preserved, velocity untouched, next move_and_slide
+## depenetrates); only accumulated error past the snap threshold
+## applies instantly. Inside the deadband, stale acks, burst-
+## superseded acks and acks for cleared/pruned seqs move nothing.
+## The host never corrects (it is the authority). Returns the
+## Predictor verdict plus {snapped_m, pending_m}.
+func handle_state_ack(seq: int, auth_position: Vector3,
+		ack_reason: String = "") -> Dictionary:
 	if is_server():
 		return {"ok": false, "stale": false, "reason": "host_authority",
-			"error_m": 0.0, "delta": Vector3.ZERO}
+			"error_m": 0.0, "delta": Vector3.ZERO,
+			"snapped_m": 0.0, "pending_m": _correction.pending_m()}
+	# Only clamp/reject verdicts carry correction information;
+	# an accepted claim's auth position just echoes the claim
+	# (baseline follows claims) and must not cancel a pending
+	# smoothed correction. Empty reason = direct/legacy call.
+	var bearing := ack_reason != "accepted" and ack_reason != "spawn_reset"
 	var verdict := _predictor.correction_for_ack(seq, auth_position,
-		CORRECTION_DEADBAND_M)
+		CORRECTION_DEADBAND_M, bearing)
 	var delta: Vector3 = verdict["delta"]
-	if delta != Vector3.ZERO and _movement != null:
-		_movement.global_position += delta
+	var snapped := Vector3.ZERO
+	if delta != Vector3.ZERO:
+		snapped = _correction.add(delta)
+		if snapped != Vector3.ZERO and _movement != null:
+			_movement.global_position += snapped
+			_correction_applied_cum += snapped
 		corrections_applied += 1
 		last_correction_error_m = float(verdict["error_m"])
 		prediction_corrected.emit(seq, last_correction_error_m)
+	verdict["snapped_m"] = snapped.length()
+	verdict["pending_m"] = _correction.pending_m()
 	return verdict
+
+## One frame of Phase B smoothed correction (called from _process
+## on clients; extracted so tests drive it without a match).
+## Returns the slice applied this frame.
+func _apply_pending_correction(dt: float) -> Vector3:
+	var slice := _correction.step(dt)
+	if slice != Vector3.ZERO and _movement != null:
+		_movement.global_position += slice
+		_correction_applied_cum += slice
+	return slice
 
 ## Local player threw a grenade (Grenade.init finds us via group):
 ## register it with the server so the explosion can be validated
@@ -2417,7 +2461,7 @@ func _on_local_plate_used() -> void:
 		_local_sync.rpc_id(1, "_rpc_plate_used")
 
 func _on_local_respawned() -> void:
-	_predictor.clear_pending() # new life: pre-death acks must not yank us
+	_reset_prediction() # new life: pre-death acks must not yank us
 	if not is_in_match() or _local_sync == null:
 		return
 	if is_server():
@@ -2540,7 +2584,7 @@ func _rpc_match_started() -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != 0 and sender != 1:
 		return
-	_predictor.clear_pending() # spawn teleport (see start_match_for_all)
+	_reset_prediction() # spawn teleport (see start_match_for_all)
 	match_start_broadcast.emit()
 
 ## Server -> all: the host's full match snapshot (scores, standings,

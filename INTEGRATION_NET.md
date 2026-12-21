@@ -110,6 +110,30 @@ server-validated gun rays:
 - Geometry is checked by `ShotPipeline.validate_rewound_ray` against
   the rewound sample's hitbox capsules.
 
+## Prediction Phase B (2026-12-21)
+
+Phase A applied each ack's drift delta in one frame (rubber-band)
+and multi-applied one clamp across an ack burst. Phase B
+(`NetSeams.CorrectionSmoother` + Predictor accounting):
+
+- Correction error spreads over ~180 ms (tau 60 ms), capped at
+  3.5 m/s so correction motion stays inside the server speed
+  credit; accumulated error past 1.25 m (teleport reject) snaps.
+- Each prediction record stamps cumulative correction applied at
+  send; the Predictor tracks cumulative correction issued and
+  issues only the not-yet-issued part of an ack's drift
+  (`desired_total - issued_cum`), so bursts/reorders/continuing
+  clamps cannot double-apply or overshoot.
+- Only clamp/reject acks carry correction information; accepted
+  acks (auth echoes the claim, baseline follows claims) advance
+  the watermark without cancelling a pending correction.
+- Respawn/match-start/match-end clear pending predictions and
+  queued correction together (`_reset_prediction`).
+
+Still not input-replay reconciliation: inputs are not on the wire
+and the server validates claimed positions (speed credit), it
+does not simulate movement. That remains the top netcode gap.
+
 ## Disconnect behaviour
 
 - Client leaves/drops: host removes the registry entry and frees the
@@ -126,8 +150,9 @@ server-validated gun rays:
   near-miss recompute, death-event corpse + impulse clamp, killcam
   remote replay, grenade replica.
 - `test/test_lagcomp_slide.gd`, `test/test_phase9_netcode.gd`,
-  `test/test_net_prediction_phase_a.gd` — lag-compensation rewind,
-  prediction and correction.
+  `test/test_net_prediction_phase_a.gd`,
+  `test/test_net_prediction_phase_b.gd` — lag-compensation rewind,
+  prediction and correction (Phase B: simulated-latency harness).
 - `tools/net_smoke_test.sh` — two-process ENet smoke test (host +
   client: connect, state sync both ways, client shot drops host
   health, client leaves, host keeps running).
