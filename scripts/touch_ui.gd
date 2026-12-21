@@ -1723,7 +1723,7 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 	if _hitmarker == null:
 		return
 	if killed and effects != null:
-		effects.kill_confirm(combat.last_hit_victim_name if combat != null else "")
+		effects.kill_confirm(combat.last_hit_victim_name if combat != null else "", headshot)
 	# Variants: kill red + dot, headshot orange-red, plain white.
 	# No yellow/gold. Sustained hits escalate the pop a touch so a
 	# mag-dump reads hotter than the first round (streak resets when

@@ -365,10 +365,17 @@ func _build() -> void:
 				_anim_state = AnimState.IDLE
 				_play("IDLE"))
 
-func _play(clip: String, speed := 1.0) -> void:
+## Inspect polish (BO6 feel, 2026-12-21): inspect/melee entry and
+## cancel crossfade over ~0.15 s instead of snapping pose-to-pose;
+## reload/swap/draw keep their hard starts (timing-critical).
+const ONESHOT_BLEND_SECS := 0.15
+var last_interrupt_blend := 0.0 # tests/diagnostics
+
+func _play(clip: String, speed := 1.0, blend_secs := 0.0) -> void:
 	if _player and _player.has_animation(clip):
-		_player.play(clip, -1.0, speed)
-		_player.seek(0.0, true)
+		_player.play(clip, blend_secs, speed)
+		if blend_secs <= 0.0:
+			_player.seek(0.0, true)
 
 
 func _play_draw() -> void:
@@ -420,11 +427,13 @@ func _interrupt_to_idle() -> void:
 	if _pivot:
 		_pivot.cancel_melee()
 		_pivot.cancel_centre_guard()
+	last_interrupt_blend = ONESHOT_BLEND_SECS \
+		if _anim_state in [AnimState.INSPECT, AnimState.MELEE] else 0.0
 	if _anim_state != AnimState.IDLE:
 		if _using_ak:
-			_play("IDLE")
+			_play("IDLE", 1.0, last_interrupt_blend)
 		elif _mod_rig:
-			_mod_rig.force_clip("idle")
+			_mod_rig.force_clip("idle", 1.0, last_interrupt_blend)
 	_anim_state = AnimState.IDLE
 	_anim_t = 0.0
 	_anim_duration = 0.0
@@ -643,14 +652,14 @@ func play_inspect() -> float:
 	_anim_state = AnimState.INSPECT
 	_anim_t = 0.0
 	if _using_ak:
-		_play("INSPEC")
+		_play("INSPEC", 1.0, ONESHOT_BLEND_SECS)
 		_anim_duration = _clip_len("INSPEC", 4.63)
 		if _pivot:
 			_pivot.start_centre_guard(AK_GUARD_INSPECT_POS,
 				AK_GUARD_INSPECT_ROT, _anim_duration)
 		return _anim_duration
 	if _mod_rig:
-		_mod_rig.force_clip("inspect")
+		_mod_rig.force_clip("inspect", 1.0, ONESHOT_BLEND_SECS)
 		_anim_duration = _mod_rig.clip_length("inspect")
 		return _anim_duration
 	_anim_state = AnimState.IDLE

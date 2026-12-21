@@ -236,6 +236,14 @@ var knife_out := false # equipment state (unlimited tac), not input
 ## ADS confirmed by combat (ads_changed signal). Zeroes the
 ## sprint/tac camera tilt and applies the §2 ADS move multiplier.
 var ads_active := false
+## Sprint-break (BO6 feel, 2026-12-21): a FIRE or ADS press while
+## sprinting/tac-sprinting breaks the sprint — the gun comes up
+## (combat's sprint-out timer gates the first shot) instead of the
+## press doing nothing until the tap-toggle is switched off. The
+## latch holds while either sprint input stays held, so sprint
+## only re-engages on a fresh press (BO6 re-sprint rule). Bots feed
+## the same InputFrame, so their sprint breaks the same way.
+var sprint_broken := false
 ## Prone ADS recoil multiplier, exposed for combat/viewmodel.
 var prone_ads_recoil_mult: float = GameConfig.PRONE_ADS_RECOIL_MULT
 ## Landing feedback (§2): fall speed of the last landing and the
@@ -1054,6 +1062,12 @@ func _physics_process(delta: float) -> void:
 	var sprint_any_now: bool = sprint_held_now or sprint_btn_held_now
 	var sprint_pressed: bool = sprint_any_now and not _prev_sprint_held
 	_prev_sprint_held = sprint_any_now
+	if not sprint_any_now:
+		sprint_broken = false
+	elif state in [State.SPRINT, State.TAC_SPRINT] \
+			and (frame.was_pressed(InputFrame.Btn.FIRE) \
+			or frame.was_pressed(InputFrame.Btn.ADS)):
+		sprint_broken = true
 	var jump_held_now: bool = frame.is_held(InputFrame.Btn.JUMP)
 	var crouch_held_now: bool = frame.is_held(InputFrame.Btn.CROUCH)
 	var prone_held_now: bool = frame.is_held(InputFrame.Btn.PRONE)
@@ -1096,6 +1110,10 @@ func _physics_process(delta: float) -> void:
 	# turn and a push in the same frame move along the new heading.
 	var wish_dir: Vector3 = wish_direction(camera_yaw_basis(), frame.move)
 	var wish_mag: float = clampf(frame.move.length(), 0.0, 1.0)
+	if sprint_broken:
+		# Walk pace until the sprint input cycles: below the sprint
+		# threshold so the ground derivation lands on WALK.
+		wish_mag = minf(wish_mag, GameConfig.STICK_SPRINT_THRESHOLD - 0.04)
 	# Dedicated SPRINT button (Patrick 2026-12-15, corrected
 	# 2026-12-17: "sprint when tapped doesn't make the character
 	# run"): tap-toggle ON actually RUNS. With a stick push it
@@ -1104,7 +1122,7 @@ func _physics_process(delta: float) -> void:
 	# again to stop). Suppressed by ADS/crouch/slide/dead/downed
 	# so it never fights aiming or a pose. Tac still needs the
 	# stick past the edge (SPRINT bit) and drains stamina.
-	if sprint_btn_held_now and not ads_active and not crouch_held_now \
+	if sprint_btn_held_now and not sprint_broken and not ads_active and not crouch_held_now \
 			and state in [State.IDLE, State.WALK, State.SPRINT,
 			State.TAC_SPRINT, State.CROUCH_IDLE, State.CROUCH_WALK,
 			State.PRONE, State.AIR]:
@@ -1115,7 +1133,7 @@ func _physics_process(delta: float) -> void:
 			wish_mag = 1.0
 	# Sprint assist (opt-in): any real stick push sprints; walk
 	# becomes unreachable, tac still needs past-edge + stamina.
-	if sprint_assist and not ads_active and not crouch_held_now \
+	if sprint_assist and not sprint_broken and not ads_active and not crouch_held_now \
 			and wish_mag > 0.2 and state in [State.IDLE, State.WALK,
 			State.SPRINT, State.TAC_SPRINT]:
 		wish_mag = maxf(wish_mag, GameConfig.STICK_SPRINT_THRESHOLD)
@@ -1227,7 +1245,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# --- Stamina pool (tac sprint + slide share it) ---
-	_want_tac = sprint_held_now and wish_mag >= GameConfig.STICK_SPRINT_THRESHOLD and state != State.SLIDE \
+	_want_tac = sprint_held_now and not sprint_broken and wish_mag >= GameConfig.STICK_SPRINT_THRESHOLD and state != State.SLIDE \
 		and state != State.PRONE and not _stamina_locked_out
 	if _want_tac:
 		if not knife_out:

@@ -1877,20 +1877,29 @@ func _clip_inspect() -> Animation:
 
 # --- Playback API (viewmodel drives these) ---
 
-func play_clip(clip: String, speed: float = 1.0) -> void:
+## Blend of the last clip start (inspect polish 2026-12-21:
+## one-shot entry/exit crossfades instead of snapping; tests read
+## this, rendering shows it).
+var last_blend_secs := 0.0
+
+func play_clip(clip: String, speed: float = 1.0,
+		blend_secs: float = 0.0) -> void:
 	if not active or player == null or not player.has_animation(clip):
 		return
 	if _clip == clip and speed == 1.0:
 		return
 	_clip = clip
-	player.play(clip, -1.0, speed)
-	player.seek(0.0, true)
+	last_blend_secs = blend_secs
+	player.play(clip, blend_secs, speed)
+	if blend_secs <= 0.0:
+		player.seek(0.0, true)
 
 
 ## Force-restart a clip even if already playing (one-shots).
-func force_clip(clip: String, speed: float = 1.0) -> void:
+func force_clip(clip: String, speed: float = 1.0,
+		blend_secs: float = 0.0) -> void:
 	_clip = ""
-	play_clip(clip, speed)
+	play_clip(clip, speed, blend_secs)
 
 
 func current_clip() -> String:
