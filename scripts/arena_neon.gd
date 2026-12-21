@@ -28,6 +28,18 @@
 ## - COVER RHYTHM: tall block, low barrier, crate/barrels repeat
 ##   at ~7 m spacing in every lane — always one sprint from cover.
 ##
+## BO6 small-map pass (2026-12-21, docs/bo6-map-audit-dec21.md):
+## measured leaks were the z=+/-4.5 shoulder corridors and the
+## z=+/-16.8 wall lanes (54 m unbroken eye sightlines) and centre/
+## mid spawns visible from lane power points (28/140 spawn/power
+## pairs). Fixes, all 180-degree rotational pairs: centre spawn
+## screens (spawn rooms, 3.4 m centre door + 3.2 m side doors),
+## tall shoulder blocks at the connectors and tunnel mouths, flank
+## contest blocks rotated perpendicular to close the wall lane and
+## cap the flank lane at centre, connector barriers raised to tall
+## half-containers. Lane-axis sightlines now cap at ~25 m and
+## spawn/power visibility is 2/140 (corner diagonals only).
+##
 ## Look (AAA layer, GraphicsAAA): corrugated container geometry built
 ## once as a shared ArrayMesh (real ribs/door bars/corner posts, not
 ## flat boxes), weathered painted-steel PBR in six shipping tints,
@@ -81,6 +93,14 @@ const LAYOUT: Array = [
 	{"name": "ScreenW_S", "pos": Vector3(-22.5, 1.3, 11.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
 	{"name": "ScreenE_N", "pos": Vector3(22.5, 1.3, -11.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
 	{"name": "ScreenE_S", "pos": Vector3(22.5, 1.3, 11.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
+	# Centre spawn screens (BO6 pass): the old screens left a 15.9 m
+	# open mouth — centre/mid spawns were visible from the shoulder
+	# corridors. Half-containers leave a 3.4 m centre door and 3.2 m
+	# side doors: a spawn room with three exits, no spawn in view.
+	{"name": "ScreenW_CN", "pos": Vector3(-20.8, 1.3, -3.2), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "ScreenW_CS", "pos": Vector3(-20.8, 1.3, 3.2), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "ScreenE_CN", "pos": Vector3(20.8, 1.3, -3.2), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "ScreenE_CS", "pos": Vector3(20.8, 1.3, 3.2), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
 	# --- Divider bands z = +/-7: separate the three lanes.
 	# Gaps at x ~ -13, 0, +13 are the north-south connectors.
 	{"name": "DivN_W", "pos": Vector3(-7.0, 1.3, -7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 2},
@@ -99,8 +119,11 @@ const LAYOUT: Array = [
 	{"name": "CentreBlockE", "pos": Vector3(12.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
 	# --- Flank contest points: half containers mid-flank cap the
 	# long flank sightline; fight around them for lane control.
-	{"name": "FlankN", "pos": Vector3(0.0, 1.3, -15.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
-	{"name": "FlankS", "pos": Vector3(0.0, 1.3, 15.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
+	# BO6 pass: rotated perpendicular — closes the 1.8 m wall-hug lane
+	# (54 m sightline) and caps the flank lane itself at centre, so
+	# flank fights S-turn around the inner end (z = +/-11.85).
+	{"name": "FlankN", "pos": Vector3(0.0, 1.3, -14.9), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 2},
+	{"name": "FlankS", "pos": Vector3(0.0, 1.3, 14.9), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 2},
 	# --- Centre control: open container tunnel + roof stack.
 	{"name": "TunnelWallN", "pos": Vector3(0.0, 1.3, -1.35), "size": Vector3(7.5, 2.6, 0.25), "rot": 0.0, "kind": "solid", "visual": "tunnel_wall", "tint": 0},
 	{"name": "TunnelWallS", "pos": Vector3(0.0, 1.3, 1.35), "size": Vector3(7.5, 2.6, 0.25), "rot": 0.0, "kind": "solid", "visual": "tunnel_wall", "tint": 0},
@@ -115,16 +138,24 @@ const LAYOUT: Array = [
 	# otherwise threads the tunnel interior.
 	{"name": "BarrierTunnelInW", "pos": Vector3(-1.8, 0.5, 0.65), "size": Vector3(0.55, 1.0, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
 	{"name": "BarrierTunnelInE", "pos": Vector3(1.8, 0.5, -0.65), "size": Vector3(0.55, 1.0, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierConnNW", "pos": Vector3(-13.0, 0.5, -11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierConnSE", "pos": Vector3(13.0, 0.5, 11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierConnNE", "pos": Vector3(13.0, 0.5, -11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierConnSW", "pos": Vector3(-13.0, 0.5, 11.5), "size": Vector3(2.4, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierConnNW", "pos": Vector3(-13.0, 1.3, -11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "BarrierConnSE", "pos": Vector3(13.0, 1.3, 11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "BarrierConnNE", "pos": Vector3(13.0, 1.3, -11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "BarrierConnSW", "pos": Vector3(-13.0, 1.3, 11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "CrateStackNW", "pos": Vector3(-7.0, 0.55, -9.8), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
 	{"name": "CrateStackSE", "pos": Vector3(7.0, 0.55, 9.8), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "CrateCentreN", "pos": Vector3(0.0, 0.55, -11.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "CrateCentreS", "pos": Vector3(0.0, 0.55, 11.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "CrateConnW", "pos": Vector3(-16.5, 0.55, 3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
-	{"name": "CrateConnE", "pos": Vector3(16.5, 0.55, -3.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateCentreN", "pos": Vector3(4.6, 0.55, -11.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	{"name": "CrateCentreS", "pos": Vector3(-4.6, 0.55, 11.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
+	# Shoulder blocks (BO6 pass): tall halves in the z=+/-4.5
+	# corridors at both connectors + both tunnel mouths — the
+	# corridors were 54 m of open eye-height sightline. Gaps left
+	# are 1.6-2.5 m S-turns, never a closed route (BFS tested).
+	{"name": "ShoulderConnWS", "pos": Vector3(-16.5, 1.3, 3.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "ShoulderConnEN", "pos": Vector3(16.5, 1.3, -3.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "ShoulderConnWN", "pos": Vector3(-16.5, 1.3, -3.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "ShoulderConnES", "pos": Vector3(16.5, 1.3, 3.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "ShoulderCentreS", "pos": Vector3(0.0, 1.3, 4.6), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
+	{"name": "ShoulderCentreN", "pos": Vector3(0.0, 1.3, -4.6), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 4},
 	{"name": "BarrelsNW", "pos": Vector3(-19.5, 0.45, -15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
 	{"name": "BarrelsSE", "pos": Vector3(19.5, 0.45, 15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
 	{"name": "BarrelsNE", "pos": Vector3(19.5, 0.45, -15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 1},
@@ -132,13 +163,17 @@ const LAYOUT: Array = [
 ]
 
 ## Weathered shipping tints (multiplied over painted-steel PBR).
+## BO6 pass: lifted — the old tints multiplied over the dark rust
+## albedo read near-black on shadow sides (enemies invisible against
+## them). West base = rust red, east base = shipping blue: side
+## identity you can call out ("blue screen", "rust door").
 const TINTS: Array[Color] = [
-	Color(1.05, 0.58, 0.46), # rust red, sun-faded
-	Color(0.48, 0.64, 0.88), # shipping blue
-	Color(0.54, 0.76, 0.58), # faded green
-	Color(1.08, 0.76, 0.50), # weathered orange
-	Color(1.02, 1.04, 1.06), # grey
-	Color(0.46, 0.78, 0.78), # teal
+	Color(1.35, 0.82, 0.66), # rust red, sun-faded (west identity)
+	Color(0.72, 0.92, 1.25), # shipping blue (east identity)
+	Color(0.78, 1.05, 0.82), # faded green
+	Color(1.35, 1.02, 0.72), # weathered orange
+	Color(1.25, 1.27, 1.30), # grey
+	Color(0.70, 1.08, 1.08), # teal
 ]
 
 var _built := false
@@ -197,7 +232,7 @@ func build() -> void:
 	fill.name = "SkyFill"
 	fill.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(145.0), 0.0)
 	fill.light_color = Color(0.62, 0.74, 0.95)
-	fill.light_energy = 0.42
+	fill.light_energy = 0.68 # BO6 pass: shadow sides readable, still no shadow cost
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	GraphicsAAA.add_static_gi(root, _gi_blocks())
@@ -317,7 +352,7 @@ static var _ground: StandardMaterial3D
 static func _ground_mat() -> StandardMaterial3D:
 	if _ground == null:
 		# Worn asphalt: aggregate, cracks, oil-dark patches.
-		_ground = _pbr_mat("asphalt", Color(0.62, 0.60, 0.58), 0.16, 0.94, 0.0, 0.6)
+		_ground = _pbr_mat("asphalt", Color(0.76, 0.80, 0.86), 0.16, 0.94, 0.0, 0.6) # BO6 pass: was red-brown, ate player silhouettes
 		_ground.metallic_specular = 0.32
 	return _ground
 
@@ -445,15 +480,25 @@ func _add_ground(root: Node3D) -> void:
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.roughness = 0.9
 	paint.set_meta("tint_bake_group", "paint") # B2: markings merge to 1 draw
-	var yellow := paint.duplicate() as StandardMaterial3D
-	yellow.albedo_color = Color(0.85, 0.65, 0.15, 0.55)
+	# BO6 pass: no yellow anywhere. White lane edges on the flank
+	# inner lines, cyan connector guides, and rust/blue base paint
+	# so spawn side reads from the ground. All paint shares the
+	# tint-bake group: still one merged draw.
+	var cyan := paint.duplicate() as StandardMaterial3D
+	cyan.albedo_color = Color(0.15, 0.75, 0.85, 0.50)
+	var rust := paint.duplicate() as StandardMaterial3D
+	rust.albedo_color = Color(0.72, 0.30, 0.20, 0.17)
+	var blue := paint.duplicate() as StandardMaterial3D
+	blue.albedo_color = Color(0.20, 0.40, 0.80, 0.17)
 	for spec in [
 		[Vector3(0, 0.015, -10.0), Vector2(50, 0.18), paint],
 		[Vector3(0, 0.015, 10.0), Vector2(50, 0.18), paint],
-		[Vector3(-15.0, 0.015, 0), Vector2(0.18, 28), yellow],
-		[Vector3(15.0, 0.015, 0), Vector2(0.18, 28), yellow],
-		[Vector3(0, 0.015, -4.5), Vector2(16, 0.18), yellow],
-		[Vector3(0, 0.015, 4.5), Vector2(16, 0.18), yellow],
+		[Vector3(-15.0, 0.015, 0), Vector2(0.18, 28), cyan],
+		[Vector3(15.0, 0.015, 0), Vector2(0.18, 28), cyan],
+		[Vector3(0, 0.012, -4.5), Vector2(16, 0.18), cyan],
+		[Vector3(0, 0.012, 4.5), Vector2(16, 0.18), cyan],
+		[Vector3(-24.6, 0.010, 0), Vector2(6.4, 34), rust],
+		[Vector3(24.6, 0.010, 0), Vector2(6.4, 34), blue],
 	]:
 		var line := PlaneMesh.new()
 		line.size = spec[1]
@@ -494,9 +539,12 @@ func _add_layout(root: Node3D) -> void:
 				var box := BoxMesh.new()
 				box.size = size
 				_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(6), pos, rot)
+				# BO6 pass: lid plank flush with the collision top.
+				# The old stacked lid rendered to 1.71 m over a 1.1 m
+				# collision box — shots passed through visible wood.
 				var lid := BoxMesh.new()
-				lid.size = Vector3(size.x * 0.7, size.y * 0.55, size.z * 0.7)
-				_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6), pos + Vector3(0.15, size.y * 0.78, -0.1), rot + 20.0)
+				lid.size = Vector3(size.x * 0.82, 0.12, size.z * 0.82)
+				_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6), pos + Vector3(0, size.y * 0.5 - 0.06, 0), rot)
 			"barrier":
 				var box := BoxMesh.new()
 				box.size = size
@@ -522,7 +570,7 @@ func _add_perimeter(root: Node3D) -> void:
 	]
 	# B2: ONE shared perimeter material — _concrete_mat() per wall
 	# made 4 identical materials = 4 merged draws for one look.
-	var wall_mat := _concrete_mat(Color(0.72, 0.71, 0.68))
+	var wall_mat := _concrete_mat(Color(0.58, 0.60, 0.62)) # BO6 pass: cooler/darker than ground, silhouettes pop
 	for spec in specs:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
@@ -564,6 +612,9 @@ func _add_skyline(root: Node3D) -> void:
 	var crane_mat := _steel_mat(Color(0.70, 0.78, 0.88))
 	# Yard light poles inside the walls (visual only).
 	for p in [Vector3(-24, 0, -16), Vector3(24, 0, -16), Vector3(-24, 0, 16), Vector3(24, 0, 16)]:
+		# BO6 pass: poles had no collision — players walked through
+		# them at the flank spawns. Thin body, navmesh includes it.
+		_add_box_body(root, "LightPoleBody", p + Vector3(0, 3.5, 0), Vector3(0.22, 7.0, 0.22), 0.0, "metal")
 		var pole := CylinderMesh.new()
 		pole.top_radius = 0.07
 		pole.bottom_radius = 0.09
