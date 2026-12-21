@@ -103,6 +103,39 @@ func set_state(state: Dictionary) -> void:
 	_apply_color(_base_color, 1.0)
 	visible = true
 
+## Domination point visual: same disc/ring/beacon, letter label,
+## owner colour, capture meter as a % while it is being taken,
+## contested white pulse. `point` is one entry of
+## MatchController.get_objective_state()["points"].
+func set_point_state(point: Dictionary) -> void:
+	if _disc == null:
+		return
+	var pos: Vector3 = point.get("position", Vector3.ZERO)
+	global_position = pos + Vector3(0.0, 0.02, 0.0)
+	var radius := float(point.get("radius", 4.5))
+	_disc.scale = Vector3(radius, 1.0, radius)
+	_ring.scale = Vector3(radius, 1.0, radius)
+	_contested = bool(point.get("contested", false))
+	var owner := int(point.get("owner", 0))
+	var meter := float(point.get("meter", 0.0))
+	# Colour follows the meter once a capture is under way, so the
+	# ring flips to the attacking team before ownership does.
+	var showing := owner
+	if absf(meter) > 0.02 and absf(meter) < 0.98:
+		showing = 1 if meter > 0.0 else 2
+	_base_color = COL_CONTESTED if _contested else \
+		COL_TEAM1 if showing == 1 else \
+		COL_TEAM2 if showing == 2 else COL_NEUTRAL
+	var letter := String(point.get("letter", "?"))
+	var suffix := ""
+	if _contested:
+		suffix = "  CONTESTED"
+	elif absf(meter) > 0.02 and absf(meter) < 0.98:
+		suffix = "  %d%%" % int(round(absf(meter) * 100.0))
+	_label.text = "◆ %s%s" % [letter, suffix]
+	_apply_color(_base_color, 1.0)
+	visible = true
+
 func hide_zone() -> void:
 	visible = false
 

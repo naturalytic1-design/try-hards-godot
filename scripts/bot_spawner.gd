@@ -86,7 +86,7 @@ func _specs() -> Array:
 # y ~2.0), so they read as standing on the ramp. Both now spawn
 # clear of it, on the courtyard floor.
 
-## Hardpoint team-side spawns: team 1 (east base, with the local
+## Team-mode team-side spawns: team 1 (east base, with the local
 ## player at centre-east) and team 2 (west base). Index by the
 ## bot's order inside its team so nobody stacks.
 const HP_TEAM1_SPAWNS: Array[Vector3] = [
@@ -138,7 +138,7 @@ func spawn_next() -> bool:
 	var spawn_pos: Vector3 = spec[0]
 	var spawn_yaw: float = spec[1]
 	if team >= 1 and team <= 2:
-		# Hardpoint: spawn at the team's base, facing centre.
+		# Team modes: spawn at the team's base, facing centre.
 		var team_spawns := HP_TEAM1_SPAWNS if team == 1 else HP_TEAM2_SPAWNS
 		var idx := 0
 		for other in spawned_bots:
@@ -179,10 +179,11 @@ func spawn_next() -> bool:
 	bot.match_controller = match_controller
 	bot.effects = effects
 	bot.patrol_points = ArenaNeon.get_spawn_points()
-	# §7 perception: FFA every bot perceives everyone; Hardpoint
-	# bots perceive ENEMIES only (teammates are never targets).
-	if match_controller != null and match_controller.is_hardpoint():
-		bot.set_objective(match_controller.hill_position(), true,
+	# §7 perception: FFA every bot perceives everyone; team-mode
+	# bots perceive ENEMIES only (teammates are never targets) and
+	# play the mode objective (hill / capture point / mid push).
+	if match_controller != null and match_controller.is_team_mode():
+		bot.set_objective(match_controller.bot_objective_point(roster), true,
 			objective_offset_for(roster))
 	for other in spawned_bots:
 		if is_instance_valid(other):
@@ -205,12 +206,26 @@ static func objective_offset_for(roster: String) -> Vector3:
 	var a := TAU * float(maxi(n - 1, 0)) / 5.0
 	return Vector3(cos(a) * 2.2, 0.0, sin(a) * 2.2)
 
-## Push the current hill to every live bot (hill rotation / match
-## start). Cheap: one Vector3 write per bot, no allocation.
+## Push one objective point to every live bot (hill rotation /
+## match start). Cheap: one Vector3 write per bot, no allocation.
 func set_objective_for_all(point: Vector3, active: bool) -> void:
 	for bot in spawned_bots:
 		if is_instance_valid(bot):
 			bot.set_objective(point, active, objective_offset_for(bot.roster_id))
+
+## Re-task every live bot from the controller's per-bot objective
+## (Domination assignments move as points flip; Hardpoint/TDM
+## resolve to the same point for all). Main calls this at 1 Hz
+## and on point_owner_changed — never per frame.
+func refresh_objectives() -> void:
+	if match_controller == null:
+		return
+	var active := match_controller.is_team_mode()
+	for bot in spawned_bots:
+		if is_instance_valid(bot):
+			bot.set_objective(
+				match_controller.bot_objective_point(bot.roster_id) if active else Vector3.ZERO,
+				active, objective_offset_for(bot.roster_id))
 
 ## How many bots the match wants alive (0..20). _process tops up to it.
 func set_target_count(n: int) -> void:

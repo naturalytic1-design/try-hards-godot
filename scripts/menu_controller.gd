@@ -92,7 +92,7 @@ var _join_search_token := 0
 enum LobbyMode { TRAINING, LAN }
 var selected_mode: int = LobbyMode.TRAINING
 ## Game mode (CODM audit 2026-12-21), orthogonal to the queue:
-## FFA = shipped deathmatch; HARDPOINT = 5v5 rotating-hill
+## FFA = shipped deathmatch; HARDPOINT/TDM/DOMINATION = 5v5 team modes
 ## objective (MatchController.GameMode values). Applies to both
 ## Training (bots fill 5v5) and LAN (host fills, clients sync).
 var selected_game_mode: int = MatchController.GameMode.FFA
@@ -330,27 +330,29 @@ func _rebuild_menu() -> void:
 	_bot_count_plus.name = "BotCountPlus"
 	_bot_count_plus.pressed.connect(func() -> void: set_bot_count(selected_bot_count + 1))
 	_bot_count_row = [bots_label, _bot_count_minus, _bot_count_value, _bot_count_plus]
-	# Hardpoint replaces the stepper in Training: fixed 5v5.
+	# Team modes replace the stepper in Training: fixed 5v5.
+	# (Node name kept from the Hardpoint slice; text follows mode.)
 	_hardpoint_info = TryHardsUiKit.centred_label(_menu_root, vp, scale,
 		"5v5 · FIRST TO 150 · HILL ROTATES 60s", Vector2(-640, 0), Vector2(600, 80), 30,
 		Color(0.35, 0.85, 1.0))
 	_hardpoint_info.name = "HardpointInfo"
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-932, 84), Vector2(8, 36))
-	var gm_header := TryHardsUiKit.centred_label(_menu_root, vp, scale, "GAME MODE", Vector2(-760, 84), Vector2(320, 42), 36, TryHardsUiKit.COL_INK, true)
+	# Lobby header (lobby-cod) over the 2x2 game-mode grid
+	# (bo6-tdm-dom): FFA / TDM over HARDPOINT / DOMINATION.
+	# Rows compacted (64 tall, centres 130/198) so the grid
+	# clears the lobby loadout card top at y=240.
+	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-932, 72), Vector2(8, 36))
+	var gm_header := TryHardsUiKit.centred_label(_menu_root, vp, scale, "GAME MODE", Vector2(-760, 72), Vector2(320, 42), 36, TryHardsUiKit.COL_INK, true)
 	gm_header.name = "GameModeHeader"
 	gm_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	gm_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Game-mode selector row (FFA / HARDPOINT), under queue controls.
-	var ffa_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "FFA", Vector2(-790, 150), Vector2(290, 80), 36, false)
-	ffa_btn.name = "GameModeFfa"
-	_set_button_icon(ffa_btn, "res://assets/ui/icons/target.svg", int(52 * scale))
-	ffa_btn.pressed.connect(func() -> void: select_game_mode(MatchController.GameMode.FFA))
-	_game_mode_cards[MatchController.GameMode.FFA] = ffa_btn
-	var hp_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HARDPOINT", Vector2(-490, 150), Vector2(290, 80), 32, false)
-	hp_btn.name = "GameModeHardpoint"
-	_set_button_icon(hp_btn, "res://assets/ui/icons/ads.svg", int(52 * scale))
-	hp_btn.pressed.connect(func() -> void: select_game_mode(MatchController.GameMode.HARDPOINT))
-	_game_mode_cards[MatchController.GameMode.HARDPOINT] = hp_btn
+	_game_mode_button(vp, scale, MatchController.GameMode.FFA, "FFA",
+		"GameModeFfa", Vector2(-790, 130), "res://assets/ui/icons/target.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.TDM, "TDM",
+		"GameModeTdm", Vector2(-490, 130), "res://assets/ui/icons/target.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.HARDPOINT, "HARDPOINT",
+		"GameModeHardpoint", Vector2(-790, 198), "res://assets/ui/icons/ads.svg")
+	_game_mode_button(vp, scale, MatchController.GameMode.DOMINATION, "DOMINATION",
+		"GameModeDomination", Vector2(-490, 198), "res://assets/ui/icons/ads.svg")
 
 	# Bottom-left: loadout card, two real slots, tap = gunsmith.
 	# Button text keeps the LOADOUT+guns contract; the visible type
@@ -541,7 +543,15 @@ func select_mode(mode: int) -> void:
 	selected_mode = mode
 	_refresh_lobby_mode()
 
-## Select FFA / HARDPOINT (public for tests + the selector row).
+func _game_mode_button(vp: Viewport, scale: float, mode: int, text: String,
+		node_name: String, pos: Vector2, icon_path: String) -> void:
+	var btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(290, 64), 30, false)
+	btn.name = node_name
+	_set_button_icon(btn, icon_path, int(46 * scale))
+	btn.pressed.connect(func() -> void: select_game_mode(mode))
+	_game_mode_cards[mode] = btn
+
+## Select the game mode (public for tests + the selector grid).
 func select_game_mode(mode: int) -> void:
 	AudioManager.play_ui_click()
 	selected_game_mode = mode
@@ -561,11 +571,16 @@ func _refresh_lobby_mode() -> void:
 			bar.color = TryHardsUiKit.COL_ACCENT if selected else Color(0.38, 0.42, 0.48)
 	for b in _lan_row:
 		b.visible = selected_mode == LobbyMode.LAN
-	var hardpoint := selected_game_mode == MatchController.GameMode.HARDPOINT
+	var team_mode := selected_game_mode != MatchController.GameMode.FFA
 	for c in _bot_count_row:
-		c.visible = selected_mode == LobbyMode.TRAINING and not hardpoint
+		c.visible = selected_mode == LobbyMode.TRAINING and not team_mode
 	if _hardpoint_info != null:
-		_hardpoint_info.visible = selected_mode == LobbyMode.TRAINING and hardpoint
+		_hardpoint_info.visible = selected_mode == LobbyMode.TRAINING and team_mode
+		_hardpoint_info.text = {
+			MatchController.GameMode.HARDPOINT: "5v5 · FIRST TO 150 · HILL ROTATES 60s",
+			MatchController.GameMode.TDM: "5v5 · FIRST TO 40 KILLS · RESPAWN WAVES",
+			MatchController.GameMode.DOMINATION: "5v5 · FIRST TO 150 · CAPTURE A B C",
+		}.get(selected_game_mode, "")
 	for mode in _game_mode_cards:
 		var card: Button = _game_mode_cards[mode]
 		var sel: bool = int(mode) == selected_game_mode
@@ -574,11 +589,16 @@ func _refresh_lobby_mode() -> void:
 			Color(0.35, 0.85, 1.0) if sel else Color(0.45, 0.48, 0.52)))
 	if _deploy_btn != null:
 		_deploy_btn.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST MATCH"
-	var game_mode_name := "HARDPOINT" if hardpoint else "FFA"
+	var game_mode_name: String = {
+		MatchController.GameMode.FFA: "FFA",
+		MatchController.GameMode.TDM: "TDM",
+		MatchController.GameMode.HARDPOINT: "HARDPOINT",
+		MatchController.GameMode.DOMINATION: "DOMINATION",
+	}.get(selected_game_mode, "FFA")
 	if _summary_label != null:
 		if selected_mode == LobbyMode.TRAINING:
 			_summary_label.text = "TRAINING GROUND\n%s · %s" % [game_mode_name,
-				"5v5" if hardpoint else "%d BOTS" % selected_bot_count]
+				"5v5" if team_mode else "%d BOTS" % selected_bot_count]
 		else:
 			_summary_label.text = "LAN WIFI\n%s · HOST / JOIN" % game_mode_name
 	if _deploy_sub != null:
@@ -609,7 +629,7 @@ func _refresh_bot_selector() -> void:
 	if sub != null:
 		sub.text = "Bots: %d · FFA" % selected_bot_count
 	if _summary_label != null and selected_mode == LobbyMode.TRAINING \
-			and selected_game_mode != MatchController.GameMode.HARDPOINT:
+			and selected_game_mode == MatchController.GameMode.FFA:
 		_summary_label.text = "TRAINING GROUND\nFFA · %d BOTS" % selected_bot_count
 
 func _on_deploy_pressed() -> void:
