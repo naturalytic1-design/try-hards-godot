@@ -10,6 +10,11 @@ extends Area3D
 
 const PICKUP_RADIUS := 2.2
 const LIFETIME_SECS := 60.0
+## WZ loot highlight (Patrick 2026-12-21): orange rim + ground
+## ring + light beam, readable at distance. No yellow. Cheap:
+## one shared fresnel overlay shader, two unshaded primitives.
+const HIGHLIGHT_COLOR := Color(1.0, 0.42, 0.05)
+static var _rim_material: ShaderMaterial
 
 var weapon_kind: int = WeaponDefs.WeaponKind.AK
 var ammo_in_mag := 0
@@ -56,6 +61,9 @@ func _ready() -> void:
 func _rebuild_visual() -> void:
 	if _visual != null:
 		_visual.queue_free()
+	if _label != null:
+		_label.queue_free()
+		_label = null
 	_visual = Node3D.new()
 	_visual.name = "WeaponVisual"
 	add_child(_visual)
@@ -76,11 +84,13 @@ func _rebuild_visual() -> void:
 				var dup := model.find_child(hide_name, true, false) as Node3D
 				if dup != null:
 					dup.visible = false
+	_apply_highlight(_visual)
+	_add_highlight_ring()
 	# Lay the gun flat-ish, muzzle forward, floating at loot height.
 	_visual.rotation_degrees = Vector3(0.0, 35.0, 0.0)
 	_visual.position = Vector3.UP * 0.45
 	_label = Label3D.new()
-	_label.text = prompt_text()
+	_label.text = "%s  %d/%s" % [gun_name(), ammo_in_mag, "∞" if reserve_ammo < 0 else str(reserve_ammo)]
 	_label.font_size = 64
 	_label.pixel_size = 0.0035
 	_label.modulate = Color(1, 1, 1)
@@ -147,3 +157,55 @@ func apply_remote_swap(p_kind: int, p_mag: int, p_reserve: int) -> void:
 	reserve_ammo = p_reserve
 	_life_left = LIFETIME_SECS
 	_rebuild_visual()
+
+
+static func rim_material() -> ShaderMaterial:
+	if _rim_material == null:
+		var shader := Shader.new()
+		shader.code = "shader_type spatial;\n" \
+			+ "render_mode unshaded, blend_add, depth_draw_never, cull_disabled;\n" \
+			+ "uniform vec4 tint : source_color = vec4(1.0, 0.42, 0.05, 1.0);\n" \
+			+ "void fragment() {\n" \
+			+ "  float fres = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.0);\n" \
+			+ "  ALBEDO = tint.rgb; ALPHA = fres * 0.85;\n}\n"
+		_rim_material = ShaderMaterial.new()
+		_rim_material.shader = shader
+	return _rim_material
+
+func _apply_highlight(root: Node) -> void:
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).material_overlay = rim_material()
+
+func _add_highlight_ring() -> void:
+	if has_node("LootRing"):
+		return
+	var ring := MeshInstance3D.new()
+	ring.name = "LootRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.42
+	torus.outer_radius = 0.52
+	ring.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(HIGHLIGHT_COLOR, 0.9)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position = Vector3.UP * 0.06
+	add_child(ring)
+	var beam := MeshInstance3D.new()
+	beam.name = "LootBeam"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.03
+	cyl.bottom_radius = 0.09
+	cyl.height = 1.6
+	beam.mesh = cyl
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.albedo_color = Color(HIGHLIGHT_COLOR, 0.13)
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam.material_override = bmat
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position = Vector3.UP * 0.85
+	add_child(beam)

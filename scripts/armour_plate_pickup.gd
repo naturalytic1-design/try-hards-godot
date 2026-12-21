@@ -18,6 +18,7 @@ var _visual: Node3D
 var _t := 0.0
 
 func _ready() -> void:
+	add_to_group("armour_pickups")
 	collision_layer = 0
 	collision_mask = 2 # player/bot bodies
 	monitoring = true

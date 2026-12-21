@@ -593,6 +593,8 @@ var current_state: int = WeaponState.IDLE
 var _fire_t := 0.0
 ## Melee swing state: driven by play_melee().
 var _melee := false
+var _pickup_reach := false
+var _pickup_t := 0.0
 var _melee_t := 0.0
 var _melee_duration := 0.6
 ## Full reload (empty mag) state: driven by play_reload_full().
@@ -1476,6 +1478,17 @@ func play_inspect() -> float:
 	return _inspect_duration
 
 
+## Pickup reach OneShot: upper-layer hand dip toward loot,
+## overlays hip pose, never stomps reload/swap state.
+func play_pickup_reach() -> void:
+	if _hidden or _melee:
+		return
+	_pickup_reach = true
+	_pickup_t = 0.0
+
+func is_pickup_reaching() -> bool:
+	return _pickup_reach
+
 func cancel_inspect() -> void:
 	if not _inspecting:
 		return
@@ -2180,6 +2193,11 @@ func _update_melee_state(delta: float) -> void:
 		var progress := _movement.slide_progress if _movement != null else 1.0
 		if FpvUpperLayers.melee_gate_open(sliding, progress):
 			_start_melee_swing(_melee_queued_duration)
+	if _pickup_reach:
+		_pickup_t += delta
+		if _pickup_t >= FpvUpperLayers.PICKUP_SECS:
+			_pickup_reach = false
+			_pickup_t = 0.0
 	if _melee:
 		_melee_t += delta
 		if _melee_t >= _melee_duration:
@@ -2377,7 +2395,8 @@ func _update_gun_transform() -> void:
 	var melee_t01 := -1.0
 	if _melee:
 		melee_t01 = clampf(_melee_t / _melee_duration, 0.0, 1.0)
-	var layer_pose := FpvUpperLayers.pose_offset(_low_ready_w, melee_t01, _ads_blend, _melee_queued or _cant_blend > 0.05 or _sprint_blend > 0.05)
+	var pickup_t01 := clampf(_pickup_t / FpvUpperLayers.PICKUP_SECS, 0.0, 1.0) if _pickup_reach else -1.0
+	var layer_pose := FpvUpperLayers.pose_offset(_low_ready_w, melee_t01, _ads_blend, _melee_queued or _cant_blend > 0.05 or _sprint_blend > 0.05, pickup_t01)
 	var layer_pos: Vector3 = layer_pose["pos"]
 	var layer_rot: Vector3 = layer_pose["rot"]
 	pitch += layer_rot.x

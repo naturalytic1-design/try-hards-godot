@@ -682,6 +682,10 @@ func play_melee(duration: float = 0.6) -> void:
 	if _pivot:
 		_pivot.start_melee(dur)
 
+func play_pickup_reach() -> void:
+	if _pivot and _pivot.has_method("play_pickup_reach"):
+		_pivot.play_pickup_reach()
+
 func cancel_melee() -> void:
 	if _pivot:
 		_pivot.cancel_melee()

@@ -29,7 +29,7 @@
 class_name FpvUpperLayers
 extends RefCounted
 
-enum Layer { IDLE_LOW_READY, ADS_RAISE, ADS_HOLD, MELEE }
+enum Layer { IDLE_LOW_READY, ADS_RAISE, ADS_HOLD, MELEE, PICKUP_REACH }
 
 ## Slide progress (0 entry .. 1 end) at which the body is fully low
 ## and the knife may swing. Slide clip: anticipation f0-1, drop
@@ -49,6 +49,11 @@ const LOW_READY_ROT := Vector3(0.13, 0.045, -0.025) # pitch down, yaw out, sligh
 const MELEE_POS := Vector3(-0.045, -0.035, 0.030)
 const MELEE_ROT := Vector3(-0.32, -0.58, 0.34)
 const MELEE_WINDUP_SCALE := -0.35
+## Pickup reach OneShot (Patrick 2026-12-21): hand/gun dips
+## forward-down toward the loot then returns. Upper layer only.
+const PICKUP_POS := Vector3(0.01, -0.09, -0.07)
+const PICKUP_ROT := Vector3(0.42, 0.05, -0.06)
+const PICKUP_SECS := 0.45
 ## Swing phase boundaries (fraction of melee duration).
 const MELEE_WINDUP_END := 0.22
 const MELEE_CONTACT_AT := 0.42
@@ -258,7 +263,10 @@ static func melee_curve(t01: float) -> float:
 ## melee_t01 < 0 means no swing. ADS raise/hold add no offset of
 ## their own — the viewmodel's ADS spring moves hip->ADS pose;
 ## this layer's ADS job is sway/bob suppression (sway_bob_scale).
-static func pose_offset(low_ready_w: float, melee_t01: float, ads_blend: float = 0.0, suppress_low: bool = false) -> Dictionary:
+static func pickup_curve(t01: float) -> float:
+	return _WPS.oneshot_envelope(t01, 0.35, 0.55)
+
+static func pose_offset(low_ready_w: float, melee_t01: float, ads_blend: float = 0.0, suppress_low: bool = false, pickup_t01: float = -1.0) -> Dictionary:
 	# Layer priority is visual, not just target weights: a decaying
 	# low-ready spring must not dip the gun during ADS hold or
 	# dilute the melee strike (measured 0.65 residual at contact).
@@ -271,6 +279,10 @@ static func pose_offset(low_ready_w: float, melee_t01: float, ads_blend: float =
 		var s := melee_curve(melee_t01)
 		pos += MELEE_POS * s
 		rot += MELEE_ROT * s
+	elif pickup_t01 >= 0.0:
+		var s := pickup_curve(pickup_t01)
+		pos += PICKUP_POS * s
+		rot += PICKUP_ROT * s
 	return {"pos": pos, "rot": rot}
 
 

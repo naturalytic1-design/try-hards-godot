@@ -232,7 +232,12 @@ func pickup_equipment(p_kind: int) -> bool:
 	else:
 		return false
 	grenades_changed.emit(grenades)
+	_play_pickup_reach()
 	return true
+
+func _play_pickup_reach() -> void:
+	if viewmodel != null and viewmodel.has_method("play_pickup_reach"):
+		viewmodel.play_pickup_reach()
 
 ## Weapon pickup (Patrick 2026-12-21): swap the gun in hand for
 ## a dropped one, ammo carried. Same kind = ammo top-up only
@@ -273,6 +278,7 @@ func pickup_weapon(p_kind: int, p_mag: int, p_reserve: int) -> Dictionary:
 		character_anim.play_swap()
 	if world_model != null and world_model.has_method("set_weapon_id"):
 		world_model.set_weapon_id(gun.gun_id)
+	_play_pickup_reach()
 	return dropped
 
 ## Nearest dropped gun in USE range, or null (HUD prompt + tap).
@@ -415,6 +421,7 @@ func pickup_plate() -> bool:
 		return false
 	plates_carried += 1
 	armor_changed.emit(armor, plates_carried)
+	_play_pickup_reach()
 	return true
 
 ## Start plating up (channel). Returns false when it cannot start.
@@ -2300,7 +2307,8 @@ func _drop_plate_pickup() -> void:
 	if parent == null:
 		return
 	parent.add_child(pickup)
-	pickup.global_position = global_position + Vector3.UP * 0.5
+	LootToss.scatter(pickup, global_position + Vector3.UP * 0.5,
+		2.1, 1.1) # tight scatter, plate slot
 
 ## Death drops one carried equipment as a world pickup.
 func _drop_equipment_pickup() -> void:
@@ -2315,7 +2323,8 @@ func _drop_equipment_pickup() -> void:
 	if parent == null:
 		return
 	parent.add_child(pickup)
-	pickup.global_position = global_position + Vector3.UP * 0.5
+	LootToss.scatter(pickup, global_position + Vector3.UP * 0.5,
+		4.2, 1.2) # tight scatter, equipment slot
 
 ## Death drops the gun in hand with its ammo (Patrick
 ## 2026-12-21). LAN local player: NetManager tracks the drop
@@ -2329,7 +2338,7 @@ func _drop_weapon_pickup() -> void:
 	if is_local_player and net != null and net.has_method("report_weapon_drop") \
 			and net.is_in_match():
 		drop_id = net.report_weapon_drop(current_weapon, ammo_in_mag,
-			reserve_ammo, global_position + Vector3.UP * 0.5)
+			reserve_ammo, _loot_scatter_pos(0.0, 0.9))
 		if drop_id < 0:
 			return # server owns the spawn (host relay will create it)
 	var pickup := WeaponPickup.new()
@@ -2341,7 +2350,13 @@ func _drop_weapon_pickup() -> void:
 		pickup.queue_free()
 		return
 	parent.add_child(pickup)
-	pickup.global_position = global_position + Vector3.UP * 0.5
+	LootToss.scatter(pickup, global_position + Vector3.UP * 0.5,
+		0.0, 0.9) # tight scatter, gun slot
+
+func _loot_scatter_pos(angle: float, dist: float) -> Vector3:
+	var d := clampf(dist, 0.0, LootToss.MAX_SCATTER_M)
+	return global_position + Vector3.UP * 0.5 \
+		+ Vector3(cos(angle), 0.0, sin(angle)) * d
 
 func _die() -> void:
 	_apply_action_cancel("death")
