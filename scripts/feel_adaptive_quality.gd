@@ -3,8 +3,9 @@
 ## Graphics Quality and Frame Rate are SEPARATE settings (CODM
 ## playbook §8: a steady 40–60 FPS beats a spiky 120). One profile
 ## table rules every cost a level controls, end to end:
-##   world viewport MSAA + 3D render scale, sun shadows (on/off,
-##   cascades, distance, atlas, soft filter), FPV SubViewport MSAA +
+##   world viewport AA (none available: MSAA banned, FXAA is a
+##   Compatibility no-op — see SCREEN_AA_LEVELS) + 3D render
+##   scale, sun shadows (baked off, atlas caps), FPV SubViewport MSAA +
 ##   3D render scale (the viewmodel is a second full-screen render —
 ##   at native res + MSAA it can cost as much fill as the world),
 ##   CPU-particle budgets (EffectsManager pool amounts), TPS hand-IK
@@ -34,10 +35,8 @@ const STEP_UP_WINDOWS := 3 # legacy evaluate() rule
 const SHADOW_DISTANCES := [45.0, 50.0, 80.0] # Low/Med/High (CODM: 80 -> 50)
 const ANIMATION_RATES := [2, 1, 0] # Low/Med/High: 2 = quarter rate, 0 = full
 # Per-level rendering profile (2019 low-end phone is the Medium target):
-# Low trades resolution + shadows + MSAA for fill-rate; Medium keeps
-# native res + MSAA 2x with 2 shadow cascades (the engine default is
-# PSSM-4 at 100 m — 4 shadow passes over the whole arena, the single
-# biggest avoidable cost found in the audit); High is the old look.
+# world 3D render scale 0.50/0.70/1.0 is the fill-rate lever; the sun
+# is baked (below), so no tier pays a shadow-map pass.
 # BLACK-SCREEN FIX 2026-12-17 (Patrick: APK 45c3c77 blank, sound OK):
 # MSAA + 3D scaling in gl_compatibility on Android/Mali is a known
 # broken path (Godot #126228: MSAA with internal 3D buffer leaks/
@@ -47,6 +46,21 @@ const ANIMATION_RATES := [2, 1, 0] # Low/Med/High: 2 = quarter rate, 0 = full
 # 1.0 on BOTH viewports at every level. Shadows/particles/IK
 # profiles still scale. Do not re-enable without a phone test.
 const MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
+# Screen-space AA audit (WZ feel pass 2026-12-21): with MSAA banned
+# by the Mali lesson above, world edges have NO anti-aliasing at any
+# tier — and FXAA cannot fix it here. FXAA/SMAA/TAA do not exist in
+# the Compatibility renderer (Forward+/Mobile only; Godot 3D
+# antialiasing docs), and FSR 1.0 scaling is likewise a no-op:
+# verified 2026-12-21 by render probe on Godot 4.7.2 Compatibility
+# (FXAA on/off and FSR/bilinear at 0.5 scale produced byte-identical
+# frames). Setting SCREEN_SPACE_AA_FXAA would be a placebo, so the
+# profile pins DISABLED explicitly. Real options, both needing a
+# Mali phone test first (do not reintroduce blind): world-only
+# MSAA 2x at High/native scale (VM stays MSAA-off), or a custom
+# FXAA canvas shader (full-screen copy on a tile GPU, canvas-order
+# risk vs HUD/VM). Until then render scale + anisotropy carry it.
+const SCREEN_AA_LEVELS := [Viewport.SCREEN_SPACE_AA_DISABLED,
+	Viewport.SCREEN_SPACE_AA_DISABLED, Viewport.SCREEN_SPACE_AA_DISABLED]
 # CODM top-5 (2026-12-19): world-only resolution scaling is the
 # biggest low-end lever. VM stays 1.0 + MSAA off everywhere (the
 # Dec 17 Mali black-screen path was transparent VM scaling+MSAA);
@@ -65,14 +79,13 @@ const SHADOW_MODES := [DirectionalLight3D.SHADOW_ORTHOGONAL,
 	DirectionalLight3D.SHADOW_ORTHOGONAL,
 	DirectionalLight3D.SHADOW_ORTHOGONAL] # unused: sun baked
 const SHADOW_ATLAS_SIZES := [256, 256, 256] # unused: sun baked, keep atlas tiny
-const POSITIONAL_ATLAS_SIZES := [512, 1024, 2048] # no positional shadow lights today; cap anyway
+const POSITIONAL_ATLAS_SIZES := [256, 256, 256] # no positional shadow lights today (every omni is shadowless); cap tiny like the directional atlas so one added later cannot silently allocate 2048
 const SOFT_SHADOW_QUALITY := [RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_HARD] # unused: sun baked
 # FPV SubViewport (CoD viewmodel): transparent full-screen second
-# render. Scale is the big lever (fill), MSAA the second. Medium
-# 0.8x/no-MSAA keeps the gun readable — it is large on screen, so
-# bilinear upscale softness is far less visible than world aliasing.
+# render. Scale stays 1.0 and MSAA/screen-AA stay off at every tier
+# (black-screen lesson; FXAA is a Compatibility no-op anyway).
 const VM_MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
 const VM_RENDER_SCALES := [1.0, 1.0, 1.0]
 const VM_POSITIONAL_ATLAS := 256 # fill omni casts no shadow; cap anyway
@@ -234,6 +247,7 @@ static func profile_for(level: int) -> Dictionary:
 	var l := clampi(level, 0, 2)
 	return {
 		"msaa": MSAA_LEVELS[l],
+		"screen_aa": SCREEN_AA_LEVELS[l],
 		"render_scale": RENDER_SCALES[l],
 		"shadows": SHADOWS_ON[l],
 		"shadow_mode": SHADOW_MODES[l],
@@ -261,7 +275,7 @@ static func render_scale_for(level: int, override: float = 0.0) -> float:
 	return RENDER_SCALES[clampi(level, 0, 2)]
 
 ## Apply one graphics level to the live scene, all runtime-safe:
-## world viewport MSAA + 3D scale + positional atlas, sun shadow
+## world viewport AA pins (MSAA/screen-AA off) + 3D scale + positional atlas, sun shadow
 ## on/off + cascades + distance, atlas + soft-filter quality, and
 ## (when passed) the FPV SubViewport's MSAA + 3D scale and the
 ## EffectsManager particle budget. `shadow_distance_override` > 0
@@ -281,6 +295,7 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		# almost nothing left for it to cull. High only.
 		viewport.use_occlusion_culling = l >= 2
 		viewport.msaa_3d = profile["msaa"]
+		viewport.screen_space_aa = profile["screen_aa"]
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		# Phase 8 render-res slider: a player override (0.4-1.0)
 		# beats the tier scale and survives adaptive tier steps;
@@ -290,6 +305,7 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 		viewport.positional_shadow_atlas_size = profile["positional_atlas"]
 	if vm_viewport != null:
 		vm_viewport.msaa_3d = profile["vm_msaa"]
+		vm_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED # transparent VM: keep off the black-screen path
 		vm_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vm_viewport.scaling_3d_scale = profile["vm_render_scale"]
 		vm_viewport.positional_shadow_atlas_size = VM_POSITIONAL_ATLAS

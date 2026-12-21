@@ -2,7 +2,9 @@
 ## "a lobby doesn't have a map"). Real 3D character centre stage in
 ## its own SubViewport world: studio backdrop, podium, rim light,
 ## idle animation, holding the loadout primary. Drag to rotate.
-## No map, no BG picture. MSAA/scaling stay OFF (black-screen lesson).
+## No map, no BG picture. MSAA/scaling/screen-AA stay OFF (black-
+## screen lesson; FXAA is a Compatibility no-op). Lighting is baked-
+## style: shadowless lights + a fake contact blob, no shadow map.
 class_name LobbyStage
 extends SubViewportContainer
 
@@ -32,6 +34,7 @@ func _build() -> void:
 	_viewport.own_world_3d = true
 	_viewport.transparent_bg = true
 	_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED # explicit: no AA path on the transparent lobby viewport
 	_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	_viewport.scaling_3d_scale = 1.0
 	_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE # lobby must not render behind gameplay
@@ -49,9 +52,13 @@ func _build() -> void:
 	_viewport.add_child(we)
 
 	# Key light front-left, orange rim from behind-right, cool fill.
-	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.98, 0.95), 1.1, true)
-	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.45, false) # rim kept low: 0.9 blew the lobby gun pink-white
-	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.45, false)
+	# All shadowless: the key used to cast the game's only realtime
+	# shadow map (PSSM default, 2048 atlas) for a menu turntable —
+	# the contact blob on the podium grounds the character instead,
+	# same baked-lighting language as the arena/blob shadows.
+	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.98, 0.95), 1.1)
+	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.45) # rim kept low: 0.9 blew the lobby gun pink-white
+	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.45)
 
 	# Podium: dark disc + emissive orange ring (studio, not a map).
 	var podium := MeshInstance3D.new()
@@ -80,6 +87,22 @@ func _build() -> void:
 	ring.mesh = torus
 	ring.position.y = 0.005
 	_viewport.add_child(ring)
+	# Fake contact shadow under the character (replaces the key
+	# light's realtime shadow map; podium top is y=0).
+	var blob := MeshInstance3D.new()
+	blob.name = "ContactBlob"
+	var blob_plane := PlaneMesh.new()
+	blob_plane.size = Vector2(0.95, 0.95)
+	var blob_mat := StandardMaterial3D.new()
+	blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	blob_mat.albedo_color = Color(0, 0, 0, 0.38)
+	blob_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	blob_plane.material = blob_mat
+	blob.mesh = blob_plane
+	blob.position.y = 0.012
+	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_viewport.add_child(blob)
 
 	# Character: real rig + idle + outfit + loadout gun in hands.
 	_body = Node3D.new()
@@ -110,12 +133,12 @@ func _build() -> void:
 	_viewport.add_child(cam)
 	cam.look_at(Vector3(0, 0.92, 0), Vector3.UP)
 
-func _add_light(rot_deg: Vector3, color: Color, energy: float, shadow: bool) -> void:
+func _add_light(rot_deg: Vector3, color: Color, energy: float) -> void:
 	var l := DirectionalLight3D.new()
 	l.rotation_degrees = rot_deg
 	l.light_color = color
 	l.light_energy = energy
-	l.shadow_enabled = shadow
+	l.shadow_enabled = false # baked-style lobby: no realtime shadow map
 	_viewport.add_child(l)
 
 ## Loadout primary in the character's hands; call on lobby rebuild.
