@@ -166,6 +166,14 @@ const ACCEL_DISTANCE := 2
 var accel_curve := ACCEL_FIXED
 var accel_strength := 1.0 # 0.0-2.0
 var gyro_deadzone := 0.02 # rad/s, = FeelGyroAim's old fixed deadzone
+# CODM-parity depth (2026-12-21 settings audit): vertical look gain
+# + invert-Y for touch/mouse, reverse gyro axes. Defaults are the
+# exact old behaviour (1.0x, no inversion anywhere).
+var vertical_sensitivity := 1.0 # 0.5-2.0, pitch-only look multiplier
+var invert_look_y := false # drag up = look down (flight-stick style)
+var gyro_invert_x := false # reverse gyro yaw
+var gyro_invert_y := false # reverse gyro pitch
+var brightness := 1.0 # 0.7-1.3 world exposure (device choice, not in share codes)
 var gyro_calibration := Vector3.ZERO # still-device offset captured by calibration, subtracted before deadzone
 var ads_fov_sync := false # OFF (current): ADS world FOV fixed 55. ON: ADS FOV scales with hip FOV at the 55/90 ratio
 var profile_slots: Array = [{}, {}, {}] # 3 layout+sens snapshots (snapshot_dict form); {} = empty
@@ -221,6 +229,8 @@ const DMG_CLASSIC := 1 # one number per hit
 const DMG_OFF := 2
 var damage_number_style := DMG_ACCUMULATED
 var damage_number_size := 1.0 # 0.6-1.6 font scale
+var crosshair_opacity := 1.0 # 0.2-1.0 idle+hit mark alpha
+var crosshair_thickness := 1.0 # 0.5-2.0 tick width scale
 
 func crosshair_color() -> Color:
 	return CROSSHAIR_COLORS[clampi(crosshair_color_idx, 0,
@@ -332,6 +342,11 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.accel_curve = clampi(int(cfg.get_value("sensitivity", "accel_curve", ACCEL_FIXED)), ACCEL_FIXED, ACCEL_DISTANCE)
 	s.accel_strength = clampf(float(cfg.get_value("sensitivity", "accel_strength", 1.0)), 0.0, 2.0)
 	s.gyro_deadzone = clampf(float(cfg.get_value("gyro", "deadzone", 0.02)), 0.0, 0.20)
+	s.vertical_sensitivity = clampf(float(cfg.get_value("sensitivity", "vertical", 1.0)), 0.5, 2.0)
+	s.invert_look_y = bool(cfg.get_value("controls", "invert_look_y", false))
+	s.gyro_invert_x = bool(cfg.get_value("gyro", "invert_x", false))
+	s.gyro_invert_y = bool(cfg.get_value("gyro", "invert_y", false))
+	s.brightness = clampf(float(cfg.get_value("graphics", "brightness", 1.0)), 0.7, 1.3)
 	s.gyro_calibration = Vector3(
 		clampf(float(cfg.get_value("gyro", "cal_x", 0.0)), -1.0, 1.0),
 		clampf(float(cfg.get_value("gyro", "cal_y", 0.0)), -1.0, 1.0),
@@ -350,6 +365,8 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.crosshair_outline = bool(cfg.get_value("hud", "crosshair_outline", true))
 	s.hitmarker_style = clampi(int(cfg.get_value("hud", "hitmarker_style", HITMARKER_CLASSIC)), HITMARKER_CLASSIC, HITMARKER_OFF)
 	s.damage_number_size = clampf(float(cfg.get_value("hud", "damage_number_size", 1.0)), 0.6, 1.6)
+	s.crosshair_opacity = clampf(float(cfg.get_value("hud", "crosshair_opacity", 1.0)), 0.2, 1.0)
+	s.crosshair_thickness = clampf(float(cfg.get_value("hud", "crosshair_thickness", 1.0)), 0.5, 2.0)
 	if cfg.has_section_key("hud", "damage_number_style"):
 		s.set_damage_number_style(int(cfg.get_value("hud", "damage_number_style", DMG_ACCUMULATED)))
 	else:
@@ -360,6 +377,7 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 		var slot: Variant = cfg.get_value("profiles", "slot_%d" % i, {})
 		s.profile_slots[i] = slot.duplicate(true) if slot is Dictionary else {}
 	s.apply_volume()
+	s.apply_brightness()
 	return s
 
 ## Per-scope dictionaries: only known keys are read, every value is
@@ -392,6 +410,29 @@ func apply_volume() -> void:
 	var foot := AudioServer.get_bus_index("Footsteps")
 	if foot >= 0:
 		AudioServer.set_bus_volume_db(foot, footstep_boost * 12.0)
+
+## World exposure follows the saved brightness on every tier
+## (tonemap exposure, no post-pass cost on Low). Safe before the
+## world environment exists: GraphicsAAA stores the value and
+## make_world_environment/apply_level re-assert it.
+func apply_brightness() -> void:
+	GraphicsAAA.set_brightness(brightness)
+
+## Factory reset (CODM parity): every value back to its default,
+## EXCEPT the 3 profile slots — a reset must not destroy the
+## layouts the player saved to recover with. Graphics returns to
+## the device auto tier, exactly like a first run.
+func reset_to_defaults() -> void:
+	var fresh := TryHardsSettings.new()
+	var kept_slots: Array = profile_slots.duplicate(true)
+	for prop in get_property_list():
+		if int(prop["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			set(prop["name"], fresh.get(prop["name"]))
+	profile_slots = kept_slots
+	graphics = FeelAdaptiveQuality.detect_auto_level()
+	graphics_persist = graphics
+	apply_volume()
+	apply_brightness()
 
 static func _set_bus(bus_name: String, value: float) -> void:
 	var bus := AudioServer.get_bus_index(bus_name)
@@ -458,6 +499,11 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("sensitivity", "accel_curve", accel_curve)
 	cfg.set_value("sensitivity", "accel_strength", accel_strength)
 	cfg.set_value("gyro", "deadzone", gyro_deadzone)
+	cfg.set_value("sensitivity", "vertical", vertical_sensitivity)
+	cfg.set_value("controls", "invert_look_y", invert_look_y)
+	cfg.set_value("gyro", "invert_x", gyro_invert_x)
+	cfg.set_value("gyro", "invert_y", gyro_invert_y)
+	cfg.set_value("graphics", "brightness", brightness)
 	cfg.set_value("gyro", "cal_x", gyro_calibration.x)
 	cfg.set_value("gyro", "cal_y", gyro_calibration.y)
 	cfg.set_value("gyro", "cal_z", gyro_calibration.z)
@@ -476,6 +522,8 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("hud", "hitmarker_style", hitmarker_style)
 	cfg.set_value("hud", "damage_number_style", damage_number_style)
 	cfg.set_value("hud", "damage_number_size", damage_number_size)
+	cfg.set_value("hud", "crosshair_opacity", crosshair_opacity)
+	cfg.set_value("hud", "crosshair_thickness", crosshair_thickness)
 	for i in 3:
 		cfg.set_value("profiles", "slot_%d" % i, profile_slots[i] if i < profile_slots.size() else {})
 	cfg.save(path)
@@ -502,6 +550,9 @@ func snapshot_dict() -> Dictionary:
 		"firing_sensitivity": firing_sensitivity, "gyro_mode": gyro_mode,
 		"gyro_sensitivity": gyro_sensitivity, "gyro_scope_sens": gyro_scope_sens.duplicate(),
 		"gyro_deadzone": gyro_deadzone,
+		"vertical_sensitivity": vertical_sensitivity,
+		"invert_look_y": invert_look_y,
+		"gyro_invert_x": gyro_invert_x, "gyro_invert_y": gyro_invert_y,
 		"gyro_calibration": [gyro_calibration.x, gyro_calibration.y, gyro_calibration.z],
 		"hud_layout": hud_layout.duplicate(true),
 		"lean_mode": lean_mode, "peek_ads": peek_ads, "fire_mode": fire_mode,
@@ -524,6 +575,8 @@ func snapshot_dict() -> Dictionary:
 		"hitmarker_style": hitmarker_style,
 		"damage_number_style": damage_number_style,
 		"damage_number_size": damage_number_size,
+		"crosshair_opacity": crosshair_opacity,
+		"crosshair_thickness": crosshair_thickness,
 		"sprint_assist": sprint_assist, "mantle_assist": mantle_assist,
 		"crouch_assist": crouch_assist, "corner_slice": corner_slice,
 	}
@@ -546,13 +599,14 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 	var num_keys := ["look_sensitivity", "hip_fov", "aim_assist_tier",
 		"aim_assist_magnet_deg", "aim_assist_slowdown", "aim_assist_snap_deg",
 		"camera_sensitivity", "firing_sensitivity", "gyro_mode",
-		"gyro_sensitivity", "gyro_deadzone", "lean_mode", "fire_mode",
+		"gyro_sensitivity", "gyro_deadzone", "vertical_sensitivity",
+		"lean_mode", "fire_mode",
 		"ads_mode", "joystick_mode", "stick_deadzone", "crouch_mode",
 		"prone_mode", "sprint_sensitivity", "accel_curve", "accel_strength",
 		"health_mode", "shake_intensity", "suppression_intensity",
 		"equipment_type", "crosshair_color_idx", "crosshair_size",
 		"crosshair_gap", "hitmarker_style", "damage_number_style",
-		"damage_number_size"]
+		"damage_number_size", "crosshair_opacity", "crosshair_thickness"]
 	for key in num_keys:
 		if d.has(key) and (not _is_num(d[key]) or is_nan(float(d[key])) or is_inf(float(d[key]))):
 			return false
@@ -561,7 +615,8 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 		"quick_switch", "fast_throw", "split_throw", "reload_interrupts_ads",
 		"ads_fov_sync", "sprint_assist", "mantle_assist", "crouch_assist",
 		"corner_slice", "arc_preview", "killcam_enabled",
-		"crosshair_dot", "crosshair_outline"]
+		"crosshair_dot", "crosshair_outline", "invert_look_y",
+		"gyro_invert_x", "gyro_invert_y"]
 	for key in bool_keys:
 		if d.has(key) and typeof(d[key]) != TYPE_BOOL:
 			return false
@@ -599,6 +654,10 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 			if (d["gyro_scope_sens"] as Dictionary).has(key) and _is_num(d["gyro_scope_sens"][key]):
 				gyro_scope_sens[key] = clampf(float(d["gyro_scope_sens"][key]), 0.1, 2.0)
 	if d.has("gyro_deadzone"): gyro_deadzone = clampf(float(d["gyro_deadzone"]), 0.0, 0.20)
+	if d.has("vertical_sensitivity"): vertical_sensitivity = clampf(float(d["vertical_sensitivity"]), 0.5, 2.0)
+	if d.has("invert_look_y"): invert_look_y = bool(d["invert_look_y"])
+	if d.has("gyro_invert_x"): gyro_invert_x = bool(d["gyro_invert_x"])
+	if d.has("gyro_invert_y"): gyro_invert_y = bool(d["gyro_invert_y"])
 	if d.has("gyro_calibration"):
 		var cal2: Array = d["gyro_calibration"]
 		gyro_calibration = Vector3(clampf(float(cal2[0]), -1.0, 1.0),
@@ -637,6 +696,8 @@ func apply_snapshot_dict(d: Dictionary) -> bool:
 	if d.has("hitmarker_style"): hitmarker_style = clampi(int(d["hitmarker_style"]), HITMARKER_CLASSIC, HITMARKER_OFF)
 	if d.has("damage_number_style"): set_damage_number_style(int(d["damage_number_style"]))
 	if d.has("damage_number_size"): damage_number_size = clampf(float(d["damage_number_size"]), 0.6, 1.6)
+	if d.has("crosshair_opacity"): crosshair_opacity = clampf(float(d["crosshair_opacity"]), 0.2, 1.0)
+	if d.has("crosshair_thickness"): crosshair_thickness = clampf(float(d["crosshair_thickness"]), 0.5, 2.0)
 	if d.has("sprint_assist"): sprint_assist = bool(d["sprint_assist"])
 	if d.has("mantle_assist"): mantle_assist = bool(d["mantle_assist"])
 	if d.has("crouch_assist"): crouch_assist = bool(d["crouch_assist"])

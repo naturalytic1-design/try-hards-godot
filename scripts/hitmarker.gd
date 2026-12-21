@@ -48,16 +48,21 @@ var gap_extra := 0.0 # 0-12 extra px of centre gap
 var dot_enabled := true
 var outline_enabled := true
 var style := 0
+var opacity := 1.0 # 0.2-1.0 whole-mark alpha (settings)
+var thickness_scale := 1.0 # 0.5-2.0 tick width (settings)
 
 ## Apply the player's crosshair choices (settings -> TouchUI).
 func apply_customisation(p_color: Color, p_size: float, p_gap: float,
-		p_dot: bool, p_outline: bool, p_style: int) -> void:
+		p_dot: bool, p_outline: bool, p_style: int,
+		p_opacity: float = 1.0, p_thickness: float = 1.0) -> void:
 	idle_color = p_color
 	size_scale = clampf(p_size, 0.5, 2.0)
 	gap_extra = clampf(p_gap, 0.0, 12.0)
 	dot_enabled = p_dot
 	outline_enabled = p_outline
 	style = clampi(p_style, 0, 3)
+	opacity = clampf(p_opacity, 0.2, 1.0)
+	thickness_scale = clampf(p_thickness, 0.5, 2.0)
 	if style >= 2:
 		morph = 0.0
 		_morph_target = 0.0
@@ -212,7 +217,7 @@ func _draw() -> void:
 	var ang := lerpf(0.0, PI / 4.0, morph)
 	var g := lerpf(3.2, gap, morph) * pop + bloom_px * (1.0 - morph) + gap_extra
 	var len := lerpf(6.0, tick_len, morph) * pop * size_scale
-	var w := width * (1.0 + _pop_intensity * 0.7)
+	var w := width * thickness_scale * (1.0 + _pop_intensity * 0.7)
 	# Idle colour is the player's pick; a hit blends to the variant
 	# colour (plus style flashes colour without morphing, fading
 	# with the pop instead of lingering for the whole hold).
@@ -220,8 +225,9 @@ func _draw() -> void:
 	if style == 2:
 		flash = pop_fade
 	var col := idle_color.lerp(color, flash)
+	col.a *= opacity
 	if outline_enabled:
-		_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75), w + 1.0, ang, g, len)
+		_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75 * opacity), w + 1.0, ang, g, len)
 	_draw_ticks(c, col, w, ang, g, len)
 	# Star ticks: shorter, between the X arms — the "*" read at the
 	# pop peak, fading out as the pop shrinks. Classic style only.
@@ -235,8 +241,9 @@ func _draw() -> void:
 	# variant dot always shows in variant red.
 	if dot_enabled or show_dot:
 		var dot_col := idle_color.lerp(color, flash) if show_dot else idle_color
+		dot_col.a *= opacity
 		if outline_enabled:
-			draw_circle(c + Vector2(0.7, 0.7), 1.5 * pop, Color(0, 0, 0, 0.75))
+			draw_circle(c + Vector2(0.7, 0.7), 1.5 * pop, Color(0, 0, 0, 0.75 * opacity))
 		draw_circle(c, (1.1 if not show_dot else 1.6) * pop, dot_col)
 
 func _draw_ticks(c: Vector2, col: Color, w: float, base_ang: float,

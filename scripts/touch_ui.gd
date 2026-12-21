@@ -147,6 +147,10 @@ var _hud_buttons: Dictionary = {} # layout key -> Button (FIRE/JUMP/.../NADES)
 var _edit_done_button: Button = null # "DONE — SAVE LAYOUT", only in edit mode
 var _edit_toolbar: Array[Button] = [] # RESET / SIZE- / SIZE+ (Patrick 2026-12-13: reset + touch resize; wheel-only resize was desktop-only)
 var _edit_selected_name := "" # last button touched in edit mode; SIZE-/+ act on it
+var _edit_readout: Label = null # selected name + size% + opacity% (edit mode)
+var _edit_dim: ColorRect = null # edit-mode backdrop dim
+var _edit_readout_panel: Panel = null
+var _edit_highlight: Panel = null # orange outline over the selected element
 var _edit_drag_name := "" # layout key being dragged, "" = none
 var _edit_drag_touch := -1 # touch index doing the drag (-2 = mouse)
 var _edit_drag_offset := Vector2.ZERO # touch point minus button top-left, screen px
@@ -776,6 +780,10 @@ func _build_hud() -> void:
 	_nades_count_label = null
 	_edit_done_button = null
 	_edit_toolbar.clear()
+	_edit_readout = null
+	_edit_highlight = null
+	_edit_dim = null
+	_edit_readout_panel = null
 	_hud_root = Control.new()
 	_hud_root.name = "HudRoot"
 	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1135,13 +1143,51 @@ func _show_edit_done_button() -> void:
 	# Edit toolbar: RESET restores defaults; SIZE-/+ resize the last
 	# touched button (touch has no mouse wheel). Drag moves buttons.
 	_edit_toolbar.clear()
-	var reset_btn := _make_button("RESET", Vector2(-520.0, -460.0), Vector2(240.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "RESET")
+	var reset_btn := _make_button("RESET", Vector2(-700.0, -190.0), Vector2(260.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "RESET")
 	reset_btn.pressed.connect(func() -> void: reset_hud_layout()) # rebuild re-shows toolbar (edit mode still on)
-	var smaller := _make_button("SIZEMINUS", Vector2(340.0, -460.0), Vector2(160.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "SIZE -")
+	var smaller := _make_button("SIZEMINUS", Vector2(-700.0, -110.0), Vector2(260.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "SIZE -")
 	smaller.pressed.connect(func() -> void: _edit_resize_selected(-0.1))
-	var bigger := _make_button("SIZEPLUS", Vector2(520.0, -460.0), Vector2(160.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "SIZE +")
+	var bigger := _make_button("SIZEPLUS", Vector2(-700.0, -30.0), Vector2(260.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "SIZE +")
 	bigger.pressed.connect(func() -> void: _edit_resize_selected(0.1))
-	_edit_toolbar = [reset_btn, smaller, bigger]
+	# Opacity row (2026-12-21): layout opacity was stored+applied
+	# but unreachable in the editor — CODM's button transparency.
+	var op_less := _make_button("OPACITYMINUS", Vector2(-700.0, 50.0), Vector2(260.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "OPACITY -")
+	op_less.pressed.connect(func() -> void: _edit_opacity_selected(-0.1))
+	var op_more := _make_button("OPACITYPLUS", Vector2(-700.0, 130.0), Vector2(260.0, 64.0), Color(0.0, 0.0, 0.0, 0.6), false, "OPACITY +")
+	op_more.pressed.connect(func() -> void: _edit_opacity_selected(0.1))
+	_edit_toolbar = [reset_btn, smaller, bigger, op_less, op_more]
+	# Selected-element readout + outline, so SIZE/OPACITY never act
+	# on an invisible target.
+	# Dim the live HUD so the toolbar/readout/outline read as the
+	# editor layer, not more gameplay buttons.
+	_edit_dim = ColorRect.new()
+	_edit_dim.color = Color(0.02, 0.03, 0.04, 0.45)
+	_edit_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_edit_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_edit_dim)
+	_hud_root.move_child(_edit_dim, 1) # above aim area, below HUD
+	_edit_readout_panel = Panel.new()
+	_edit_readout_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rp := StyleBoxFlat.new()
+	rp.bg_color = Color(0.05, 0.06, 0.08, 0.92)
+	rp.set_corner_radius_all(int(14 * _scale))
+	rp.set_border_width_all(2)
+	rp.border_color = Color(1.0, 0.30, 0.0, 0.9)
+	_edit_readout_panel.add_theme_stylebox_override("panel", rp)
+	_edit_readout_panel.position = _to_screen(Vector2(-400.0, 196.0))
+	_edit_readout_panel.size = Vector2(800.0, 68.0) * _scale
+	_hud_root.add_child(_edit_readout_panel)
+	_edit_readout = _make_label("", Vector2(-380.0, 204.0), Vector2(760.0, 52.0), 34)
+	_edit_highlight = Panel.new()
+	_edit_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hl := StyleBoxFlat.new()
+	hl.bg_color = Color(1.0, 0.30, 0.0, 0.08)
+	hl.set_border_width_all(3)
+	hl.border_color = Color(1.0, 0.30, 0.0, 0.95)
+	hl.set_corner_radius_all(int(18 * _scale))
+	_edit_highlight.add_theme_stylebox_override("panel", hl)
+	_hud_root.add_child(_edit_highlight)
+	_refresh_edit_readout()
 
 func _edit_resize_selected(step: float) -> void:
 	if _edit_selected_name == "":
@@ -1149,6 +1195,35 @@ func _edit_resize_selected(step: float) -> void:
 	var rect: Dictionary = hud_layout.button_rect(_edit_selected_name)
 	var cur_scale: float = float((rect["size"] as Vector2).x) / FeelHudLayout.default_size(_edit_selected_name).x
 	resize_hud_button(_edit_selected_name, cur_scale + step)
+	_refresh_edit_readout()
+
+func _edit_opacity_selected(step: float) -> void:
+	if _edit_selected_name == "":
+		return
+	var rect: Dictionary = hud_layout.button_rect(_edit_selected_name)
+	set_hud_button_opacity(_edit_selected_name, float(rect["opacity"]) + step)
+	_refresh_edit_readout()
+
+## Readout + outline follow the selected element (name, size %,
+## opacity %). Safe when the editor UI is not built.
+func _refresh_edit_readout() -> void:
+	if not hud_edit_mode or _edit_selected_name == "":
+		return
+	var rect: Dictionary = hud_layout.button_rect(_edit_selected_name)
+	if _edit_readout != null and is_instance_valid(_edit_readout):
+		_edit_readout.text = "EDITING %s  SIZE %d%%  OPACITY %d%%" % [
+			_edit_selected_name,
+			int(round(hud_layout.button_scale(_edit_selected_name) * 100.0)),
+			int(round(float(rect["opacity"]) * 100.0))]
+	if _edit_highlight != null and is_instance_valid(_edit_highlight):
+		var cr := _hud_control_rect(_edit_selected_name)
+		if cr.size.x > 0.0:
+			_edit_highlight.visible = true
+			_edit_highlight.position = cr.position - Vector2(6, 6) * _scale
+			_edit_highlight.size = cr.size + Vector2(12, 12) * _scale
+			_hud_root.move_child(_edit_highlight, _hud_root.get_child_count() - 1)
+		else:
+			_edit_highlight.visible = false
 
 func _make_circle_texture(color: Color) -> ImageTexture:
 	# Soft round sprite: 128 px, alpha falls off at the rim.
@@ -1390,6 +1465,8 @@ func apply_feel_settings(s: TryHardsSettings) -> void:
 		gyro_aim.calibration_offset = s.gyro_calibration
 		gyro_aim.accel_curve = s.accel_curve
 		gyro_aim.accel_strength = s.accel_strength
+		gyro_aim.invert_yaw = s.gyro_invert_x
+		gyro_aim.invert_pitch = s.gyro_invert_y
 		if not gyro_aim.calibration_finished.is_connected(_on_gyro_calibrated):
 			gyro_aim.calibration_finished.connect(_on_gyro_calibrated)
 		gyro_aim.reset()
@@ -1405,7 +1482,8 @@ func apply_feel_settings(s: TryHardsSettings) -> void:
 	if _crosshair != null:
 		_crosshair.apply_customisation(s.crosshair_color(),
 			s.crosshair_size, s.crosshair_gap, s.crosshair_dot,
-			s.crosshair_outline, s.hitmarker_style)
+			s.crosshair_outline, s.hitmarker_style,
+			s.crosshair_opacity, s.crosshair_thickness)
 	if damage_numbers != null:
 		damage_numbers.size_scale = s.damage_number_size
 
@@ -1943,6 +2021,13 @@ func _apply_look_delta(delta: Vector2, base_gain: float) -> void:
 	if vp_h > 1.0:
 		delta *= clampf(1080.0 / vp_h, 0.7, 1.3)
 	var look_rad: Vector2 = delta * gain
+	# Vertical sensitivity + invert-Y (settings audit 2026-12-21):
+	# pitch-only gain, applied before aim assist so the assist sees
+	# the player's real intended delta. Defaults = old behaviour.
+	if settings != null:
+		look_rad.y *= settings.vertical_sensitivity
+		if settings.invert_look_y:
+			look_rad.y = -look_rad.y
 	# Aim assist (ADS-only): slow the look near a target + snap inside
 	# the window. Target dirs come from combat when it exposes them;
 	# with none, the delta passes through unchanged (see
@@ -2031,6 +2116,18 @@ func set_hud_edit_mode(on: bool) -> void:
 			if is_instance_valid(b):
 				b.queue_free()
 		_edit_toolbar.clear()
+		if _edit_readout != null and is_instance_valid(_edit_readout):
+			_edit_readout.queue_free()
+		_edit_readout = null
+		if _edit_highlight != null and is_instance_valid(_edit_highlight):
+			_edit_highlight.queue_free()
+		_edit_highlight = null
+		if _edit_dim != null and is_instance_valid(_edit_dim):
+			_edit_dim.queue_free()
+		_edit_dim = null
+		if _edit_readout_panel != null and is_instance_valid(_edit_readout_panel):
+			_edit_readout_panel.queue_free()
+		_edit_readout_panel = null
 		save_hud_layout()
 		hud_edit_finished.emit() # panel restores menu/pause overlays
 
@@ -2060,6 +2157,14 @@ func move_hud_button(button_name: String, ref_pos: Vector2) -> bool:
 ## position/opacity. Returns false for unknown names.
 func resize_hud_button(button_name: String, p_scale: float) -> bool:
 	if not hud_layout.resize_button(button_name, p_scale):
+		return false
+	_apply_hud_button_rect(button_name)
+	return true
+
+## Set one button's opacity (0.2-1.0), keeping pos/scale; the
+## control fades live, the caller saves (edit mode saves on DONE).
+func set_hud_button_opacity(button_name: String, opacity: float) -> bool:
+	if not hud_layout.set_opacity(button_name, opacity):
 		return false
 	_apply_hud_button_rect(button_name)
 	return true
@@ -2131,6 +2236,7 @@ func _drag_hud_button_to(top_left: Vector2) -> void:
 	var centre := top_left + size / 2.0
 	var ref := Vector2((centre.x - vp.x / 2.0) / _scale, (centre.y - vp.y / 2.0) / _scale)
 	move_hud_button(_edit_drag_name, ref)
+	_refresh_edit_readout()
 
 func _input(event: InputEvent) -> void:
 	if not hud_edit_mode:
@@ -2176,6 +2282,7 @@ func _input(event: InputEvent) -> void:
 			if hit != "":
 				_edit_drag_name = hit
 				_edit_selected_name = hit
+				_refresh_edit_readout()
 				_edit_drag_touch = touch.index
 				_edit_drag_offset = touch.position - _hud_control_rect(hit).position
 			get_viewport().set_input_as_handled()
@@ -2201,6 +2308,7 @@ func _input(event: InputEvent) -> void:
 				if hit != "":
 					_edit_drag_name = hit
 					_edit_selected_name = hit
+					_refresh_edit_readout()
 					_edit_drag_touch = -2 # mouse drag
 					_edit_drag_offset = mb.position - _hud_control_rect(hit).position
 				get_viewport().set_input_as_handled()
