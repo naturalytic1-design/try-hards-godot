@@ -190,11 +190,11 @@ const TINTS: Array[Color] = [
 	# navy in the redo3 frames, hiding door detail and enemies.
 	# Real-model panel + tan desat albedo washed the old tints to
 	# khaki, so saturation is up across the board.
-	Color(0.55, 0.72, 1.05), # dull shipping blue (east identity)
-	Color(0.48, 0.68, 0.50), # grey-green
-	Color(0.42, 0.55, 0.78), # slate blue-grey (was brown-grey/tan)
-	Color(0.36, 0.48, 0.70), # charcoal blue-grey
-	Color(0.38, 0.68, 0.70), # slate teal
+	Color(0.58, 0.72, 0.94), # dull shipping blue (east identity)
+	Color(0.50, 0.64, 0.52), # grey-green
+	Color(0.48, 0.58, 0.72), # slate blue-grey (was brown-grey/tan)
+	Color(0.44, 0.52, 0.66), # charcoal blue-grey
+	Color(0.46, 0.64, 0.66), # slate teal
 ]
 
 var _built := false
