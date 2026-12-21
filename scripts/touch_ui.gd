@@ -415,6 +415,10 @@ func _process(delta: float) -> void:
 			# the crosshair; ADS hides it via cod_vm_variant).
 			_hitmarker.clear_hit()
 			_hitmarker.scale = Vector2.ONE
+	# Damage arcs track the live camera yaw so they stay glued to
+	# their attacker while the player turns (WZ feel pass). Only
+	# while an arc is up (<=0.9 s per hit), one call a frame.
+	_update_damage_dir_facing()
 	if _match_hint_timer > 0.0:
 		_match_hint_timer -= delta
 		if _match_hint_timer <= 0.0 and _match_hint != null:
@@ -1558,18 +1562,27 @@ func show_hitmarker(_damage: float, headshot: bool, killed: bool) -> void:
 	_hitmarker.scale = Vector2(pop, pop)
 	_hitmarker_timer = Hitmarker.HOLD_SECS # readable hold; hits restart it
 
-## Screen angle to an attacker: 0 = ahead (marker above crosshair),
-## +PI/2 = attacker on the right, PI = behind. Pure + testable.
-static func damage_direction_angle(player_pos: Vector3, player_yaw: float,
+## World bearing to an attacker: 0 = -Z, +PI/2 = +X. Pure +
+## testable. This is what the arc stores; the screen angle is
+## derived from it + the live camera yaw every frame.
+static func damage_world_bearing(player_pos: Vector3,
 		from_pos: Vector3) -> float:
 	var to_attacker := from_pos - player_pos
 	to_attacker.y = 0.0
 	if to_attacker.length() < 0.01:
 		return 0.0
-	# World bearing (0 = -Z ahead, +PI/2 = +X right at yaw 0) minus
-	# the facing bearing (-yaw for a -Z-forward body).
-	var bearing := atan2(to_attacker.x, -to_attacker.z)
-	return wrapf(bearing + player_yaw, -PI, PI)
+	return atan2(to_attacker.x, -to_attacker.z)
+
+## Screen angle to an attacker: 0 = ahead (marker above crosshair),
+## +PI/2 = attacker on the right, PI = behind. Pure + testable.
+## `player_yaw` must be the CAMERA yaw (movement.camera_yaw()):
+## the local player's body yaw stays 0, the view rig carries the
+## look yaw, so body yaw here pointed every arc wrong by the full
+## turn angle (WZ feel pass fix).
+static func damage_direction_angle(player_pos: Vector3, player_yaw: float,
+		from_pos: Vector3) -> float:
+	return wrapf(damage_world_bearing(player_pos, from_pos) + player_yaw,
+		-PI, PI)
 
 func _on_damage_taken(amount: float, from_pos: Vector3) -> void:
 	if movement == null or from_pos == Vector3.ZERO:
@@ -1583,13 +1596,25 @@ func _on_damage_taken(amount: float, from_pos: Vector3) -> void:
 		_damage_flash.color = c
 
 ## Point a direction arc at an attacker (stacks with other arcs).
+## Stores the world bearing + live camera yaw so the arc tracks
+## the attacker as the player turns (see _update_damage_dir_facing).
 func show_damage_direction(from_pos: Vector3, amount: float = 10.0) -> void:
 	if _damage_dir == null or movement == null:
 		return
-	_damage_dir_angle = damage_direction_angle(
-		movement.global_position, movement.rotation.y, from_pos)
+	var bearing := damage_world_bearing(movement.global_position, from_pos)
+	_damage_dir.set_facing_yaw(movement.camera_yaw())
+	_damage_dir_angle = _damage_dir.screen_angle(bearing)
 	_damage_dir.ui_scale = _scale
-	_damage_dir.show_hit(_damage_dir_angle, amount)
+	_damage_dir.show_hit_world(bearing, amount)
+
+## Keep the arcs glued to their attackers: feed the live camera
+## yaw while any arc is up, and keep the diagnostic angle current.
+func _update_damage_dir_facing() -> void:
+	if _damage_dir == null or movement == null \
+			or not _damage_dir.is_showing():
+		return
+	_damage_dir.set_facing_yaw(movement.camera_yaw())
+	_damage_dir_angle = _damage_dir.latest_angle()
 
 func damage_direction_visible() -> bool:
 	return _damage_dir != null and _damage_dir.is_showing()

@@ -1957,6 +1957,15 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 		if amount > 0.0:
 			bleed_left -= amount * 0.15
 			damage_taken.emit(amount, _from_pos)
+			# Same micro-shake + damage sound as a standing hit
+			# (WZ feel pass: this branch used to return before the
+			# feedback below, so finishing fire on a downed player
+			# only moved the bleed timer). No aim punch: downed
+			# look is not aiming, and the punch would fight the
+			# revive/death-cam camera.
+			add_screen_shake(clampf(amount / 90.0, 0.06, 0.40))
+			if is_local_player:
+				AudioManager.play_damage_taken(_from_pos, amount)
 			if bleed_left <= 0.0:
 				bleed_left = 0.0
 				_die()
