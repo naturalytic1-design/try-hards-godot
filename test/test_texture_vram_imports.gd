@@ -100,6 +100,12 @@ func test_texture_import_caps() -> void:
 			var cap: int = CAP_CATEGORIES[category]
 			if path.contains("bake_rough") or path.contains("_AO-"):
 				cap = 512
+			if path.ends_with("signage_atlas.png.import"):
+				# 15 signs in ONE atlas (map-visual-dec21): 512 total
+				# would leave ~128-256px per sign and mush the text.
+				# Capped at 1024, ETC2+mips; world mip bias still
+				# halves it on Low. Merge-coherence exception.
+				cap = 1024
 			var limit := _size_limit_of(FileAccess.get_file_as_string(path))
 			checked += 1
 			assert_true(limit > 0 and limit <= cap,
