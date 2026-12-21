@@ -746,6 +746,48 @@ func _rpc_grenade_registered(grenade_id: int) -> void:
 	if net_manager != null:
 		net_manager._on_grenade_registered(grenade_id)
 
+## Weapon drops (Patrick 2026-12-21): client death -> server
+## registers + broadcasts; pickup claim -> server validates.
+@rpc("any_peer", "reliable")
+func _rpc_weapon_drop_to_server(kind: int, mag: int, reserve: int,
+		pos: Vector3) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0 or sender != peer_id:
+		return
+	net_manager._server_register_drop(sender, kind, mag, reserve, pos)
+
+@rpc("any_peer", "reliable")
+func _rpc_weapon_drop(id: int, kind: int, mag: int, reserve: int,
+		pos: Vector3) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	if net_manager != null and peer_id == net_manager.local_peer_id():
+		net_manager._spawn_weapon_drop(id, kind, mag, reserve, pos)
+
+@rpc("any_peer", "reliable")
+func _rpc_weapon_pickup_to_server(id: int, left_kind: int,
+		left_mag: int, left_reserve: int, pos: Vector3) -> void:
+	if net_manager == null or not net_manager.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0 or sender != peer_id:
+		return
+	net_manager._server_weapon_pickup(sender, id, left_kind,
+		left_mag, left_reserve, pos)
+
+@rpc("any_peer", "reliable")
+func _rpc_weapon_drop_swap(id: int, kind: int, mag: int,
+		reserve: int, claimant_peer: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != 1:
+		return
+	if net_manager != null and peer_id == net_manager.local_peer_id():
+		net_manager._apply_weapon_drop_swap(id, kind, mag, reserve,
+			claimant_peer)
+
 ## Server relay -> all: peer <peer_id> is at (pos, yaw, pitch) in
 ## omnimovement state <movement_state> moving <move_dir> at <speed>.
 @rpc("any_peer", "unreliable")

@@ -274,6 +274,7 @@ var _cook_track: ColorRect # Phase 6 fuse bar track
 var _cook_fill: ColorRect
 var _cook_label: Label
 var _equipment_label: Label
+var _pickup_label: Label # weapon pickup prompt (Patrick 2026-12-21)
 var _heartbeat_left := 0.0
 var _lowhp_t := 0.0
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
@@ -488,6 +489,13 @@ func _tick_low_hp(delta: float) -> void:
 			var net := get_tree().get_first_node_in_group("tryhards_net_manager")
 			if net != null:
 				net.request_revive_hold(patient.peer_id)
+	# Weapon pickup prompt: nearest dropped gun in USE range.
+	if _pickup_label != null:
+		var drop: WeaponPickup = combat.weapon_pickup_candidate() \
+			if not combat.is_dead else null
+		_pickup_label.visible = drop != null
+		if drop != null:
+			_pickup_label.text = drop.prompt_text()
 	# USE button follows context (revive target appearing etc).
 	var use_btn: Button = _hud_buttons.get("USE")
 	if use_btn != null and not hud_edit_mode:
@@ -949,6 +957,10 @@ func _build_hud() -> void:
 	_downed_label.name = "DownedLabel"
 	_downed_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.25))
 	_downed_label.visible = false
+	_pickup_label = _make_label("", Vector2(-500.0, 170.0), Vector2(1000.0, 50.0), 36)
+	_pickup_label.name = "PickupLabel"
+	_pickup_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	_pickup_label.visible = false
 	# Tac-sprint stamina (BUILD 11, Stream A): the shared tac+slide
 	# pool (GameConfig.TAC_STAMINA_SECS = 3 s) as a bar under the
 	# health bar, same track/fill pattern as health. The COD
@@ -1714,6 +1726,8 @@ func _use_button_wanted() -> bool:
 	if settings != null and settings.health_mode in [TryHardsSettings.HEALTH_PLATES, TryHardsSettings.HEALTH_BOTH]:
 		return true
 	if combat != null and combat.revive_candidate() != null:
+		return true
+	if combat != null and combat.weapon_pickup_candidate() != null:
 		return true
 	return _lan_downed_nearby() != null
 

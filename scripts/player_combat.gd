@@ -234,6 +234,53 @@ func pickup_equipment(p_kind: int) -> bool:
 	grenades_changed.emit(grenades)
 	return true
 
+## Weapon pickup (Patrick 2026-12-21): swap the gun in hand for
+## a dropped one, ammo carried. Same kind = ammo top-up only
+## (returns {} so the pickup stays). Returns the swapped-out
+## gun {kind, mag, reserve} for the pickup to become, or {}.
+func pickup_weapon(p_kind: int, p_mag: int, p_reserve: int) -> Dictionary:
+	if is_dead or is_downed or not GunData.GUN_PATHS.has(p_kind):
+		return {}
+	if p_kind == current_weapon:
+		# Top up reserve from the dropped gun; pickup stays.
+		if reserve_ammo >= 0 and p_reserve > 0:
+			reserve_ammo += p_reserve
+		return {}
+	if not _apply_action_cancel("swap"):
+		return {}
+	_cancel_pump()
+	var dropped := {"kind": current_weapon, "mag": ammo_in_mag,
+		"reserve": reserve_ammo}
+	# Stash the outgoing gun's state under its kind is wrong here:
+	# it leaves our hands entirely (it is the ground pickup now).
+	ammo_by_weapon.erase(current_weapon)
+	reserve_by_weapon.erase(current_weapon)
+	current_weapon = p_kind
+	var gun := current_gun()
+	ammo_in_mag = clampi(p_mag, 0, gun.mag_size + 1)
+	reserve_ammo = p_reserve
+	fire_mode = int(fire_mode_by_weapon.get(current_weapon,
+		gun.default_fire_mode()))
+	_shot_index = 0
+	_recoil_offset = Vector2.ZERO
+	_bloom_deg = 0.0
+	_draw_timer = clampf(gun.swap_time_secs, 0.5, 0.65) \
+		* (0.5 if quick_switch else 1.0)
+	_set_weapon_state(WeaponState.SWAPPING)
+	ammo_changed.emit(ammo_in_mag, gun.mag_size)
+	weapon_changed.emit(current_weapon)
+	if character_anim != null and character_anim.has_method("play_swap"):
+		character_anim.play_swap()
+	if world_model != null and world_model.has_method("set_weapon_id"):
+		world_model.set_weapon_id(gun.gun_id)
+	return dropped
+
+## Nearest dropped gun in USE range, or null (HUD prompt + tap).
+func weapon_pickup_candidate() -> WeaponPickup:
+	if is_dead or is_downed or not is_inside_tree():
+		return null
+	return WeaponPickup.nearest(get_tree(), global_position)
+
 ## --- Flash / stun (Phase 6) ---
 func is_flashed() -> bool:
 	return flash_left > 0.05
@@ -1007,7 +1054,10 @@ func _physics_process(_delta: float) -> void:
 		if revive_candidate() != null:
 			revive_tick(1.0 / 60.0)
 		elif frame.was_pressed(InputFrame.Btn.USE):
-			use_plate()
+			# Tap USE: dropped gun first, plate otherwise.
+			var drop := weapon_pickup_candidate()
+			if drop == null or not drop.try_swap(self):
+				use_plate()
 	elif revive_progress > 0.0:
 		revive_progress = 0.0
 		_revive_target = null
@@ -2267,11 +2317,38 @@ func _drop_equipment_pickup() -> void:
 	parent.add_child(pickup)
 	pickup.global_position = global_position + Vector3.UP * 0.5
 
+## Death drops the gun in hand with its ammo (Patrick
+## 2026-12-21). LAN local player: NetManager tracks the drop
+## so every phone sees/claims the same gun. Bots/offline:
+## local drop only. Remote puppets have no combat, so no dupes.
+func _drop_weapon_pickup() -> void:
+	if not is_inside_tree() or not GunData.GUN_PATHS.has(current_weapon):
+		return
+	var net := get_tree().get_first_node_in_group("tryhards_net_manager")
+	var drop_id := 0
+	if is_local_player and net != null and net.has_method("report_weapon_drop") \
+			and net.is_in_match():
+		drop_id = net.report_weapon_drop(current_weapon, ammo_in_mag,
+			reserve_ammo, global_position + Vector3.UP * 0.5)
+		if drop_id < 0:
+			return # server owns the spawn (host relay will create it)
+	var pickup := WeaponPickup.new()
+	pickup.setup(current_weapon, ammo_in_mag, reserve_ammo, drop_id)
+	var parent: Node = get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	if parent == null:
+		pickup.queue_free()
+		return
+	parent.add_child(pickup)
+	pickup.global_position = global_position + Vector3.UP * 0.5
+
 func _die() -> void:
 	_apply_action_cancel("death")
 	_pending_melee = {}
 	flash_left = 0.0
 	stun_left = 0.0
+	_drop_weapon_pickup()
 	_drop_equipment_pickup()
 	is_dead = true
 	is_downed = false
@@ -2333,9 +2410,15 @@ func _respawn() -> void:
 		character_anim.set_ads(false)
 	ammo_by_weapon.clear()
 	reserve_by_weapon.clear()
+	# Respawn with the loadout, not a picked-up gun (it dropped).
+	if loadout != null:
+		current_weapon = loadout.primary_kind
+		previous_weapon = loadout.secondary_kind
+		weapon_changed.emit(current_weapon)
 	var gun := current_gun()
 	ammo_in_mag = gun.mag_size
 	reserve_ammo = gun.reserve_cap
+	fire_mode = gun.default_fire_mode()
 	_set_weapon_state(WeaponState.READY)
 	if movement != null and respawn_teleport:
 		movement.global_position = ArenaNeon.random_spawn()

@@ -266,6 +266,11 @@ var _lag := LagCompensation.new()
 ## peers' throws on this phone). Self-free at fuse expiry.
 var _grenade_replicas: Dictionary = {}
 var _grenade_script: Script = load("res://scripts/grenade.gd")
+## Weapon drops (Patrick 2026-12-21): server drop_id ->
+## {kind, mag, reserve, pos}; every phone's replica by id.
+var _weapon_drops: Dictionary = {}
+var _weapon_drop_nodes: Dictionary = {}
+var _next_drop_id := 1
 ## Phase A: outbound state seq (monotonic, never resets) + client
 ## prediction bookkeeping.
 var _state_seq := -1
@@ -1531,6 +1536,119 @@ func grenade_replica_count() -> int:
 		if is_instance_valid(_grenade_replicas[grenade_id]):
 			count += 1
 	return count
+
+## --- Weapon drops (Patrick 2026-12-21) ---
+## Local death: register the drop. Host assigns the id and
+## broadcasts; client asks the server (returns -1: the relay
+## spawns our replica too, one spawn path for everyone).
+func report_weapon_drop(kind: int, mag: int, reserve: int,
+		pos: Vector3) -> int:
+	if not is_in_match() or not GunData.GUN_PATHS.has(kind) \
+			or not pos.is_finite():
+		return 0
+	if is_server():
+		_server_register_drop(local_peer_id(), kind, mag, reserve, pos)
+		return -1 # broadcast already spawned the host replica
+	if _local_sync != null:
+		_local_sync.rpc_id(1, "_rpc_weapon_drop_to_server", kind, mag,
+			reserve, pos)
+	return -1
+
+func _server_register_drop(owner_peer: int, kind: int, mag: int,
+		reserve: int, pos: Vector3) -> int:
+	if not GunData.GUN_PATHS.has(kind) or not pos.is_finite():
+		return 0
+	var gun := GunData.load_for_kind(kind)
+	mag = clampi(mag, 0, gun.mag_size + 1)
+	reserve = clampi(reserve, -1, maxi(gun.reserve_cap, 0) * 3)
+	var id := _next_drop_id
+	_next_drop_id += 1
+	_weapon_drops[id] = {"kind": kind, "mag": mag,
+		"reserve": reserve, "pos": pos, "owner": owner_peer}
+	_broadcast_weapon_drop(id, kind, mag, reserve, pos)
+	return id
+
+func _broadcast_weapon_drop(id: int, kind: int, mag: int,
+		reserve: int, pos: Vector3) -> void:
+	# Host phone: spawn unless the host's own combat already did
+	# (its drop_id matches, tracked in _weapon_drop_nodes by the
+	# combat-spawned node registering itself via _ready group scan
+	# is overkill — host death returns the id before spawning).
+	if not _weapon_drop_nodes.has(id):
+		_spawn_weapon_drop(id, kind, mag, reserve, pos)
+	var node: Node = _players_root.get_node_or_null(str(local_peer_id())) \
+		if _players_root != null else null
+	if node != null:
+		(node as PlayerSync).rpc("_rpc_weapon_drop", id, kind, mag,
+			reserve, pos)
+
+func _spawn_weapon_drop(id: int, kind: int, mag: int,
+		reserve: int, pos: Vector3) -> WeaponPickup:
+	if _weapon_drop_nodes.has(id) \
+			and is_instance_valid(_weapon_drop_nodes[id]):
+		return _weapon_drop_nodes[id]
+	var pickup := WeaponPickup.new()
+	pickup.name = "WeaponDrop%d" % id
+	pickup.setup(kind, mag, reserve, id)
+	add_child(pickup)
+	pickup.global_position = pos
+	_weapon_drop_nodes[id] = pickup
+	pickup.tree_exited.connect(func() -> void:
+		_weapon_drop_nodes.erase(id))
+	return pickup
+
+## Local pickup claim: tell the server what the drop became
+## (the gun we swapped out). Server validates range + relays.
+func report_weapon_pickup(id: int, taken_kind: int, taken_mag: int,
+		taken_reserve: int, left_kind: int, left_mag: int,
+		left_reserve: int, pos: Vector3) -> void:
+	if not is_in_match():
+		return
+	if is_server():
+		_server_weapon_pickup(local_peer_id(), id, left_kind,
+			left_mag, left_reserve, pos)
+	elif _local_sync != null:
+		_local_sync.rpc_id(1, "_rpc_weapon_pickup_to_server", id,
+			left_kind, left_mag, left_reserve, pos)
+
+func _server_weapon_pickup(peer_id: int, id: int, left_kind: int,
+		left_mag: int, left_reserve: int, pos: Vector3) -> bool:
+	if not _weapon_drops.has(id) or not GunData.GUN_PATHS.has(left_kind):
+		return false
+	var drop: Dictionary = _weapon_drops[id]
+	# Range check against the claimant's validated position.
+	var claimant := _server_position_of(peer_id)
+	if claimant != Vector3.ZERO \
+			and claimant.distance_to(drop["pos"]) > 4.0:
+		return false
+	var gun := GunData.load_for_kind(left_kind)
+	left_mag = clampi(left_mag, 0, gun.mag_size + 1)
+	left_reserve = clampi(left_reserve, -1, maxi(gun.reserve_cap, 0) * 3)
+	drop["kind"] = left_kind
+	drop["mag"] = left_mag
+	drop["reserve"] = left_reserve
+	# Relay to everyone except the claimant (already swapped).
+	var node: Node = _players_root.get_node_or_null(str(local_peer_id())) \
+		if _players_root != null else null
+	if node != null:
+		(node as PlayerSync).rpc("_rpc_weapon_drop_swap", id,
+			left_kind, left_mag, left_reserve, peer_id)
+	if peer_id != local_peer_id() and _weapon_drop_nodes.has(id):
+		(_weapon_drop_nodes[id] as WeaponPickup).apply_remote_swap(
+			left_kind, left_mag, left_reserve)
+	return true
+
+func _apply_weapon_drop_swap(id: int, kind: int, mag: int,
+		reserve: int, claimant_peer: int) -> void:
+	if claimant_peer == local_peer_id():
+		return
+	if _weapon_drop_nodes.has(id) \
+			and is_instance_valid(_weapon_drop_nodes[id]):
+		(_weapon_drop_nodes[id] as WeaponPickup).apply_remote_swap(
+			kind, mag, reserve)
+
+func weapon_drop_count() -> int:
+	return _weapon_drops.size()
 
 func _prune_grenades(now: int) -> void:
 	for grenade_id in _grenades.keys():
