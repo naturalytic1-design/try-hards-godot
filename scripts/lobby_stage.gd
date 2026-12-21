@@ -45,7 +45,9 @@ func _build() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0, 0, 0, 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.65, 0.72, 0.85)
+	# Warm neutral to match the late-afternoon arena sky
+	# (visual3-sky); the old blue-grey read as a different game.
+	env.ambient_light_color = Color(0.74, 0.69, 0.62)
 	env.ambient_light_energy = 0.66
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	we.environment = env
@@ -56,7 +58,7 @@ func _build() -> void:
 	# shadow map (PSSM default, 2048 atlas) for a menu turntable —
 	# the contact blob on the podium grounds the character instead,
 	# same baked-lighting language as the arena/blob shadows.
-	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.98, 0.95), 1.65)
+	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.90, 0.78), 1.65) # warm key, arena sun family
 	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.65) # rim kept under 0.9: that blew the lobby gun pink-white
 	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.70)
 	_add_light(Vector3(-12, 8, 0), Color(0.92, 0.95, 1.0), 0.45) # camera fill: face/gun read

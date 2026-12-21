@@ -77,6 +77,15 @@ const TEX_DIR := "res://assets/textures/polyhaven/"
 ## clouds + sun disk + horizon haze, no ground/trees to clash
 ## with the map. Credit in CREDITS.md.
 const SKY_HDRI := "res://assets/sky/kloofendal_puresky_1k.exr"
+## Sky grade shader (visual3-sky): softens/warms the panorama,
+## melts it into fog-coloured horizon haze, paints the sun glow
+## on the baked-shadow sun direction. See the shader header.
+const SKY_SHADER := "res://shaders/late_afternoon_sky.gdshader"
+## Toward-sun direction of the arena sun (yaw -35, pitch -42 in
+## arena_neon; the same sun add_static_gi bakes footprints from:
+## shadow travel XZ (0.574, -0.819) normalised). The sky glow,
+## the directional key and the baked shadows all agree.
+const SUN_DIR := Vector3(-0.426, 0.669, 0.609)
 
 static func make_world_environment() -> WorldEnvironment:
 	var we := WorldEnvironment.new()
@@ -86,34 +95,26 @@ static func make_world_environment() -> WorldEnvironment:
 	var sky := Sky.new()
 	sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
 	sky.radiance_size = Sky.RADIANCE_SIZE_128 # cheap IBL, no per-frame cost
+	# Load first, null-check the RESULT: ResourceLoader.exists()
+	# passes on the source .exr even when the imported cache is
+	# missing (fresh capture worktree), and a PanoramaSkyMaterial
+	# with a null panorama renders a black void sky — that was
+	# the Dry Dock dark-void capture. The shader's gradient
+	# fallback (use_pano = 0) can never go void.
+	var pano_tex: Texture2D = null
 	if ResourceLoader.exists(SKY_HDRI):
-		var pano := PanoramaSkyMaterial.new()
-		pano.panorama = load(SKY_HDRI) as Texture2D
-		# HDR sky through ACES, pulled well down: at 1.35 the
-		# photographed blue read cartoon-saturated against the
-		# muted map. 1.05 + warm fog (sky_affect below) gives the
-		# pale hazy horizon of the reference while clouds still
-		# read (0.80 + sky_affect 0.55 erased the sky entirely in
-		# the light1 capture — flat beige void, worse than blue).
-		pano.energy_multiplier = 1.00
-		sky.sky_material = pano
-	else:
-		# Fallback only if the HDRI is missing from the pack.
-		var m := ProceduralSkyMaterial.new()
-		m.sky_top_color = Color(0.30, 0.43, 0.58)
-		m.sky_horizon_color = Color(0.88, 0.80, 0.68)
-		m.sky_curve = 0.09
-		m.sky_energy_multiplier = 0.85
-		m.ground_bottom_color = Color(0.16, 0.14, 0.12)
-		m.ground_horizon_color = Color(0.70, 0.63, 0.52)
-		m.ground_curve = 0.06
-		m.sun_angle_max = 8.0
-		m.sun_curve = 0.08
-		sky.sky_material = m
+		pano_tex = load(SKY_HDRI) as Texture2D
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = load(SKY_SHADER) as Shader
+	sky_mat.set_shader_parameter("use_pano", 1.0 if pano_tex != null else 0.0)
+	if pano_tex != null:
+		sky_mat.set_shader_parameter("pano", pano_tex)
+	sky_mat.set_shader_parameter("sun_dir", SUN_DIR)
+	sky.sky_material = sky_mat
 	e.sky = sky
-	# Yaw so the photographed sun sits near the DirectionalLight
-	# azimuth (arena sun yaw -35 deg): shadows and sky agree.
-	e.sky_rotation = Vector3(0.0, deg_to_rad(12.0), 0.0)
+	# No sky_rotation: panorama yaw lives in the shader
+	# (pano_yaw), so the photographed sun, the painted glow and
+	# the baked shadows stay locked together.
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 1.15 # coordinator merge pass: 0.82 crushed shadow sides with darkened tints
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
@@ -136,13 +137,15 @@ static func make_world_environment() -> WorldEnvironment:
 	# Warm haze, not blue-grey: this colour is also what washes
 	# the sky toward a pale warm horizon (sky_affect), which is
 	# most of the reference's late-afternoon feel.
-	e.fog_light_color = Color(0.78, 0.76, 0.70)
+	# Matched to the sky shader's horizon haze so distant
+	# geometry fades into the same colour the sky melts to.
+	e.fog_light_color = Color(0.79, 0.74, 0.66)
 	e.fog_light_energy = 0.95
-	e.fog_sun_scatter = 0.38
+	e.fog_sun_scatter = 0.45
 	e.fog_density = 0.006
 	e.fog_depth_begin = 24.0
 	e.fog_depth_end = 100.0
-	e.fog_sky_affect = 0.18 # coordinator merge pass: 0.36 erased HDRI clouds to flat beige in merged render
+	e.fog_sky_affect = 0.08 # shader owns the horizon melt now; fog washing the sky too double-flattened it
 	e.fog_height = 1.2
 	e.fog_height_density = 0.010
 	# Simplified Compatibility glow: emissive strips/sun bloom only.
