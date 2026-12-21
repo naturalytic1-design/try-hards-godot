@@ -1626,6 +1626,35 @@ func set_objective(state: Dictionary, local_team: int) -> void:
 	var t1 := int(state.get("team1_score", 0))
 	var t2 := int(state.get("team2_score", 0))
 	var mode := int(state.get("mode", MatchController.GameMode.HARDPOINT))
+	if mode == MatchController.GameMode.KILL_CONFIRMED:
+		var mine_kc := t1 if local_team == 1 else t2
+		var theirs_kc := t2 if local_team == 1 else t1
+		_objective_label.add_theme_font_size_override("font_size", int(28 * _scale))
+		_objective_label.position = _to_screen(Vector2(-440.0, -392.0))
+		_objective_label.text = "KC %d—%d  •  TAGS %d" % [
+			t1, t2, int(state.get("tag_count", 0))]
+		_objective_label.add_theme_color_override("font_color",
+			Color(0.15, 0.85, 1.0) if mine_kc > theirs_kc else
+			Color(1.0, 0.42, 0.12) if theirs_kc > mine_kc else
+			Color(0.75, 0.95, 1.0))
+		_objective_label.visible = true
+		return
+	if mode == MatchController.GameMode.GUN_GAME:
+		_objective_label.add_theme_font_size_override("font_size", int(24 * _scale))
+		_objective_label.position = _to_screen(Vector2(-640.0, -392.0))
+		var lvl := int(state.get("gg_local_level", 0))
+		var leader_name := String(state.get("gg_leader_name", ""))
+		var leader_lvl := int(state.get("gg_leader_level", 0))
+		_objective_label.text = "GG %d/%d %s  •  %s %d" % [
+			lvl + 1, int(state.get("gg_ladder_size", 18)),
+			MatchController.gg_weapon_name(int(state.get("gg_local_weapon", 0))).to_upper(),
+			leader_name, leader_lvl + 1]
+		_objective_label.add_theme_color_override("font_color",
+			Color(0.15, 0.85, 1.0) if lvl >= leader_lvl else Color(0.75, 0.95, 1.0))
+		_objective_label.visible = true
+		return
+	_objective_label.add_theme_font_size_override("font_size", int(32 * _scale))
+	_objective_label.position = _to_screen(Vector2(-350.0, -392.0))
 	if mode == MatchController.GameMode.TDM or mode == MatchController.GameMode.DOMINATION:
 		var mine := t1 if local_team == 1 else t2
 		var theirs := t2 if local_team == 1 else t1

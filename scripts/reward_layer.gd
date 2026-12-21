@@ -66,6 +66,8 @@ const MEDALS := {
 	"revenge": {"title": "REVENGE", "sub": "Killed your killer", "points": 50, "tier": 0},
 	"comeback": {"title": "COMEBACK", "sub": "Kill after 3 deaths", "points": 50, "tier": 0},
 	"buzzkill": {"title": "BUZZKILL", "sub": "Ended an enemy streak", "points": 50, "tier": 1},
+	"kill_confirmed": {"title": "CONFIRMED", "sub": "Enemy tag collected", "points": 50, "tier": 0},
+	"tag_denied": {"title": "DENIED", "sub": "Friendly tag recovered", "points": 25, "tier": 0},
 }
 const STREAK_MEDALS := {5: "bloodthirsty", 10: "merciless", 15: "ruthless",
 	20: "relentless", 25: "brutal", 30: "nuclear"}
@@ -171,6 +173,25 @@ func _had_any_kill_before() -> bool:
 	return _kills_seen > 0
 func _mark_kill_seen() -> void:
 	_kills_seen += 1
+
+## Kill Confirmed local pickup: medal + score popup (XP rides the
+## match-result medal count, same as every other medal).
+func on_tag_collected(confirmed: bool) -> void:
+	score_popup.emit(100 if confirmed else 50,
+		"KILL CONFIRMED" if confirmed else "TAG DENIED")
+	total_points += 100 if confirmed else 50
+	_award("kill_confirmed" if confirmed else "tag_denied")
+
+## Gun Game local rung change: announcer banner (level up carries
+## the new gun's name; demotion is the humiliation call).
+func on_gg_level_changed(level: int, ladder_size: int, weapon_name: String, demoted: bool) -> void:
+	if demoted:
+		announcer.emit("DEMOTED", "Back to %s" % weapon_name)
+	else:
+		announcer.emit("LEVEL UP %d/%d" % [level + 1, ladder_size],
+			weapon_name)
+		score_popup.emit(100, "LEVEL UP")
+		total_points += 100
 
 func on_local_death(killer_id: String = "") -> void:
 	if streak >= 5:

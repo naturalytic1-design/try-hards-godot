@@ -16,6 +16,7 @@ const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 const PerfProbeScript := preload("res://scripts/perf_probe.gd")
 const SharedAnimLibraries := preload("res://scripts/shared_anim_libraries.gd")
 const HardpointZoneScript := preload("res://scripts/hardpoint_zone.gd")
+const KillTagScript := preload("res://scripts/kill_tag.gd")
 
 signal boot_progress(frac: float, label: String)
 signal boot_complete
@@ -82,6 +83,8 @@ var _vm_viewport: SubViewport
 var _minimap_sync_acc := 0.0
 var _hardpoint_zone: Node3D # HardpointZone (preloaded; new class_name may not be in a stale class cache)
 var _dom_zones: Array[Node3D] = [] # Domination A/B/C zone visuals (same script).
+var _tag_pool: Array[Node3D] = [] # Kill Confirmed tag visuals (pooled).
+var _gg_local_level_applied := -1 # last ladder rung equipped locally.
 var _objective_acc := 0.0
 var _objective_broadcast_acc := 0.0
 var _last_hill_index := -1
@@ -217,6 +220,11 @@ func _stage_match() -> void:
 		zone.name = "DominationZone%s" % "ABC"[i]
 		add_child(zone)
 		_dom_zones.append(zone)
+	for i in range(24):
+		var tag: Node3D = KillTagScript.new()
+		tag.name = "KillTag%d" % i
+		add_child(tag)
+		_tag_pool.append(tag)
 	_killcam.replay_finished.connect(_on_killcam_finished)
 	_build_plate_pickups()
 	_build_equipment_pickups()
@@ -315,6 +323,9 @@ func _wire_match() -> void:
 	_match_controller.team_score_changed.connect(_on_team_score_changed)
 	_match_controller.hill_changed.connect(_on_hill_changed)
 	_match_controller.point_owner_changed.connect(_on_point_owner_changed)
+	_match_controller.tag_dropped.connect(_on_tag_dropped)
+	_match_controller.tag_collected.connect(_on_tag_collected)
+	_match_controller.gg_level_changed.connect(_on_gg_level_changed)
 	_match_controller.player_died.connect(_on_roster_player_died)
 	_match_controller.score_changed.connect(_on_score_changed_refresh_board)
 	# hit_confirmed lands right after kill_attributed in the same call
@@ -360,14 +371,23 @@ func _on_play_started() -> void:
 		_match_controller.set_bot_count_override(
 			_menu.selected_bot_count if _menu.selected_mode == MenuController.LobbyMode.TRAINING else -1)
 	_match_controller.start_match(_menu.match_length_secs)
-	if _match_controller.is_team_mode():
+	if _match_controller.uses_objective_sync():
 		_combat.team_id = maxi(_match_controller.get_team("local"), 1)
 		_last_hill_index = _match_controller.hill_index
+		if _match_controller.is_gun_game():
+			# Ladder owns the weapon: loadout/gunsmith sit this
+			# mode out, swap + pickup locked (BO6/CODM identity).
+			_combat.weapon_locked = true
+			_gg_local_level_applied = _match_controller.gg_level_of("local")
+			_combat.force_equip(_match_controller.gg_weapon_of("local"))
+		else:
+			_combat.weapon_locked = false
 		if _spawner != null:
 			_spawner.refresh_objectives()
 		_sync_objective_visuals()
 	else:
 		_combat.team_id = 1
+		_combat.weapon_locked = false
 		_hide_objective_zones()
 		if _touch_ui != null:
 			_touch_ui.hide_objective()
@@ -421,6 +441,8 @@ func _apply_tps_camo(kind: int) -> void:
 	_movement.world_model.set_weapon_camo(camo_id)
 
 func _on_match_abandoned() -> void:
+	if _combat != null:
+		_combat.weapon_locked = false
 	_match_controller.quit_to_home()
 	_hide_objective_zones()
 	if _touch_ui != null:
@@ -472,6 +494,8 @@ func _scoreboard_timer_text() -> String:
 ## Scoreboard header per mode (team modes race team points to
 ## their target, not 10 personal kills).
 func _scoreboard_mode() -> Array:
+	if _match_controller.is_gun_game():
+		return ["GUN GAME", MatchController.gg_ladder_size()]
 	if _match_controller.is_team_mode():
 		return [MatchController.mode_display_name(_match_controller.game_mode),
 			_match_controller.score_to_win()]
@@ -510,6 +534,12 @@ func _on_killcam_finished() -> void:
 func _on_local_respawned() -> void:
 	if _killcam != null:
 		_killcam.stop_replay()
+	# Combat respawn resets to the loadout primary; Gun Game
+	# re-equips the current rung instead.
+	if _match_controller != null and _match_controller.is_gun_game() \
+			and _combat != null:
+		_gg_local_level_applied = _match_controller.gg_level_of("local")
+		_combat.force_equip(_match_controller.gg_weapon_of("local"))
 	# Spread-out respawn: the controller picks the point farthest from
 	# live enemies. The combat's own _respawn already teleported to a
 	# random PvP spawn — this overrides it with the spread-out pick,
@@ -570,11 +600,18 @@ func _on_match_ended(winner_id: String, winner_name: String, _reason: String) ->
 		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
 	if _menu == null:
 		return
+	if _combat != null:
+		_combat.weapon_locked = false
+	_hide_objective_zones()
 	var rows: Array = []
 	for s in _match_controller.get_standings():
 		var row_name := String(s["name"])
 		if _match_controller.is_team_mode():
 			row_name = "[T%d] %s" % [int(s.get("team", 0)), row_name]
+		if _match_controller.is_kill_confirmed():
+			row_name += " · CONF %d" % int(s.get("confirms", 0))
+		elif _match_controller.is_gun_game():
+			row_name += " · LV %d" % (int(s.get("gg_level", 0)) + 1)
 		rows.append({"name": row_name, "kills": s["kills"], "deaths": s["deaths"]})
 	_hide_objective_zones()
 	_menu.show_pvp_match_end(winner_name, rows, 1 if local_won else 0)
@@ -608,7 +645,7 @@ func _live_enemy_positions() -> Array[Vector3]:
 ## + HUD. Client: render from the host snapshot state only.
 ## Throttled to 10 Hz — scoring is 1 pt/s, nothing needs 60 Hz.
 func _sync_objective(delta: float) -> void:
-	if _match_controller == null or not _match_controller.is_team_mode():
+	if _match_controller == null or not _match_controller.uses_objective_sync():
 		return
 	if _match_controller.state != MatchController.MatchState.PLAYING:
 		return
@@ -650,11 +687,41 @@ func _hide_objective_zones() -> void:
 		_hardpoint_zone.hide_zone()
 	for zone in _dom_zones:
 		zone.hide_zone()
+	for tag in _tag_pool:
+		tag.hide_tag()
 
 func _sync_objective_visuals() -> void:
-	if _match_controller == null or not _match_controller.is_team_mode():
+	if _match_controller == null or not _match_controller.uses_objective_sync():
 		return
 	var state := _match_controller.get_objective_state()
+	# Kill Confirmed tags from the authoritative state (host tick
+	# or client snapshot — same render path). Pool shows the
+	# newest 24; older tags still collect by the rules.
+	if _match_controller.is_kill_confirmed():
+		var tags: Array = state.get("tags", [])
+		var local_team := maxi(_match_controller.get_team("local"), 1)
+		var first := maxi(0, tags.size() - _tag_pool.size())
+		for i in range(_tag_pool.size()):
+			if first + i < tags.size():
+				_tag_pool[i].set_tag(tags[first + i], local_team)
+			else:
+				_tag_pool[i].hide_tag()
+	else:
+		for tag in _tag_pool:
+			tag.hide_tag()
+	# Gun Game client: the snapshot rung is truth — equip on change
+	# (host/solo equip in _on_gg_level_changed the moment it moves).
+	if _match_controller.is_gun_game() and _combat != null \
+			and not _match_controller.objective_authoritative:
+		var lvl := _match_controller.gg_level_of("local")
+		if lvl != _gg_local_level_applied:
+			var demoted := _gg_local_level_applied >= 0 and lvl < _gg_local_level_applied
+			_gg_local_level_applied = lvl
+			_combat.weapon_locked = true
+			_combat.force_equip(_match_controller.gg_weapon_of("local"))
+			_rewards.on_gg_level_changed(lvl, MatchController.gg_ladder_size(),
+				MatchController.gg_weapon_name(_match_controller.gg_weapon_of("local")),
+				demoted)
 	if _match_controller.is_hardpoint():
 		if _hardpoint_zone != null:
 			_hardpoint_zone.set_state(state)
@@ -702,6 +769,46 @@ func _on_hill_changed(_hill_index: int) -> void:
 	_last_hill_index = _match_controller.hill_index
 	if _spawner != null:
 		_spawner.refresh_objectives()
+	_sync_objective_visuals()
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+
+## Kill Confirmed tag dropped: bots re-task onto it at once, host
+## re-broadcasts so client tag visuals appear with the death.
+func _on_tag_dropped(_tag: Dictionary) -> void:
+	if _spawner != null:
+		_spawner.refresh_objectives()
+	_sync_objective_visuals()
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+
+## Tag collected: local medal/popup + motif, bots re-task, host
+## re-broadcasts the score + remaining tags.
+func _on_tag_collected(_tag_id: int, collector_id: String, confirmed: bool) -> void:
+	if collector_id == "local":
+		_rewards.on_tag_collected(confirmed)
+		AudioManager.play_announcer("kill_confirmed" if confirmed else "tag_denied")
+	if _spawner != null:
+		_spawner.refresh_objectives()
+	_sync_objective_visuals()
+	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
+		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
+
+## Gun Game rung change (host/solo): re-equip the body that moved —
+## local viewmodel via force_equip, bot via set_gun — banner for
+## the local player, host re-broadcasts the ladder.
+func _on_gg_level_changed(player_id: String, level: int, weapon_kind: int) -> void:
+	if player_id == "local" and _combat != null:
+		var demoted := _gg_local_level_applied >= 0 and level < _gg_local_level_applied
+		_gg_local_level_applied = level
+		_combat.force_equip(weapon_kind)
+		_rewards.on_gg_level_changed(level, MatchController.gg_ladder_size(),
+			MatchController.gg_weapon_name(weapon_kind), demoted)
+		AudioManager.play_announcer("demoted" if demoted else "level_up")
+	elif _spawner != null:
+		var bot := _spawner.get_bot(player_id)
+		if bot != null:
+			bot.set_gun(weapon_kind)
 	_sync_objective_visuals()
 	if _net_manager != null and _net_manager.is_server() and _net_manager.is_in_match():
 		_net_manager.broadcast_match_snapshot(_match_controller.get_snapshot())
