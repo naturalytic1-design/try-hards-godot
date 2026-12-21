@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cketr6osrrkr2"
-path="res://.godot/imported/mega-mag-shotgun_bake_rough.jpg-c5b6a4d60c2e7124941aa5de13a523e3.ctex"
+path.s3tc="res://.godot/imported/mega-mag-shotgun_bake_rough.jpg-c5b6a4d60c2e7124941aa5de13a523e3.s3tc.ctex"
+path.etc2="res://.godot/imported/mega-mag-shotgun_bake_rough.jpg-c5b6a4d60c2e7124941aa5de13a523e3.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "89d43a9c6d9fbf3b8220a2bcd80bc265"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/mega-mag-shotgun_bake_rough.jpg"
-dest_files=["res://.godot/imported/mega-mag-shotgun_bake_rough.jpg-c5b6a4d60c2e7124941aa5de13a523e3.ctex"]
+dest_files=["res://.godot/imported/mega-mag-shotgun_bake_rough.jpg-c5b6a4d60c2e7124941aa5de13a523e3.s3tc.ctex", "res://.godot/imported/mega-mag-shotgun_bake_rough.jpg-c5b6a4d60c2e7124941aa5de13a523e3.etc2.ctex"]
 
 [params]
 

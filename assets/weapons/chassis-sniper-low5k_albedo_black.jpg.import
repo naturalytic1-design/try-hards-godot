@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7e0x52ksllw6"
-path="res://.godot/imported/chassis-sniper-low5k_albedo_black.jpg-d82ff19db742dec66678c91e616d19ab.ctex"
+path.s3tc="res://.godot/imported/chassis-sniper-low5k_albedo_black.jpg-d82ff19db742dec66678c91e616d19ab.s3tc.ctex"
+path.etc2="res://.godot/imported/chassis-sniper-low5k_albedo_black.jpg-d82ff19db742dec66678c91e616d19ab.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7754915374ee55c29390e3f0028e9b8d"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/chassis-sniper-low5k_albedo_black.jpg"
-dest_files=["res://.godot/imported/chassis-sniper-low5k_albedo_black.jpg-d82ff19db742dec66678c91e616d19ab.ctex"]
+dest_files=["res://.godot/imported/chassis-sniper-low5k_albedo_black.jpg-d82ff19db742dec66678c91e616d19ab.s3tc.ctex", "res://.godot/imported/chassis-sniper-low5k_albedo_black.jpg-d82ff19db742dec66678c91e616d19ab.etc2.ctex"]
 
 [params]
 

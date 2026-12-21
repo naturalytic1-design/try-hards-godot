@@ -3,11 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b7m0ta5f2arkd"
-valid=false
+path.s3tc="res://.godot/imported/folding-smg_bake_rough.png-f266703d09f700ca3951e37546bb12da.s3tc.ctex"
+path.etc2="res://.godot/imported/folding-smg_bake_rough.png-f266703d09f700ca3951e37546bb12da.etc2.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
 
 [deps]
 
 source_file="res://assets/weapons/folding-smg_bake_rough.png"
+dest_files=["res://.godot/imported/folding-smg_bake_rough.png-f266703d09f700ca3951e37546bb12da.s3tc.ctex", "res://.godot/imported/folding-smg_bake_rough.png-f266703d09f700ca3951e37546bb12da.etc2.ctex"]
 
 [params]
 

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bokkm556b5nu7"
-path="res://.godot/imported/mega-pump-shotgun_bake_rough.jpg-e3f200367296f9d0ee160459e3cc4733.ctex"
+path.s3tc="res://.godot/imported/mega-pump-shotgun_bake_rough.jpg-e3f200367296f9d0ee160459e3cc4733.s3tc.ctex"
+path.etc2="res://.godot/imported/mega-pump-shotgun_bake_rough.jpg-e3f200367296f9d0ee160459e3cc4733.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "d3bbe7ec01bff4d335b53be540c87d1c"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/mega-pump-shotgun_bake_rough.jpg"
-dest_files=["res://.godot/imported/mega-pump-shotgun_bake_rough.jpg-e3f200367296f9d0ee160459e3cc4733.ctex"]
+dest_files=["res://.godot/imported/mega-pump-shotgun_bake_rough.jpg-e3f200367296f9d0ee160459e3cc4733.s3tc.ctex", "res://.godot/imported/mega-pump-shotgun_bake_rough.jpg-e3f200367296f9d0ee160459e3cc4733.etc2.ctex"]
 
 [params]
 

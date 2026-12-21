@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://4ys6khmfqcur"
-path="res://.godot/imported/mega-semi-shotgun_bake_albedo.jpg-2e36928cdbb5f65e6ed24a1136ad3802.ctex"
+path.s3tc="res://.godot/imported/mega-semi-shotgun_bake_albedo.jpg-2e36928cdbb5f65e6ed24a1136ad3802.s3tc.ctex"
+path.etc2="res://.godot/imported/mega-semi-shotgun_bake_albedo.jpg-2e36928cdbb5f65e6ed24a1136ad3802.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0f6e04b1acea24c92f6d5193d3f4f727"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/mega-semi-shotgun_bake_albedo.jpg"
-dest_files=["res://.godot/imported/mega-semi-shotgun_bake_albedo.jpg-2e36928cdbb5f65e6ed24a1136ad3802.ctex"]
+dest_files=["res://.godot/imported/mega-semi-shotgun_bake_albedo.jpg-2e36928cdbb5f65e6ed24a1136ad3802.s3tc.ctex", "res://.godot/imported/mega-semi-shotgun_bake_albedo.jpg-2e36928cdbb5f65e6ed24a1136ad3802.etc2.ctex"]
 
 [params]
 
