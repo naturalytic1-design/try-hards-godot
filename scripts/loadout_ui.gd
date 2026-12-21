@@ -39,12 +39,17 @@ const WEAPON_NAMES := {
 	WeaponDefs.WeaponKind.PUMP_SHOTGUN: "PUMP SG",
 	WeaponDefs.WeaponKind.MAG_SHOTGUN: "MAG SG",
 	WeaponDefs.WeaponKind.SEMI_SHOTGUN: "SEMI SG",
+	WeaponDefs.WeaponKind.CHASSIS_SNIPER: "CHASSIS",
+	WeaponDefs.WeaponKind.WOOD_SNIPER: "WOOD SNP",
+	WeaponDefs.WeaponKind.BATTLE_MARKSMAN: "MARKSMAN",
 }
 const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.AK, WeaponDefs.WeaponKind.MP5,
 	WeaponDefs.WeaponKind.GLOCK, WeaponDefs.WeaponKind.COLT1911,
 	WeaponDefs.WeaponKind.PUMP_SHOTGUN, WeaponDefs.WeaponKind.MAG_SHOTGUN,
 	WeaponDefs.WeaponKind.SEMI_SHOTGUN,
+	WeaponDefs.WeaponKind.CHASSIS_SNIPER, WeaponDefs.WeaponKind.WOOD_SNIPER,
+	WeaponDefs.WeaponKind.BATTLE_MARKSMAN,
 ]
 
 var loadout: Loadout
@@ -115,7 +120,7 @@ func _build() -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "PRIMARY", Vector2(0, -405), Vector2(600, 40), 32)
 	for i in GUN_KINDS.size():
 		var kind: int = GUN_KINDS[i]
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-780 + i * 260, -355), Vector2(240, 80), 30, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-820 + (i % 9) * 205, -355 + (i / 9) * 62), Vector2(190, 54), 24, false)
 		b.name = "Primary_%s" % WEAPON_NAMES[kind]
 		b.pressed.connect(_on_primary_pressed.bind(kind))
 		_primary_buttons[kind] = b
@@ -123,7 +128,7 @@ func _build() -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "SECONDARY", Vector2(0, -270), Vector2(600, 40), 32)
 	for i in GUN_KINDS.size():
 		var kind2: int = GUN_KINDS[i]
-		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-780 + i * 260, -220), Vector2(240, 80), 30, false)
+		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-820 + (i % 9) * 205, -220 + (i / 9) * 62), Vector2(190, 54), 24, false)
 		b2.name = "Secondary_%s" % WEAPON_NAMES[kind2]
 		b2.pressed.connect(_on_secondary_pressed.bind(kind2))
 		_secondary_buttons[kind2] = b2

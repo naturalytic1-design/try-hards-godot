@@ -463,6 +463,95 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 						"charge_offset_scale": Vector3.ONE,
 						"hand_scale": 1.0,
 					}
+		"chassis_sniper", "wood_sniper", "battle_marksman":
+			# Mega low-poly snipers (2026-12-21): under-5k bake-first
+			# GLBs (4908/4770/4938 tris), BLACK CoD albedo, bolt/
+			# charge + magazine as separate nodes. Model space:
+			# muzzle +Z, up +Y, bolt on -X after the Blender mirror;
+			# yaw PI + scale puts muzzle -Z, grip at origin, scope
+			# line at rig y=0.175. Hardpoints measured from the
+			# source part bounds (see docs/mega-sniper.md).
+			var profs := {
+				"chassis_sniper": {
+					"path": "res://assets/weapons/chassis-sniper-low5k.glb",
+					"s": 0.72, "t": Vector3(0.0, -0.055, -0.216),
+					"charge_node": "bolt",
+					"hp_gun": Vector3(0.0, 0.085, 0.0),
+					"hp_foregrip": Vector3(0.0, 0.114, -0.290),
+					"hp_tip": Vector3(0.0, 0.139, -0.655),
+					"hp_mag": Vector3(-0.007, 0.071, -0.097),
+					"hp_sight": Vector3(0.0, 0.175, -0.144),
+					"hp_sight_front": Vector3(0.0, 0.175, -0.230),
+					"hp_eject": Vector3(0.014, 0.157, -0.130),
+					"hp_trigger": Vector3(0.0, 0.107, -0.043),
+					"hp_charge": Vector3(0.029, 0.168, -0.144),
+					"contact_right_grip": Vector3(0.027, 0.078, -0.007),
+					"contact_left_support": Vector3(-0.048, 0.122, -0.290),
+					"contact_left_mag": Vector3(-0.036, 0.036, -0.103),
+					"contact_right_charge": Vector3(0.043, 0.185, -0.134),
+				},
+				"wood_sniper": {
+					"path": "res://assets/weapons/wood-sniper-low5k.glb",
+					"s": 0.75, "t": Vector3(0.0, 0.025, -0.240),
+					"charge_node": "bolt",
+					"hp_gun": Vector3(0.0, 0.104, 0.0),
+					"hp_foregrip": Vector3(0.0, 0.096, -0.300),
+					"hp_tip": Vector3(0.0, 0.148, -0.679),
+					"hp_mag": Vector3(-0.011, 0.104, -0.135),
+					"hp_sight": Vector3(0.0, 0.175, -0.120),
+					"hp_sight_front": Vector3(0.0, 0.175, -0.202),
+					"hp_eject": Vector3(0.015, 0.163, -0.165),
+					"hp_trigger": Vector3(0.0, 0.118, -0.045),
+					"hp_charge": Vector3(0.026, 0.175, -0.172),
+					"contact_right_grip": Vector3(0.027, 0.097, -0.007),
+					"contact_left_support": Vector3(-0.048, 0.104, -0.300),
+					"contact_left_mag": Vector3(-0.040, 0.069, -0.141),
+					"contact_right_charge": Vector3(0.040, 0.192, -0.162),
+				},
+				"battle_marksman": {
+					"path": "res://assets/weapons/battle-marksman-low5k.glb",
+					"s": 0.78, "t": Vector3(0.0, 0.008, -0.210),
+					"charge_node": "charge",
+					"hp_gun": Vector3(0.0, 0.097, 0.001),
+					"hp_foregrip": Vector3(0.0, 0.105, -0.305),
+					"hp_tip": Vector3(0.0, 0.160, -0.635),
+					"hp_mag": Vector3(0.0, 0.082, -0.116),
+					"hp_sight": Vector3(0.0, 0.175, -0.093),
+					"hp_sight_front": Vector3(0.0, 0.175, -0.187),
+					"hp_eject": Vector3(0.016, 0.168, -0.132),
+					"hp_trigger": Vector3(0.0, 0.121, -0.038),
+					"hp_charge": Vector3(0.0, 0.183, -0.005),
+					"contact_right_grip": Vector3(0.027, 0.090, -0.006),
+					"contact_left_support": Vector3(-0.048, 0.113, -0.305),
+					"contact_left_mag": Vector3(-0.029, 0.047, -0.122),
+					"contact_right_charge": Vector3(0.014, 0.200, 0.005),
+				},
+			}
+			var p: Dictionary = profs[viewmodel_id]
+			return {
+				"path": p["path"],
+				"xf": Transform3D(
+					Basis.from_euler(Vector3(0, PI, 0)).scaled(
+						Vector3.ONE * float(p["s"])),
+					p["t"]),
+				"mag_node": "magazine", "charge_node": p["charge_node"],
+				"hide_node": "", "mag_seat": Vector3.ZERO,
+				"hp_gun": p["hp_gun"], "hp_foregrip": p["hp_foregrip"],
+				"hp_tip": p["hp_tip"], "hp_mag": p["hp_mag"],
+				"hp_sight": p["hp_sight"],
+				"hp_sight_front": p["hp_sight_front"],
+				"hp_eject": p["hp_eject"], "hp_trigger": p["hp_trigger"],
+				"hp_charge": p["hp_charge"],
+				"contact_right_grip": p["contact_right_grip"],
+				"contact_left_support": p["contact_left_support"],
+				"contact_left_mag": p["contact_left_mag"],
+				"contact_right_charge": p["contact_right_charge"],
+				# Bolt travel is longer than a charging handle pull.
+				"mag_offset_scale": Vector3(1.0, 0.9, 1.0),
+				"charge_offset_scale": Vector3(1.0, 1.0, 1.6),
+				"hand_scale": 1.0, # rifle: true-scale hands
+				"bolt_action": viewmodel_id != "battle_marksman",
+			}
 	return {}
 
 
@@ -515,6 +604,9 @@ const POSE_DATA_PATHS := {
 	"pump_shotgun": "res://resources/fpv_hand_poses_pump_shotgun.json",
 	"mag_shotgun": "res://resources/fpv_hand_poses_mag_shotgun.json",
 	"semi_shotgun": "res://resources/fpv_hand_poses_semi_shotgun.json",
+	"chassis_sniper": "res://resources/fpv_hand_poses_chassis_sniper.json",
+	"wood_sniper": "res://resources/fpv_hand_poses_wood_sniper.json",
+	"battle_marksman": "res://resources/fpv_hand_poses_battle_marksman.json",
 }
 var pose_data: Dictionary = {}
 var pose_data_loaded := false
@@ -539,6 +631,7 @@ const CLIP_DRAW := "draw"
 const CLIP_INSPECT := "inspect"
 const CLIP_PUMP := "pump"
 const CLIP_SHELL_RELOAD := "shell_reload"
+const CLIP_BOLT := "bolt_cycle"
 const INSPECT_SECS := 3.2
 
 var active := false
@@ -687,7 +780,8 @@ func _build() -> void:
 		"mag_base": _mag_base, "charge_base": _charge_base,
 	}
 	for alt_id in ["mp5a5", "mega_ak", "madson_d9", "colt_1911",
-			"pump_shotgun", "mag_shotgun", "semi_shotgun"]:
+			"pump_shotgun", "mag_shotgun", "semi_shotgun",
+			"chassis_sniper", "wood_sniper", "battle_marksman"]:
 		_build_alt_gun(alt_id)
 
 	# --- Hands rig ---
@@ -930,7 +1024,7 @@ func _prewarm_swap_caches() -> void:
 			continue
 		_apply_hand_scale(hand_scale_for(vid))
 		_load_pose_data(vid)
-		_library_cache[vid] = _build_library()
+		_library_cache[vid] = _build_library(vid)
 	_apply_hand_scale(hand_scale_for("car15"))
 	_load_pose_data("car15")
 
@@ -939,11 +1033,11 @@ func _prewarm_swap_caches() -> void:
 ## after build), never on a repeat swap.
 func _library_for(viewmodel_id: String) -> AnimationLibrary:
 	if not _library_cache.has(viewmodel_id):
-		_library_cache[viewmodel_id] = _build_library()
+		_library_cache[viewmodel_id] = _build_library(viewmodel_id)
 	return _library_cache[viewmodel_id]
 
 
-func _build_library() -> AnimationLibrary:
+func _build_library(viewmodel_id: String = "car15") -> AnimationLibrary:
 	perf_library_bakes += 1
 	var lib := AnimationLibrary.new()
 	lib.add_animation(CLIP_IDLE, _clip_idle())
@@ -956,6 +1050,10 @@ func _build_library() -> AnimationLibrary:
 	lib.add_animation(CLIP_INSPECT, _clip_inspect())
 	lib.add_animation(CLIP_PUMP, _clip_pump())
 	lib.add_animation(CLIP_SHELL_RELOAD, _clip_shell_reload())
+	# Bolt guns only: the cycle is a discrete OneShot (lift/pull/
+	# push/lock), never a base state. Marksman is semi, no bolt.
+	if bool(weapon_profile(viewmodel_id).get("bolt_action", false)):
+		lib.add_animation(CLIP_BOLT, _clip_bolt_cycle())
 	_add_finger_tracks(lib)
 	return lib
 
@@ -1253,6 +1351,43 @@ func _clip_shot() -> Animation:
 		[0.0, Vector3.ZERO], [0.05, Vector3(0, 0, 0.045)],
 		[0.14, Vector3(0, 0, 0.045)], [0.28, Vector3.ZERO]])
 	_interaction_tracks(a, [[0.0, 1.0]])
+	return a
+
+
+## Bolt cycle OneShot (bolt snipers, after every shot): right hand
+## leaves the grip, pinches the bolt ball, lift -> pull -> push ->
+## lock, returns to grip; left hand never leaves the forend. The
+## bolt part rides charge_offset (arc offsets stand in for handle
+## rotation — the part rig pivot is the grip origin, so a true
+## rotation would orbit the bolt). Normalized 1.0 s; cod_vm
+## rescales to GunData.bolt_cycle_secs. Cancels inherit the
+## ActionCancel table (swap/reload/melee interrupt via idle).
+func _clip_bolt_cycle() -> Animation:
+	var a := _anim(1.0, false)
+	_track(a, "clip_pos", [
+		[0.0, Vector3.ZERO], [0.3, Vector3(0.015, -0.008, 0.01)],
+		[0.7, Vector3(0.015, -0.008, 0.01)], [1.0, Vector3.ZERO]])
+	_track(a, "clip_rot", [
+		[0.0, Vector3.ZERO], [0.3, Vector3(0.03, -0.04, -0.10)],
+		[0.7, Vector3(0.03, -0.04, -0.10)], [1.0, Vector3.ZERO]])
+	# Bolt: lift (up/right arc), pull back, push forward, lock down.
+	_track(a, "charge_offset", [
+		[0.0, Vector3.ZERO], [0.22, Vector3.ZERO],
+		[0.34, Vector3(0.018, 0.026, 0.0)],
+		[0.52, Vector3(0.018, 0.026, 0.070)],
+		[0.58, Vector3(0.018, 0.026, 0.070)],
+		[0.74, Vector3(0.018, 0.026, 0.0)],
+		[0.84, Vector3.ZERO], [1.0, Vector3.ZERO]])
+	_track(a, "mag_offset", [[0.0, Vector3.ZERO]])
+	_track(a, "mag_rot", [[0.0, Vector3.ZERO]])
+	_interaction_tracks(a,
+		[[0.0, 1.0]],
+		[[0.0, 0.0]],
+		[[0.0, 0.0]],
+		[[0.0, 0.0], [0.10, 0.0], [0.22, 1.0], [0.84, 1.0],
+			[0.92, 0.0], [1.0, 0.0]],
+		[[0.0, 0.0], [0.04, 0.0], [0.10, 1.0], [0.22, 0.0],
+			[0.84, 0.0], [0.92, 1.0], [1.0, 0.0]])
 	return a
 
 
@@ -1596,8 +1731,7 @@ func _apply_viewmodel_layers(n: Node) -> void:
 					# (camo arms / clear lens own those). HDR albedo
 					# multiplier lifts the texture itself.
 					if mi.get_surface_override_material(surf) == null:
-						mat.albedo_color = Color(1.25, 1.25, 1.3,
-							mat.albedo_color.a)
+						mat.albedo_color = mat.albedo_color * Color(1.25, 1.25, 1.3)
 						# Source albedo tex is near-black: diffuse
 						# alone reads as silhouette. Low emission
 						# from the same tex lifts detail (Iron Rift

@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="GunData" format=3]
+
+[ext_resource type="AudioStream" path="res://audio/fire_ak47.ogg" id="1_fire"]
+[ext_resource type="AudioStream" path="res://audio/fire_ak47_far.ogg" id="4_far"]
+[ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_dry"]
+[ext_resource type="AudioStream" path="res://audio/reload_ak47.ogg" id="2_rel"]
+[ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_gd"]
+[ext_resource type="Curve" path="res://resources/recoil/chassis_sniper_vertical.tres" id="rc_vertical"]
+[ext_resource type="Curve" path="res://resources/recoil/chassis_sniper_horizontal.tres" id="rc_horizontal"]
+[ext_resource type="Curve" path="res://resources/recoil/chassis_sniper_recovery.tres" id="rc_recovery"]
+[ext_resource type="Curve" path="res://resources/recoil/chassis_sniper_visual.tres" id="rc_visual"]
+
+[resource]
+script = ExtResource("3_gd")
+viewmodel_id = "chassis_sniper"
+gun_id = "chassis_sniper"
+display_name = "Chassis Sniper"
+fire_modes = Array[int]([2])
+category = 3
+ads_fov = 18.0
+ads_time_secs = 0.45
+bolt_action = true
+bolt_cycle_secs = 1.05
+swap_time_secs = 0.65
+sprint_out_time_secs = 0.3
+rpm = 40.0
+mag_size = 5
+chambered_round = true
+reload_tactical_secs = 3.2
+reload_empty_secs = 3.9
+base_damage = 42.0
+headshot_mult = 2.0
+falloff_table = PackedVector2Array(0, 1, 30, 1, 60, 0.97, 100, 0.92, 200, 0.85)
+penetration_depth_m = 0.6
+recoil_pattern_pitch_deg = PackedFloat32Array(2.2)
+recoil_pattern_yaw_deg = PackedFloat32Array(0.15)
+recoil_vertical_curve = ExtResource("rc_vertical")
+recoil_horizontal_curve = ExtResource("rc_horizontal")
+recoil_recovery_curve = ExtResource("rc_recovery")
+recoil_recovery_deg_per_sec = 3.5
+ads_recoil_mult = 0.85
+viewmodel_kick_pos = Vector3(0, 0, 0.09)
+viewmodel_kick_rot = Vector3(0.16, 0.03, 0)
+hip_spread_deg = 2.2
+ads_spread_deg = 0.01
+movement_penalty_deg = 3.5
+jump_penalty_deg = 9.0
+bloom_per_shot_deg = 0.6
+bloom_max_deg = 3.0
+move_speed_mult = 0.92
+ads_move_speed_mult = 0.35
+sway_amount = 0.7
+ads_sensitivity_mult = 0.45
+base_pose_pos = Vector3(0.10, -0.13, -0.48)
+base_pose_rot = Vector3(0.07, 0.22, 0.01)
+breathing_amp_m = 0.003
+bob_scale = 0.7
+strafe_tilt_gain = 0.7
+recoil_curve = ExtResource("rc_visual")
+recoil_decay_secs = 0.55
+projectile_speed_mps = 850.0
+fire_near = ExtResource("1_fire")
+fire_far = ExtResource("4_far")
+fire_pitch = 0.68
+dry_fire = ExtResource("5_dry")
+reload_steps = Array[AudioStream]([ExtResource("2_rel")])

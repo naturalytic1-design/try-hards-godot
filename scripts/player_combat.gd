@@ -2184,6 +2184,12 @@ static func weapon_punch_mult(weapon_kind: int) -> float:
 				WeaponDefs.WeaponKind.MAG_SHOTGUN, \
 				WeaponDefs.WeaponKind.SEMI_SHOTGUN:
 			return 1.25
+		WeaponDefs.WeaponKind.CHASSIS_SNIPER:
+			return 1.4
+		WeaponDefs.WeaponKind.WOOD_SNIPER:
+			return 1.5
+		WeaponDefs.WeaponKind.BATTLE_MARKSMAN:
+			return 1.2
 		WeaponDefs.WeaponKind.KNIFE:
 			return 0.5
 		WeaponDefs.WeaponKind.GRENADE:

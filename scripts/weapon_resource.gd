@@ -53,6 +53,10 @@ static func from_gun_data(gun: GunData, kind: int = 0) -> WeaponResource:
 	r.recoil = gun.viewmodel_kick_rot
 	r.spread_degrees = gun.hip_spread_deg
 	r.ads_fov = gun.ads_fov
+	r.ads_time_secs = gun.ads_time_secs
+	r.category = int(gun.category)
+	r.bolt_action = gun.bolt_action
+	r.bolt_cycle_secs = gun.bolt_cycle_secs
 	r.ads_sensitivity_multiplier = gun.ads_sensitivity_mult
 	# Class base pose fills untouched defaults (refs per class);
 	# a gun's own authored base pose always wins.
@@ -130,6 +134,10 @@ func with_tuning(t: WeaponTuning) -> WeaponResource:
 @export var recoil := Vector3(0.05, 0.02, 0.0)
 @export var spread_degrees := 0.25
 @export var ads_fov := 60.0
+@export var ads_time_secs := 0.28
+@export var category := 0
+@export var bolt_action := false
+@export var bolt_cycle_secs := 0.9
 @export var ads_sensitivity_multiplier := 0.75
 ## Base-pose data derived from GunData (one base pose per weapon;
 ## WeaponPoseSystem derives every FPV state from these).

@@ -42,13 +42,10 @@ static func default_loadout() -> Loadout:
 ## Is this a weapon the loadout can hold? Knife/grenade are not
 ## loadout weapons — primary/secondary are guns only.
 static func is_gun_kind(kind: int) -> bool:
-	return kind == WeaponDefs.WeaponKind.AK \
-		or kind == WeaponDefs.WeaponKind.MP5 \
-		or kind == WeaponDefs.WeaponKind.GLOCK \
-		or kind == WeaponDefs.WeaponKind.COLT1911 \
-		or kind == WeaponDefs.WeaponKind.PUMP_SHOTGUN \
-		or kind == WeaponDefs.WeaponKind.MAG_SHOTGUN \
-		or kind == WeaponDefs.WeaponKind.SEMI_SHOTGUN
+	# Registry-driven: every GunData gun is loadout-holdable;
+	# knife/grenade have no .tres and stay out. New class = new
+	# .tres + GUN_PATHS line, loadout follows with no code change.
+	return GunData.GUN_PATHS.has(kind)
 
 func set_primary(kind: int) -> bool:
 	if not is_gun_kind(kind):

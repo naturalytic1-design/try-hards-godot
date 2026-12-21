@@ -66,6 +66,14 @@ const ACTIVE_PIVOT_PROFILES := {
 		"hip_rot": Vector3(-2.0, 6.0, -4.0),
 		"ads_pos": Vector3(0.03, -0.145, -0.15),
 		"ads_rot": Vector3.ZERO},
+	# Sniper class base pose (base-poses/BASE_POSE_SNIPER.jpg):
+	# low-right, muzzle up-left, support hand forward, scope
+	# prominent; ADS pulled back for scope eye relief.
+	"modular_sniper": {
+		"hip_pos": Vector3(0.13, -0.20, -0.26),
+		"hip_rot": Vector3(4.0, 10.0, -4.0),
+		"ads_pos": Vector3(0.0, -0.177, -0.22),
+		"ads_rot": Vector3.ZERO},
 }
 
 ## Stance offsets from hip — identical to ViewmodelController's
@@ -147,6 +155,30 @@ const GUNS := {
 		"HP_sight": Vector3(0, SIGHT_LINE_Y, -0.122), "HP_sight_front": Vector3(0.0, 0.168, -0.469),
 		"HP_eject": Vector3(0.016, 0.153, -0.134), "HP_trigger": Vector3(0.0, 0.128, -0.11),
 		"HP_charge": Vector3(-0.016, 0.156, -0.142)},
+	"chassis_sniper": {"profile": "modular_sniper", "hand_scale": 1.0, "recoil": 2.2,
+		"r_contact": Vector3(0.027, 0.078, -0.007),
+		"l_contact": Vector3(-0.048, 0.122, -0.290),
+		"HP_gun": Vector3(0, 0.085, 0.0), "HP_Hand_Left_IK": Vector3(0, 0.114, -0.290),
+		"HP_tip": Vector3(0, 0.139, -0.655), "HP_mag": Vector3(-0.007, 0.071, -0.097),
+		"HP_sight": Vector3(0, SIGHT_LINE_Y, -0.144), "HP_sight_front": Vector3(0, SIGHT_LINE_Y, -0.230),
+		"HP_eject": Vector3(0.014, 0.157, -0.130), "HP_trigger": Vector3(0, 0.107, -0.043),
+		"HP_charge": Vector3(0.029, 0.168, -0.144)},
+	"wood_sniper": {"profile": "modular_sniper", "hand_scale": 1.0, "recoil": 2.4,
+		"r_contact": Vector3(0.027, 0.097, -0.007),
+		"l_contact": Vector3(-0.048, 0.104, -0.300),
+		"HP_gun": Vector3(0, 0.104, 0.0), "HP_Hand_Left_IK": Vector3(0, 0.096, -0.300),
+		"HP_tip": Vector3(0, 0.148, -0.679), "HP_mag": Vector3(-0.011, 0.104, -0.135),
+		"HP_sight": Vector3(0, SIGHT_LINE_Y, -0.120), "HP_sight_front": Vector3(0, SIGHT_LINE_Y, -0.202),
+		"HP_eject": Vector3(0.015, 0.163, -0.165), "HP_trigger": Vector3(0, 0.118, -0.045),
+		"HP_charge": Vector3(0.026, 0.175, -0.172)},
+	"battle_marksman": {"profile": "modular_sniper", "hand_scale": 1.0, "recoil": 1.6,
+		"r_contact": Vector3(0.027, 0.090, -0.006),
+		"l_contact": Vector3(-0.048, 0.113, -0.305),
+		"HP_gun": Vector3(0, 0.097, 0.001), "HP_Hand_Left_IK": Vector3(0, 0.105, -0.305),
+		"HP_tip": Vector3(0, 0.160, -0.635), "HP_mag": Vector3(0, 0.082, -0.116),
+		"HP_sight": Vector3(0, SIGHT_LINE_Y, -0.093), "HP_sight_front": Vector3(0, SIGHT_LINE_Y, -0.187),
+		"HP_eject": Vector3(0.016, 0.168, -0.132), "HP_trigger": Vector3(0, 0.121, -0.038),
+		"HP_charge": Vector3(0, 0.183, -0.005)},
 }
 
 ## Resolve a bone name against the actual imported skeleton:

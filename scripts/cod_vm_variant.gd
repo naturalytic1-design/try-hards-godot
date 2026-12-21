@@ -123,6 +123,8 @@ var _ak_rig: Node3D
 var _mod_rig: TryHardsFpvBsRig
 var _using_ak := true
 var _weapon_id := "mega_ak"
+var _bolt_action := false
+var _bolt_cycle_secs := 0.9
 var _pending_weapon: Resource = null # rig swaps hidden behind back
 var _ak_left_ik: SkeletonIK3D # one-hand draw release (see below)
 var _ak_skel: Skeleton3D
@@ -138,7 +140,7 @@ var _ak_skel: Skeleton3D
 ## advance_anim() (called from _process; probes/tests drive it
 ## manually) and expiry returns to IDLE — no stuck states even
 ## if an AnimationPlayer finished-signal is missed/interrupted.
-enum AnimState { IDLE, INSPECT, RELOAD, RELOAD_FULL, DRAW, SWAP, MELEE, PUMP }
+enum AnimState { IDLE, INSPECT, RELOAD, RELOAD_FULL, DRAW, SWAP, MELEE, PUMP, BOLT_CYCLE }
 var _anim_state: AnimState = AnimState.IDLE
 var _anim_t := 0.0
 var _anim_duration := 0.0
@@ -297,8 +299,10 @@ func _build() -> void:
 					var dup := sm.duplicate() as StandardMaterial3D
 					dup.metallic = clampf(dup.metallic, 0.25, 0.85)
 					dup.roughness = clampf(dup.roughness, 0.3, 0.55)
-					dup.albedo_color = Color(1.2, 1.2, 1.25,
-						dup.albedo_color.a)
+					# Multiply, never replace: plain-colour
+					# materials (sniper scope) carry their black
+					# in albedo_color, not a texture.
+					dup.albedo_color = dup.albedo_color * Color(1.2, 1.2, 1.25)
 					if dup.albedo_texture != null:
 						dup.emission_enabled = true
 						dup.emission_texture = dup.albedo_texture
@@ -523,6 +527,17 @@ func _on_fired() -> void:
 			_anim_state = AnimState.IDLE
 	if _using_ak:
 		_play("SHOOT")
+	elif _mod_rig and _bolt_action and _anim_state not in [AnimState.RELOAD, AnimState.RELOAD_FULL]:
+		# Bolt gun: the shot IS the cycle OneShot. Unscope to work
+		# the bolt (CoD); combat rpm interval already locks the
+		# next shot past bolt_cycle_secs. Cancels inherit
+		# ActionCancel (swap/reload/melee interrupt to idle).
+		set_ads(false)
+		_anim_state = AnimState.BOLT_CYCLE
+		_anim_t = 0.0
+		_anim_duration = _bolt_cycle_secs
+		_mod_rig.force_clip("bolt_cycle",
+			_mod_rig.clip_length("bolt_cycle") / maxf(_bolt_cycle_secs, 0.1))
 	elif _mod_rig:
 		_mod_rig.force_clip("shot")
 	if _pivot:
@@ -777,6 +792,11 @@ func modular_rig_ok() -> bool:
 func _equip_weapon(res: Resource, with_draw := true) -> void:
 	var vid := _resolve_vid(res)
 	_weapon_id = vid
+	var bolt_raw: Variant = res.get("bolt_action") if res != null else null
+	_bolt_action = bool(bolt_raw) if bolt_raw != null else false
+	var cycle_raw: Variant = res.get("bolt_cycle_secs") if res != null else null
+	if cycle_raw != null and float(cycle_raw) > 0.1:
+		_bolt_cycle_secs = float(cycle_raw)
 	# GunData carries viewmodel_id only (no weapon_id); AK kind's
 	# viewmodel_id is mega_ak, which the AK74U rig replaces.
 	_using_ak = vid == "mega_ak"
@@ -810,8 +830,8 @@ func _equip_weapon(res: Resource, with_draw := true) -> void:
 		# MP5 55 / pistols 57 (resources/guns/*.tres); camera FOV
 		# only, viewmodel framing/grips untouched.
 		var ads_fov_raw: Variant = res.get("ads_fov") if res != null else null
-		if ads_fov_raw != null and float(ads_fov_raw) > 20.0:
-			_pivot.ads_world_fov = clampf(float(ads_fov_raw), 30.0, 80.0)
+		if ads_fov_raw != null and float(ads_fov_raw) > 5.0:
+			_pivot.ads_world_fov = clampf(float(ads_fov_raw), 12.0, 80.0) # scope zoom: bolt 18 / marksman 26
 		var prof: Dictionary = VmSpec.ACTIVE_PIVOT_PROFILES[
 			VmSpec.profile_key_for(vid)]
 		_pivot.hip_position = prof["hip_pos"]

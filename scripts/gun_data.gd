@@ -43,6 +43,9 @@ const GUN_PATHS := {
 	WeaponDefs.WeaponKind.PUMP_SHOTGUN: "res://resources/guns/pump_shotgun.tres",
 	WeaponDefs.WeaponKind.MAG_SHOTGUN: "res://resources/guns/mag_shotgun.tres",
 	WeaponDefs.WeaponKind.SEMI_SHOTGUN: "res://resources/guns/semi_shotgun.tres",
+	WeaponDefs.WeaponKind.CHASSIS_SNIPER: "res://resources/guns/chassis_sniper.tres",
+	WeaponDefs.WeaponKind.WOOD_SNIPER: "res://resources/guns/wood_sniper.tres",
+	WeaponDefs.WeaponKind.BATTLE_MARKSMAN: "res://resources/guns/battle_marksman.tres",
 }
 
 static func load_for_kind(kind: int) -> GunData:
@@ -92,6 +95,12 @@ static func load_path(path: String) -> GunData:
 @export var cycle_action := ""
 @export var cycle_time_secs := 0.0
 @export var ads_time_secs := 0.28
+## Bolt-action: after every shot the bolt must cycle (lift/pull/
+## push/lock OneShot) before the next round chambers. Combat locks
+## fire for bolt_cycle_secs; rpm already prices the cycle in, this
+## is the animation/state window. Semi/auto guns leave it false.
+@export var bolt_action := false
+@export var bolt_cycle_secs := 0.9
 @export var swap_time_secs := 0.5
 @export var sprint_out_time_secs := 0.18
 
