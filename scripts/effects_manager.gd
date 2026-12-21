@@ -258,7 +258,9 @@ func graphics_level() -> int:
 	return _graphics_level
 
 var _kill_layer: CanvasLayer
+var _kill_root: Control
 var _kill_label: Label
+var _kill_victim: Label
 var _kill_t := 0.0
 
 
@@ -699,14 +701,17 @@ func death_burst(at: Vector3) -> void:
 func kill_confirm(victim_name: String = "") -> void:
 	if _kill_label == null:
 		return
-	_kill_label.text = "ELIMINATED" if victim_name == "" \
-		else "ELIMINATED  " + victim_name
+	_kill_label.text = "ELIMINATED"
+	_kill_victim.text = victim_name.to_upper()
+	_kill_victim.visible = victim_name != ""
+	_layout_kill_confirm()
 	_kill_t = KILL_CONFIRM_SECS
-	_activate(_kill_layer) # layer + label were process-disabled pooled
+	_activate(_kill_layer) # layer was process-disabled pooled
+	_kill_root.visible = true
 	_kill_label.visible = true
 	_wake()
-	_kill_label.scale = Vector2(1.3, 1.3)
-	_kill_label.modulate = Color(1, 1, 1, 1)
+	_kill_root.scale = Vector2(1.18, 1.18)
+	_kill_root.modulate = Color(1, 1, 1, 1)
 
 
 func is_kill_confirm_visible() -> bool:
@@ -1453,44 +1458,107 @@ func _build_arc_pool() -> void:
 		_deactivate(dot)
 		_arc_dots.append(dot)
 
+## BO6/WZ kill banner: slanted black plate under the crosshair,
+## orange edge, ELIMINATED in condensed bold white, victim name in
+## cyan. Viewport-scaled (ref 1080) — the old banner was Godot's
+## default font at fixed 36 px with a red outline (debug text).
 func _build_kill_confirm() -> void:
 	_kill_layer = CanvasLayer.new()
 	_kill_layer.name = "KillConfirmLayer"
 	_kill_layer.layer = 10
 	add_child(_kill_layer)
+	_kill_root = Control.new()
+	_kill_root.name = "KillConfirmRoot"
+	_kill_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kill_layer.add_child(_kill_root)
+	var plate := KillPlate.new()
+	plate.name = "KillPlate"
+	plate.set_anchors_preset(Control.PRESET_FULL_RECT)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kill_root.add_child(plate)
+	var row := HBoxContainer.new()
+	row.name = "KillRow"
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kill_root.add_child(row)
 	_kill_label = Label.new()
 	_kill_label.name = "KillConfirm"
 	_kill_label.text = "ELIMINATED"
-	_kill_label.add_theme_font_size_override("font_size", 36)
-	# White ELIMINATED, red outline — no gold (Patrick 2026-12-17).
-	_kill_label.add_theme_color_override("font_color", Color(1, 1, 1, 1.0))
-	_kill_label.add_theme_color_override("font_outline_color", Color(0.65, 0.05, 0.05, 0.95))
-	_kill_label.add_theme_constant_override("outline_size", 8)
-	_kill_label.set_anchors_preset(Control.PRESET_CENTER)
-	_kill_label.position = Vector2(-110, 70)
-	_kill_label.pivot_offset = Vector2(110, 20)
+	_kill_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_kill_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_kill_layer.add_child(_kill_label)
+	row.add_child(_kill_label)
+	_kill_victim = Label.new()
+	_kill_victim.name = "KillVictim"
+	_kill_victim.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_kill_victim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_kill_victim)
+	_kill_root.visible = false
 	_kill_label.visible = false
+	_layout_kill_confirm()
 	_deactivate(_kill_layer)
 
+func _layout_kill_confirm() -> void:
+	if _kill_root == null or not is_inside_tree():
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var sc := maxf(vp.y / 1080.0, 0.25)
+	var w := 600.0 * sc
+	var h := 68.0 * sc
+	_kill_root.size = Vector2(w, h)
+	_kill_root.position = Vector2(vp.x / 2.0 - w / 2.0, vp.y / 2.0 + 96.0 * sc)
+	_kill_root.pivot_offset = Vector2(w, h) / 2.0
+	var bold: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
+	var tracked := FontVariation.new()
+	tracked.base_font = bold
+	tracked.spacing_glyph = 3
+	tracked.variation_transform = Transform2D(Vector2(1, 0), Vector2(-0.10, 1), Vector2.ZERO)
+	_kill_label.add_theme_font_override("font", tracked)
+	_kill_label.add_theme_font_size_override("font_size", int(46 * sc))
+	_kill_label.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
+	var semi: Font = preload("res://fonts/BarlowCondensed-SemiBold.ttf")
+	_kill_victim.add_theme_font_override("font", semi)
+	_kill_victim.add_theme_font_size_override("font_size", int(34 * sc))
+	_kill_victim.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	var row := _kill_root.get_node("KillRow") as HBoxContainer
+	row.add_theme_constant_override("separation", int(18 * sc))
 
 func _update_kill_confirm(_delta: float) -> void:
 	if _kill_label == null:
 		return
 	if _kill_t <= 0.0:
 		_kill_label.visible = false
+		_kill_root.visible = false
 		_deactivate(_kill_layer)
-		_kill_label.scale = Vector2.ONE
+		_kill_root.scale = Vector2.ONE
 		return
 	# Pop in fast, hold, fade out over the last 0.3 s.
 	var age: float = KILL_CONFIRM_SECS - _kill_t
 	var pop: float = minf(age / 0.08, 1.0)
-	_kill_label.scale = Vector2.ONE * lerpf(1.3, 1.0, pop)
+	_kill_root.scale = Vector2.ONE * lerpf(1.18, 1.0, pop)
 	var a: float = clampf(_kill_t / 0.3, 0.0, 1.0)
-	var m: Color = _kill_label.modulate
+	var m: Color = _kill_root.modulate
 	m.a = a
-	_kill_label.modulate = m
+	_kill_root.modulate = m
+
+## Slanted plate: parallelogram, black translucent, orange leading
+## edge, hairline top. Drawn, not a rounded StyleBox.
+class KillPlate:
+	extends Control
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var slant := h * 0.42
+		var pts := PackedVector2Array([
+			Vector2(slant, 0), Vector2(w, 0),
+			Vector2(w - slant, h), Vector2(0, h)])
+		draw_colored_polygon(pts, Color(0.02, 0.025, 0.03, 0.80))
+		draw_line(pts[0], pts[1], Color(1, 1, 1, 0.28), 1.5, true)
+		draw_line(pts[3], pts[2], Color(1, 1, 1, 0.10), 1.5, true)
+		var edge := PackedVector2Array([
+			Vector2(slant, 0), Vector2(slant + h * 0.14, 0),
+			Vector2(h * 0.14, h), Vector2(0, h)])
+		draw_colored_polygon(edge, Color(1.0, 0.42, 0.04, 0.95))
 
 func _build_decal_pool() -> void:
 	# Procedural scorch texture: dark radial blotch, alpha falloff.

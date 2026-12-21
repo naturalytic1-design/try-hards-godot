@@ -13,7 +13,7 @@ extends Control
 const FADE_AFTER_SECS := 4.0 # an entry holds full-strength for 4 s…
 const FADE_SECS := 1.0 # …then fades out over 1 s and is removed
 const MAX_ENTRIES := 5
-const ENTRY_HEIGHT_REF := 44.0 # ref px per row, in the 1920x1080 space
+const ENTRY_HEIGHT_REF := 40.0 # ref px per row, in the 1920x1080 space
 
 var _entries: Array[Dictionary] = [] # {label: Label, plain: String, age: float}
 var _scale := 1.0
@@ -28,23 +28,52 @@ func add_kill(killer: String, victim: String, headshot: bool = false) -> void:
 	var plain := "%s  >  %s" % [killer, victim]
 	if headshot:
 		plain += "  •  HEADSHOT"
-	# The killer reads in the accent orange, the victim in white —
-	# one glance says who won the fight. (RichTextLabel, so the
-	# bbcode carries the colours; `plain` is the testable text.)
+	# Backed plate (readable over bright ground/sky), sharp corners,
+	# left edge coloured by relation: orange = your kill, cyan = your
+	# death, grey = somebody else's fight. Killer white, victim muted;
+	# YOU always reads in its relation colour.
+	var edge := Color(0.45, 0.50, 0.56)
+	if killer == "YOU":
+		edge = Color(1.0, 0.42, 0.04)
+	elif victim == "YOU":
+		edge = Color(0.0, 0.85, 1.0)
+	var plate := PanelContainer.new()
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.02, 0.025, 0.03, 0.62)
+	box.border_color = edge
+	box.border_width_left = maxi(2, int(3 * _scale))
+	box.set_corner_radius_all(0)
+	box.content_margin_left = 12 * _scale
+	box.content_margin_right = 14 * _scale
+	box.content_margin_top = 3 * _scale
+	box.content_margin_bottom = 3 * _scale
+	plate.add_theme_stylebox_override("panel", box)
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
 	rt.fit_content = true
 	rt.scroll_active = false
 	rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rt.add_theme_font_size_override("normal_font_size", int(28 * _scale))
-	rt.add_theme_font_override("normal_font", TryHardsUiKit.DISPLAY_FONT)
-	rt.add_theme_color_override("default_color", Color.WHITE)
-	var head := "  [color=#ff8c66]• HEADSHOT[/color]" if headshot else ""
-	rt.text = "[color=#ff4d00]%s[/color]  >  %s%s" % [killer, victim, head]
-	rt.position = Vector2.ZERO
-	rt.size = Vector2(size.x, ENTRY_HEIGHT_REF * _scale)
-	add_child(rt)
-	_entries.push_front({"label": rt, "plain": plain, "age": 0.0})
+	rt.add_theme_font_size_override("normal_font_size", int(27 * _scale))
+	rt.add_theme_font_override("normal_font", TryHardsUiKit.DISPLAY_FONT_BOLD)
+	rt.add_theme_color_override("default_color", Color(0.97, 0.98, 0.99))
+	var kcol := "#ff6a1a" if killer == "YOU" else "#f7f9fa"
+	var vcol := "#00d9ff" if victim == "YOU" else "#a8b2ba"
+	var head := "  [color=#ff6a1a]• HEADSHOT[/color]" if headshot else ""
+	rt.text = "[color=%s]%s[/color]  [color=#5c666e]›[/color]  [color=%s]%s[/color]%s" % [kcol, killer, vcol, victim, head]
+	plate.add_child(rt)
+	# RichTextLabel reports no minimum width in a container; size the
+	# plate from the measured text so it hugs the entry.
+	var plain_w := TryHardsUiKit.DISPLAY_FONT_BOLD.get_string_size(
+		plain.replace("  >  ", "  ›  "), HORIZONTAL_ALIGNMENT_LEFT, -1,
+		int(27 * _scale)).x
+	rt.custom_minimum_size = Vector2(plain_w, 30 * _scale)
+	rt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	plate.custom_minimum_size = Vector2(plain_w + 30 * _scale, 36 * _scale)
+	plate.size = plate.custom_minimum_size
+	plate.position = Vector2.ZERO
+	add_child(plate)
+	_entries.push_front({"label": plate, "plain": plain, "age": 0.0})
 	while _entries.size() > MAX_ENTRIES:
 		var old: Dictionary = _entries.pop_back()
 		(old["label"] as Node).queue_free()
@@ -70,7 +99,7 @@ func advance_time(delta: float) -> void:
 		var e: Dictionary = _entries[i]
 		e["age"] = float(e["age"]) + delta
 		var age: float = e["age"]
-		var label: RichTextLabel = e["label"] as RichTextLabel
+		var label: Control = e["label"] as Control
 		if age >= FADE_AFTER_SECS + FADE_SECS:
 			label.queue_free()
 			_entries.remove_at(i)
