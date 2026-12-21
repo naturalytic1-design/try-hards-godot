@@ -1211,7 +1211,7 @@ func _fire_one_shot() -> void:
 		character_anim.play_fire()
 	fired.emit()
 	if is_local_player:
-		AudioManager.play_shot_gun(gun.fire_near, gun.fire_pitch)
+		AudioManager.play_shot_gun(gun.fire_near, gun.fire_pitch, is_suppressed())
 		AudioManager.play_casing_delayed()
 		AudioManager.emit_sound_event(gunshot_sound_kind(), global_position)
 	else:

@@ -84,6 +84,29 @@ metallic chirp) with no third-party recording. Playback is positional,
 selected by the struck surface, with sound-travel delay and
 air-absorption low-pass in `audio_manager.gd`.
 
+## Announcer, suppressed, UI error, metal/dirt/sand steps — original synthesis
+
+Added 2026-12-21 (CODM audio audit), all original synthesis with
+no third-party recording or sample, generated in code
+(`scripts/audio_manager.gd`) or by `tools/gen_footstep_synth.py`:
+
+- `step_metal_a|b`, `step_dirt_a|b`, `step_sand_a|b`: material
+  footsteps (metal ring partials, dirt gravel grains, sand hiss),
+  mono 44.1 kHz OGG Vorbis, ~6 KB each. Every canonical surface
+  now has its own pair.
+- Announcer motifs (`play_announcer`): radio squelch + tonal call
+  signs for first blood / double / triple / quad kill, rampage,
+  unstoppable, countdown, victory/defeat. No spoken lines, none
+  faked. Priority queue; Music/SFX duck under a call.
+- Suppressed shot (`suppressed_stream`): low-passed gas thwip +
+  mechanical click, own gun and world playback.
+- UI denied buzz (`play_ui("error")`); UI voices are a
+  deterministic-pitch pool on the Voice bus.
+
+Distant world gunfire also gained sound-travel delay,
+air-absorption low-pass by range, and priority voice stealing
+(gunfire outranks footsteps in the shared world pool).
+
 ## Manager API
 
 `scripts/audio_manager.gd` is the `AudioManager` autoload. Main entry
@@ -96,4 +119,5 @@ points: `play_shot()`, `play_shot_gun()`, `play_reload()`,
 `is_audio_disabled()`, `streams_loaded()`, `get_master_volume()` and
 `is_muted()`.
 
-Tests: `test/test_audio.gd`.
+Tests: `test/test_audio.gd`, `test/test_audio_duck_occlusion.gd`,
+`test/test_audio_announcer_world.gd`, `test/test_footstep_surface.gd`.

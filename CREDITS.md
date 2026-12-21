@@ -99,6 +99,10 @@ Audio credits are also listed in `audio/README.md`.
   (per-gun gunshot recordings).
 - **Kenney** Impact Sounds and Interface Sounds (kenney.nl), CC0 1.0
   (footsteps, foley, hit feedback, UI sounds, reload layers).
+- Announcer motifs, suppressed shot, UI denied buzz and the
+  metal/dirt/sand footstep pairs are original procedural synthesis
+  generated in this repo (`scripts/audio_manager.gd`,
+  `tools/gen_footstep_synth.py`) — no third-party recording.
 - **Mixkit** sound effects under the Mixkit Sound Effects Free License,
   no attribution required — https://mixkit.co/license/ (base shot,
   footsteps, reload, hitmarker, UI click, match stingers, ambient drone;
