@@ -10,18 +10,23 @@
 - Arm reach (upper+fore) 0.547 m; IK clamps targets to 98% reach.
 
 ## Clip families (retargeting coherence)
-| library | clips | role |
+Libraries load from the two shared containers
+(`assets/characters/shared_ual_libraries.res` +
+`assets/characters/derived/derived_shared_libraries.res`, see
+docs/rig-overhaul.md); prefix/clip is the runtime name.
+
+| prefix | clips | role |
 |---|---|---|
 | extra (UAL1+2) | 87 | base locomotion, slide/prone/jump sources |
 | shooter (Basic Shooter) | 16 | rifle-in-hand locomotion + ADS 2D, fire, reload |
 | kevin (Kevin Iglesias) | 9 | rifle aim/shoot/reload, military idle, hold layer |
 | rifle (retargeted) | 13 | tac sprint, rifle reload/swap, dive, ladder, knife, grenade |
-| aimfix/jumpfix/slidefix/pronefix | 2/3/3/2 | grip-pose baked fixes on UAL |
+| cinevva / authored / wz / wzfull / fresh / bs8 | 13 / 7 / 20 / wired subset / 14 / 8-dir samples | crouch 8-way, prone crawl, sprint transitions, fresh base gaits, BlendSpace diagonals |
+| derived aimfix/jumpfix/slidefix/rigfix/bs8fix | baked | grip-pose fixes on UAL |
 
 One locomotion family (shooter) carries walk/run/strafe/back so
-phase/pose match; kevin/UAL only feed holds and one-shots.
-Known gaps (not faked): no prone-crawl clip, no start/stop clips,
-crouch strafe approximated, hunched walk/sprint clip.
+phase/pose match; kevin/UAL feed holds and one-shots; fresh gaits
+carry sprint/tac/crouch/prone/slide/jump.
 
 ## Dive — real clip, no fake
 `rifle/dive`: 1.04 s, 48 tracks, retargeted weapon-library dive
@@ -30,7 +35,7 @@ Tree wires DiveShot only when the clip exists; no slide fallback.
 
 ## Per-weapon TPS models (scripts/tps_weapon_hold.gd)
 WorldModel.set_weapon_id() → CharacterAnimation.set_tps_weapon():
-mp5→CAR-15, ak47→Mega AK (true scale, FPV 0.85× undone),
+mp5→MP5A5 (real model, `assets/weapons/mp5a5.glb`), ak47→Mega AK (true scale, FPV 0.85× undone),
 glock→Madson D9 (duplicate copy hidden, mag seated),
 colt1911→Colt 1911. Seated from the FPV rig's measured hardpoints
 (grip contact at palm, Foregrip/Muzzle markers + left IK target
@@ -58,7 +63,7 @@ Pistol left hand wraps tighter (×1.15) on the grip panel.
 ## FPV/TPS action contract (all weapons)
 | action | FPV (fpv_bs_rig clip) | TPS |
 |---|---|---|
-| idle/walk/run | idle/walk/run | idle pose, shooter locomotion |
+| idle/walk/run | procedural base pose (WeaponPoseSystem) | idle pose, shooter locomotion |
 | aim | ADS pose | aim pose, pistol arm extension |
 | fire | shot | fire pose + play_fire |
 | reload | reload/reload_full | reload pose + play_reload |

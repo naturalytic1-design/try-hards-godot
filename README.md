@@ -1,103 +1,104 @@
-# Try Hards — Godot port
+# Try Hards
 
-> **Current state (2026-12-13):** this `main` is the live game, synced from
-> branch `cod-vm-modular` (`e541a9b`). Godot 4.7.2, CoD-style SubViewport
-> spring viewmodel with modular weapon parts and per-weapon authored grips
-> (CAR-15 / AK74U / Madson D9 / Colt 1911), Kevin Iglesias free rifle clips
-> retargeted onto the UAL third-person rig, neon arena map, loadout →
-> training vs bots, touch sliders, customisable HUD.
-> **External helpers: read [`BRIEF-FOR-OTHER-AI.md`](BRIEF-FOR-OTHER-AI.md)
-> first.** Sections below may describe older builds.
+Warzone-style mobile FPS: Warzone tryhard movement, CoD-style viewmodel
+and grips, PvP-first. Built to run very well on a low-end 2019 phone.
 
-**Sprint across a ruined courtyard with a rifle — bots ahead, joystick under your thumb.**
+- **Engine:** Godot 4.7.2, Compatibility renderer (`gl_compatibility`,
+  desktop and mobile), ETC2/ASTC texture compression.
+- **Platform:** Android ARM64, landscape, package `com.tryhards.game`,
+  target SDK 36.
+- **External helpers: read [`BRIEF-FOR-OTHER-AI.md`](BRIEF-FOR-OTHER-AI.md)
+  first.** Networking: [`INTEGRATION_NET.md`](INTEGRATION_NET.md).
+  Credits and licences: `CREDITS.md`.
 
-Warzone-style mobile FPS, ported from Unity to **Godot 4.7.2** (the Unity
-Personal licence could never be obtained, so the engine changed — see
-`.100x/decisions.tsv`). Android ARM64, landscape, package
-`com.tryhards.game`, min SDK 24, target SDK 36.
+## Controls
 
-![Gameplay — open courtyard, keep ahead, AK in dark gunmetal, HEALTH bar with track, ammo panel (stable copy; every demo run overwrites out/screenshot.png)](out/screenshot-readme.png)
+Touch-first: left-thumb joystick to move, right-thumb drag to aim.
 
-## Play
+- **Sprint:** tap the sprint button to toggle it on or off.
+- **Slide:** press crouch while running.
+- **Dive:** triple-tap jump.
+- **Mantle:** jump + forward at a ledge.
+- ADS, fire, reload, swap, melee, grenade/equipment and lean buttons
+  round out the HUD; layout is customisable (drag/resize/reset, saved).
 
-Menu → **PLAY** → 72 m walled courtyard (the ruined keep Patrick already
-approved) with 4 practice bots walking fixed patterns — and shooting back
-(5 damage a hit, one shot every 3–4 s). Left thumb: joystick (outer ring
-= sprint, past the edge = tac sprint). Right thumb: drag to aim. Buttons:
-FIRE (blood red), JUMP, SLIDE, ADS, CROUCH, KNIFE, RLD, SWAP, NADES (hold
-to charge). Walk 4.8 / sprint 5.5 / tac sprint 7.0 m/s, slide / dive /
-G-slide / mantle / drop shot, AK + MP5 + Glock, knife, grenade, instant
-respawn. Hits show a hitmarker (red on a kill) and a tracer; kills count
-on the HUD (KILLS).
+## Architecture
 
-## One-command build
+- **Movement** (`scripts/player_movement.gd`): state machine
+  (idle/walk/sprint/tac sprint/crouch/slide/prone/air/mantle/ladder)
+  driven by an `InputFrame`, so touch, bots and netcode feed the same
+  path. Movement values are ours and stay ours.
+- **Third-person body** (`scripts/character_animation.gd`): real
+  discrete clips in a BlendTree — BlendSpace2D locomotion (strafe ×
+  forward) with mirrored samples, upper-body weapon layers over
+  locomotion. Fresh Blender-keyed locomotion clips (sprint, tac sprint,
+  crouch, slide, prone, jump) anchor the gaits.
+- **Viewmodel / FPV** (`scripts/cod_vm_variant.gd`,
+  `scripts/viewmodel_controller.gd`, `scripts/fpv_bs_rig.gd`): CoD-style
+  separate SubViewport with its own camera on layer 2 — **FOV 56 hip /
+  50 ADS**, independent of the world camera FOV. No ADS crosshair; the
+  iron sight / optic is the aim point.
+- **Procedural FPV pose system** (`scripts/weapon_pose_system.gd`): one
+  neutral base pose per weapon class; every FPV state is derived
+  procedurally from per-weapon data — critically damped spring sway,
+  stride bob, breathing, strafe tilt, ADS, hip-fire, tac sprint and
+  recoil. Shared code, per-weapon data; a gun contributes data only.
+  Authored clips are reserved for reload / inspect / swap / melee
+  OneShots layered over the derived base.
+- **Recoil** (`scripts/recoil_curves.gd`, `resources/recoil/`):
+  per-weapon Godot `Curve` resources for vertical/horizontal pattern
+  and recovery, sampled by one shared system.
+- **Action cancels** (`scripts/action_cancel.gd`): one explicit
+  cancel/interrupt priority table for weapon × movement actions. New
+  weapon classes inherit the table; they add no cancel logic of their
+  own.
+- **Grips:** each gun has its own authored grip
+  (`resources/fpv_hand_poses_*.json`); a grip is never shared across
+  guns. The AK74U grip is the reference standard.
+- **Guns:** CAR-15, AK74U, MP5A5, Madson D9, Colt 1911.
+- **Gun asset standard:** black guns, under 5k triangles, bake-first —
+  detail is baked into textures rather than carried as geometry.
+- **Map:** own Shipment-style container map; lobby and loading screen
+  in front of the match.
+- **Bots:** practice opponents on the same InputFrame path, with
+  Blood Strike-style hitboxes, thin tracers, per-gun sounds, minimap /
+  ping and a pulsing X hitmarker.
+- **Networking:** LAN PvP over ENet — see `INTEGRATION_NET.md`.
+- **Performance:** baked sun and baked ambient/AO, merged static
+  geometry, pooled tracers/effects, adaptive quality tiers. The
+  2019-phone floor governs every budget.
+
+## Build and test
 
 ```sh
-# From this folder. Needs: Godot 4.7.2 (tools/godot/), JDK 17, Android SDK
-# (tools/android-sdk/ with platform-tools, platforms/android-36,
-# build-tools 36.0.0). The sandbox copies live under ~/workspace/tools/
-# (the system JDK is gone — use the workspace JDK 17, not /usr/lib/jvm).
 export GODOT=~/workspace/tools/godot/Godot_v4.7.2-stable_linux.x86_64
 export ANDROID_HOME=~/workspace/tools/android-sdk
 export JAVA_HOME=~/workspace/tools/jdk17/jdk-17.0.21.1+2
 
-# 1. Tests (GUT, headless) — 53 tests, 249 asserts, all 6 Properties from .100x/project.md.
+# Tests (GUT, headless)
 $GODOT --headless -d -s addons/gut/gut_cmdln.gd -gdir=res://test \
   -gjunit_xml_file=res://test/junit.xml -gexit
 
-# 2. Headless demo + screenshot (Xvfb, software rendering).
-xvfb-run -a --server-args="-screen 0 1920x1080x24" \
-  $GODOT --path . -- --demo --quit-secs 10 --tick
-# Screenshot: out/screenshot.png — overwritten by EVERY demo run, so the
-# image above is the stable copy out/screenshot-readme.png. The run ends
-# with engine exit-leak ERROR lines (resources still in use at exit);
-# that is Godot exit noise, not a game error. The check is SCRIPT ERROR:
-# grep the run log for it — it must be empty.
-
-# 3. Android APK (prebuilt export, DEBUG — signs with the debug keystore;
-#    a release export fails: no release keystore is configured. Release
-#    re-sign is a Ship-stage decision).
-$GODOT --headless --export-debug "Android" ./out/try-hards.apk
-
-# 4. Verify the APK (size + MD5, native libs, zipalign 4096 + 16384 with
-#    0 BAD, apksigner verify, aapt package/min/target/ABI/orientation).
+# Android export (preset "Android" in export_presets.cfg)
+$GODOT --headless --export-release "Android" ./out/try-hards.apk
 bash tools/verify_apk.sh ./out/try-hards.apk
 ```
 
 ## Layout
 
-- `scripts/` — the game. `main.gd` wires everything in code (no scene
-  files to keep in sync). `player_movement.gd` (omnimovement, slide/dive/
-  mantle, stamina), `player_combat.gd` (hitscan, YY swap, knife, grenade),
-  `character_animation.gd` (AnimationTree + BlendSpace1D + filtered
-  OneShot upper-body layer), `arena_builder.gd` (72 m courtyard),
-  `touch_ui.gd` (follow-thumb joystick + HUD), `menu_controller.gd`
-  (menu/loading/playing, 60 s asset warm-up safety net, bots one per
-  frame),
-  `bot_controller.gd` / `bot_spawner.gd` (4 fixed-pattern bots, now with
-  return fire), `tracer_pool.gd` (pooled fake tracers, shared player +
-  bots), `viewmodel.gd` (procedural gun, recoil, ADS, headbob, muzzle flash),
-  `twist_driver.gd` (twist bones), `game_config.gd` (every tunable),
-  `weapon_defs.gd` / `weapon_resource.gd` / `feel_preset.gd`.
-- `assets/characters/` — the 72-joint rig + 83 clips (Cinevva 44 +
-  Mixamo 16 + dive/mantle/transitions/ads-diagonals). The 9 weapon
-  clips are retargeted WITHOUT a BoneMap (the weapon GLB already holds
-  a Mixamo SmartRig) in `assets/characters/weapon_library.tres` and
-  wired as Fire/Reload/Swap/Knife/Grenade OneShots; the ADS locomotion
-  clips (ads_idle/ads_walk) run as a second BlendSpace1D behind a
-  Blend2. Still unwired: ads_strafe + weapon/tac_sprint (2D branch /
-  unmeasured ground speed — next asks).
-- `test/` — GUT logic tests (53 tests, 249 asserts, all 6 Properties).
-- `tools/` — `measure_clip_speeds.py` (clip ground speeds),
-  `merge_animations.gd`, `verify_extra_library.gd`, `verify_apk.sh`.
-- `docs/` — `clip-speeds.md`, `clip-inventory.md`.
-- `.100x/` — the run record: `project.md` (asks), `STATE.md`,
-  `decisions.tsv`, `animation-checklist.md` (every animation research
-  item mapped to the piece it feeds).
+- `scripts/` — the game, wired in code from `main.gd`.
+- `resources/` — gun data, recoil curves, hand-pose data.
+- `assets/` — models, characters, viewmodel parts.
+- `test/` — GUT logic tests.
+- `tools/` — build, capture and verification tooling.
+- `docs/` — subsystem notes.
 
-## Rules
+## Standards
 
-- Godot only. No Unity, no CODM code/art/animation copied (clean-room
-  study only). Free only. No sound while testing.
-- Every number in the game comes from the Unity v4 reference, the
-  movement spec, or a measured clip — never invented.
+- Godot only. Clean-room: study mechanisms from other shooters, never
+  copy their code, art, audio or animation.
+- No placeholders, ever — real assets only, licences checked and
+  credited in `CREDITS.md`.
+- Verify by rendering and viewing frames, not by code or numbers alone.
+- Outside assets are subordinate dressing: they are accepted only when
+  they preserve movement, gun feel, readability and performance.

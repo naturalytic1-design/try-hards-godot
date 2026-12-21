@@ -9,8 +9,8 @@ stills for his approval gate.
 ## Validator
 
 `tools/fpv_validate.gd` full run: **53 PASS / 0 FAIL /
-2 UNVERIFIED** (Phase 3: 42/0/4). Dashboard:
-`out/fpv-repair/DASHBOARD.md`, JSON `out/fpv-repair/ik-validation.json`.
+2 UNVERIFIED** (Phase 3: 42/0/4). JSON
+`out/fpv-repair/ik-validation.json`.
 
 ### The four Phase 3 UNVERIFIED items
 

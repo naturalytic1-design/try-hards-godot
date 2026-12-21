@@ -110,54 +110,6 @@ cinevva `RunFast` is the full16 `sprint` retimed. And `Crouch Forward`
 (49 keys) is a different clip from full16 `crouch_walk` (35 keys), not a
 retime — different step lengths (0.497 vs 0.692 m).
 
-## Verdicts vs the placeholder natives
-
-The game uses the cinevva clips for the BlendSpace and full16 for
-strafe, so verdicts use the cinevva number where a cinevva clip exists.
-**Every placeholder is too fast. None is confirmed.**
-
-| Constant (game_config.gd) | Placeholder | Measured clip | Measured | Verdict |
-|---|---|---|---|---|
-| `NATIVE_WALK` | 1.9 | `Walking` (cinevva) | **1.20 m/s** | **CHANGE to 1.20** — placeholder 58% too fast |
-| `NATIVE_RUN` | 4.4 | `Running` (cinevva) | **2.34 m/s** | **CHANGE to 2.34** — placeholder 88% too fast |
-| `NATIVE_SPRINT` | 7.0 | `Sprint` (cinevva) | **2.72 m/s** | **CHANGE to 2.72** — placeholder 157% too fast |
-| `NATIVE_TAC_SPRINT` | 5.5 | `RunFast` (cinevva) | **3.86 m/s** | **CHANGE to 3.86** — placeholder 42% too fast |
-| `NATIVE_STRAFE` | 1.4 | `strafe_left` 0.99 / `strafe_right` 1.06 (full16) | **1.03 m/s** (mean) | **CHANGE to 1.03** — placeholder 36% too fast |
-| `NATIVE_CROUCH_WALK` | 1.77 | `Crouch Forward` (cinevva) | **0.50 m/s** | **CHANGE to 0.50** — placeholder 254% too fast |
-| `NATIVE_ADS_WALK` *(bonus, not in the assigned six)* | 1.4 | `Walk Forward` (cinevva) | **0.79 m/s** | **CHANGE to 0.79** if ADS walk drives the `Walk Forward` clip |
-
-Recommended `LOCOMOTION_POINTS` (from the cinevva clips):
-`Idle 0.0, Walking 1.20, Running 2.34, Sprint 2.72`.
-
-Assumptions the coordinator should confirm before applying:
-- `NATIVE_TAC_SPRINT` has no BlendSpace point of its own; `RunFast` is
-  assumed to be the tac-sprint visual because it is the fastest run clip
-  in the cinevva file (3.86 m/s). If tac sprint is meant to play the
-  `Sprint` clip, its native is 2.72, not 3.86.
-- `NATIVE_CROUCH_WALK` is assumed to drive the cinevva `Crouch
-  Forward` clip (0.50 m/s). If crouch locomotion uses the full16
-  `crouch_walk` instead, the value is 1.19 m/s.
-
-## System consequence the coordinator needs to see
-
-The controller speeds (`WALK_SPEED` 4.8, `RUN_SPEED` 5.5,
-`TAC_SPRINT_SPEED` 7.0) sit far above every measured clip speed — the
-fastest clip in either file is full16 `sprint` at 4.83 m/s, and the
-BlendSpace top point is cinevva `Sprint` at 2.72 m/s. With measured
-natives, step-matching (`rate = clamp(speed / native, 0.5, 2.0)`) hits
-the 2.0 clamp in the walk band above 2.4 m/s (feet cycle as if 2.40 m/s
-while the body moves up to 4.8 m/s) and in the run band above 4.7 m/s.
-Tac sprint is the exception: 7.0 / 3.86 = 1.81, inside the clamp. Also,
-`drive()` picks the native by speed band, but the blend position is the
-real speed — with truthful points the blend leaves the `Walking` clip
-behind above ~1.8 m/s while the band logic still applies the walk native
-up to 4.8 m/s, so band-native and blended-clip disagree through most of
-the walk band. Fixing foot slide needs a coordinator decision (lower
-controller speeds, raise `STEP_RATE_MAX`, pick the native from the
-blended clip, or retime clips) — this report only supplies the numbers.
-Note the placeholders did not solve this either: even at 1.9, walking at
-4.8 m/s needs rate 2.5, already past the clamp.
-
 ## Flags — where the estimators disagree, and why
 
 - **`crouch_walk` (full16) — CADENCE bob disagrees 50%.** Peaks and
@@ -240,10 +192,14 @@ numbers are trusted. Full table:
 | Walk_Carry_Loop | 2.000 | 0.611 | 1.00 | 0.611 |
 | Zombie_Walk_Fwd_Loop | 1.333 | 0.183 | 2.25 | 0.411 |
 
-Applied in code: `BlendEngine.LOCOMOTION_POINTS_2D` ladder
-Idle 0 → Walk 0.92 → Jog_Fwd 2.49 → Sprint 3.01,
-`FIRST_MOVING_NATIVE` 0.92, `MAX_NATIVE` 3.01,
-`CROUCH_WALK_NATIVE` 0.58 (in `character_animation.gd`).
+Current applied natives (stance-foot contact probe,
+`tools/locomotion_coverage_probe.gd`, on the UAL rig):
+`BlendEngine.LOCOMOTION_POINTS_2D` walk 0.87, run 2.51,
+strafe L/R 1.25, backpedal 1.00, fast strafe L/R 2.75,
+run-back 2.17; `FIRST_MOVING_NATIVE` 0.87, `MAX_NATIVE` 2.75.
+Fresh Blender-keyed gaits: sprint native 2.96, tac sprint 3.42,
+crouch 1.39, prone crawl 0.50 (`character_animation.gd`).
+`CROUCH_WALK_NATIVE` 0.71 (stance contact).
 
 Retargeted strafe natives (BUILD 11, Stream B, 2026-12-06,
 `tools/retarget_strafe_ual.gd`, `out/b11_ual_strafe_native.gd`):
@@ -255,14 +211,9 @@ so the retargeted clips carry the higher native. Applied in code:
 `BlendEngine.LOCOMOTION_POINTS_2D` strafe points (±1.39, 0);
 the temporary Walk triangulation anchors are removed.
 
-Headline: the UAL Sprint native (**3.01 m/s**) is well below the
-Cinevva sprint native (4.83 m/s) and far below tac sprint (7.0 m/s),
-so tac sprint plays the clip at **2.32x**. At 2.32x the cycle is
-0.667 / 2.32 ≈ 0.29 s — 0.3 s-apart frames are again nearly
-phase-aliased (the same sampling effect as the Cinevva G2 finding),
-while per-0.3 s-window thigh ranges stay 60–69 deg, so the drive
-advances phase and the "frozen" read is presentation, not drive.
-Stage 3 must check the 2.32x sprint read at PvP distance.
+Step-matching standard: playback rate = ground speed / measured
+native, so the stance foot plants. Blend points sit at measured
+natives, never at controller speeds.
 
 Non-locomotion UAL notes: `Crouch_Fwd_Loop` carries a
 RANGE-OVER-STEP 34% flag (swing range 0.778 vs step 0.579 — the
@@ -274,7 +225,7 @@ and `ClimbUp_1m`/`LayToIdle` are not locomotion (no step cycle) — their
 ## Reproduce
 
 ```sh
-cd ~/workspace/try-hards-godot/tools
+cd ~/workspace/try-hards-package/tools
 python3 measure_clip_speeds.py --json clip-speeds.json --md clip-speeds-table.md
 ```
 
@@ -283,12 +234,3 @@ Deterministic, stdlib only (`struct`, `json`, `math`, `bisect`,
 reproduce `clip-speeds.json` byte-for-byte apart from nothing (no
 timestamps or randomness in the output).
 
-## Files written (this task only — no game files touched)
-
-- `tools/measure_clip_speeds.py` — the measurement script.
-- `tools/clip-speeds.json` — per-clip results for all 60 clips.
-- `tools/clip-speeds-table.md` — the script's full output table.
-- `docs/clip-speeds.md` — this report.
-
-`game_config.gd` and `character_animation.gd` were **not** edited, per
-the task. The coordinator applies the verdicts above.

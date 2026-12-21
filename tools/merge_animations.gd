@@ -9,7 +9,7 @@
 ## Run headless (no editor GUI needed):
 ##     Godot_v4.7.2-stable_linux.x86_64 --headless --path <project> \
 ##         -s tools/merge_animations.gd
-## Re-runnable: overwrites extra_library.tres and docs/clip-inventory.md.
+## Re-runnable: overwrites extra_library.tres.
 ##
 ## Rules implemented:
 ## - Main rig first: character-cinevva-wz-adjusted.glb is THE game rig, so
@@ -28,20 +28,19 @@
 ##   the main rig are dropped with a warning.
 ## - character-weapon-clips.glb is EXCLUDED: it was built in Blender on a
 ##   different (.L/.R) skeleton, so its clips fail the bone check by design.
-##   Its clips are listed in the inventory as SKIPPED with the reason; the
-##   BoneMap retarget that would make them usable is still open (see
+##   Its clips are SKIPPED; the BoneMap retarget that would make them
+##   usable is still open (see
 ##   scripts/character_animation.gd KNOWN GAPS). Nothing incompatible is
 ##   silently included.
 ##
-## NOTE: clip names in the inventory come from the real GLB files at run
-## time — nothing is hardcoded here except source file paths and tags.
+## NOTE: clip names come from the real GLB files at run time — nothing
+## is hardcoded here except source file paths and tags.
 extends SceneTree
 
 const OUT_LIBRARY_PATH := "res://assets/characters/extra_library.tres"
-const OUT_INVENTORY_PATH := "res://docs/clip-inventory.md"
 
 # Priority order = merge order. Main rig FIRST so it wins unprefixed names.
-# "skip" sources are still loaded and inventoried, but no clip is merged.
+# "skip" sources are still loaded, but no clip is merged.
 const SOURCES := [
 	{"file": "character-cinevva-wz-adjusted.glb", "tag": "cinevva", "main": true, "skip": false},
 	{"file": "character-mixamo-full16.glb", "tag": "mixamo", "main": false, "skip": false},
@@ -70,8 +69,6 @@ func _run() -> void:
 	var main_bones := {}
 	var main_skel_path := NodePath()
 	var main_player_clip_count := -1
-	var inventory_lines: Array[String] = []
-	var per_source := {}
 	var total_source_clips := 0
 	var total_merged := 0
 	var total_collisions := 0
@@ -131,7 +128,6 @@ func _run() -> void:
 			print("[merge_animations] Main rig AnimationPlayer exposes %d clips: %s"
 				% [clip_names.size(), ", ".join(clip_names)])
 
-		var merged_here := 0
 		var skipped_here := 0
 		for clip_name in clip_names:
 			var anim: Animation = player.get_animation(clip_name)
@@ -141,19 +137,14 @@ func _run() -> void:
 			if src["skip"]:
 				skipped_here += 1
 				total_skipped_clips += 1
-				inventory_lines.append("| %s | %s | %.2f | %d | SKIPPED — %s |"
-					% [clip_name, src["file"], anim.length, anim.get_track_count(),
-						src.get("skip_reason", SKIP_REASON_DEFAULT)])
 				continue
 			var final_name := clip_name
-			var note := ""
 			if library.has_animation(final_name):
 				# NOTE: Godot animation names may NOT contain ':' (it is the
 				# NodePath subname separator), so the prefix separator is
 				# '__' rather than the ':' suggested in the task brief.
 				final_name = "%s__%s" % [tag, clip_name]
 				total_collisions += 1
-				note = "collision, prefixed (unprefixed name kept from earlier source)"
 				print("[merge_animations] COLLISION: '%s' from %s renamed to '%s'"
 					% [clip_name, src["file"], final_name])
 			# Duplicate so the merged library owns its copy, then validate
@@ -161,22 +152,13 @@ func _run() -> void:
 			var copy: Animation = anim.duplicate(true) as Animation
 			var dropped := _validate_tracks(copy, main_bones, main_skel_path, src["file"], clip_name)
 			total_dropped_tracks += dropped
-			if dropped > 0:
-				if note != "":
-					note += "; "
-				note += "dropped %d track(s) naming bones/nodes missing from the main rig" % dropped
 			library.add_animation(final_name, copy)
 			if not library.has_animation(final_name):
 				push_error("[merge_animations] add_animation FAILED for '%s' from %s — name rejected by Godot, clip NOT in library"
 					% [final_name, src["file"]])
 				_exit_code = 1
 				continue
-			merged_here += 1
 			total_merged += 1
-			inventory_lines.append("| %s | %s | %.2f | %d | %s |"
-				% [final_name, src["file"], copy.length, copy.get_track_count(), note])
-		per_source[tag] = {"file": src["file"], "source_clips": clip_names.size(),
-			"merged": merged_here, "skipped": skipped_here}
 		if src["skip"]:
 			print("[merge_animations] SKIPPED source %s: %d clips not merged — %s"
 				% [src["file"], skipped_here, src.get("skip_reason", SKIP_REASON_DEFAULT)])
@@ -206,9 +188,6 @@ func _run() -> void:
 			# These live on the main rig's own player, not the extra library.
 			where = "main rig player (not in extra library)"
 		print("[merge_animations] Driver clip '%s': %s" % [want, where])
-
-	_write_inventory(inventory_lines, per_source, total_source_clips,
-		total_merged, total_collisions, total_dropped_tracks, total_skipped_clips)
 
 	print("[merge_animations] SUMMARY: sources=%d clips_in_sources=%d merged=%d skipped=%d collisions=%d dropped_tracks=%d rewritten_tracks=%d"
 		% [SOURCES.size(), total_source_clips, total_merged, total_skipped_clips, total_collisions, total_dropped_tracks, _rewritten_tracks])
@@ -256,52 +235,6 @@ func _validate_tracks(anim: Animation, main_bones: Dictionary, main_skel_path: N
 			# silently break locomotion clips.)
 			pass
 	return dropped
-
-func _write_inventory(lines: Array[String], per_source: Dictionary, total_source: int,
-		total_merged: int, collisions: int, dropped_tracks: int, skipped: int) -> void:
-	var out: Array[String] = []
-	out.append("# Clip inventory — merged animation library")
-	out.append("")
-	out.append("Generated by `tools/merge_animations.gd` (headless Godot run).")
-	out.append("Every clip name below comes from the real GLB files at run time.")
-	out.append("Library: `assets/characters/extra_library.tres` — added by")
-	out.append("`scripts/character_animation.gd` as the `\"extra\"` animation library")
-	out.append("on the main rig's AnimationPlayer.")
-	out.append("")
-	out.append("## Per-source counts")
-	out.append("")
-	out.append("| Source GLB | Clips in GLB | Merged | Skipped |")
-	out.append("| --- | ---: | ---: | ---: |")
-	for tag in per_source.keys():
-		var row: Dictionary = per_source[tag]
-		out.append("| %s | %d | %d | %d |" % [row["file"], row["source_clips"], row["merged"], row["skipped"]])
-	out.append("")
-	out.append("Totals: %d clips across all sources; %d merged into the library; %d skipped; %d collisions (prefixed); %d tracks dropped."
-		% [total_source, total_merged, skipped, collisions, dropped_tracks])
-	out.append("")
-	out.append("Reconciliation: %d (sources) = %d (merged) + %d (skipped weapon-clips)." % [total_source, total_merged, skipped])
-	out.append("The 9 skipped clips are `character-weapon-clips.glb` (Blender .L/.R skeleton);")
-	out.append("they need a BoneMap retarget before they can join the library.")
-	out.append("")
-	out.append("## Clips")
-	out.append("")
-	out.append("| Clip name | Source GLB | Duration (s) | Tracks | Notes |")
-	out.append("| --- | --- | ---: | ---: | --- |")
-	for line in lines:
-		out.append(line)
-	out.append("")
-	var text := "\n".join(out)
-	var dir_err := DirAccess.make_dir_recursive_absolute("res://docs")
-	if dir_err != OK:
-		push_warning("[merge_animations] Could not ensure docs dir (%d)" % dir_err)
-	var f := FileAccess.open(OUT_INVENTORY_PATH, FileAccess.WRITE)
-	if f == null:
-		push_error("[merge_animations] Could not write %s" % OUT_INVENTORY_PATH)
-		_exit_code = 1
-		return
-	f.store_string(text)
-	f.close()
-	print("[merge_animations] Wrote %s (%d clip lines)" % [OUT_INVENTORY_PATH, lines.size()])
 
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:

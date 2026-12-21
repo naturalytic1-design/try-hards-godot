@@ -1,5 +1,5 @@
 ## Blend-fix tests — BUILD 11, Stream J (Patrick: "the blending was not
-## good enough", 2026-12-07; diagnosis out/b11-blend-diagnosis.md).
+## good enough", 2026-12-07).
 ## Focused batch: the new BlendEngine constants, the clip-played
 ## prone/death/respawn wiring in CharacterAnimation, and the reel driver
 ## fixes (out/b11_blended_reel.gd). The reel tests instantiate the real

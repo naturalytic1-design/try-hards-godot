@@ -4,6 +4,16 @@ How touch look/movement and weapon firing wire into
 `scripts/viewmodel_controller.gd`. All snippets are the actual shipped
 code paths in this variant.
 
+Render standard: the CoD SubViewport variant is the main viewmodel —
+CanvasLayer(5) > SubViewportContainer (full rect, stretch, mouse
+ignore) > SubViewport (transparent, always updating, input local
+off) > ViewModelCamera (layer 2 only, near 0.01, viewmodel FOV
+56 hip / 50 ADS; world FOV 90 hip / 55 ADS, no ADS crosshair) >
+ViewModelPivot > weapon rigs (layer 2, shadows off). The main
+camera cull mask excludes layer 2. The viewmodel environment feeds
+reflected light from a procedural sky (radiance 64) over a flat
+ambient colour, ACES grade; gun metallic is clamped 0.25–0.85.
+
 ## 1. Touch look → look_delta
 
 TouchUI (`scripts/touch_ui.gd`): right-thumb drag accumulates radians
@@ -88,22 +98,42 @@ controller `set_aiming()`; crosshair hides in ADS (iron sight aims).
 Reload: combat → `play_reload(secs)` / `play_reload_full(secs)`,
 clip speed rescaled to GunData time.
 
-## 4. Modular part-rig inside the CoD controller (2026-12-12)
+## 4. Modular part-rig inside the CoD controller
 
 `CodVmVariant` hosts two rigs under the same `ViewModelPivot`:
-AK slot keeps the AK74U external rig untouched; CAR-15 (MP5 slot),
-Madson D9 (Glock slot) and Colt 1911 run on the modular part-rig
-(`scripts/fpv_bs_rig.gd`): DJMaesen arms reusable across weapons,
-gun part kits at measured hardpoints, attachment slots
-(optic/muzzle/foregrip/laser — optic swap is a real separable
-CAR-15 part, other slots record state + slot positions, no fake
-meshes). Grip architecture: `BoneAttachment3D` on `R_wrist_027` +
-`WeaponGripOffset` (rotate the offset only, never skeleton bones),
-left arm `SkeletonIK3D` `L_arm_02 -> L_wrist_04` targeting
-`LeftHandGripMarker` on the handguard, palm up/inward. Adding a
-weapon = part kit + pose targets + GunData, no code changes.
-Controller hip/ADS framing is per-rig: AK74U hip rot (2.5,5.5,-3),
-ADS (0.03,-0.16,-0.10); modular hip (0.09,-0.12,-0.10) rot 0
-(pistols z=-0.20), ADS (0,-0.178,-0.16), rig 0.12 m forward of
-pivot so the grip sits at z=-0.22 (literal grip z=-0.10 clips the
-near plane, measured). Stance/spring/bob/recoil stay shared.
+the AK slot keeps the AK74U external rig untouched (its grip is the
+do-not-alter standard); the MP5 slot runs the real MP5A5 model
+(`assets/weapons/mp5a5.glb`, measured sockets/hardpoints in
+`scripts/fpv_bs_rig.gd`), and Madson D9 (Glock slot) and Colt 1911
+run alongside it on the modular part-rig (`scripts/fpv_bs_rig.gd`):
+DJMaesen arms reusable across weapons, gun part kits at measured
+hardpoints, attachment slots (optic/muzzle/foregrip/laser — the
+optic is a real separable part). Each gun carries its own grip;
+no shared grip pose. Grip architecture: `BoneAttachment3D` on
+`R_wrist_027` + `WeaponGripOffset` (rotate the offset only, never
+skeleton bones), left arm `SkeletonIK3D` `L_arm_02 -> L_wrist_04`
+targeting `LeftHandGripMarker` on the handguard, palm up/inward.
+Adding a weapon = part kit + pose targets + GunData, no code
+changes. Controller framing is per-rig: AK74U hip rot (2.5,5.5,-3),
+ADS pos (0.03,-0.145,-0.15); modular hip pos (0.125,-0.20,-0.205)
+rot (3.5,5,-4) (pistols pos (0.082,-0.23,-0.21) rot (10,12,-4)),
+ADS pos (0,-0.177,-0.10) (pistols (0,-0.1765,-0.06)), rig 0.12 m
+forward of pivot. Stance/spring/bob/recoil stay shared.
+
+## 5. Procedural pose system (`scripts/weapon_pose_system.gd`)
+
+One neutral base pose per weapon class; every FPV state is derived
+procedurally from per-gun data (GunData base/ads pose, sway/bob/
+breathing scales, strafe gain, recoil Curve + decay, sprint/hip-fire
+offsets) — no per-weapon clips and no per-weapon code. The shared
+system derives idle breathing (bounded deterministic noise), look
+sway and stance (critically damped springs, zeta = 1, analytic
+step), strafe tilt, stride bob from footstep phase, ADS, hip-fire,
+tac-sprint and Curve recoil. Weights partition so each channel
+applies exactly once: ADS suppresses sprint/tac/bob/breathing/
+hip-fire, sprint suppresses tac. Discrete OneShots (reload/
+inspect/swap/melee) are the only authored moments; they layer over
+the derived base through a smoothstep envelope with zero value and
+zero slope at both ends. Class base data (AR/SMG/LMG/sniper/
+shotgun/pistol) fills defaults; a gun's own GunData values
+override, and the ADS pose stays rig data (sight alignment).

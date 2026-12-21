@@ -23,7 +23,7 @@
 ## copies, never the raw clips.
 ##
 ## BLEND FIX (BUILD 11, Stream J — Patrick: "the blending was not good
-## enough", 2026-12-07; diagnosis out/b11-blend-diagnosis.md):
+## enough", 2026-12-07):
 ##   - The ledge box is NEVER hidden mid-reel (it vanished in one frame
 ##     at 44.70 s, the only scene-change spike in the video).
 ##   - Prone/death/respawn mirror the GAME: prone is a ProneBlend +

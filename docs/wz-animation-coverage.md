@@ -11,8 +11,10 @@ counter-rotation from the profile constants; torso bank uses the
 profile bank target/cap/response. Reload clips, timing and
 interactions are untouched.
 
-New authored content lives in `assets/characters/wz_library_ual.res`
-(loaded as `wz`, shared/cached like `cinevva`/`authored`), built by
+Authored content loads as the `wz` prefix of the shared container
+`assets/characters/shared_ual_libraries.res` (with cinevva/
+authored/fresh/bs8/wzfull; grip-fixed libraries in
+`assets/characters/derived/derived_shared_libraries.res`), built by
 `tools/author_wz_clips.gd` with the same FK + two-bone-IK authoring
 machinery as `tools/author_prone_sprintstop.gd`. Every clip is
 in-place on the UAL 65-bone rig (66 tracks: 65 rotations + pelvis
@@ -24,9 +26,8 @@ penetration, loop seams closed, pelvis travel measured.
 Status key: FOUND = clip already in a loaded library on the UAL
 rig; RETARGETED = source clip retargeted to UAL by an existing
 tool; AUTHORED = original keyframed/derived tracks authored for
-this project; NEEDS AUTHORING = no verified clip yet (never
-aliased to an unrelated clip); BLOCKED = cannot be produced with
-current sources.
+this project. A semantic clip is never aliased to an unrelated
+clip.
 
 | Semantic clip | Actual clip | Status |
 |---|---|---|
@@ -86,14 +87,10 @@ current sources.
 | dive | rifle/dive | RETARGETED |
 | dive_recover | wz/dive_recover | AUTHORED |
 
-51 of 55 semantic clips resolve to a verified loaded clip. The
-four standing run diagonals remain NEEDS AUTHORING: the locomotion
-BlendSpace2D triangulates them from the forward/back/strafe-run
-points, and no diagonal run source exists in the loaded libraries
-to retarget; a pose-blend derivation at run cadence is the
-follow-up (the ADS diagonals below prove the method at walk
-cadence). `ads_diagonal_back_left/right` are also authored and
-wired (beyond the manifest).
+All 55 semantic clips resolve to a verified loaded clip: the four
+standing run diagonals are the authored `wzfullfix` clips above,
+wired as Locomotion BlendSpace2D points. `ads_diagonal_back_
+left/right` are also authored and wired (beyond the manifest).
 
 ## Authored WZ clips (tools/author_wz_clips.gd)
 
@@ -156,8 +153,7 @@ wired (beyond the manifest).
   locomotion step-matching keeps its measured cap: clip natives
   (run 2.51 m/s) against game speeds (sprint 5.5, tac 7.0 m/s)
   need rate ≈2.2–2.8 to plant the stance foot; capping at 1.65
-  would trade cadence for ~1.4 m/s foot skating. Closing that
-  gap needs faster-native source gaits, not a lower cap.
+  would trade cadence for ~1.4 m/s foot skating.
 
 ## Verification
 
@@ -174,14 +170,14 @@ wired (beyond the manifest).
 
 Six keyframed clips authored against the UAL 65-bone rig
 (195 tracks each = translation/rotation/scale for every bone),
-extracted by `tools/build_wz_animation_library.gd` into
-`assets/characters/wz_authored_library_ual.res` and merged into
-the loaded `wz` library alongside the gap clips above — the
-existing `cinevva`/`authored` clips remain as fallbacks. The
+extracted by `tools/build_wz_animation_library.gd` and pre-merged
+into the `wz` prefix of the shared container alongside the clips
+above; `cinevva`/`authored` clips remain as fallbacks. The
 authored arm tracks swing free, so grip-fixed derived copies
-(`wzfix` library, slidefix/jumpfix pattern: grip-pose arms +
-rifle-grip CCD + muzzle fix, legs/pelvis/spine authored) are what
-the OneShots play, with the raw `wz` clips as the next fallback.
+(`wzfix` in the derived container, slidefix/jumpfix pattern:
+grip-pose arms + rifle-grip CCD + muzzle fix, legs/pelvis/spine
+authored) are what the OneShots play, with the raw `wz` clips as
+the next fallback.
 
 - `WZ_Sprint_Enter` 0.60 s — idle weight release into the first
   sprint stride, settling onto the sprint-loop phase. Preferred
@@ -211,32 +207,26 @@ the OneShots play, with the raw `wz` clips as the next fallback.
 ## WZ full-body expansion (WZ_Fullbody_Movement_Expansion.glb)
 
 44 generated clips (195 tracks each) + 42 aliases of existing
-UAL-retargeted clips banked in `wz_fullbody_library_ual.res`
-(build report: `docs/wz-fullbody-library-build.md`, 0 missing
-aliases). Only the visual-QA-passing subset loads at runtime
-(`wz_fullbody_wired_ual.res` → `wzfull`, grip-fixed `wzfullfix`
-copies played):
+UAL-retargeted clips are packed by
+`tools/build_wz_fullbody_library.gd`; the visual-QA-passing subset
+loads at runtime as the `wzfull` prefix of the shared container
+(grip-fixed `wzfullfix` copies in the derived container are
+played):
 
 - Run diagonals (4) — Locomotion BlendSpace2D points at
   (±1.77, ±1.77) (measured foot X range 0.28 m, Z 1.17 m,
-  0.933 s cycle). Fills the run-diagonal manifest gap.
+  0.933 s cycle).
 - Sprint-forward diagonals (2) — points at (±2.12, 2.12).
   Omni-sprint only; tactical sprint stays forward-only on the
   TacBlend branch, no backward/diagonal-back sprint points.
 - `WZ_Slide_Cancel` 0.36 s — slide ending at ≥4.8 m/s cancels
   into sprint-ready; slower slide ends keep the push-up exit.
 
-Banked, not wired (existing systems already cover them or the
-adaptation did not beat the incumbent in QA): walk/run/sprint
-axial + strafe + walk diagonals (Basic Shooter rifle family),
-sprint left/right/backward/back-diagonals, jump start/air/land
-(rigfix/jumpfix), slide start/loop/exit + directional slides
-(slidefix; body already yaws to travel direction), run pivot
-180 L/R (existing wz pivot-180), and all 42 aliases (already
-wired under their original names). The pack's
-`retarget_required` GLBs (transitions/dive/mantle/mantle-med)
-were not retargeted; equivalent project assets already exist.
-Verification: `test/test_wz_fullbody.gd`; QA showcase
+Axial walk/run/sprint, strafe and walk diagonals run on the Basic
+Shooter rifle family and the bs8 8-dir harvest; jump/slide phases
+run on rigfix/jumpfix/slidefix and the fresh base set; run pivot
+180 L/R runs on the wz pivot-180 clips. Aliases resolve under
+their original names. Verification: `test/test_wz_fullbody.gd`; QA showcase
 `tools/wz_fullbody_showcase.tscn` → `out/wz-fullbody/` (all 38
 new generated clips grip-fixed in-game), wired segments in
 `out/wz-authored/` segments 10–12.
@@ -244,9 +234,11 @@ new generated clips grip-fixed in-game), wired segments in
 ## Loaded library inventory
 
 Every AnimationLibrary `CharacterAnimation` loads on the UAL rig
-(rig's own imported clips, shared retargeted/authored libraries,
-and the derived rigfix/slidefix/jumpfix/aimfix/trimmed caches),
-as printed by `tools/wz_inventory.gd`.
+(rig's own imported clips, the shared-container prefixes, and the
+derived rigfix/slidefix/jumpfix/aimfix caches), as printed by
+`tools/wz_inventory.gd`. Prefixes fresh/bs8/wzfull load from the
+same shared container; their clip manifests are guarded by
+`test/test_shared_anim_libraries.gd`.
 
 ### `(rig)`
 

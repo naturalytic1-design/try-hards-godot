@@ -1,27 +1,45 @@
-# Rig overhaul integration (2026-12-15)
+# Rig overhaul integration
 
-Patrick go-ahead; branch `cod-vm-modular`. UAL 65-bone skeleton, mesh,
+UAL 65-bone skeleton, mesh,
 fingers, attachments, HandIK, AnimationTree and per-weapon grips are
 preserved. Reload clips/timing/interactions are untouched.
 
-## New libraries (shared/cached, no per-spawn rebuild)
+## Libraries: two shared containers
 
-- `assets/characters/cinevva_library_ual.res` — 13 Cinevva clips
-  retargeted to UAL by `tools/retarget_cinevva_ual.gd` (CC0 source,
-  see CREDITS.md): sprint_enter, crouch_enter/exit, crouch 8-way
-  gaits (2.0 s loops), jump_start, jump_land. `walk_to_sprint` is
-  missing from the Cinevva GLB and is not faked.
-- `assets/characters/authored_library_ual.res` — original keyframed
-  clips by `tools/author_prone_sprintstop.gd`: prone_crawl
+Runtime clips load from two shared containers, never loose
+per-library files: `assets/characters/shared_ual_libraries.res`
+(prefixes extra/rifle/kevin/shooter/cinevva/authored/wz/wzfull/
+fresh/bs8, each prefix its own AnimationLibrary sub-resource so
+colliding clip names keep their content) and
+`assets/characters/derived/derived_shared_libraries.res` (baked
+grip-fixed libraries by cache key, incl. bs8fix|1). Access is
+`scripts/shared_anim_libraries.gd` (`shared_library(prefix)` /
+`derived_library(key)`); the same resource instance serves every
+caller. Rebuild with `tools/build_shared_anim_libraries.gd` after
+any individual library builder; `test/test_shared_anim_libraries.gd`
+guards the no-clip-loss manifest. `weapon_library.res` (viewmodel
+arms skeleton) stays a separate file.
+
+- `cinevva` — 13 Cinevva clips retargeted to UAL by
+  `tools/retarget_cinevva_ual.gd` (CC0 source, see CREDITS.md):
+  sprint_enter, crouch_enter/exit, crouch 8-way gaits (2.0 s
+  loops), jump_start, jump_land.
+- `authored` — original keyframed clips by
+  `tools/author_prone_sprintstop.gd`: prone_crawl
   forward/backward/left/right (loops, right-hand rifle drag, left
   arm alternating), sprint_stop / _left / _right (braking stop with
   lateral step-out).
-- Derived `rigfix` library (built once, cached like slidefix/
-  jumpfix): crouch gaits recentered onto the Crouch_Idle pelvis XZ
-  mean (raw diagonals sat up to 0.24 m off centre), prone
-  hold/entry/exit facing +Z like the crawl (the old LayToIdle hold
-  was supine head −Z and flipped into the crawl), grip-fixed
-  jump start (trimmed to the rising phase) / jump land.
+- `fresh` — Blender-keyed base set (14 clips: jump in-place/
+  running, bunny hop, slide + sustain/recover, sprint, tac sprint,
+  crouch, idle, dive, prone idle/crawl, mantle), neutral low-ready;
+  upper-body overrides stay separate layers.
+- `bs8` — BlendSpace 8-dir harvest samples (walk/sprint/crouch/
+  slide diagonals and sides) with grip-fixed copies in the derived
+  container as `bs8fix|1`.
+- Derived `rigfix` library: crouch gaits recentered onto the
+  Crouch_Idle pelvis XZ mean, prone hold/entry/exit facing +Z like
+  the crawl, grip-fixed jump start (trimmed to the rising phase) /
+  jump land.
 
 ## Wiring (`scripts/character_animation.gd`)
 
@@ -49,26 +67,24 @@ preserved. Reload clips/timing/interactions are untouched.
 - Sprint vs tac: tac keeps the step-matched gait but adds spine
   hunch posture (`AdditiveDriver.set_posture_pitch` 0.16 rad),
   lowered hold (0.35) and raised carry — posture/carry, not
-  timescale alone. The banked `rifle/tac_sprint` clip's native is
-  ~1.1 m/s (2.0 s cycle), so at 7.0 m/s it would slide ~3.7 m/s;
-  not used as the gait.
+  timescale alone. The fresh tac-sprint gait (native 3.42 m/s,
+  baked ~36° lean) carries the state when present.
 
 ## ADS diagonals
 
-`character-ads-diagonals.glb` holds only `ads_walk_fl/fr` on the
-Mixamo rig — no UAL-retargeted, native-measured diagonal clips
-exist, and there are no backward diagonals. The Basic Shooter
-AdsLocomotion BlendSpace2D (aim idle/fwd/back/strafe-left/right,
-phase-synced) already triangulates diagonals; no unverified clips
-were filled in. Retargeting the two forward diagonals into the
-Basic Shooter family is a possible follow-up.
+AdsLocomotion is a BlendSpace2D (aim idle/fwd/back/strafe-left/
+right, phase-synced) with authored diagonal points
+`wz/ads_diagonal_forward_left/right` and `wz/ads_diagonal_back_
+left/right` at (±0.62, 0.62) / (±0.68, −0.68); measured foot travel
+is diagonal (x and z both 0.27–0.49 m).
 
-## Foot/hand slide at game speeds (cap-bound, documented)
+## Foot/hand slide at game speeds (rate-cap standard)
 
-- Crouch fwd 2.5 m/s: native .50 × cap 3.2 = 1.6 → slide 0.9 m/s.
-- Crouch strafe-left: native .27 × 3.2 = 0.86 → slide 1.64 m/s.
-- Prone crawl fwd 2.0 m/s: native .50 × cap 2.6 = 1.3 → slide 0.7 m/s.
-Below the caps the rate step-matches exactly.
+Step-matching is exact below the rate caps; the caps bound cadence
+at full game speed:
+- Crouch fwd 2.5 m/s: native .50 × cap 3.2 = 1.6.
+- Crouch strafe-left: native .27 × 3.2 = 0.86.
+- Prone crawl fwd 2.0 m/s: native .50 × cap 2.6 = 1.3.
 
 ## Verification
 
@@ -80,10 +96,3 @@ Below the caps the rate step-matches exactly.
 - `tools/rig_overhaul_showcase.tscn` — rendered sequences
   (front/side/back/3-4) to `out/rig-overhaul/`.
 
-## Remaining
-
-- walk_to_sprint source clip missing (not faked).
-- ADS diagonal clips not UAL-verified (see above).
-- Slide drop-in pelvis rate ~0.18 m/frame at instant state switch
-  (pre-existing; audit threshold is teleport-class 0.22 m/frame).
-- Crouch/prone slide at full game speed is cap-bound (above).

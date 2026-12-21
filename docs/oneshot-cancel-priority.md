@@ -1,13 +1,21 @@
-# OneShot cancel priority table (2026-12-20)
+# OneShot cancel priority table
 
 Single statement of the cancel rules for reload / inspect / melee /
-grenade / swap / slide / dive (+ fire, tac-sprint, mantle lock,
-death). Code: `scripts/oneshot_priority.gd` (`OneShotPriority`,
-pure/static). Combat (`player_combat.gd`) is the authority and
-consults the table at every starter via `_oneshot_blocked()` /
-`_apply_oneshot_cancels()`; the viewmodel (`cod_vm_variant.gd`) and
-body (`character_animation.gd`) presentation layers follow the same
-verdicts.
+grenade / swap / slide / dive (+ fire, ADS, tac-sprint, mantle/
+ladder lock, death). Code: `scripts/action_cancel.gd`
+(`ActionCancel`, the one explicit table) with
+`scripts/oneshot_priority.gd` (`OneShotPriority`) answering the
+presentation verdicts. Combat (`player_combat.gd`) is the authority:
+entry points call `ActionCancel.resolve(new_action, active)` and
+apply exactly the returned cancels — no weapon class wires its own
+cancel logic, so shotgun/sniper/LMG inherit the table (a unique
+mechanic is a reload OneShot, not a new rule). Body states keep
+`WZAnimationProfile.PRIORITY` / `can_interrupt` as their order;
+the table calls it, it does not fork it. The viewmodel
+(`cod_vm_variant.gd`) and body (`character_animation.gd`)
+presentation layers follow the same verdicts. FPV states derive
+from the procedural pose system (`scripts/weapon_pose_system.gd`);
+OneShots layer over that base.
 
 ## Verdicts
 
@@ -24,10 +32,13 @@ when **incoming** starts:
 
 ## Priority ranks (presentation ownership)
 
-death 100 > mantle/ladder lock 90 > tac-sprint 85 > swap 80 >
-dive 70 > slide 60 > melee 50 = grenade 50 > reload 40 > fire 30 >
-inspect 10. Rank alone does not decide every pair — the matrix does
-(melee ranks above reload yet only masks it, per §3).
+death 100 > mantle/ladder 90 > dive 85 > slide 80 >
+prone transition 75 > jump land 70 > jump air 65 > tac-sprint 58 >
+sprint 55 > crouch transition 50 > melee 46 > grenade 44 >
+swap 42 > reload 40 > fire 38 > ADS 36 > inspect 30 >
+locomotion 20 > upper-body action 10. Rank alone does not decide
+every pair — the matrix does (melee ranks above reload yet only
+masks it, per §3).
 
 ## Matrix (row = incoming, column = active)
 
@@ -50,52 +61,7 @@ tac-sprint / mantle-ladder lock / death; §4 fire cancels inspect,
 inspect refused during any action. Normal (non-tac) sprint behaves
 like tac-sprint for inspect only — sprint+reload stays legal.
 
-## Audit findings fixed by this change
-
-1. **Inspect ran under sprint/slide/dive** — nothing cancelled it;
-   the body full-body clip masked it and the timer kept running.
-   Now combat's movement poll cancels inspect on sprint/tac/slide/
-   dive, and `start_inspect` is refused during melee/cook/slide/
-   dive/sprint (table BLOCKED row).
-2. **Cook did not cancel inspect until throw** — `start_cook` now
-   applies the grenade row (cancels inspect at pin-pull).
-3. **Swap did not cancel a cook** — the fuse kept burning across the
-   swap and release threw with the new gun. Swap now cancels cook.
-4. **Mantle/ladder lock left cook/burst/pending-melee alive** — the
-   lock poll now applies the mantle row. `throw_grenade` also
-   refuses during the lock and during a cook already in hand.
-5. **Reload could start in tac-sprint** and was cancelled a frame
-   later by the sprint poll — now refused at the starter (same
-   outcome, no one-frame reload).
-6. **VM melee during swap stomped `AnimState.SWAP` to MELEE**, so
-   `swap_finished` could no longer settle the draw to IDLE. Melee
-   now masks swap exactly like it masks reload.
-7. **Body knife/grenade OneShots masked swap/reload arms** — they
-   sit outside Swap/Reload in the chain and nothing faded them.
-   `_cancel_action_shots()` now fades them on swap/reload/death;
-   death also cancels a draw in flight.
-
-## Known gaps (not changed here)
-
-- **No viewmodel grenade presentation**: grenade has a body OneShot
-  and combat state, but `CodVmVariant` has no grenade state/clip —
-  the throw is invisible in first person beyond inspect cancelling.
-  Needs a real clip/offset, not a placeholder.
-- **VM `play_*` direct calls force-interrupt** (e.g. VM
-  `play_inspect` interrupts a reload) while combat refuses inspect
-  during reload. This is deliberate internal-API behaviour locked
-  by the approved VM interruption-matrix test
-  (`test_vm_centre_protection`); combat gating means players cannot
-  reach it. Unifying would break that approved test.
-- **Swap during mantle only masks**: the gun already changed hands,
-  so the draw timer completes under the climb instead of cancelling.
-- **Remote/bot bodies** have no inspect timer; slide/dive masking
-  inspect on the body is presentation-only there.
-- Legacy `TryHardsViewmodel` keeps its own interruption logic
-  (covered by `test_anim_interruption`); it does not consult the
-  table. It is not the main viewmodel (CoD variant is).
-
-Tests: `test/test_oneshot_priority.gd` (matrix completeness, locked
-§3/§4 cells, combat integration) plus the existing
-`test/test_anim_interruption.gd` and VM matrix in
+Tests: `test/test_action_cancel.gd`, `test/test_oneshot_priority.gd`
+(matrix completeness, locked §3/§4 cells, combat integration),
+`test/test_anim_interruption.gd` and the VM matrix in
 `test/test_vm_centre_protection.gd`.
