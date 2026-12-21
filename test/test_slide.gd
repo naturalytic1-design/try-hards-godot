@@ -124,15 +124,20 @@ func test_slide_oneshots_in_tree() -> void:
 		assert_almost_eq(shot.fadein_time, BlendEngine.FADE_IN_TRANSIENT, 0.001, "%s fadein is the engine's value" % node_name)
 		assert_almost_eq(shot.fadeout_time, BlendEngine.FADE_OUT_TRANSIENT, 0.001, "%s fadeout is the engine's value" % node_name)
 
-# --- The phase machine walks Start -> Hold -> Exit -> None ---
+# --- The phase machine walks Hold -> Exit -> None ---
+# The fresh slide (Patrick 2026-12-20, 1697daf) is one clip carrying
+# its own anticipation/drop into the hold, so entry lands in HOLD
+# directly — there is no separate START phase on this rig any more
+# (test_fresh_jump.gd asserts the same). START remains only for the
+# legacy slidefix path when no fresh clip is present.
 func test_slide_phase_sequence() -> void:
 	var anim := _make_anim()
+	assert_true(anim._has_fresh_slide, "setup: the fresh slide clip is wired")
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.NONE, "no slide before entry")
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 5)
-	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.START, "entry fires the drop-in")
-	# The drop-in is 0.83 s; 60 physics frames is 1.0 s.
+	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "fresh entry goes straight to the hold (drop-in is inside the clip)")
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 60)
-	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "after the drop-in the hold takes over")
+	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "the hold sustains through the slide")
 	# Cancel: the exit clip (0.50 s + 0.25 s fadeout) plays, then clears.
 	await _drive(anim, 5.5, CharacterAnimation.RemoteState.MOVE, 5)
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.EXIT, "leaving the slide fires the push-up cancel")
@@ -182,13 +187,18 @@ func test_slide_cancel_into_jump_cancels_exit() -> void:
 	await get_tree().physics_frame
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.NONE, "the jump cancels the exit instead of being masked by it")
 
-# --- The rifle prop rides the hand_r bone ---
+# --- The rifle prop rides the hand_r_wep weapon bone ---
+# cdc62c1 moved the prop off hand_r onto the appended hand_r_wep
+# socket bone (identity rest, parented to hand_r) so grip-offset
+# correction never fights the hand pose; test_tps_weapon_hold.gd
+# asserts the same socket.
 func test_rifle_prop_attached() -> void:
 	var anim := _make_anim()
 	assert_true(anim.has_rifle_prop(), "the rifle prop is attached")
 	var attach := anim._rifle_prop
 	assert_not_null(attach, "the attachment node exists")
-	assert_eq(attach.bone_idx, anim.skeleton.find_bone("hand_r"), "it rides the hand_r bone")
+	assert_eq(attach.bone_idx, anim.skeleton.find_bone("hand_r_wep"), "it rides the hand_r_wep weapon bone")
+	assert_eq(anim.skeleton.get_bone_parent(attach.bone_idx), anim.skeleton.find_bone("hand_r"), "the weapon bone is parented to hand_r")
 	assert_true(_has_mesh_descendant(attach), "the prop carries a real rifle mesh, not an empty node")
 	# The prop stays attached through the slide.
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 65)
@@ -199,9 +209,9 @@ func test_slide_omni_lateral_and_backwards() -> void:
 	var anim := _make_anim()
 	# Left slide: the same phase machine, the same low hold.
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 5, Vector2(-1.0, 0.0))
-	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.START, "left slide: entry fires the drop-in")
+	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "left slide: fresh entry goes straight to the hold")
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 60, Vector2(-1.0, 0.0))
-	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "left slide: the hold takes over")
+	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "left slide: the hold sustains")
 	assert_true(_bone_y(anim, "pelvis") < 0.25, "left slide: the body is low (pelvis %.2f)" % _bone_y(anim, "pelvis"))
 	assert_true(_bone_y(anim, "hand_l") < 0.2, "left slide: the left hand is on the floor (%.2f)" % _bone_y(anim, "hand_l"))
 	assert_true(_bone_y(anim, "hand_r") > 0.3, "left slide: the right hand is UP (%.2f)" % _bone_y(anim, "hand_r"))
@@ -209,9 +219,9 @@ func test_slide_omni_lateral_and_backwards() -> void:
 	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.NONE, "left slide: the cancel clears")
 	# Backwards slide: same again, facing the travel direction.
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 5, Vector2(0.0, -1.0))
-	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.START, "backwards slide: entry fires the drop-in")
+	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "backwards slide: fresh entry goes straight to the hold")
 	await _drive(anim, 6.6, CharacterAnimation.RemoteState.SLIDE, 60, Vector2(0.0, -1.0))
-	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "backwards slide: the hold takes over")
+	assert_eq(anim.current_slide_phase(), CharacterAnimation.SlidePhase.HOLD, "backwards slide: the hold sustains")
 	assert_true(_bone_y(anim, "pelvis") < 0.25, "backwards slide: the body is low (pelvis %.2f)" % _bone_y(anim, "pelvis"))
 
 # --- Stream D interface: slide_progress 0..1 on the movement ---
@@ -229,9 +239,13 @@ func test_slide_progress_interface() -> void:
 	assert_eq(m.current_pose, PlayerMovement.Pose.SLIDE, "setup: slide started")
 	assert_true(m.is_sliding, "is_sliding is true mid-slide")
 	assert_almost_eq(m.slide_progress, 0.0, 0.05, "progress starts at 0")
-	for i in range(36):
+	# Halfway is derived from the tuned duration (SLIDE_SECS 0.95 s,
+	# was 1.2 s), not a hardcoded frame count: 2 frames already ran
+	# above, so run the rest of the half.
+	var half_frames := int(round(GameConfig.SLIDE_SECS * 30.0)) - 2
+	for i in range(half_frames):
 		m._physics_process(1.0 / 60.0)
-	assert_almost_eq(m.slide_progress, 0.5, 0.06, "progress is ~0.5 halfway through the 1.2 s slide")
+	assert_almost_eq(m.slide_progress, 0.5, 0.06, "progress is ~0.5 halfway through the slide")
 	for i in range(60):
 		m._physics_process(1.0 / 60.0)
 	assert_false(m.is_sliding, "the slide ends on its timer")
