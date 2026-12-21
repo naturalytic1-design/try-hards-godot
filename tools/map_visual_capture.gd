@@ -8,6 +8,8 @@ const VIEWS := [
 	["flank_north", Vector3(-20.0, 1.7, -14.0), Vector3(10.0, 1.2, -13.0)],
 	["connector", Vector3(-13.0, 1.7, 16.5), Vector3(-12.5, 1.2, -8.0)],
 	["wall_north", Vector3(-4.0, 1.7, -9.0), Vector3(2.0, 1.8, -18.0)],
+	["spawn_west", Vector3(-25.5, 1.7, 6.0), Vector3(0.0, 1.4, -2.0)],
+	["tunnel_mouth", Vector3(-7.5, 1.7, 3.5), Vector3(4.0, 1.5, 0.0)],
 	["overview", Vector3(-30.0, 17.0, 24.0), Vector3(4.0, 0.0, -2.0)],
 ]
 

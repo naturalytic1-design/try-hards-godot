@@ -35,7 +35,7 @@ static var _pbr_registry: Array = []
 ## reference is hazy, muted and warm-keyed, not saturated noon
 ## blue. One baseline constant so the normal grade and the
 ## low-HP ramp can never drift apart again.
-const BASE_SATURATION := 0.92
+const BASE_SATURATION := 0.90
 ## Low-HP desaturation (Phase 4): amount 0 = normal grade
 ## (BASE_SATURATION), 1 = near-grey (0.30). TouchUI drives it
 ## from health; environment adjustment is free on Compatibility.
@@ -95,7 +95,7 @@ static func make_world_environment() -> WorldEnvironment:
 		# pale hazy horizon of the reference while clouds still
 		# read (0.80 + sky_affect 0.55 erased the sky entirely in
 		# the light1 capture — flat beige void, worse than blue).
-		pano.energy_multiplier = 1.05
+		pano.energy_multiplier = 1.00
 		sky.sky_material = pano
 	else:
 		# Fallback only if the HDRI is missing from the pack.
@@ -115,7 +115,7 @@ static func make_world_environment() -> WorldEnvironment:
 	# azimuth (arena sun yaw -35 deg): shadows and sky agree.
 	e.sky_rotation = Vector3(0.0, deg_to_rad(12.0), 0.0)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.82 # warm key carries; ambient is fill only
+	e.ambient_light_energy = 1.15 # coordinator merge pass: 0.82 crushed shadow sides with darkened tints
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# Film grade: ACES rolls highlights off like a camera instead of
 	# clipping to white/blue the way Linear did.
@@ -124,7 +124,7 @@ static func make_world_environment() -> WorldEnvironment:
 	e.tonemap_white = 5.0
 	e.adjustment_enabled = false # Medium+ via apply_level
 	e.adjustment_brightness = 1.00
-	e.adjustment_contrast = 1.14
+	e.adjustment_contrast = 1.10
 	e.adjustment_saturation = BASE_SATURATION
 	# Aerial perspective: distance desaturates toward warm haze.
 	# Post defaults are the LOW tier: apply_level (called from
@@ -136,13 +136,13 @@ static func make_world_environment() -> WorldEnvironment:
 	# Warm haze, not blue-grey: this colour is also what washes
 	# the sky toward a pale warm horizon (sky_affect), which is
 	# most of the reference's late-afternoon feel.
-	e.fog_light_color = Color(0.83, 0.77, 0.66)
+	e.fog_light_color = Color(0.78, 0.76, 0.70)
 	e.fog_light_energy = 0.95
 	e.fog_sun_scatter = 0.38
 	e.fog_density = 0.006
 	e.fog_depth_begin = 24.0
 	e.fog_depth_end = 100.0
-	e.fog_sky_affect = 0.36 # pale warm horizon, clouds still read (0.55 erased sky)
+	e.fog_sky_affect = 0.18 # coordinator merge pass: 0.36 erased HDRI clouds to flat beige in merged render
 	e.fog_height = 1.2
 	e.fog_height_density = 0.010
 	# Simplified Compatibility glow: emissive strips/sun bloom only.
@@ -206,7 +206,7 @@ static func apply_level(level: int) -> void:
 		# SkyFill directional is off below High; its bounce is
 		# baked into a stronger ambient so shadow sides don't
 		# crush to black (verified in bench captures).
-		_env.ambient_light_energy = 0.82 if l >= 2 else 1.12 # High also has SkyFill; Medium bakes its bounce in
+		_env.ambient_light_energy = 1.15 if l >= 2 else 1.35 # High also has SkyFill; Medium bakes its bounce in
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 static func _tex(path: String) -> Texture2D:
@@ -403,7 +403,7 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 				pen_pts.append(p + grow_dir * pen[0])
 				pen_pts.append(p + grow_dir * pen[0] + off * pen[1])
 			_baked_poly(st, _convex_hull(pen_pts), 0.018, pen[2])
-		_baked_poly(st, _convex_hull(hull_pts), 0.020, 0.42)
+		_baked_poly(st, _convex_hull(hull_pts), 0.020, 0.28) # coordinator: 0.42 stepped slabs on darkened ground
 		# Contact AO only where the block meets the ground.
 		if b.get("kind", "") == "solid":
 			# Three contact steps: wide soft skirt to tight dark

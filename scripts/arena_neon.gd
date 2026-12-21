@@ -185,12 +185,12 @@ const LAYOUT: Array = [
 ## reference yard — faded rust, dull blue, grey-green, charcoal.
 ## The lifted BO6 tints read cartoon teal/orange in Patrick's render.
 const TINTS: Array[Color] = [
-	Color(0.80, 0.68, 0.64), # faded rust red (west identity)
-	Color(0.44, 0.58, 0.74), # dull shipping blue (east identity)
-	Color(0.46, 0.54, 0.48), # grey-green
+	Color(0.88, 0.74, 0.68), # faded rust red (west identity)
+	Color(0.56, 0.68, 0.82), # dull shipping blue (east identity)
+	Color(0.56, 0.64, 0.56), # grey-green
 	Color(0.66, 0.54, 0.43), # weathered brown-grey (was orange/tan)
-	Color(0.60, 0.62, 0.64), # charcoal grey
-	Color(0.40, 0.50, 0.50), # slate teal-grey (was saturated teal)
+	Color(0.70, 0.72, 0.74), # charcoal grey
+	Color(0.50, 0.60, 0.60), # slate teal-grey (was saturated teal)
 ]
 
 var _built := false
@@ -272,7 +272,7 @@ func build() -> void:
 	fill.name = "SkyFill"
 	fill.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(145.0), 0.0)
 	fill.light_color = Color(0.62, 0.74, 0.95)
-	fill.light_energy = 0.68 # BO6 pass: shadow sides readable, still no shadow cost
+	fill.light_energy = 1.00 # coordinator merge pass: shadow sides crushed with darkened tints; still no shadow cost
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	GraphicsAAA.add_static_gi(root, _gi_blocks())
@@ -411,7 +411,7 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 		_mats.append(_pbr_mat("planks", Color(0.86, 0.75, 0.62), 0.55, 0.9, 0.0)) # crate: weathered wood
 		# visual2: stained GREY concrete (was tan — centre barrier
 		# read as a sand block). Shared by caps/pilasters/walls.
-		_mats.append(_concrete_mat(Color(0.42, 0.47, 0.58))) # cool tint cancels warm concrete albedo -> grey # barrier: stained concrete
+		_mats.append(_concrete_mat(Color(0.34, 0.40, 0.52))) # cool tint cancels warm concrete albedo -> grey # barrier: stained concrete
 	return _mats[clampi(i, 0, _mats.size() - 1)]
 
 static var _shadow: StandardMaterial3D
@@ -441,7 +441,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		# visual2: DARK cracked asphalt (reference). The old tint
 		# washed to flat lavender-grey; finer uv + stronger normal
 		# so aggregate/cracks read at eye height.
-		_ground = _pbr_mat("asphalt", Color(0.43, 0.43, 0.44), 0.30, 0.94, 0.0, 0.85)
+		_ground = _pbr_mat("asphalt", Color(0.63, 0.62, 0.61), 0.30, 0.94, 0.0, 0.85) # coordinator merge pass: 0.43 read near-black under new grade
 		# Desaturated derivative of the same CC0 asphalt: the source
 		# diff is red-brown and tint alone kept the yard floor rusty
 		# red against the reference's grey asphalt (2026-12-21).
@@ -987,7 +987,7 @@ func _add_perimeter(root: Node3D) -> void:
 	# This blue-weighted tint lands the albedo at neutral weathered
 	# grey (~85,88,90) like the reference yard wall; the warm sun
 	# re-warms it in frame without turning it sand-coloured.
-	var wall_mat := _concrete_mat(Color(0.52, 0.60, 0.78))
+	var wall_mat := _concrete_mat(Color(0.38, 0.46, 0.62)) # coordinator: rendered cream-tan at 0.52/0.60/0.78
 	for spec in specs:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
@@ -1284,7 +1284,7 @@ func _ground_decals(root: Node3D) -> void:
 		var spot: Vector3 = oil_spots[i]
 		_add_decal(root, "oil", spot,
 			float(int(spot.x * 7.0 + spot.z * 13.0) % 180),
-			2.7 + float(i % 4) * 0.5, 0.0, true, true)
+			1.8 + float(i % 4) * 0.35, 0.0, true, true) # coordinator: 4m speckle read as gravel blob
 	# Dirt/contact wash under every ground-level container and
 	# barrier: grounds the boxes on the asphalt (baked contact,
 	# no dynamic shadows) and breaks the clean footprint edge.
@@ -1298,7 +1298,7 @@ func _ground_decals(root: Node3D) -> void:
 			continue # stacked boxes get no ground wash
 		var rot := float(b.get("rot", 0.0))
 		_add_decal(root, "oil", Vector3(pos.x, 0.021, pos.z), rot,
-			size.x + 0.55, size.z + 0.65, true, true)
+			size.x * 0.94, size.z + 0.4, true, true)
 
 ## Crate edge battens: thin wood strips on the top rim + corners so
 ## crates read as built boxes, not textured cubes. Existing wood
