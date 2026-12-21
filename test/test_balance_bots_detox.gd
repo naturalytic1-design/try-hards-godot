@@ -4,10 +4,13 @@
 ## higher, close-range body TTK ~0.9-1.2 s for every gun).
 ##
 ##   gun    rpm  mode  body  head  STK b/h  TTK b/h (close, all hit)
-##   MP5    800  auto    8    16   13/7    0.90 / 0.45 s
-##   AK     600  auto   10    20   10/5    0.90 / 0.40 s
-##   Glock  462  semi   11    22   10/5    1.17 / 0.52 s
-##   1911   353  semi   15  22.5    7/5    1.02 / 0.68 s
+##   MP5    800  auto   13  19.5    8/6    0.53 / 0.38 s
+##   AK     600  auto   15  22.5    7/5    0.60 / 0.40 s
+##   Glock  462  semi   16  25.6    7/4    0.78 / 0.39 s
+##   1911   353  semi   24    36    5/3    0.68 / 0.34 s
+## (Wave 3 TTK retune 2026-12-21: class identity, see
+## test_ttk_balance.gd. Bots share GunData, so bot TTK on the
+## player drops the same way; bot reaction/accuracy unchanged.)
 ## The 1911's 15 is the floor for its 7-round mag to kill on body
 ## shots without a reload (7 x 15 = 105); its head mult is x1.5 so
 ## the headshot stays ~20 instead of 30.
@@ -19,10 +22,10 @@ func _stk(damage: float) -> int:
 func test_gun_damage_balanced_against_fire_rate() -> void:
 	# kind -> [rpm, body, head, body STK, head STK, body TTK, head TTK]
 	var expected := {
-		WeaponDefs.WeaponKind.MP5: [800.0, 8.0, 16.0, 13, 7, 0.90, 0.45],
-		WeaponDefs.WeaponKind.AK: [600.0, 10.0, 20.0, 10, 5, 0.90, 0.40],
-		WeaponDefs.WeaponKind.GLOCK: [461.54, 11.0, 22.0, 10, 5, 1.17, 0.52],
-		WeaponDefs.WeaponKind.COLT1911: [352.94, 15.0, 22.5, 7, 5, 1.02, 0.68],
+		WeaponDefs.WeaponKind.MP5: [800.0, 13.0, 19.5, 8, 6, 0.53, 0.38],
+		WeaponDefs.WeaponKind.AK: [600.0, 15.0, 22.5, 7, 5, 0.60, 0.40],
+		WeaponDefs.WeaponKind.GLOCK: [461.54, 16.0, 25.6, 7, 4, 0.78, 0.39],
+		WeaponDefs.WeaponKind.COLT1911: [352.94, 24.0, 36.0, 5, 3, 0.68, 0.34],
 	}
 	for kind in expected:
 		var gun := GunData.load_for_kind(kind)

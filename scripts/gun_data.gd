@@ -116,8 +116,9 @@ static func load_path(path: String) -> GunData:
 @export_group("Damage")
 ## No silent damage default: 0 fails validate(), so a .tres that
 ## omits base_damage is loud instead of quietly inheriting the AK's
-## old values (the AK itself now states 10.0 / x2.0 in ak47.tres;
-## Patrick 2026-12-17: body ~10 / head ~20 at 100 HP, per-gun by rpm).
+## old values (the AK itself states 15.0 / x1.5 in ak47.tres;
+## Wave 3 2026-12-21 class-identity TTK vs 100 HP — see
+## test/test_ttk_balance.gd for the bands per class).
 @export var base_damage := 0.0
 ## Falloff table: (distance_m, multiplier) points, linear between,
 ## clamped outside. Migrated from the old exponential per-10m curve
@@ -125,9 +126,9 @@ static func load_path(path: String) -> GunData:
 @export var falloff_table: PackedVector2Array = PackedVector2Array([Vector2(0, 1)])
 ## 1.0 = no head bonus until a .tres states its multiplier. The old
 ## 4.0 default silently gave the AK a 136-damage one-tap headshot
-## against 100 HP; every shipped gun now states its own (1.5-2.0,
-## no one-tap headshot at any range — see the balance table in
-## test/test_fixall_server_damage_balance.gd).
+## against 100 HP; every shipped gun states its own (1.35-1.6).
+## Only bolt snipers one-shot heads (by design, Wave 3); every
+## other single headshot stays under 60 — test_ttk_balance.gd.
 @export var headshot_mult := 1.0
 @export var torso_mult := 1.0
 @export var limb_mult := 1.0
@@ -265,8 +266,8 @@ func damage_at(distance_m: float) -> float:
 ## Zone multiplier (§4; zones plug in from Step 4 hitboxes, the
 ## pipeline already resolves a zone parameter). Unknown = torso.
 ## Nine zones (Patrick 2026-12-19): factors on the gun's stated
-## head/torso/limb multipliers, so shipped balance (body ~10 /
-## head ~20) holds: chest = body, head = headshot, limbs taper
+## head/torso/limb multipliers, so shipped balance holds:
+## chest = body, head = headshot, limbs taper
 ## outward (hand/calf cheapest). Legacy limb/torso still resolve.
 func zone_mult(zone: String) -> float:
 	match zone:

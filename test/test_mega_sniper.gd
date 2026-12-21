@@ -26,10 +26,15 @@ func test_gundata_valid_sniper_class() -> void:
 		assert_not_null(gun.recoil_curve, VIDS[i] + " visual recoil curve")
 		# Scope ADS: real zoom, tighter than every rifle/pistol.
 		assert_lt(gun.ads_fov, 30.0, VIDS[i] + " scope ads_fov")
-		# Balance rule holds: no one-tap headshot at any range.
+		# Wave 3 TTK rule: bolt snipers one-shot heads at any
+		# range; the marksman does not (2 headshots).
 		for dist in [0.0, 30.0, 100.0]:
-			assert_lt(gun.damage_for(dist, "head", false), 100.0,
-				"%s head at %dm not one-tap" % [VIDS[i], int(dist)])
+			if gun.bolt_action:
+				assert_gte(gun.damage_for(dist, "head", false), 100.0,
+					"%s head at %dm one-shots" % [VIDS[i], int(dist)])
+			else:
+				assert_lt(gun.damage_for(dist, "head", false), 100.0,
+					"%s head at %dm not one-tap" % [VIDS[i], int(dist)])
 
 func test_bolt_action_flags() -> void:
 	var chassis := GunData.load_for_kind(WeaponDefs.WeaponKind.CHASSIS_SNIPER)

@@ -95,7 +95,7 @@ func test_full_five_slot_loadout_stacks_multiplicatively() -> void:
 	assert_almost_eq(t.bullet_velocity_mps, 650.0 * 1.12, 0.01, "high velocity ammo: +12% velocity")
 	assert_almost_eq(t.move_speed_mult, 0.96, 0.0001, "heavy stock: -4% move speed")
 	# Untouched stats stay stock.
-	assert_almost_eq(t.damage_close, 10.0, 0.001, "no damage mod fitted: damage stays stock")
+	assert_almost_eq(t.damage_close, 15.0, 0.001, "no damage mod fitted: damage stays stock")
 	assert_eq(t.mag_size, 30, "no mag mod fitted: mag stays stock")
 
 func test_hollow_point_scales_all_three_damage_bands() -> void:
@@ -107,7 +107,7 @@ func test_hollow_point_scales_all_three_damage_bands() -> void:
 	assert_almost_eq(t.damage_mid, stock.damage_mid * 1.08, 0.001, "mid damage +8%")
 	assert_almost_eq(t.damage_far, stock.damage_far * 1.08, 0.001, "far damage +8%")
 	assert_almost_eq(t.range_close_m, 15.0 * 0.90, 0.001, "range -10%")
-	assert_almost_eq(t.damage_for(0.0, "head"), stock.damage_close * 1.08 * 2.0, 0.001, "headshot scales the boosted damage")
+	assert_almost_eq(t.damage_for(0.0, "head"), stock.damage_close * 1.08 * 1.5, 0.001, "headshot scales the boosted damage")
 
 func test_attachments_apply_per_weapon_not_globally() -> void:
 	var l := Loadout.new()
@@ -198,9 +198,9 @@ func test_effective_resource_never_mutates_the_stock_tres() -> void:
 	var l := Loadout.new()
 	l.set_attachment(AK, "ammo", "hollow_point")
 	var tuned := l.effective_resource(AK)
-	assert_almost_eq(tuned.damage, 10.0 * 1.08, 0.001, "tuned copy carries the boost")
+	assert_almost_eq(tuned.damage, 15.0 * 1.08, 0.001, "tuned copy carries the boost")
 	var stock_again: WeaponResource = WeaponResource.load_for_kind(AK)
-	assert_almost_eq(stock_again.damage, 10.0, 0.001, "the shared .tres still has stock damage")
+	assert_almost_eq(stock_again.damage, 15.0, 0.001, "the shared .tres still has stock damage")
 	assert_eq(stock_again.total_ammo_in_mag, 30, "the shared .tres still has the stock mag")
 
 func test_effective_resource_exists_for_every_gun() -> void:
@@ -315,7 +315,7 @@ func _make_combat() -> PlayerCombat:
 func test_combat_starts_with_stock_stats_when_no_loadout_applied() -> void:
 	var c := _make_combat()
 	assert_eq(c.ammo_in_mag, 30, "stock AK mag is 30")
-	assert_almost_eq(c._def()["damage"], 10.0, 0.001, "stock AK damage is 10")
+	assert_almost_eq(c._def()["damage"], 15.0, 0.001, "stock AK damage is 15")
 	assert_almost_eq(c._def()["reload_secs"], 2.3, 0.001, "stock AK reload is 2.3 s")
 	assert_almost_eq(c._def()["interval_secs"], 0.10, 0.0001, "stock AK fire interval is 0.10 s")
 
@@ -327,7 +327,7 @@ func test_combat_reads_tuned_mag_and_reload() -> void:
 	c.apply_loadout(l)
 	assert_eq(c.ammo_in_mag, 40, "extended mag: combat starts with 40 rounds")
 	assert_almost_eq(c._def()["reload_secs"], 2.3 * 1.08, 0.001, "extended mag slows the reload")
-	assert_almost_eq(c._def()["damage"], 10.0, 0.001, "no damage attachment: damage stays stock")
+	assert_almost_eq(c._def()["damage"], 15.0, 0.001, "no damage attachment: damage stays stock")
 
 func test_combat_reads_tuned_damage() -> void:
 	var l := Loadout.new()
@@ -363,4 +363,4 @@ func test_combat_swap_keeps_tuned_stats() -> void:
 	assert_eq(c.current_weapon, MP5, "swapped to the secondary")
 	assert_eq(c.ammo_in_mag, 40, "swapped MP5 has the tuned 40-round mag")
 	assert_almost_eq(c._def()["reload_secs"], 2.0 * 1.08, 0.001, "swapped MP5 reload is tuned")
-	assert_almost_eq(c._def()["damage"], 8.0, 0.001, "swapped MP5 damage is stock (no damage attachment)")
+	assert_almost_eq(c._def()["damage"], 13.0, 0.001, "swapped MP5 damage is stock (no damage attachment)")

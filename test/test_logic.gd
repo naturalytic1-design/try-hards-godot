@@ -104,11 +104,11 @@ func test_bot_hit_lowers_health_by_weapon_damage() -> void:
 	bot.add_child(bshape)
 	add_child_autofree(bot)
 	var def: Dictionary = WeaponDefs.for_kind(WeaponDefs.WeaponKind.AK)
-	var dmg: float = WeaponDefs.damage_at(def, 0.0) # point blank: full 10
-	assert_eq(dmg, 10.0, "AK does 10 damage at point blank")
+	var dmg: float = WeaponDefs.damage_at(def, 0.0) # point blank: full 15
+	assert_eq(dmg, 15.0, "AK does 15 damage at point blank")
 	var killed: bool = bot.apply_damage(dmg, false, Vector3.ZERO)
-	assert_false(killed, "10 damage does not kill a 100-health bot")
-	assert_eq(bot.health, 90.0, "bot health drops by exactly the weapon damage")
+	assert_false(killed, "15 damage does not kill a 100-health bot")
+	assert_eq(bot.health, 85.0, "bot health drops by exactly the weapon damage")
 
 func test_bot_health_never_negative() -> void:
 	var bot := BotController.new()

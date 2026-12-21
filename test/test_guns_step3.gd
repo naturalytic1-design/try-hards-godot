@@ -65,15 +65,15 @@ func test_gun_data_migrated_values() -> void:
 
 func test_falloff_matches_table_at_3_distances() -> void:
 	var ak := GunData.load_for_kind(AK)
-	# Table anchors from the old 0.98/10m curve.
-	assert_almost_eq(ak.damage_at(0.0), 10.0, 0.01, "0m full damage")
-	assert_almost_eq(ak.damage_at(20.0), 10.0 * pow(0.98, 2.0), 0.01, "20m anchor")
-	assert_almost_eq(ak.damage_at(45.0), 10.0 * pow(0.98, 4.5), 0.01, "45m anchor")
+	# Wave 3 falloff table: full to 20m, 0.93 at 35m, 0.85 at 50m.
+	assert_almost_eq(ak.damage_at(0.0), 15.0, 0.01, "0m full damage")
+	assert_almost_eq(ak.damage_at(20.0), 15.0, 0.01, "20m still full")
+	assert_almost_eq(ak.damage_at(45.0), 15.0 * 0.8767, 0.01, "45m anchor")
 	# Zone x armor multipliers (unit-level, zone parameter).
-	assert_almost_eq(ak.damage_for(0.0, "head", false), 20.0, 0.01, "head x2.0")
-	assert_almost_eq(ak.damage_for(0.0, "limb", false), 10.0, 0.01, "limb x1")
-	assert_almost_eq(ak.damage_for(0.0, "torso", true), 10.0 * 0.85, 0.01, "armor x0.85")
-	assert_almost_eq(ak.damage_for(0.0, "head", true), 20.0 * 0.85, 0.01, "head+armor")
+	assert_almost_eq(ak.damage_for(0.0, "head", false), 22.5, 0.01, "head x1.5")
+	assert_almost_eq(ak.damage_for(0.0, "limb", false), 15.0, 0.01, "limb x1")
+	assert_almost_eq(ak.damage_for(0.0, "torso", true), 15.0 * 0.85, 0.01, "armor x0.85")
+	assert_almost_eq(ak.damage_for(0.0, "head", true), 22.5 * 0.85, 0.01, "head+armor")
 
 func test_adding_a_gun_is_data_only() -> void:
 	# §0: a new .tres loads, validates and fires with no code change.
