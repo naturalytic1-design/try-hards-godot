@@ -89,16 +89,15 @@ static func load_path(path: String) -> GunData:
 @export var reserve_cap := -1
 ## A round stays chambered on a tactical reload (mag+1 after reload).
 @export var chambered_round := false
-## Reload OneShot style: "mag" (magazine swap) or "belt"
-## (GPMG feed-cover/belt/charge sequence, fpv_bs_rig belt clip).
+## Reload OneShot style: "mag" swaps the whole magazine (seat
+## fraction); "belt" is the GPMG feed-cover/belt/charge sequence
+## (fpv_bs_rig belt clip); "shell" feeds one shell at a time into
+## a tube — ammo rises per shell, fire/swap/sprint-cancel keeps
+## the shells already loaded, and an empty tube needs the cycle
+## action to chamber the first.
 @export var reload_style := "mag"
 @export var reload_tactical_secs := 2.3
 @export var reload_empty_secs := 2.9
-## Reload style: "mag" swaps the whole magazine (seat fraction);
-## "shell" feeds one shell at a time into a tube — ammo rises per
-## shell, fire/swap/sprint-cancel keeps the shells already loaded,
-## and an empty tube needs the cycle action to chamber the first.
-@export var reload_style := "mag"
 @export var shell_reload_secs := 0.55 # per shell, shell style only
 ## Manual cycle after each shot: "" (self-loading), "pump" (pump
 ## shotgun forend rack OneShot; fire locked until it finishes).

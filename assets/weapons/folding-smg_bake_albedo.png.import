@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://defa1twjb0fol"
-path="res://.godot/imported/folding-smg_bake_albedo.png-4e7ef2a2ceabd02341d2d025e54ee27a.ctex"
+path.s3tc="res://.godot/imported/folding-smg_bake_albedo.png-4e7ef2a2ceabd02341d2d025e54ee27a.s3tc.ctex"
+path.etc2="res://.godot/imported/folding-smg_bake_albedo.png-4e7ef2a2ceabd02341d2d025e54ee27a.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "3a72631f67887b7590b67406dbc2f0f3"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/folding-smg_bake_albedo.png"
-dest_files=["res://.godot/imported/folding-smg_bake_albedo.png-4e7ef2a2ceabd02341d2d025e54ee27a.ctex"]
+dest_files=["res://.godot/imported/folding-smg_bake_albedo.png-4e7ef2a2ceabd02341d2d025e54ee27a.s3tc.ctex", "res://.godot/imported/folding-smg_bake_albedo.png-4e7ef2a2ceabd02341d2d025e54ee27a.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cw62gu7ysfjv6"
-path="res://.godot/imported/mega-ak-low5k_bake_rough.jpg-da54e3dcea7563bb06fb050c7f262e7f.ctex"
+path.s3tc="res://.godot/imported/mega-ak-low5k_bake_rough.jpg-da54e3dcea7563bb06fb050c7f262e7f.s3tc.ctex"
+path.etc2="res://.godot/imported/mega-ak-low5k_bake_rough.jpg-da54e3dcea7563bb06fb050c7f262e7f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "20c9f1b3f32e5c6bd6a05fe60156c7e5"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/mega-ak-low5k_bake_rough.jpg"
-dest_files=["res://.godot/imported/mega-ak-low5k_bake_rough.jpg-da54e3dcea7563bb06fb050c7f262e7f.ctex"]
+dest_files=["res://.godot/imported/mega-ak-low5k_bake_rough.jpg-da54e3dcea7563bb06fb050c7f262e7f.s3tc.ctex", "res://.godot/imported/mega-ak-low5k_bake_rough.jpg-da54e3dcea7563bb06fb050c7f262e7f.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

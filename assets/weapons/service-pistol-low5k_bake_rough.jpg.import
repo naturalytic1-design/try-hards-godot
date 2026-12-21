@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dprd7keiqx31q"
-path="res://.godot/imported/service-pistol-low5k_bake_rough.jpg-61f4aafb2930eb68a4d02eb0e3dc69f2.ctex"
+path.s3tc="res://.godot/imported/service-pistol-low5k_bake_rough.jpg-61f4aafb2930eb68a4d02eb0e3dc69f2.s3tc.ctex"
+path.etc2="res://.godot/imported/service-pistol-low5k_bake_rough.jpg-61f4aafb2930eb68a4d02eb0e3dc69f2.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "594d33e615b363e7249b069c91f7265b"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/service-pistol-low5k_bake_rough.jpg"
-dest_files=["res://.godot/imported/service-pistol-low5k_bake_rough.jpg-61f4aafb2930eb68a4d02eb0e3dc69f2.ctex"]
+dest_files=["res://.godot/imported/service-pistol-low5k_bake_rough.jpg-61f4aafb2930eb68a4d02eb0e3dc69f2.s3tc.ctex", "res://.godot/imported/service-pistol-low5k_bake_rough.jpg-61f4aafb2930eb68a4d02eb0e3dc69f2.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

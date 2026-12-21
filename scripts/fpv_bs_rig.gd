@@ -542,6 +542,7 @@ static func weapon_profile(viewmodel_id: String) -> Dictionary:
 				"charge_offset_scale": Vector3(1.0, 1.0, 1.6),
 				"hand_scale": 1.0, # rifle: true-scale hands
 				"bolt_action": viewmodel_id != "battle_marksman",
+			}
 		"gpmg":
 			# Mega GPMG low-5k (Patrick 2026-12-21 under-5k flip):
 			# model muzzle +Z, length 1.20, receiver centre x 0.031,

@@ -3,7 +3,7 @@
 ## Standalone screen built in code like the other UI screens
 ## (settings_panel.gd pattern): viewport-scaled from the live size,
 ## rebuilt on size_changed, industrial-terminal look via TryHardsUiKit.
-## Pick primary / secondary (AK / MP5 / Glock / 1911), cycle one attachment
+## Pick primary / secondary (all 17 GunData guns, 9-col grid), cycle one attachment
 ## per slot (barrel / optic / stock / grip / ammo) on the primary, and
 ## toggle up to 2 perks. A live stats readout shows the primary's
 ## effective tuning (damage bands, ADS time, recoil, spread, range,
@@ -131,7 +131,7 @@ func _build() -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "PRIMARY", Vector2(0, -428), Vector2(600, 36), 30)
 	for i in GUN_KINDS.size():
 		var kind: int = GUN_KINDS[i]
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-820 + (i % 9) * 205, -392 + (i / 9) * 62), Vector2(190, 54), 24, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind], Vector2(-820 + (i % 9) * 205, -394 + (i / 9) * 58), Vector2(190, 50), 24, false)
 		b.name = "Primary_%s" % WEAPON_NAMES[kind]
 		b.pressed.connect(_on_primary_pressed.bind(kind))
 		_primary_buttons[kind] = b
@@ -139,12 +139,12 @@ func _build() -> void:
 	TryHardsUiKit.centred_label(_root, vp, scale, "SECONDARY", Vector2(0, -258), Vector2(600, 36), 30)
 	for i in GUN_KINDS.size():
 		var kind2: int = GUN_KINDS[i]
-		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-820 + (i % 9) * 205, -222 + (i / 9) * 62), Vector2(190, 54), 24, false)
+		var b2 := TryHardsUiKit.centred_button(_root, vp, scale, WEAPON_NAMES[kind2], Vector2(-820 + (i % 9) * 205, -226 + (i / 9) * 58), Vector2(190, 50), 24, false)
 		b2.name = "Secondary_%s" % WEAPON_NAMES[kind2]
 		b2.pressed.connect(_on_secondary_pressed.bind(kind2))
 		_secondary_buttons[kind2] = b2
 
-	TryHardsUiKit.centred_label(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(0, -118), Vector2(900, 36), 30)
+	TryHardsUiKit.centred_label(_root, vp, scale, "ATTACHMENTS — PRIMARY", Vector2(0, -112), Vector2(900, 36), 30)
 	for i in AttachmentDefs.SLOTS.size():
 		var slot: String = AttachmentDefs.SLOTS[i]
 		var sb := TryHardsUiKit.centred_button(_root, vp, scale, "", Vector2(-480 + i * 240, -76), Vector2(220, 64), 26, false)

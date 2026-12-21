@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://3s8tkvolqd70"
-path="res://.godot/imported/bullpup-smg_bake_normal.png-81fe38df5dc0765de3712370c4841473.ctex"
+path.s3tc="res://.godot/imported/bullpup-smg_bake_normal.png-81fe38df5dc0765de3712370c4841473.s3tc.ctex"
+path.etc2="res://.godot/imported/bullpup-smg_bake_normal.png-81fe38df5dc0765de3712370c4841473.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7f3716c2f0c8fcf89b8843a283dfbdba"
@@ -14,17 +16,17 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/bullpup-smg_bake_normal.png"
-dest_files=["res://.godot/imported/bullpup-smg_bake_normal.png-81fe38df5dc0765de3712370c4841473.ctex"]
+dest_files=["res://.godot/imported/bullpup-smg_bake_normal.png-81fe38df5dc0765de3712370c4841473.s3tc.ctex", "res://.godot/imported/bullpup-smg_bake_normal.png-81fe38df5dc0765de3712370c4841473.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

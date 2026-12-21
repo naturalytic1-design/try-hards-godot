@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c1i7pyqwaqwc7"
-path="res://.godot/imported/mega-ak-low5k_bake_albedo.jpg-49cb7324ee59bb5fab0eb9c411540c71.ctex"
+path.s3tc="res://.godot/imported/mega-ak-low5k_bake_albedo.jpg-49cb7324ee59bb5fab0eb9c411540c71.s3tc.ctex"
+path.etc2="res://.godot/imported/mega-ak-low5k_bake_albedo.jpg-49cb7324ee59bb5fab0eb9c411540c71.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "89d5e66fb212ae00cd7b43641371fe07"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/mega-ak-low5k_bake_albedo.jpg"
-dest_files=["res://.godot/imported/mega-ak-low5k_bake_albedo.jpg-49cb7324ee59bb5fab0eb9c411540c71.ctex"]
+dest_files=["res://.godot/imported/mega-ak-low5k_bake_albedo.jpg-49cb7324ee59bb5fab0eb9c411540c71.s3tc.ctex", "res://.godot/imported/mega-ak-low5k_bake_albedo.jpg-49cb7324ee59bb5fab0eb9c411540c71.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
