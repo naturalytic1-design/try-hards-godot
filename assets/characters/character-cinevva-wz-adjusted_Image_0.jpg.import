@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dfi20sbuvr34d"
-path="res://.godot/imported/character-cinevva-wz-adjusted_Image_0.jpg-bce9c897b59d6efce87c41c8ddf49967.ctex"
+path.s3tc="res://.godot/imported/character-cinevva-wz-adjusted_Image_0.jpg-bce9c897b59d6efce87c41c8ddf49967.s3tc.ctex"
+path.etc2="res://.godot/imported/character-cinevva-wz-adjusted_Image_0.jpg-bce9c897b59d6efce87c41c8ddf49967.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "95c17c8d84b70a71cf6c0e65b959f83d"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/character-cinevva-wz-adjusted_Image_0.jpg"
-dest_files=["res://.godot/imported/character-cinevva-wz-adjusted_Image_0.jpg-bce9c897b59d6efce87c41c8ddf49967.ctex"]
+dest_files=["res://.godot/imported/character-cinevva-wz-adjusted_Image_0.jpg-bce9c897b59d6efce87c41c8ddf49967.s3tc.ctex", "res://.godot/imported/character-cinevva-wz-adjusted_Image_0.jpg-bce9c897b59d6efce87c41c8ddf49967.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

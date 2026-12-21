@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cyjev1nee675l"
-path="res://.godot/imported/mp5a5_Image_4.webp-a5c18ecef46156c11e8b4bb5c31a8389.ctex"
+path.s3tc="res://.godot/imported/mp5a5_Image_4.webp-a5c18ecef46156c11e8b4bb5c31a8389.s3tc.ctex"
+path.etc2="res://.godot/imported/mp5a5_Image_4.webp-a5c18ecef46156c11e8b4bb5c31a8389.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ac055fd54e602701816edcafcfead0ad"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/weapons/mp5a5_Image_4.webp"
-dest_files=["res://.godot/imported/mp5a5_Image_4.webp-a5c18ecef46156c11e8b4bb5c31a8389.ctex"]
+dest_files=["res://.godot/imported/mp5a5_Image_4.webp-a5c18ecef46156c11e8b4bb5c31a8389.s3tc.ctex", "res://.godot/imported/mp5a5_Image_4.webp-a5c18ecef46156c11e8b4bb5c31a8389.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bn18oxopnbln4"
-path="res://.godot/imported/colt-1911_1.png-14d5b448232fe2eb11ab03fd04613458.ctex"
+path.s3tc="res://.godot/imported/colt-1911_1.png-14d5b448232fe2eb11ab03fd04613458.s3tc.ctex"
+path.etc2="res://.godot/imported/colt-1911_1.png-14d5b448232fe2eb11ab03fd04613458.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/weapons/colt-1911_1.png"
-dest_files=["res://.godot/imported/colt-1911_1.png-14d5b448232fe2eb11ab03fd04613458.ctex"]
+dest_files=["res://.godot/imported/colt-1911_1.png-14d5b448232fe2eb11ab03fd04613458.s3tc.ctex", "res://.godot/imported/colt-1911_1.png-14d5b448232fe2eb11ab03fd04613458.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
