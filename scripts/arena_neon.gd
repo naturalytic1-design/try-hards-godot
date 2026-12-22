@@ -513,8 +513,8 @@ static func _shadow_mat() -> StandardMaterial3D:
 		_shadow = StandardMaterial3D.new()
 		_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_shadow.albedo_color = Color(0.030, 0.026, 0.022, 0.62)
-		_shadow.roughness = 0.32 # env-dec22 matches wet paint family (shared tint-bake mat)
-		_shadow.metallic_specular = 0.52
+		_shadow.roughness = 0.62 # glare-dec22 mirrors paint family exactly: whichever mat wins the tint-bake merge, response is the anti-glare one (was 0.32)
+		_shadow.metallic_specular = 0.16 # glare-dec22 was 0.52 (mirror-gloss contact shadows)
 		_shadow.set_meta("tint_bake_group", "paint")
 	return _shadow
 
@@ -642,7 +642,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		_ground.metallic_texture = null
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.17 # ground-twin-dec22 r2 sky sheen without white glint pool (r1 0.45 blew foreground)
+		_ground.metallic_specular = 0.10 # glare-dec22: sun-glint pool still washed foreground at grazing angles; damp rough lows keep the sheen (was 0.17)
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
 		_ground.uv1_scale = Vector3.ONE * (1.0 / 3.5) # ground-twin-dec22 3.5 m slab tile; baked joint grid, geometry joints on every 2nd line
@@ -1103,10 +1103,19 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	var t: Color = TINTS[clampi(tint_idx, 0, TINTS.size() - 1)]
 	var avg := (t.r + t.g + t.b) / 3.0
-	# meshy-dec22: desaturate 30% (navy read toy-blue at lift)
+	# meshy-dec22: desaturate 30% (navy read toy-blue at lift).
+	# glare-dec22 per-livery lift: navy ends were the darkest faces
+	# on the map (blank Meshy end albedo x shade side) -> +11%;
+	# cream albedo sat >1.0 and read blown vs the tex reference
+	# -> -8% back under 1.0. Other liveries unchanged.
+	var lift := 1.55
+	if tint_idx == 1:
+		lift = 1.72
+	elif tint_idx == 3:
+		lift = 1.42
 	mat.albedo_color = Color(
-		lerpf(t.r, avg, 0.3) * 1.55, lerpf(t.g, avg, 0.3) * 1.55,
-		lerpf(t.b, avg, 0.3) * 1.55)
+		lerpf(t.r, avg, 0.3) * lift, lerpf(t.g, avg, 0.3) * lift,
+		lerpf(t.b, avg, 0.3) * lift)
 	mat.albedo_texture = _tex(
 		"res://assets/textures/meshy_container_diff_1k.jpg")
 	mat.normal_enabled = true
@@ -1117,7 +1126,7 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 		"res://assets/textures/meshy_container_rough_512.jpg")
 	mat.roughness = 1.0 # meshy roughness map carries the response
 	mat.metallic = 0.04 # twin-dec22: painted steel, not tinted metal
-	mat.metallic_specular = 0.42
+	mat.metallic_specular = 0.34 # glare-dec22: white specular streaks blew out navy corrugation (was 0.42)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.set_meta("tint_bake_group", "container_meshy")
@@ -1477,8 +1486,8 @@ func _add_ground(root: Node3D) -> void:
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = Color(0.72, 0.73, 0.69, 0.40) # ground-twin-dec22 worn lines on dark slabs, not fresh white
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	paint.roughness = 0.50 # ground-twin-dec22 r2 paint-family sheen tamed: r1 puddle/tar pooled white in foreground
-	paint.metallic_specular = 0.28 # ground-twin-dec22 r2 wet sky reflection, tamed
+	paint.roughness = 0.62 # glare-dec22: paint/tar/puddle family glare cap (was 0.50)
+	paint.metallic_specular = 0.16 # glare-dec22: wet sheen kept, white pool gone (was 0.28)
 	paint.set_meta("tint_bake_group", "paint") # markings merge to 1 draw
 	var paint_faint := paint.duplicate() as StandardMaterial3D
 	paint_faint.albedo_color = Color(0.70, 0.71, 0.67, 0.20) # ground-twin-dec22 worn-through
@@ -1591,9 +1600,9 @@ func _add_ground(root: Node3D) -> void:
 	var puddle := StandardMaterial3D.new()
 	puddle.albedo_color = Color(0.24, 0.29, 0.35, 0.34) # r4 no pale pool # ground-twin-dec22 sky-mirror slate, lighter than dark slabs but not pale blobs
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	puddle.roughness = 0.07
+	puddle.roughness = 0.38 # glare-dec22 was 0.07 mirror; baked into paint draw today, latent-safe if unmerged
 	puddle.metallic = 0.0
-	puddle.metallic_specular = 1.0
+	puddle.metallic_specular = 0.35 # glare-dec22 was 1.0
 	puddle.set_meta("tint_bake_group", "paint")
 	var puddle_spots := [
 		[Vector3(-6.5, 0.014, -1.8), Vector2(2.6, 1.5), 12.0],
