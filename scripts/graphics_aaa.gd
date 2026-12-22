@@ -87,6 +87,37 @@ const SKY_SHADER := "res://shaders/late_afternoon_sky.gdshader"
 ## the directional key and the baked shadows all agree.
 const SUN_DIR := Vector3(-0.426, 0.669, 0.609)
 
+static var _sky_pano_cache: Texture2D
+static var _sky_pano_tried := false
+
+## The photographed panorama, imported texture first (exported
+## packs and any tree that ran --import: ETC2/ASTC HDR, ~683 KB).
+## If that load returns null the import cache is missing, so
+## decode the raw source EXR instead — same photo, uncompressed,
+## capture-worktree only cost. Cached: make_world_environment
+## can run more than once per session and the EXR decode is the
+## expensive part. Null only if both paths fail.
+static func _sky_panorama() -> Texture2D:
+	if _sky_pano_tried:
+		return _sky_pano_cache
+	_sky_pano_tried = true
+	if ResourceLoader.exists(SKY_HDRI):
+		_sky_pano_cache = load(SKY_HDRI) as Texture2D
+	if _sky_pano_cache == null:
+		var img := Image.load_from_file(
+			ProjectSettings.globalize_path(SKY_HDRI))
+		if img != null and not img.is_empty():
+			img.generate_mipmaps() # shader samples textureLod
+			_sky_pano_cache = ImageTexture.create_from_image(img)
+			push_warning("[GraphicsAAA] sky import cache missing; "
+				+ "using raw EXR panorama (run --import for the "
+				+ "compressed texture)")
+	if _sky_pano_cache == null:
+		push_warning("[GraphicsAAA] sky panorama FAILED to load; "
+			+ "gradient-only sky (use_pano=0) — renders from this "
+			+ "tree do not show the real sky")
+	return _sky_pano_cache
+
 static func make_world_environment() -> WorldEnvironment:
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
@@ -97,13 +128,17 @@ static func make_world_environment() -> WorldEnvironment:
 	sky.radiance_size = Sky.RADIANCE_SIZE_128 # cheap IBL, no per-frame cost
 	# Load first, null-check the RESULT: ResourceLoader.exists()
 	# passes on the source .exr even when the imported cache is
-	# missing (fresh capture worktree), and a PanoramaSkyMaterial
-	# with a null panorama renders a black void sky — that was
-	# the Dry Dock dark-void capture. The shader's gradient
-	# fallback (use_pano = 0) can never go void.
-	var pano_tex: Texture2D = null
-	if ResourceLoader.exists(SKY_HDRI):
-		pano_tex = load(SKY_HDRI) as Texture2D
+	# missing (fresh capture worktree — .godot/ is gitignored,
+	# so every new worktree starts without it), and a null
+	# panorama renders a void/flat-gradient sky — that was the
+	# Dry Dock dark-void capture, then the flat-gradient one
+	# (gs-sky-dec22: fresh worktree, test fails=2 on the pano
+	# checks, probe sky had zero clouds). _sky_panorama falls
+	# back to the raw source EXR so a missing import cache can
+	# never silently downgrade the sky again; the shader's
+	# gradient (use_pano = 0) is now last resort only, and it
+	# warns loudly instead of passing as a real render.
+	var pano_tex := _sky_panorama()
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = load(SKY_SHADER) as Shader
 	sky_mat.set_shader_parameter("use_pano", 1.0 if pano_tex != null else 0.0)
