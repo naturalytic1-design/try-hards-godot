@@ -3881,9 +3881,9 @@ func _perimeter_detail(root: Node3D) -> void:
 ## Static merge (Patrick 2026-12-19 FPS hunt): the arena was ~130
 ## draw calls of individual containers/ribs/barrels/skyline stacks
 ## before characters, viewmodel or HUD. Every static MeshInstance
-## is baked into one ArrayMesh per (material, shadow-flag) — the
-## whole map becomes ~15 draws. Map tris are ~40k total, so losing
-## per-object frustum culling costs less vertex work than 100+
+## is baked into one ArrayMesh per material family — the whole
+## map becomes ~11 draws + BakedLighting. Losing per-object
+## frustum culling costs less vertex work than 100+
 ## draw-call submissions on a 2019 phone CPU. Collision bodies,
 ## footprints and navmesh are untouched (separate nodes).
 func _merge_static(root: Node3D) -> void:
@@ -3915,13 +3915,32 @@ func _merge_static(root: Node3D) -> void:
 				mat = mi.mesh.surface_get_material(surf)
 			# B2 tint bake: materials tagged tint_bake_group differ
 			# only by albedo tint — bake the tint into vertex colours
-			# and merge the whole family into one draw per shadow flag.
+			# and merge the whole family into one draw.
 			var bake_group := ""
 			if mat != null and mat.has_meta("tint_bake_group"):
 				bake_group = String(mat.get_meta("tint_bake_group"))
+			# owed-draws-dec22: cast_shadow no longer splits a
+			# family into ON/OFF draws. Census at b2b0b68: 16 draws
+			# vs the 14 budget, and 4 of the 15 merged draws were
+			# exactly that split (concrete, container_meshy,
+			# steel_desat, steel each ON+OFF). No light in the game
+			# casts shadows (baked sun; SHADOWS_ON all false in
+			# feel_adaptive_quality), so the split bought nothing
+			# and cost 4 submissions/frame. The merged draw keeps
+			# ON if any member cast, so cover still casts if
+			# dynamic shadows are ever re-enabled — that change
+			# must then re-budget the shadow pass, which would
+			# also take the formerly-OFF backdrop tris of those
+			# families (~25.7k on map 1). SHADOWS_ONLY /
+			# DOUBLE_SIDED keep their own bucket: merging them
+			# into a visible draw would change what renders.
+			var shadow_bucket := 0
+			if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY \
+					or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED:
+				shadow_bucket = int(mi.cast_shadow)
 			var key := "%s|%d" % [("bake:" + bake_group) if bake_group != ""
 				else (str(mat.get_instance_id()) if mat != null else "none"),
-				int(mi.cast_shadow)]
+				shadow_bucket]
 			if not groups.has(key):
 				if bake_group != "" and mat is StandardMaterial3D:
 					var shared := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
@@ -3938,6 +3957,12 @@ func _merge_static(root: Node3D) -> void:
 					if mat != null:
 						tool.set_material(mat)
 					groups[key] = {"tool": tool, "shadow": mi.cast_shadow}
+			elif shadow_bucket == 0 \
+					and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+					and groups[key]["shadow"] == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				# Mixed ON/OFF family: merged draw casts (see above).
+				groups[key]["shadow"] = \
+					GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			if bake_group != "" and mat is StandardMaterial3D:
 				_append_tinted(groups[key]["arrays"], mi.mesh, surf, xf,
 					(mat as StandardMaterial3D).albedo_color,
