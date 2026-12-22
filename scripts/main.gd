@@ -1353,6 +1353,13 @@ func _process(delta: float) -> void:
 		_combat.can_be_downed = not team_mode and \
 			((_spawner != null and not _spawner.spawned_bots.is_empty()) \
 			or (_net_manager != null and _net_manager.is_in_match()))
+	# Breathing loop follows local state (dead>downed>ADS>sprint);
+	# set_breath no-ops on unchanged kind, so per-frame is safe.
+	if _movement != null and _combat != null:
+		AudioManager.update_breath_from_state(
+			_movement.state in [PlayerMovement.State.SPRINT,
+				PlayerMovement.State.TAC_SPRINT],
+			_combat.is_ads, _combat.is_dead, _combat.is_downed)
 	# B2: bot footstep wiring scan at 4 Hz, not every frame (bots
 	# spawn at most every SPAWN_INTERVAL; <=0.25 s connect delay).
 	_footstep_connect_acc += delta

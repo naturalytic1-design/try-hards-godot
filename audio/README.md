@@ -227,3 +227,26 @@ Before → after (duration / centroid / peak-time / tail>300 ms):
   → high-pass snap + body at −15 dB.
 
 Phone listen still final judge.
+
+## Death body fall + breathing wiring — 2026-12-22 (owed fix)
+
+`death_body_fall.ogg` was registered but never played, and the
+breathing loops had no gameplay caller. Now: victim hears it
+locally via `register_local_death()` (breathing stops), nearby
+players hear it positionally (bot + remote-player death,
+`SOUND_RADII` 22 m), and `update_breath_from_state()` runs from
+`main.gd._process` (dead > downed > ADS > sprint > silence,
+same-kind no-op so no double-start).
+
+The file itself was enhanced in place with
+`tools/enhance_death_body_fall.py`: the existing CC0 composite
+(from rev `b2b0b68`) plus an original seeded synthesized
+body-knock layer (damped 170/255/430/640 Hz resonances +
+150–800 Hz band-limited noise thump; main knock at the ~4 ms
+impact, softer settle knock at 0.30 s), peak-normalized.
+Measured on the written file: duration 0.944 s, peak
+−0.86 → −1.14 dBFS, 150–800 Hz energy 26.2% → 48.6%
+(0–60 Hz 27.3% → 17.7%, 60–150 Hz 27.0% → 20.7%) so the fall
+reads on phone speakers instead of sub-only. No external audio
+added; an unknown-provenance preview was deliberately not
+imported. Phone listen still final judge.
