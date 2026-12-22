@@ -1,5 +1,6 @@
 class_name IronRiftDressing
 extends RefCounted
+const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 ## Iron Rift assets as subordinate dressing only (Patrick 2026-12-17).
 ## Core Try Hards unchanged: no movement/gun/viewmodel/rig changes.
 ## Cranes/props sit OUTSIDE the walls, no collision, shadows off,
@@ -46,8 +47,10 @@ static func _apply_perf(n: Node) -> void:
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 95.0
-		mi.visibility_range_end_margin = 20.0
+		# Outside-the-walls dressing (sandbags/jersey, ~1 m): small
+		# dressing range with a real fade (the old flat 95 m had no
+		# fade mode set, so it hard-popped if it ever culled).
+		GraphicsAAA.apply_visibility_range_to_mesh_instance(mi)
 	for c in n.get_children():
 		_apply_perf(c)
 

@@ -410,6 +410,12 @@ func _process(delta: float) -> void:
 			if _flash_timers[i] <= 0.0:
 				if fl != null:
 					fl.light_energy = 0.0
+				# Retire fully inert: emitting flag off, not just
+				# hidden/process-disabled (pool contract).
+				for kind in ["Sparks", "Smoke"]:
+					var p := _flash_pool[i].get_node_or_null(kind) as CPUParticles3D
+					if p != null:
+						p.emitting = false
 				_deactivate(_flash_pool[i])
 	for i in _spark_pool.size():
 		if _spark_timers[i] > 0.0:
@@ -1317,6 +1323,9 @@ static func build_flash_node() -> Node3D:
 	for kind in ["Sparks", "Smoke"]:
 		var p := CPUParticles3D.new()
 		p.name = kind
+		# AAA perf: flash sparks/smoke were the only pooled particles
+		# still cast_shadow=ON (shadow-pass draws for a 40 ms flash).
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.one_shot = true
 		p.explosiveness = 0.92
 		p.local_coords = true

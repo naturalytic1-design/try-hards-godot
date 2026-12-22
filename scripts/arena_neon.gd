@@ -1248,9 +1248,15 @@ func _mesh_instance(root: Node3D, node_name: String, mesh: Mesh, mat: Material, 
 	mi.position = pos
 	mi.rotation.y = deg_to_rad(rot_deg)
 	mi.scale = scl
-	mi.visibility_range_end = 120.0
-	mi.visibility_range_end_margin = 10.0
-	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	# Size-based range (was flat 120 m = never). Solid=true: most
+	# _mesh_instance callers are cover/containers; ground paint and
+	# decals are dressing but share this builder, and the static
+	# merge below folds every victim into map-spanning draws, so
+	# these ranges only bite if a mesh ever survives unmerged.
+	var aabb_size := mesh.get_aabb().size
+	GraphicsAAA.apply_visibility_range(mi,
+		Vector3(aabb_size.x * absf(scl.x), aabb_size.y * absf(scl.y),
+			aabb_size.z * absf(scl.z)), true)
 	root.add_child(mi)
 	return mi
 
@@ -3733,6 +3739,12 @@ func _merge_static(root: Node3D) -> void:
 		out.name = "MergedStatic_%d" % merged
 		out.mesh = mesh
 		out.cast_shadow = groups[key]["shadow"]
+		# No visibility range on merged draws (explicit 0 = infinite):
+		# the AABB spans the whole map, so any end distance would
+		# either never cull (closest-point) or fade near geometry
+		# with far (origin distance). ~10 draws total is the win;
+		# per-mesh ranges live on the unmerged maps/dressing.
+		out.visibility_range_end = 0.0
 		root.add_child(out)
 		merged += 1
 	print("[ArenaNeon] static merge: %d meshes -> %d draws" % [victims.size(), merged])
