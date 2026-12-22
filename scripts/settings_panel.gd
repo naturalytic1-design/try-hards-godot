@@ -27,8 +27,10 @@ extends CanvasLayer
 
 const COL_BG := Color(0.05, 0.07, 0.09, 1.0) # Fully opaque — the menu ghosted through the panel and made it look like a translucent overlay, not a screen of its own.
 const COL_INK := Color(0.92, 0.93, 0.90)
-const COL_ACCENT := Color(1.0, 0.30, 0.0)
-const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf")
+const COL_ACCENT := Color(0.0, 0.85, 1.0) # flagship cyan (2026-12-22 refs)
+const DISPLAY_FONT := preload("res://fonts/JetBrainsMono-Bold.ttf") # share-code field only; UI type is Barlow via UiKit
+const PAGE_TITLES := ["GENERAL", "SENSITIVITY", "GYROSCOPE", "GRAPHICS", "CONTROLS", "PROFILES", "HUD + CROSSHAIR", "AUDIO", "TELEMETRY LOG"]
+const PAGE_SUBS := ["LOOK · VOLUME · QUALITY · FEEL", "PER-SCOPE AIM SPEED", "TILT AIM, PER SCOPE", "RENDER + EFFECTS DETAIL", "BUTTON MODES + ASSISTS", "SLOTS + SHARE CODES", "CROSSHAIR + HITMARKER", "MASTER + BUS LEVELS", "LOCAL ONLY · NO UPLOAD"]
 
 const PAGE_MAIN := 0
 const PAGE_SENS := 1
@@ -45,7 +47,8 @@ var settings: TryHardsSettings
 var on_changed: Callable
 
 var _page := PAGE_MAIN
-var _root: Control
+var _shell: Control # backdrop + rail chrome (freed with _root)
+var _root: Control # page content, offset right of the tab rail
 var _sens_slider: HSlider
 var _sens_label: Label
 var _fov_slider: HSlider
@@ -153,17 +156,26 @@ func _build() -> void:
 		_preset_buttons.clear()
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
+	var half_w := TryHardsUiKit.half_width(vp, scale)
+	if _shell != null:
+		_shell.queue_free()
+	_shell = Control.new()
+	_shell.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_shell)
+	# Flagship skin (2026-12-22, refs first): gunmetal-glass card
+	# edge to edge, left tab rail, page content right of the rail.
+	# Page builders keep their proven centre-relative layout; the
+	# content root is shifted + scaled to sit inside the card.
+	UiFlagship.backdrop(_shell, scale, 1.0)
+	UiFlagship.glass(_shell, scale, Vector2(0, 0),
+		Vector2(half_w * 2.0 - 72.0, 1008), false, true)
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_root)
-	var bg := ColorRect.new()
-	bg.color = COL_BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.add_child(bg)
-	# Design pass (2026-12-21): content sits on one framed card with
-	# an accent rule under the tabs, instead of floating on flat bg.
-	TryHardsUiKit.panel(_root, vp, scale, Vector2(0, 36), Vector2(1680, 872))
-	_build_tabs(vp, scale)
+	_root.position = Vector2(168, -8) * scale
+	_root.pivot_offset = vp.get_visible_rect().size / 2.0
+	_root.scale = Vector2.ONE * 0.92
+	_shell.add_child(_root)
+	_build_tabs(vp, scale, half_w)
 	match _page:
 		PAGE_MAIN:
 			_build_main(vp, scale)
@@ -183,18 +195,40 @@ func _build() -> void:
 			_build_audio(vp, scale)
 		PAGE_LOG:
 			_build_log(vp, scale)
+	# Flagship re-skin of everything the page builder just made
+	# (buttons/sliders/panels/labels); layout + logic untouched.
+	UiFlagship.restyle(_root)
 
-## Page tabs (top): MAIN / SENS / GYRO / GFX. The tab row is on every
-## page, so the player can always switch without closing the panel.
-func _build_tabs(vp: Viewport, scale: float) -> void:
+## Page tabs: flagship left rail (2026-12-22 refs) — SETTINGS
+## header, one row per page with a two-letter code chip, selected
+## row lit cyan with a spine. Always visible, any page.
+func _build_tabs(vp: Viewport, scale: float, half_w: float) -> void:
+	var rail_x := -half_w + 36.0 + 150.0 # rail centre (300 wide)
+	UiFlagship.glass(_shell, scale, Vector2(rail_x, 0), Vector2(300, 1008), false)
+	UiFlagship.header(_shell, vp, scale, Vector2(rail_x - 118, -418),
+		"SETTINGS", "TRY HARDS // SYSTEM", 52)
+	UiFlagship.hairline(_shell, scale, Vector2(rail_x, -348), 252)
+	var codes := ["GN", "SN", "GY", "GX", "CT", "PR", "HD", "AU", "LG"]
 	for i in PAGE_NAMES.size():
 		var page := i
-		# 9 tabs (Phase 9 LOG): narrower than the old 8-tab row so
-		# the row still fits the 1920 reference width.
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, PAGE_NAMES[i], Vector2(-552 + i * 138, -460), Vector2(132, 56), 20, false)
+		var y := -296.0 + i * 76.0
+		var b := TryHardsUiKit.centred_button(_shell, vp, scale,
+			"   %s    %s" % [codes[i], PAGE_NAMES[i]],
+			Vector2(rail_x, y), Vector2(268, 64), 27, false)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.pressed.connect(func() -> void: _set_page(page))
 		_tab_buttons.append(b)
 		_set_selected(b, _page == i)
+		if _page == i:
+			UiFlagship.accent_bar_cyan(_shell, scale, Vector2(rail_x - 137, y), Vector2(6, 64))
+	# Rail footer: what page you are on, in full words.
+	UiFlagship.hairline(_shell, scale, Vector2(rail_x, 396), 252)
+	var foot := TryHardsUiKit.centred_label(_shell, vp, scale, PAGE_TITLES[_page],
+		Vector2(rail_x, 428), Vector2(268, 36), 26, UiFlagship.CYAN, true)
+	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sub := TryHardsUiKit.centred_label(_shell, vp, scale, PAGE_SUBS[_page],
+		Vector2(rail_x, 462), Vector2(284, 30), 18, UiFlagship.MUTE, false)
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _set_page(page: int) -> void:
 	_page = page
@@ -205,33 +239,35 @@ func _set_page(page: int) -> void:
 ## too many sliders for the main page's label-above-slider layout.
 func _compact_row(vp: Viewport, scale: float, label_text: String, y: float, min_v: float, max_v: float, step: float, value: float) -> Dictionary:
 	var label := TryHardsUiKit.centred_label(_root, vp, scale, label_text, Vector2(-300, y), Vector2(380, 36), 28)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	UiFlagship.hairline(_root, scale, Vector2(0, y + 21), 980, Color(0.35, 0.55, 0.65, 0.16))
 	var slider := TryHardsUiKit.slider(_root, vp, scale, Vector2(200, y), Vector2(560, 36), min_v, max_v, step, value)
 	return {"label": label, "slider": slider}
 
 func _build_main(vp: Viewport, scale: float) -> void:
-	TryHardsUiKit.centred_label(_root, vp, scale, "SETTINGS", Vector2(0, -330), Vector2(600, 56), 56)
+	TryHardsUiKit.centred_label(_root, vp, scale, "GENERAL", Vector2(0, -330), Vector2(600, 56), 56)
 	_sens_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -262), Vector2(800, 40), 32)
-	_sens_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(800, 40), 0.5, 2.0, 0.01, settings.look_sensitivity) # fine step: CODM-grade precision
+	_sens_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -216), Vector2(1020, 40), 0.5, 2.0, 0.01, settings.look_sensitivity) # fine step: CODM-grade precision
 	_sens_slider.value_changed.connect(_on_sens_changed)
 	_fov_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -170), Vector2(800, 40), 32)
-	_fov_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(800, 40), TryHardsSettings.HIP_FOV_MIN, TryHardsSettings.HIP_FOV_MAX, 1.0, settings.hip_fov)
+	_fov_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -124), Vector2(1020, 40), TryHardsSettings.HIP_FOV_MIN, TryHardsSettings.HIP_FOV_MAX, 1.0, settings.hip_fov)
 	_fov_slider.value_changed.connect(_on_fov_changed)
 	_vol_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(0, -78), Vector2(800, 40), 32)
-	_vol_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -32), Vector2(800, 40), 0.0, 1.0, 0.05, settings.volume)
+	_vol_slider = TryHardsUiKit.slider(_root, vp, scale, Vector2(0, -32), Vector2(1020, 40), 0.0, 1.0, 0.05, settings.volume)
 	_vol_slider.value_changed.connect(_on_vol_changed)
 	_refresh_labels()
 
 	TryHardsUiKit.centred_label(_root, vp, scale, "GRAPHICS", Vector2(0, 14), Vector2(800, 40), 32)
 	var gfx_names := ["LOW", "MED", "HIGH"]
 	for i in 3:
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, gfx_names[i], Vector2(-240 + i * 240, 74), Vector2(210, 70), 32, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, gfx_names[i], Vector2(-340 + i * 340, 74), Vector2(310, 70), 32, false)
 		var level := i
 		b.pressed.connect(func() -> void: _on_graphics_pressed(level))
 		_gfx_buttons.append(b)
 	TryHardsUiKit.centred_label(_root, vp, scale, "FRAME RATE (90/120 NEED A 90/120Hz SCREEN)", Vector2(0, 134), Vector2(1000, 40), 28)
 	for i in TryHardsSettings.FRAME_RATES.size():
 		var fps: int = TryHardsSettings.FRAME_RATES[i]
-		var b := TryHardsUiKit.centred_button(_root, vp, scale, "%d FPS" % fps, Vector2(-380 + i * 190, 194), Vector2(175, 70), 28, false)
+		var b := TryHardsUiKit.centred_button(_root, vp, scale, "%d FPS" % fps, Vector2(-440 + i * 220, 194), Vector2(205, 70), 28, false)
 		b.pressed.connect(func() -> void: _on_fps_pressed(fps))
 		_fps_buttons.append(b)
 	_refresh_buttons()
@@ -239,15 +275,15 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	# Feel toggles (gap #8): damage numbers, aim assist, adaptive
 	# quality — one row of three toggle buttons. The apply step lands
 	# after the prototype; the toggles only edit + persist the data.
-	_add_toggle(vp, scale, "damage_numbers", "DMG NUMBERS", Vector2(-360, 264))
-	_add_toggle(vp, scale, "aim_assist_tier", "ASSIST", Vector2(-120, 264))
-	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(120, 264))
-	_add_toggle(vp, scale, "perf_overlay", "PERF OVERLAY", Vector2(360, 264))
+	_add_toggle(vp, scale, "damage_numbers", "DMG NUMBERS", Vector2(-480, 264))
+	_add_toggle(vp, scale, "aim_assist_tier", "ASSIST", Vector2(-160, 264))
+	_add_toggle(vp, scale, "adaptive_quality", "ADAPTIVE Q", Vector2(160, 264))
+	_add_toggle(vp, scale, "perf_overlay", "PERF OVERLAY", Vector2(480, 264))
 	# Blood Strike hit-feel toggles (Patrick 2026-12-20).
-	_add_toggle(vp, scale, "damage_accumulated", "DMG STACK", Vector2(-360, 328))
-	_add_toggle(vp, scale, "haptics", "HAPTICS", Vector2(-120, 328))
-	_add_toggle(vp, scale, "health_mode", "HEALTH", Vector2(120, 328))
-	_add_toggle(vp, scale, "ads_fov_sync_main", "ADS FOV SYNC", Vector2(360, 328))
+	_add_toggle(vp, scale, "damage_accumulated", "DMG STACK", Vector2(-480, 328))
+	_add_toggle(vp, scale, "haptics", "HAPTICS", Vector2(-160, 328))
+	_add_toggle(vp, scale, "health_mode", "HEALTH", Vector2(160, 328))
+	_add_toggle(vp, scale, "ads_fov_sync_main", "ADS FOV SYNC", Vector2(480, 328))
 	_refresh_toggles()
 
 	# Feel stream: HUD layout editing lives in TouchUI (drag to move,
@@ -261,7 +297,7 @@ func _build_main(vp: Viewport, scale: float) -> void:
 	close.pressed.connect(_on_close_pressed)
 
 func _add_toggle(vp: Viewport, scale: float, key: String, text: String, ref_pos: Vector2) -> void:
-	var b := TryHardsUiKit.centred_button(_root, vp, scale, text, ref_pos, Vector2(210, 56), 22, false) # 22: HEALTH: PLATES fits
+	var b := TryHardsUiKit.centred_button(_root, vp, scale, text, ref_pos, Vector2(290, 56), 24, false)
 	b.pressed.connect(func() -> void: _on_toggle_pressed(key))
 	_toggle_buttons[key] = b
 
@@ -439,7 +475,7 @@ func _build_sens(vp: Viewport, scale: float) -> void:
 	_weapon_fov_label = wfov["label"]
 	(wfov["slider"] as HSlider).value_changed.connect(_on_weapon_fov_changed)
 	_refresh_sens_labels()
-	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 420), Vector2(300, 80), 44)
+	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(0, 458), Vector2(300, 72), 44)
 	close.pressed.connect(_on_close_pressed)
 
 func _refresh_sens_labels() -> void:
@@ -665,10 +701,10 @@ func _build_gfx(vp: Viewport, scale: float) -> void:
 	_refresh_assist_labels()
 	# Intelligent Movement assists + corner slice (Patrick
 	# 2026-12-19): one row of four toggles under the aim sliders.
-	_add_toggle(vp, scale, "sprint_assist", "SPRINT AST", Vector2(-360, 188))
-	_add_toggle(vp, scale, "mantle_assist", "MANTLE AST", Vector2(-120, 188))
-	_add_toggle(vp, scale, "crouch_assist", "CROUCH AST", Vector2(120, 188))
-	_add_toggle(vp, scale, "corner_slice", "CORNER SLICE", Vector2(360, 188))
+	_add_toggle(vp, scale, "sprint_assist", "SPRINT AST", Vector2(-480, 188))
+	_add_toggle(vp, scale, "mantle_assist", "MANTLE AST", Vector2(-160, 188))
+	_add_toggle(vp, scale, "crouch_assist", "CROUCH AST", Vector2(160, 188))
+	_add_toggle(vp, scale, "corner_slice", "CORNER SLICE", Vector2(480, 188))
 	_refresh_toggles()
 	var bright := _compact_row(vp, scale, "", 252.0, 0.7, 1.3, 0.01, settings.brightness)
 	_brightness_label = bright["label"]
@@ -926,7 +962,8 @@ func _build_profile(vp: Viewport, scale: float) -> void:
 	_share_field.add_theme_font_override("font", DISPLAY_FONT)
 	_share_field.add_theme_font_size_override("font_size", int(24 * scale))
 	_share_field.size = Vector2(1100, 64) * scale
-	_share_field.position = TryHardsUiKit.to_screen(vp, Vector2(0, y + 52.0), scale) - _share_field.size / 2.0
+	_share_field.set_anchors_preset(Control.PRESET_CENTER)
+	_share_field.position = (Vector2(0, y + 52.0) - Vector2(550, 32)) * scale
 	_root.add_child(_share_field)
 	var copy_b := TryHardsUiKit.centred_button(_root, vp, scale, "COPY MY CODE", Vector2(-390, y + 140.0), Vector2(340, 64), 26, false)
 	copy_b.pressed.connect(_on_share_copy)
@@ -1227,12 +1264,7 @@ func _refresh_buttons() -> void:
 			settings.frame_rate == TryHardsSettings.FRAME_RATES[i])
 
 func _set_selected(b: Button, selected: bool) -> void:
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(1.0, 0.30, 0.0, 0.95) if selected else Color(0.15, 0.18, 0.22, 0.9)
-	normal.set_corner_radius_all(12)
-	normal.set_border_width_all(2)
-	normal.border_color = Color(1.0, 0.55, 0.25) if selected else Color(0.45, 0.48, 0.52)
-	b.add_theme_stylebox_override("normal", normal)
+	UiFlagship.style_button(b, "selected" if selected else "ghost")
 
 func _on_sens_changed(value: float) -> void:
 	settings.look_sensitivity = value

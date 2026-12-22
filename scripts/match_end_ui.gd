@@ -85,23 +85,24 @@ func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
-	TryHardsUiKit.full_rect_dim(_root, 0.92)
-	# Orange slash accents behind the hero type (lobby language).
-	for i in 3:
-		var slash := ColorRect.new()
-		slash.color = Color(1.0, 0.30, 0.0, 0.06)
-		slash.set_anchors_preset(Control.PRESET_CENTER)
-		slash.position = Vector2(left_x + 120.0 + i * 170.0, -540.0) * scale
-		slash.size = Vector2(52, 1080) * scale
-		slash.rotation = 0.32
-		slash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_root.add_child(slash)
+	# Flagship backdrop (2026-12-22 refs): gunmetal glass, cyan
+	# slashes, horizon band — the results screen is a hero moment.
+	UiFlagship.backdrop(_root, scale, 0.96)
+	UiFlagship.glass(_root, scale, Vector2(0, 0),
+		Vector2(half_w * 2.0 - 64.0, 1008), false, true)
 
+	var rows_all := _sorted_rows()
 	var won := _winner_name == "YOU"
 	var title := "VICTORY" if won else \
 		"DRAW" if _winner_name == "DRAW" else "%s WINS" % _winner_name.to_upper()
-	var title_size := 118 if title.length() <= 8 else 84
-	TryHardsUiKit.accent_bar(_root, scale, Vector2(left_x + 6.0, -392), Vector2(12, 118))
+	var title_size := 132 if title.length() <= 8 else 92
+	var eyebrow := TryHardsUiKit.centred_label(_root, vp, scale,
+		"MATCH END  //  OPERATION COMPLETE", Vector2(left_x + 300.0, -468),
+		Vector2(560, 34), 24, UiFlagship.CYAN, true)
+	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	eyebrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	TryHardsUiKit.accent_bar(_root, scale, Vector2(left_x + 6.0, -392), Vector2(12, 118),
+		UiFlagship.CYAN if won else UiFlagship.DANGER)
 	_title_label = TryHardsUiKit.centred_label(_root, vp, scale, title,
 		Vector2(left_x + 300.0, -392), Vector2(560, 130), title_size,
 		TryHardsUiKit.COL_INK, true)
@@ -122,7 +123,7 @@ func _build() -> void:
 		TryHardsUiKit.accent_bar(_root, scale, Vector2(left_x + 5.0, -248), Vector2(10, 56))
 		var best := TryHardsUiKit.centred_label(_root, vp, scale, "★ NEW BEST",
 			Vector2(left_x + 158.0, -248), Vector2(284, 48), 36,
-			Color(1.0, 0.62, 0.35), true)
+			UiFlagship.CYAN_BRIGHT, true)
 		best.name = "NewBestChip"
 		best.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
@@ -166,7 +167,7 @@ func _build() -> void:
 		var chip_x := left_x
 		for m in medals:
 			var w := 56.0 + m.length() * 17.0
-			if chip_x + w > left_x + 760.0:
+			if chip_x + w > left_x + 580.0:
 				chip_x = left_x
 				y += 68.0
 			var plate := TryHardsUiKit.panel(_root, vp, scale,
@@ -176,12 +177,54 @@ func _build() -> void:
 			TryHardsUiKit.accent_bar(_root, scale, Vector2(chip_x + 5.0, y), Vector2(10, 56))
 			var ml := TryHardsUiKit.centred_label(_root, vp, scale, "★ " + m,
 				Vector2(chip_x + w / 2.0 + 8.0, y), Vector2(w - 16.0, 46), 30,
-				Color(1.0, 0.62, 0.35), true)
+				UiFlagship.CYAN_BRIGHT, true)
 			ml.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			chip_x += w + 16.0
 		y += 56.0
+	# XP progress bar from the real "XP 320/900" in the report.
+	for line in detail_lines:
+		var xp_at := line.find("XP ")
+		if xp_at >= 0 and line.contains("/"):
+			var frac := line.substr(xp_at + 3).split(" ")[0].split("/")
+			if frac.size() == 2 and int(frac[1]) > 0:
+				var xpl := TryHardsUiKit.centred_label(_root, vp, scale, "XP PROGRESS",
+					Vector2(left_x + 120.0, maxf(y + 16.0, 122.0)), Vector2(240, 30), 20,
+					UiFlagship.MUTE, true)
+				xpl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+				xpl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				TryHardsUiKit.progress_bar(_root, vp, scale,
+					Vector2(left_x + 280.0, maxf(y + 44.0, 150.0)),
+					Vector2(560, 12), float(int(frac[0])) / float(int(frac[1])),
+					UiFlagship.CYAN)
+			break
+	# Stat tiles from the local row + parsed accuracy (real data).
+	var local_row: Dictionary = {}
+	for d in rows_all:
+		if String(d.get("name", "")).to_upper() == "YOU":
+			local_row = d
+	if not local_row.is_empty():
+		var th := TryHardsUiKit.section_header(_root, vp, scale, "YOUR MATCH",
+			Vector2(left_x + 8.0, 196), 30)
+		th.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var acc := "—"
+		var acc_at := _local_stats.find("ACCURACY ")
+		if acc_at >= 0:
+			acc = _local_stats.substr(acc_at + 9).split(" ")[0]
+		var tiles := [["KILLS", str(int(local_row.get("kills", 0)))],
+			["DEATHS", str(int(local_row.get("deaths", 0)))],
+			["K / D", _kd(int(local_row.get("kills", 0)), int(local_row.get("deaths", 0)))],
+			["ACCURACY", acc]]
+		for i in tiles.size():
+			var tx := left_x + 72.0 + i * 148.0
+			UiFlagship.glass(_root, scale, Vector2(tx, 268), Vector2(136, 104), i == 0, true)
+			var tl := TryHardsUiKit.centred_label(_root, vp, scale, tiles[i][0],
+				Vector2(tx, 240), Vector2(136, 30), 21, UiFlagship.MUTE, true)
+			tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var tv := TryHardsUiKit.centred_label(_root, vp, scale, tiles[i][1],
+				Vector2(tx, 282), Vector2(136, 52), 44, UiFlagship.CYAN_BRIGHT, true)
+			tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, _local_stats,
-		Vector2(left_x + 300.0, maxf(y + 36.0, 300.0)), Vector2(560, 42), 33,
+		Vector2(left_x + 300.0, 352.0), Vector2(560, 42), 30,
 		Color(0.75, 0.79, 0.85), true)
 	_stats_label.name = "LocalStats"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -198,10 +241,10 @@ func _build() -> void:
 			plate.name = "PodiumRow_%d" % i
 			plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			TryHardsUiKit.accent_bar(_root, scale, Vector2(-325.0, py), Vector2(10, 104),
-				TryHardsUiKit.COL_ACCENT if i == 0 else Color(0.45, 0.48, 0.52))
+				UiFlagship.CYAN if i == 0 else Color(0.45, 0.48, 0.52))
 			var rank := TryHardsUiKit.centred_label(_root, vp, scale, "#%d" % (i + 1),
 				Vector2(-262, py), Vector2(110, 64), 54,
-				Color(1.0, 0.62, 0.35) if i == 0 else TryHardsUiKit.COL_MUTE, true)
+				UiFlagship.CYAN_BRIGHT if i == 0 else TryHardsUiKit.COL_MUTE, true)
 			rank.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			var pname := TryHardsUiKit.centred_label(_root, vp, scale,
 				String(d.get("name", "?")).to_upper(), Vector2(-60, py - 20.0),
@@ -245,13 +288,13 @@ func _build() -> void:
 		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if is_local:
 			var st := StyleBoxFlat.new()
-			st.bg_color = Color(0.16, 0.07, 0.02, 0.96)
-			st.set_corner_radius_all(3)
+			st.bg_color = Color(0.0, 0.20, 0.28, 0.96)
+			st.set_corner_radius_all(5)
 			st.set_border_width_all(2)
-			st.border_color = TryHardsUiKit.COL_ACCENT
+			st.border_color = UiFlagship.CYAN
 			plate.add_theme_stylebox_override("panel", st)
 			TryHardsUiKit.accent_bar(_root, scale, Vector2(board_x0 + 5.0, ry), Vector2(10, 56))
-		var ink := Color(1.0, 0.62, 0.35) if i == 0 else TryHardsUiKit.COL_INK
+		var ink := UiFlagship.CYAN_BRIGHT if i == 0 else TryHardsUiKit.COL_INK
 		var rank := TryHardsUiKit.centred_label(_root, vp, scale, str(i + 1),
 			Vector2(board_x0 + 44.0, ry), Vector2(64, 44), 34, ink, true)
 		rank.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -278,9 +321,9 @@ func _build() -> void:
 	var again := TryHardsUiKit.centred_button(_root, vp, scale, "PLAY AGAIN",
 		Vector2(half_w - 56.0 - 260.0, 432), Vector2(520, 116), 56)
 	again.name = "PlayAgainButton"
-	again.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(1.0, 0.30, 0.0, 0.96), TryHardsUiKit.COL_ACCENT_LIGHT))
 	again.pressed.connect(func() -> void: play_again_requested.emit())
 	var home := TryHardsUiKit.centred_button(_root, vp, scale, "HOME",
 		Vector2(half_w - 56.0 - 520.0 - 16.0 - 150.0, 432), Vector2(300, 116), 44, false)
 	home.name = "HomeButton"
 	home.pressed.connect(func() -> void: home_requested.emit())
+	UiFlagship.restyle(_root)

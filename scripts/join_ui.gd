@@ -1,4 +1,6 @@
-## JoinUI — the JOIN MATCH screen (UI stream).
+## JoinUI — the JOIN MATCH screen (UI stream; flagship skin
+## 2026-12-22, refs first: glass host cards with player pips +
+## JOIN chip, radar searching state, manual-IP glass panel).
 ## Shows the LAN hosts the Net stream discovered: one row per host,
 ## "HOST NAME  •  3/8 PLAYERS", tap a row to join. Three states:
 ## SEARCHING ("SEARCHING FOR MATCHES…"), LIST, EMPTY ("NO MATCHES FOUND"
@@ -69,62 +71,167 @@ func _build() -> void:
 		_root = null
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
+	var half_w := TryHardsUiKit.half_width(vp, scale)
+	var left_x := -half_w + 72.0
+	var right_x := half_w - 72.0
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
-	TryHardsUiKit.full_rect_dim(_root, 0.9)
-	TryHardsUiKit.centred_label(_root, vp, scale, "JOIN MATCH", Vector2(0, -320), Vector2(800, 80), 64)
+	UiFlagship.backdrop(_root, scale, 0.96)
+	UiFlagship.glass(_root, scale, Vector2(0, 0),
+		Vector2(half_w * 2.0 - 64.0, 1008), false, true)
+	# Header: title left, live status + refresh right.
+	UiFlagship.header(_root, vp, scale, Vector2(left_x, -428),
+		"JOIN MATCH", "LAN LOBBY  //  LOCAL NETWORK", 64)
+	var status_text := "SEARCHING…"
+	if not _searching:
+		status_text = "%d MATCH%s FOUND" % [_hosts.size(),
+			"" if _hosts.size() == 1 else "ES"]
+	var status := UiFlagship.value_chip(_root, vp, scale,
+		Vector2(right_x - 430.0, -428), Vector2(300, 56), status_text, 26)
+	status.name = "JoinStatus"
+	var refresh_top := TryHardsUiKit.centred_button(_root, vp, scale, "REFRESH",
+		Vector2(right_x - 130.0, -428), Vector2(240, 64), 30, false)
+	refresh_top.pressed.connect(func() -> void: refresh_requested.emit())
+	UiFlagship.hairline(_root, scale, Vector2(0, -368), half_w * 2.0 - 144.0)
+
 	if _searching:
-		TryHardsUiKit.centred_label(_root, vp, scale, "SEARCHING FOR MATCHES…", Vector2(0, -160), Vector2(800, 60), 36, TryHardsUiKit.COL_MUTE)
+		_build_searching(vp, scale)
 	elif _hosts.is_empty():
-		TryHardsUiKit.centred_label(_root, vp, scale, "NO MATCHES FOUND", Vector2(0, -160), Vector2(800, 60), 36, TryHardsUiKit.COL_MUTE)
-		TryHardsUiKit.centred_label(_root, vp, scale, "MAKE SURE YOU ARE ON THE SAME WI-FI", Vector2(0, -100), Vector2(800, 40), 24, TryHardsUiKit.COL_MUTE)
-		var refresh := TryHardsUiKit.centred_button(_root, vp, scale, "REFRESH", Vector2(190, 340), Vector2(300, 90), 36, false)
+		var none := TryHardsUiKit.centred_label(_root, vp, scale, "NO MATCHES FOUND",
+			Vector2(0, -196), Vector2(1000, 72), 58, UiFlagship.INK, true)
+		none.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var hint := TryHardsUiKit.centred_label(_root, vp, scale,
+			"MAKE SURE YOU ARE ON THE SAME WI-FI AS THE HOST",
+			Vector2(0, -128), Vector2(1100, 44), 28, UiFlagship.MUTE, false)
+		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var refresh := TryHardsUiKit.centred_button(_root, vp, scale, "REFRESH",
+			Vector2(0, -36), Vector2(360, 84), 36, true)
 		refresh.pressed.connect(func() -> void: refresh_requested.emit())
 	else:
-		var y := -180.0
+		# Host cards: full-width glass rows, name + count left
+		# (text contract kept), player pips + JOIN chip right.
+		var count := _hosts.size()
+		var step := minf(122.0, 500.0 / float(maxi(count, 1)))
+		var card_h := step - 16.0
+		var y := -308.0 + step / 2.0
 		for host in _hosts:
 			var h: Dictionary = host
+			var players := int(h.get("player_count", 1))
+			var max_players := int(h.get("max_players", 8))
 			var row_text := "%s  •  %d/%d" % [
-				String(h.get("name", "MATCH")),
-				int(h.get("player_count", 1)),
-				int(h.get("max_players", 8))]
-			var row := TryHardsUiKit.centred_button(_root, vp, scale, row_text, Vector2(0, y), Vector2(760, 90), 32, false)
+				String(h.get("name", "MATCH")), players, max_players]
+			var row := TryHardsUiKit.centred_button(_root, vp, scale, row_text,
+				Vector2(0, y), Vector2(half_w * 2.0 - 144.0, card_h), 38, false)
+			row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			row.add_theme_constant_override("h_separation", 0)
 			var captured: Dictionary = h.duplicate()
 			row.pressed.connect(func() -> void: host_selected.emit(captured))
-			y += 110.0
-	# Direct-IP row: visible in ALL states, below the host list / empty
-	# message and above BACK. No LineEdit helper in UiKit, so it is built
-	# directly following the same centred/viewport-scaled pattern.
+			UiFlagship.accent_bar_cyan(_root, scale,
+				Vector2(left_x + 3.0, y), Vector2(6, card_h))
+			# Player pips: filled = in lobby, hollow = open slot.
+			var pip_x := right_x - 392.0
+			for i in mini(max_players, 12):
+				var pip := ColorRect.new()
+				pip.color = UiFlagship.CYAN if i < players else Color(1, 1, 1, 0.14)
+				pip.set_anchors_preset(Control.PRESET_CENTER)
+				pip.position = (Vector2(pip_x + i * 20.0, y) - Vector2(6, 16)) * scale
+				pip.size = Vector2(12, 32) * scale
+				pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_root.add_child(pip)
+			var chip := UiFlagship.value_chip(_root, vp, scale,
+				Vector2(right_x - 92.0, y), Vector2(160, 58), "JOIN  ›", 30)
+			chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			y += step
+
+	# Manual-IP glass panel: visible in ALL states.
+	UiFlagship.glass(_root, scale, Vector2(0, 292),
+		Vector2(half_w * 2.0 - 144.0, 168), true, true)
+	var ip_head := TryHardsUiKit.centred_label(_root, vp, scale, "MANUAL IP ADDRESS",
+		Vector2(left_x + 320.0, 240), Vector2(560, 36), 26, UiFlagship.CYAN, true)
+	ip_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ip_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ip_hint := TryHardsUiKit.centred_label(_root, vp, scale,
+		"ENTER THE HOST IP IF THE MATCH DOES NOT APPEAR ABOVE",
+		Vector2(left_x + 420.0, 352), Vector2(760, 32), 21, UiFlagship.MUTE, false)
+	ip_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ip_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ip := LineEdit.new()
 	ip.name = "IpField"
 	ip.placeholder_text = "HOST IP"
 	ip.text = _ip_text
-	ip.add_theme_font_size_override("font_size", int(32 * scale))
-	ip.add_theme_font_override("font", TryHardsUiKit.DISPLAY_FONT)
-	ip.add_theme_color_override("font_color", TryHardsUiKit.COL_INK)
-	ip.add_theme_color_override("font_placeholder_color", TryHardsUiKit.COL_MUTE)
-	var ip_bg := StyleBoxFlat.new()
-	ip_bg.bg_color = TryHardsUiKit.COL_PANEL
-	ip_bg.set_corner_radius_all(12)
-	ip_bg.set_border_width_all(2)
-	ip_bg.border_color = Color(0.45, 0.48, 0.52)
-	ip.add_theme_stylebox_override("normal", ip_bg)
-	ip.add_theme_stylebox_override("focus", ip_bg)
+	ip.add_theme_font_size_override("font_size", int(34 * scale))
+	ip.add_theme_font_override("font", TryHardsUiKit.MONO_FONT)
 	ip.set_anchors_preset(Control.PRESET_CENTER)
-	ip.position = (Vector2(-140, 220) - Vector2(480, 90) / 2.0) * scale
-	ip.size = Vector2(480, 90) * scale
+	ip.position = (Vector2(left_x + 40.0, 300) - Vector2(0, 40)) * scale
+	ip.size = Vector2(1080, 80) * scale
 	ip.text_changed.connect(func(new_text: String) -> void: _ip_text = new_text)
 	_root.add_child(ip)
 	_ip_field = ip
 	if ip_had_focus:
 		ip.grab_focus()
-	var join_ip_btn := TryHardsUiKit.centred_button(_root, vp, scale, "JOIN", Vector2(270, 220), Vector2(220, 90), 36, false)
+	var join_ip_btn := TryHardsUiKit.centred_button(_root, vp, scale, "JOIN",
+		Vector2(right_x - 190.0, 300), Vector2(300, 84), 38, true)
 	join_ip_btn.name = "JoinIpButton"
 	join_ip_btn.pressed.connect(_on_join_ip_pressed)
-	var back_x := -190.0 if _hosts.is_empty() and not _searching else 0.0
-	var back := TryHardsUiKit.centred_button(_root, vp, scale, "BACK", Vector2(back_x, 340), Vector2(300, 90), 36, false)
+	# Footer: back left, same-Wi-Fi reminder right.
+	var back := TryHardsUiKit.centred_button(_root, vp, scale, "‹  BACK",
+		Vector2(left_x + 150.0, 452), Vector2(300, 76), 34, false)
 	back.pressed.connect(func() -> void: back_requested.emit())
+	var foot := TryHardsUiKit.centred_label(_root, vp, scale,
+		"HOST AND GUESTS MUST SHARE ONE WI-FI NETWORK",
+		Vector2(right_x - 380.0, 452), Vector2(760, 36), 22, UiFlagship.FAINT, false)
+	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiFlagship.restyle(_root)
+	# BACK keeps its plain label for players/tests scanning text.
+	back.text = "BACK"
+
+## Searching state: pulsing radar rings + copy. Rings are real
+## controls tweened in place; rebuild frees them with the root.
+func _build_searching(vp: Viewport, scale: float) -> void:
+	var centre := Vector2(-330, -120)
+	for i in 3:
+		var d := 150.0 + i * 110.0
+		var ring := Panel.new()
+		ring.name = "KeepStyleRadar%d" % i
+		ring.set_anchors_preset(Control.PRESET_CENTER)
+		ring.position = (centre - Vector2(d, d) / 2.0) * scale
+		ring.size = Vector2(d, d) * scale
+		ring.pivot_offset = ring.size / 2.0
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0, 0, 0, 0)
+		st.set_corner_radius_all(int(d * scale / 2.0))
+		st.set_border_width_all(2)
+		st.border_color = Color(UiFlagship.CYAN, 0.55 - i * 0.16)
+		ring.add_theme_stylebox_override("panel", st)
+		ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(ring)
+		var tw := ring.create_tween().set_loops()
+		tw.tween_property(ring, "modulate:a", 0.25, 0.9 + i * 0.25)
+		tw.tween_property(ring, "modulate:a", 1.0, 0.9 + i * 0.25)
+	var dot := ColorRect.new()
+	dot.color = UiFlagship.CYAN_BRIGHT
+	dot.set_anchors_preset(Control.PRESET_CENTER)
+	dot.position = (centre - Vector2(9, 9)) * scale
+	dot.size = Vector2(18, 18) * scale
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(dot)
+	var head := TryHardsUiKit.centred_label(_root, vp, scale,
+		"SEARCHING FOR MATCHES…", Vector2(300, -196), Vector2(820, 64), 50,
+		UiFlagship.INK, true)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sub := TryHardsUiKit.centred_label(_root, vp, scale,
+		"SCANNING YOUR LOCAL NETWORK FOR HOSTS",
+		Vector2(300, -128), Vector2(820, 40), 27, UiFlagship.MUTE, false)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sub2 := TryHardsUiKit.centred_label(_root, vp, scale,
+		"OR TYPE THE HOST IP BELOW", Vector2(300, -78), Vector2(820, 40), 27,
+		UiFlagship.CYAN, true)
+	sub2.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sub2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _on_join_ip_pressed() -> void:
 	var address := ""
