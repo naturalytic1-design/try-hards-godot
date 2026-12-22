@@ -74,3 +74,20 @@ func test_map_ambience_paths() -> void:
 func test_ui_flagship_kinds() -> void:
 	for kind in ["hover", "open", "close", "toggle", "deploy", "error"]:
 		assert_true(_am.play_ui(kind), "ui " + kind)
+
+
+func test_wz_remix_gun_tails_controlled() -> void:
+	# WZ remix (2026-12-22): crack+body+mech+controlled tail.
+	# No near gun rings past ~1.05 s (sniper longest), far guns
+	# capped ~1.2 s; auto guns end inside 0.75 s so full-auto
+	# strings do not stack reverb wash.
+	for gun_id in ["ak47", "mp5", "smg_bullpup", "lmg", "glock",
+			"colt1911", "pump_shotgun", "mag_shotgun",
+			"semi_shotgun", "marksman", "sniper"]:
+		var near_s: float = _am._gun_streams["fire_" + gun_id].get_length()
+		var far_s: float = _am._gun_streams["fire_" + gun_id + "_far"].get_length()
+		assert_true(near_s < 1.05, "%s near tail %.3fs" % [gun_id, near_s])
+		assert_true(far_s < 1.22, "%s far tail %.3fs" % [gun_id, far_s])
+	for gun_id in ["ak47", "mp5", "smg_bullpup", "lmg"]:
+		var auto_s: float = _am._gun_streams["fire_" + gun_id].get_length()
+		assert_true(auto_s < 0.78, "%s auto tail %.3fs" % [gun_id, auto_s])

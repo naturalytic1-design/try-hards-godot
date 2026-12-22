@@ -186,3 +186,44 @@ pitched brighter); two takes alternate per kind. QA spectral:
 peak −1.4…−3.3 dB, 0 clipping, DC <0.001, onset ≤1 ms; body
 centroid ~1.3–1.4 kHz, head ~2.3 kHz, armour ~0.9–2.0 kHz,
 tick ~10 kHz. Phone listen still final judge.
+
+## Warzone-trait remix — 2026-12-22 (Task B, clean-room)
+
+Spectral audit vs documented Warzone/CoD traits (Classic
+hitmarkers higher/crisper than Modern; armour crack distinct
+from flesh; gun = crack transient + body + mech + tail).
+No Warzone audio downloaded or copied — `tools/remix_wz_audio.py`
+re-mixes the repo's own CC0 composites from rev `a109867` with
+EQ/envelope/trim plus original seeded synth crack layers.
+Before → after (duration / centroid / peak-time / tail>300 ms):
+
+- Patrick correction same day: hit must be wet flesh 'possh',
+  NOT a tick click. Click source buried −20 dB under an
+  original possh layer (band-swept noise splat + squelch
+  wobble + pitch-drop thump + droplet grains); tap `hit` is
+  now a 75 ms mini-possh (centroid 10.0 → 1.43 kHz, air
+  90% → 3%), runtime downplayed −13 → −18 dB.
+- flesh `hit_body_a|b`: possh foreground (−2.5 dB layer over
+  CC0 meat/punch), 297 → 227 ms, centroid ~1.0–1.2 kHz,
+  low-mid wet thud; runtime −5 → −4 dB.
+- head `hit_head_a|b`: possh base brighter + crack,
+  257 → 192 ms, centroid ~2.4 kHz, shorter than flesh.
+  Armour keeps a muffled possh base behind the plate crack.
+- Preview: `out/hit-possh-preview.mp3` (34 KB, body×2 /
+  head / armour / plate-break spaced 0.8 s).
+- armour `hit_armour_a|b`: take A was 897 Hz/68% sub (thump),
+  B 1.96 kHz → both ~3.6–3.7 kHz, sub ≤4%, 202 ms, crack
+  transient at t=0; runtime −4 → −2.5 dB (crack RMS ~5 dB
+  under flesh).
+- `armour_plate_break`: 547 ms, peak at 14.5 ms, 844 Hz →
+  357 ms, peak 3.3 ms, 1.87 kHz, crack + 2 crackles.
+- guns near (11): head silence 3.5–5 ms → 0, baked crack
+  layer + attack shaping (AK peak 21 → 9 ms, Colt 141 → 5 ms),
+  tails tapered (AK energy >300 ms 3.0% → 0.3%, pump shotgun
+  66% → 5%, LMG air hiss 66% → 7%), durations 0.60–1.00 s,
+  peaks normalised −1.4 dB. Far guns capped 0.95 s (sniper
+  1.15 s), peaks −6 dB (were −3.4…−9 dB).
+- Runtime synth transient: low-pass-only dull noise at −20 dB
+  → high-pass snap + body at −15 dB.
+
+Phone listen still final judge.

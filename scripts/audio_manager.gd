@@ -244,25 +244,26 @@ const DUCK_DEPTH_DB := {"Music": -12.0, "Footsteps": -5.0}
 const DUCK_ATTACK_PER_S := 25.0 # ~40 ms to full duck on a shot
 const DUCK_RELEASE_PER_S := 1.25 # ~0.8 s back to unity after hold
 
-## Hit feedback (Patrick 2026-12-22, hated the old retro click):
-## clean-room Warzone-style mechanism — a short dry tick layered
-## over a real bullet-flesh thud. Distinct CC0 composites for
+## Hit feedback (Patrick 2026-12-22): wet flesh 'possh' leads —
+## low-mid thud + wet splat, NOT a tick click (correction: the
+## click layer is buried/downplayed to a soft possh tap at
+## -18 dB). Distinct CC0 composites + original possh layer for
 ## flesh/body, head crack and armour plate, two takes each
 ## alternating so a spray never machine-guns one sample; cracked
 ## plate break layers over the armour hit that empties the plate.
-## Dedicated pool: tick + impact (+ kill/break) is 2-4 voices per
-## hit, longest ~0.55 s; 16 voices cover 800 rpm overlap.
+## Dedicated pool: possh tap + impact (+ kill/break) is 2-4 voices per
+## hit, longest ~0.36 s; 16 voices cover 800 rpm overlap.
 const HIT_POOL_SIZE := 16
 const HIT_BODY_PITCH := 1.0
 const HIT_HEAD_PITCH := 1.0
 const HIT_ARMOUR_PITCH := 1.0
 const HIT_KILL_PITCH := 1.0
-const HIT_BODY_VOLUME_DB := -5.0
+const HIT_BODY_VOLUME_DB := -4.0 # wet possh foreground
 const HIT_HEAD_VOLUME_DB := -3.0
-const HIT_ARMOUR_VOLUME_DB := -4.0
-const HIT_TICK_VOLUME_DB := -13.0
+const HIT_ARMOUR_VOLUME_DB := -2.5 # crack RMS sits ~5 dB under flesh; levelled up (WZ remix)
+const HIT_TICK_VOLUME_DB := -18.0 # possh tap only, downplayed: wet flesh leads, NO tick click (Patrick)
 const HIT_KILL_VOLUME_DB := -5.0
-const HIT_BREAK_VOLUME_DB := -4.0
+const HIT_BREAK_VOLUME_DB := -3.0
 ## Hit sidechain: SFX (gunfire) dips briefly under the tick.
 ## Faster attack/release than the music duck — the dip must land
 ## with the tick and be gone before the next shot reads weak.
@@ -923,10 +924,18 @@ func _transient_stream() -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 777
 	var lp := 0.0
+	var prev := 0.0
 	for i in frames:
 		var t := float(i) / rate
-		lp = lp * 0.55 + rng.randf_range(-1.0, 1.0) * 0.45
-		var crack := lp * exp(-t * 90.0)
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp = lp * 0.55 + noise * 0.45
+		# High-passed snap on top of the low-passed body: the
+		# crack is HF energy in the first ~5 ms (WZ trait);
+		# low-pass-only noise read as a dull thud (WZ remix).
+		var snap := (noise - prev) * 0.7
+		prev = noise
+		var crack := (snap * exp(-t * 240.0)
+			+ lp * exp(-t * 90.0) * 0.6)
 		var thump := sin(TAU * 95.0 * t) * exp(-t * 55.0) * 0.8
 		var v := clampf(crack * 0.9 + thump, -1.0, 1.0)
 		data.encode_s16(i * 2, int(v * 32767.0))
@@ -1719,7 +1728,7 @@ func _build_players() -> void:
 	for i in SHOT_POOL_SIZE:
 		var tp := AudioStreamPlayer.new()
 		tp.bus = BUS_SFX
-		tp.volume_db = -20.0
+		tp.volume_db = -15.0 # baked crack + this edge; -20 was inaudible (WZ remix)
 		add_child(tp)
 		_transient_players.append(tp)
 	for i in FOOTSTEP_POOL_SIZE:

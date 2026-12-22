@@ -170,3 +170,27 @@ func test_gunfire_duck_does_not_dip_hit_bus() -> void:
 	# reverb bus (wet near-zero outdoors), then to Master.
 	assert_eq(AudioServer.get_bus_send(
 		AudioServer.get_bus_index("SFX")), "ReverbInterior")
+
+
+func test_wz_remix_voice_lengths_stay_short_and_dry() -> void:
+	# WZ remix + Patrick correction (2026-12-22): hit is wet
+	# flesh 'possh', NOT a tick click — tap is a short possh,
+	# flesh/head/armour all end inside ~0.25 s so a
+	# spray string never washes; plate break crackle < 0.42 s.
+	# Lengths include Vorbis padding, hence the headroom.
+	var tick_s: float = _am._action_streams["hit_tick"].get_length()
+	assert_true(tick_s < 0.09, "possh tap short: %.3fs" % tick_s)
+	var body_s: float = _am._action_streams["hit_body_a"].get_length()
+	var head_s: float = _am._action_streams["hit_head_a"].get_length()
+	var armour_s: float = _am._action_streams["hit_armour_a"].get_length()
+	assert_true(body_s < 0.26, "flesh thud ends fast: %.3fs" % body_s)
+	assert_true(head_s < body_s, "head snap shorter than flesh")
+	assert_true(armour_s < 0.26, "armour crack ends fast: %.3fs" % armour_s)
+	var break_s: float = _am._action_streams["armour_plate_break"].get_length()
+	assert_true(break_s < 0.42, "plate break crackle: %.3fs" % break_s)
+	# Click layer downplayed; wet possh impact leads.
+	assert_true(TryHardsAudioManager.HIT_TICK_VOLUME_DB <= -16.0,
+		"tick click downplayed, possh foreground")
+	assert_true(TryHardsAudioManager.HIT_ARMOUR_VOLUME_DB
+		> TryHardsAudioManager.HIT_BODY_VOLUME_DB,
+		"crack RMS under flesh, so armour plays louder")
