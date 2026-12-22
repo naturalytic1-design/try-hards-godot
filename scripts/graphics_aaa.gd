@@ -175,6 +175,7 @@ static func make_world_environment() -> WorldEnvironment:
 	e.adjustment_brightness = 0.99
 	e.adjustment_contrast = 1.12 # grade-dec22 filmic contrast
 	e.adjustment_saturation = BASE_SATURATION
+	e.adjustment_color_correction = grade_lut() # aaa-dec22 split-tone LUT, free in the adjustment pass
 	# Aerial perspective: distance desaturates toward warm haze.
 	# Post defaults are the LOW tier: apply_level (called from
 	# _stage_menu) owns the tiers, and the staged boot renders the
@@ -213,6 +214,60 @@ static func make_world_environment() -> WorldEnvironment:
 	_env = e
 	we.environment = e
 	return we
+
+## Filmic split-tone LUT (aaa-dec22): a real 16^3 ImageTexture3D
+## generated once, no asset to ship. A plain 256x16 Texture2D in
+## this slot is read by Godot as a 1D gradient and scrambles
+## channels (measured in the lut probe: green quad rendered red),
+## so the table is built as Texture3D slices, one per blue level,
+## red across, green down. Cool teal-grey shadows / warm-neutral
+## highlights is the CODM/WZ grade tell scalar brightness/
+## contrast/saturation cannot express; strength is mild because
+## ACES + contrast 1.12 already shape the curve, and highlights
+## stay near-neutral (r>=g>=b by <4%) so nothing reads yellow.
+## Every tier: it rides the existing adjustment pass, no extra
+## pass, and 2D HUD drawn after the 3D adjustment is ungraded.
+static var _grade_lut: Texture3D
+static func grade_lut() -> Texture3D:
+	if _grade_lut != null:
+		return _grade_lut
+	var slices: Array[Image] = []
+	for b in 16:
+		var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+		for g in 16:
+			for r in 16:
+				var c := Vector3(r, g, b) / 15.0
+				var luma := c.dot(Vector3(0.2126, 0.7152, 0.0722))
+				var shadow_w := pow(1.0 - luma, 2.0)
+				var high_w := pow(luma, 2.0)
+				c += Vector3(-0.012, 0.004, 0.020) * shadow_w
+				c += Vector3(0.016, 0.006, -0.014) * high_w
+				c = Vector3(c.x * (0.96 + 0.08 * c.x),
+					c.y * (0.96 + 0.08 * c.y), c.z * (0.96 + 0.08 * c.z))
+				img.set_pixel(r, g, Color(clampf(c.x, 0.0, 1.0),
+					clampf(c.y, 0.0, 1.0), clampf(c.z, 0.0, 1.0)))
+		slices.append(img)
+	var tex := ImageTexture3D.new()
+	tex.create(Image.FORMAT_RGBA8, 16, 16, 16, false, slices)
+	_grade_lut = tex
+	return _grade_lut
+
+## Baked vertex AO (aaa-dec22): the LightmapGI substitute that
+## costs zero draws/passes on Compatibility. Darkens tint-baked
+## static verts near the ground plane (contact occlusion on
+## vertical faces, where the ground-plane BakedLighting mesh
+## cannot reach) and on down-facing overhangs. Up-facing verts
+## (ground, roofs, crate tops) are exempt so the ground wash and
+## sunlit tops keep their value. Box faces have only corner
+## verts, so the falloff interpolates as a base gradient up the
+## face — the grime/AO ramp real container yards show. Pure
+## function of world height + normal, unit-tested.
+static func vertex_ao(world_y: float, normal_y: float) -> float:
+	if normal_y > 0.55:
+		return 1.0 # up-facing: sun/sky own it
+	var ground_ao := lerpf(0.74, 1.0, clampf(world_y / 1.15, 0.0, 1.0))
+	var overhang := lerpf(1.0, 0.80, clampf(-normal_y, 0.0, 1.0))
+	return ground_ao * overhang
 
 ## Tier the post stack: Low drops fog/grade/SSAO/glow; Medium adds
 ## fog+grade; High adds SSAO+glow. Called by

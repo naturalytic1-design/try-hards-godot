@@ -3783,7 +3783,11 @@ static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
 			d_tangents.append_array(PackedFloat32Array([t3.x, t3.y, t3.z, tg[i * 4 + 3]]))
 		else:
 			d_tangents.append_array(PackedFloat32Array([1.0, 0.0, 0.0, 1.0]))
-		d_colors.append(tint * (colors as PackedColorArray)[i] if colors != null else tint)
+		var base_col: Color = tint * (colors as PackedColorArray)[i] if colors != null else tint
+		var ao := GraphicsAAA.vertex_ao(d_verts[d_verts.size() - 1].y,
+			d_normals[d_normals.size() - 1].y)
+		d_colors.append(Color(base_col.r * ao, base_col.g * ao,
+			base_col.b * ao, base_col.a))
 		d_uvs.append((uvs as PackedVector2Array)[i] if uvs != null else Vector2.ZERO)
 	if index != null:
 		for idx in index as PackedInt32Array:
