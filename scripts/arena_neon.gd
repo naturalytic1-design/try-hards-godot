@@ -531,22 +531,22 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(0.92, 0.96, 1.05)
+		_ground.albedo_color = Color(1.02, 1.04, 1.10) # ground-dec22 lift: grade crushed asphalt detail to flat sheet
 		_ground.albedo_texture = _tex(
-			"res://assets/textures/polyhaven/road_damaged_diff_1k.jpg")
+			"res://assets/textures/ground_asphalt_diff_1k.jpg") # ground-dec22 contrast derivative
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
-		_ground.normal_scale = 1.3
-		_ground.roughness = 0.96
+		_ground.normal_scale = 1.65 # ground-dec22: crack/patch relief at grazing angle
+		_ground.roughness = 0.86 # ground-dec22: rough-map sheen variation, not uniform matte
 		_ground.roughness_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_rough_512.jpg")
 		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.38
+		_ground.metallic_specular = 0.55
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
-		_ground.uv1_scale = Vector3.ONE * 0.23 # ~4.3 m tile (native 2.2 m; large features survive mip/aniso-2)
+		_ground.uv1_scale = Vector3.ONE * 0.34 # ground-dec22 ~2.9 m tile: cracks/patches dense enough to read at eye height
 		_ground.detail_enabled = true
 		# detail_albedo MUST be set: MIX with none mixes toward
 		# white. Self-mix at the ~1.1 m UV2 tile breaks base
@@ -586,13 +586,13 @@ static func _ground_variation(p: Vector2) -> Color:
 	# patches, repair history) — the reference yard floor is
 	# never one value for more than a few metres.
 	var n := 0.0
-	for oct in [[16.0, 0.16], [8.0, 0.10], [4.0, 0.06]]:
+	for oct in [[16.0, 0.20], [8.0, 0.13], [4.0, 0.09], [2.0, 0.05]]: # ground-dec22 stronger/finer drift
 		var q: Vector2 = p / float(oct[0])
 		n += ((_vnoise(q) + _vnoise(-q)) * 0.5 - 0.5) * 2.0 * float(oct[1])
 	# Traffic polish: lane centres slightly darker/cooler.
 	for lane_z in [0.0, -10.0, 10.0]:
-		n -= 0.05 * exp(-pow((p.y - lane_z) / 2.6, 2.0))
-	var v := clampf(1.0 + n, 0.68, 1.22)
+		n -= 0.09 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # traffic polish
+	var v := clampf(1.0 + n, 0.58, 1.30)
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
@@ -1082,7 +1082,7 @@ func _add_ground(root: Node3D) -> void:
 	# sheet in redo4). Apron gets the same field at coarse cells
 	# so the overview outside the walls is not a flat slab.
 	var ground_mi := _mesh_instance(root, "Ground",
-		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 2.0),
+		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 1.0), # ground-dec22 1 m cells
 		_ground_mat(), Vector3.ZERO, 0.0)
 	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Apron shares the asphalt ground material (same merged
@@ -1097,7 +1097,7 @@ func _add_ground(root: Node3D) -> void:
 	# Low roughness on the whole paint family = cheap sun/sky sheen
 	# on the dark tar/puddle patches below, same tint-bake draw.
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.85, 0.83, 0.77, 0.52)
+	paint.albedo_color = Color(0.85, 0.83, 0.77, 0.62) # ground-dec22 markings read worn, not ghost
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.roughness = 0.38 # grade-dec22: tar/dirt sheen variation vs matte ground
 	paint.metallic_specular = 0.45
@@ -1206,6 +1206,79 @@ func _add_ground(root: Node3D) -> void:
 				Vector3(gx * sgn, 0.008, gz * sgn), grime_rng.randf_range(0.0, 360.0),
 				Vector3(gs, 1.0, gs * grime_rng.randf_range(0.55, 0.95)))
 			gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# ground-dec22: puddle sheen — own material/draw (+1) because
+	# paint family roughness 0.38 cannot mirror sky. Dark slate,
+	# roughness 0.07, specular 1.0: sun/sky glints at grazing angle
+	# in lane low spots, rotational pairs.
+	var puddle := StandardMaterial3D.new()
+	puddle.albedo_color = Color(0.10, 0.13, 0.16, 0.58)
+	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	puddle.roughness = 0.07
+	puddle.metallic = 0.0
+	puddle.metallic_specular = 1.0
+	puddle.set_meta("tint_bake_group", "puddle")
+	var puddle_spots := [
+		[Vector3(-6.5, 0.014, -1.8), Vector2(2.6, 1.5), 12.0],
+		[Vector3(-14.0, 0.014, 8.6), Vector2(3.2, 1.8), -8.0],
+		[Vector3(3.5, 0.014, 12.2), Vector2(2.4, 1.4), 20.0],
+		[Vector3(-20.5, 0.014, -6.0), Vector2(2.8, 1.6), 4.0],
+		[Vector3(0.0, 0.014, -7.5), Vector2(2.2, 1.3), -14.0],
+	]
+	for i in puddle_spots.size():
+		var ps: Array = puddle_spots[i]
+		for sgn in [1.0, -1.0]:
+			var pp: Vector3 = ps[0]
+			var pmi := _mesh_instance(root, "Puddle", _soft_stain_mesh(i % 3),
+				puddle, Vector3(pp.x * sgn, pp.y, pp.z * sgn), float(ps[2]),
+				Vector3(ps[1].x * 0.5, 1.0, ps[1].y * 0.5))
+			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# ground-dec22: concrete expansion joints — dark soft seams on
+	# a 7 m yard grid, broken/worn, same paint draw. Gives the
+	# asphalt a slab structure instead of one endless sheet.
+	var joint := paint.duplicate() as StandardMaterial3D
+	joint.albedo_color = Color(0.06, 0.06, 0.06, 0.55)
+	var jrng := RandomNumberGenerator.new()
+	jrng.seed = 20261223
+	for gx in range(-21, 22, 7):
+		var jt := -_bounds.y + 1.0
+		while jt < _bounds.y - 2.0:
+			var jseg := jrng.randf_range(3.5, 6.5)
+			if jrng.randf() > 0.18:
+				var jmi := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
+					joint, Vector3(float(gx), 0.009, jt + jseg / 2.0), 90.0,
+					Vector3(jseg, 1.0, 0.14))
+				jmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			jt += jseg + jrng.randf_range(0.3, 1.4)
+	for gz in range(-14, 15, 7):
+		var jt2 := -_bounds.x + 1.0
+		while jt2 < _bounds.x - 2.0:
+			var jseg2 := jrng.randf_range(3.5, 6.5)
+			if jrng.randf() > 0.18:
+				var jmi2 := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
+					joint, Vector3(jt2 + jseg2 / 2.0, 0.009, float(gz)), 0.0,
+					Vector3(jseg2, 1.0, 0.14))
+				jmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			jt2 += jseg2 + jrng.randf_range(0.3, 1.4)
+	# ground-dec22: crack chains + tyre scuffs — short dark jagged
+	# strip segments wandering across lanes, rotational pairs.
+	for i in 22:
+		var cx := jrng.randf_range(-_bounds.x + 3.0, _bounds.x - 3.0)
+		var cz := jrng.randf_range(-_bounds.y + 3.0, _bounds.y - 3.0)
+		var ang := jrng.randf_range(0.0, 360.0)
+		var wide := 0.30 if i % 4 == 0 else 0.09 # every 4th = tyre scuff
+		for sgn in [1.0, -1.0]:
+			var px: float = cx * sgn
+			var pz: float = cz * sgn
+			var pa: float = ang
+			for k in 4:
+				var seglen := jrng.randf_range(0.7, 1.4)
+				var cmi := _mesh_instance(root, "Crack", _soft_strip_mesh(0.8),
+					joint, Vector3(px, 0.010, pz), pa,
+					Vector3(seglen, 1.0, wide))
+				cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				px += cos(deg_to_rad(pa)) * seglen * 0.85
+				pz -= sin(deg_to_rad(pa)) * seglen * 0.85
+				pa += jrng.randf_range(-38.0, 38.0)
 	# Gravel/dirt wash along all four wall bases (broken soft
 	# strips, never a clean straight edge).
 	for side in [-1.0, 1.0]:
