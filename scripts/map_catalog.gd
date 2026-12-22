@@ -307,6 +307,13 @@ static func _dry_dock_def() -> Dictionary:
 		# ends x +/-20.8, roof y 4.4). Listener inside = boxy reverb.
 		"reverb_zones": [[Vector3(0.0, 2.2, -13.25),
 			Vector3(41.6, 4.4, 9.5)]],
+		# Interior reflection probe over the same hall volume
+		# (2026-12-22): captures the hall once so interior
+		# ambient/reflections stop reading outdoor sky. Intensity
+		# above the arena probe's 0.65 — interior surfaces are
+		# mostly rough, the probe is their ambient colour source.
+		"interior_probe": {"pos": Vector3(0.0, 2.2, -13.25),
+			"size": Vector3(41.6, 4.4, 9.5), "intensity": 1.0},
 		# Ground paint: [pos, size(Vector2), colour key]. Keys are
 		# ArenaNeon's paint family (white/cyan/rust/blue, no yellow).
 		"markings": [

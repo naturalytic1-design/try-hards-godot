@@ -26,7 +26,10 @@ extends RefCounted
 ##   so tiered world render scale carries the fill trade alone
 ##   (see FeelAdaptiveQuality.SCREEN_AA_LEVELS).
 static var _env: Environment
-static var _probe: ReflectionProbe
+## Baked-once probes (arena + optional interior, e.g. Dry Dock
+## hall): tier-hidden together on Low. See
+## docs/aaa-renderer-decision.md for the renderer/probe evidence.
+static var _probes: Array = []
 ## PBR materials whose normal/roughness maps tier with graphics
 ## level (fragment cost: triplanar = 3 samples per map per pixel).
 static var _pbr_registry: Array = []
@@ -232,8 +235,9 @@ static func apply_level(level: int) -> void:
 		mat.roughness_texture = e["rough"] if l >= 2 else null
 		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC \
 			if l >= 2 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	if _probe != null and is_instance_valid(_probe):
-		_probe.visible = l >= 1 # probe specular sampling off on Low
+	for p in _probes:
+		if p != null and is_instance_valid(p):
+			(p as ReflectionProbe).visible = l >= 1 # probe sampling off on Low
 	if _env == null:
 		return
 	# Post: SSAO + glow are full-screen multi-pass — High only now
@@ -390,9 +394,21 @@ static func apply_sun(sun: DirectionalLight3D) -> void:
 	sun.directional_shadow_fade_start = 0.85
 	sun.directional_shadow_pancake_size = 12.0
 
-## Baked-once reflection probe + baked-AO contact shadows + cover
-## occluders: the static-GI substitutes Compatibility can afford.
-static func add_static_gi(root: Node3D, blocks: Array) -> void:
+## Baked-once reflection probes + baked-AO contact shadows: the
+## static-GI substitutes Compatibility can afford. `interior` is
+## an optional second probe volume ({pos, size, intensity}) for a
+## roofed space (Dry Dock hall): the arena probe captures sky, so
+## interior metal/ambient read outdoor-blue and the hall lit like
+## the apron (before-hall capture, docs/aaa-renderer-decision.md).
+## The interior probe captures the hall itself once; box
+## projection keeps reflections local, and its smaller volume wins
+## the blend inside. Same UPDATE_ONCE cost class as the arena
+## probe, tier-hidden on Low with it. It does NOT stop diffuse
+## sun leaking through the roof — that is the vertex bake's job
+## (baked_vertex_tint below); probe = ambient/reflection colour.
+static func add_static_gi(root: Node3D, blocks: Array,
+		interior: Dictionary = {}) -> void:
+	_probes.clear()
 	var probe := ReflectionProbe.new()
 	probe.name = "ArenaReflectionProbe"
 	probe.position = Vector3(0.0, 4.0, 0.0)
@@ -404,7 +420,20 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 	probe.box_projection = true
 	probe.enable_shadows = false
 	root.add_child(probe)
-	_probe = probe
+	_probes.append(probe)
+	if not interior.is_empty():
+		var inner := ReflectionProbe.new()
+		inner.name = "InteriorReflectionProbe"
+		inner.position = interior.get("pos", Vector3.ZERO)
+		inner.size = interior.get("size", Vector3(10, 4, 10))
+		inner.origin_offset = Vector3.ZERO
+		inner.intensity = float(interior.get("intensity", 1.0))
+		inner.max_distance = 40.0
+		inner.update_mode = ReflectionProbe.UPDATE_ONCE
+		inner.box_projection = true
+		inner.enable_shadows = false
+		root.add_child(inner)
+		_probes.append(inner)
 	# BAKED LIGHTING (Patrick 2026-12-19): LightmapGI baking needs
 	# RenderingDevice hardware + UV2 on every map mesh, so static
 	# sun shadows + contact AO are baked into ONE merged unshaded mesh (1 draw call,
@@ -611,3 +640,129 @@ static func _convex_hull(points: Array[Vector2]) -> Array:
 	upper.pop_back()
 	lower.append_array(upper)
 	return lower
+
+## --- Layout-aware baked vertex AO/GI tint (2026-12-22) ------------
+## LightmapGI is not feasible on these maps today (no UV2 anywhere:
+## triplanar world-UV PBR on merged procedural/CC0 meshes, and the
+## bake itself needs a RenderingDevice renderer — see
+## docs/aaa-renderer-decision.md). This is the same idea at vertex
+## resolution, multiplied into the tint-bake vertex colours during
+## ArenaNeon._merge_static: zero extra draws, zero per-frame cost,
+## works on Low where SSAO/probes are off.
+##
+## What it adds over the existing bakes (ground footprint/contact
+## mesh above, container-local base AO, ground variation grid):
+## - OVERHEAD occlusion: verts under a roof/awning/tunnel-roof/
+##   stacked load lose sky+sun — the Dry Dock hall and tunnel
+##   interior stop lighting like the open apron. Vertex colour is
+##   albedo, so it scales the shadowless sun term too.
+## - NEIGHBOUR occlusion: vertical faces near a taller block lose
+##   sky on that side (wall bases in alleys, container sides in
+##   stacks, hall walls behind cover).
+## - Warm bounce tint where occlusion is high: occluded light is
+##   ground bounce, not sky, so it warms as it darkens.
+## Ground verts take the overhead term only (the footprint mesh
+## already owns cast shadows/contact on the floor; doubling it
+## read as fog blobs in depth-dec22).
+
+const BAKE_CELL := 3.0
+const BAKE_REACH := 3.0 # neighbour-occlusion range, metres
+const BAKE_MAX_OCC := 0.62 # readability floor: cover stays visible
+
+## Spatial hash of layout occluders. `layout` entries are ArenaNeon
+## layout dicts ({pos, size, rot}); returns {Vector2i cell: Array of
+## precomputed occluder dicts}. Build-time only.
+static func make_occluder_grid(layout: Array) -> Dictionary:
+	var grid: Dictionary = {}
+	for b in layout:
+		var pos: Vector3 = b["pos"]
+		var size: Vector3 = b["size"]
+		var rot := deg_to_rad(float(b.get("rot", 0.0)))
+		var occ := {
+			"cx": pos.x, "cz": pos.z,
+			"hx": size.x * 0.5, "hz": size.z * 0.5,
+			"top": pos.y + size.y * 0.5,
+			"bottom": pos.y - size.y * 0.5,
+			"cos": cos(rot), "sin": sin(rot),
+		}
+		# World AABB half extents of the rotated footprint.
+		var ahx: float = absf(occ["hx"] * occ["cos"]) \
+			+ absf(occ["hz"] * occ["sin"])
+		var ahz: float = absf(occ["hx"] * occ["sin"]) \
+			+ absf(occ["hz"] * occ["cos"])
+		occ["ahx"] = ahx
+		occ["ahz"] = ahz
+		var x0 := int(floor((pos.x - ahx - BAKE_REACH) / BAKE_CELL))
+		var x1 := int(floor((pos.x + ahx + BAKE_REACH) / BAKE_CELL))
+		var z0 := int(floor((pos.z - ahz - BAKE_REACH) / BAKE_CELL))
+		var z1 := int(floor((pos.z + ahz + BAKE_REACH) / BAKE_CELL))
+		for cx in range(x0, x1 + 1):
+			for cz in range(z0, z1 + 1):
+				var key := Vector2i(cx, cz)
+				if not grid.has(key):
+					grid[key] = []
+				grid[key].append(occ)
+	return grid
+
+## Baked AO/GI multiplier for one merged-static vertex.
+## `overhead_only` for ground verts. Returns white where nothing
+## occludes (backdrop/skyline verts: grid lookup misses).
+static func baked_vertex_tint(pos: Vector3, normal: Vector3,
+		grid: Dictionary, overhead_only: bool = false) -> Color:
+	if pos.y > 7.5:
+		return Color.WHITE # above every layout occluder (skyline)
+	var key := Vector2i(int(floor(pos.x / BAKE_CELL)),
+		int(floor(pos.z / BAKE_CELL)))
+	var occs: Array = grid.get(key, [])
+	if occs.is_empty():
+		return Color.WHITE
+	var occ_total := 0.0
+	var up_facing := normal.y > 0.7
+	for o in occs:
+		var dx: float = pos.x - o["cx"]
+		var dz: float = pos.z - o["cz"]
+		if absf(dx) > o["ahx"] + BAKE_REACH \
+				or absf(dz) > o["ahz"] + BAKE_REACH:
+			continue
+		# Into the block's local XZ (rot is rotation.y degrees;
+		# Godot Y-rotation maps local +X toward -Z for +rot).
+		var lx: float = dx * o["cos"] - dz * o["sin"]
+		var lz: float = dx * o["sin"] + dz * o["cos"]
+		var ex: float = maxf(absf(lx) - o["hx"], 0.0)
+		var ez: float = maxf(absf(lz) - o["hz"], 0.0)
+		var dist := sqrt(ex * ex + ez * ez)
+		# Own block: surface verts sit on/inside its footprint
+		# within its height band. A roof over the vertex has the
+		# vertex BELOW its band, so it still occludes.
+		if dist < 0.02 and pos.y >= o["bottom"] - 0.06 \
+				and pos.y <= o["top"] + 0.06:
+			continue
+		if o["bottom"] > pos.y + 0.25 and dist < 1.2:
+			# Overhead: roof/awning/tunnel/load above. Strength
+			# grows with clearance (deeper interior = darker)
+			# and fades past the roof edge so doorways gradient.
+			var depth := clampf((o["bottom"] - pos.y) / 2.5, 0.35, 1.0)
+			occ_total += 0.55 * depth * (1.0 - dist / 1.2)
+		elif not overhead_only and not up_facing \
+				and o["top"] > pos.y + 0.3 and dist > 0.02 \
+				and dist < BAKE_REACH:
+			# Neighbour: taller block beside a vertical face.
+			# Facing term: only the side turned toward it loses sky.
+			var to_block := Vector2(-dx, -dz)
+			var facing := 0.0
+			if to_block.length() > 0.001:
+				facing = clampf(Vector2(normal.x, normal.z).normalized()
+					.dot(to_block.normalized()), 0.0, 1.0)
+			var fall := 1.0 - dist / BAKE_REACH
+			var height := clampf((o["top"] - pos.y) / 2.6, 0.0, 1.0)
+			occ_total += 0.34 * fall * fall * height * facing
+		if occ_total >= BAKE_MAX_OCC:
+			break
+	occ_total = clampf(occ_total, 0.0, BAKE_MAX_OCC)
+	if occ_total <= 0.001:
+		return Color.WHITE
+	var f := 1.0 - occ_total
+	# Occluded light is warm ground bounce, not cool sky.
+	return Color(f * lerpf(1.0, 1.07, occ_total),
+		f * lerpf(1.0, 0.99, occ_total),
+		f * lerpf(1.0, 0.90, occ_total))
