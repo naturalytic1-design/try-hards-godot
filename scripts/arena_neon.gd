@@ -190,11 +190,22 @@ const TINTS: Array[Color] = [
 	# navy in the redo3 frames, hiding door detail and enemies.
 	# Real-model panel + tan desat albedo washed the old tints to
 	# khaki, so saturation is up across the board.
-	Color(0.54, 0.64, 0.78), # grade-dec22 muted shipping blue
-	Color(0.47, 0.56, 0.49), # grey-green
-	Color(0.48, 0.58, 0.72), # slate blue-grey (was brown-grey/tan)
-	Color(0.44, 0.52, 0.66), # charcoal blue-grey
-	Color(0.46, 0.64, 0.66), # slate teal
+	# texprops (2026-12-22): Patrick — blue/green STILL saturated
+	# in shadow. Cause: the blue SkyFill (0.62,0.74,0.95) x1.35
+	# multiplies the tint on every shade side, so tint saturation
+	# roughly doubles there. Cool tints pulled halfway to grey
+	# (channel spread halved: blue 0.24 -> 0.13) and lifted ~0.05
+	# so shade sides stay readable, not navy. Hue order kept:
+	# east blue still calls out against west rust.
+	# Value lifted hard too: texprops1 frame measured shade-side
+	# blue at val 0.05 / sat 1.0 (near-black navy) — desat alone
+	# at the old value just made darker grey-blue. Product with
+	# the 0.41-mean desat albedo now matches rust's sun value.
+	Color(0.80, 0.85, 0.91), # faded shipping blue (east identity)
+	Color(0.74, 0.79, 0.74), # grey-green
+	Color(0.76, 0.81, 0.88), # slate blue-grey
+	Color(0.68, 0.73, 0.80), # charcoal blue-grey
+	Color(0.70, 0.80, 0.81), # slate teal
 ]
 
 var _built := false
@@ -281,8 +292,13 @@ func build() -> void:
 	var fill := DirectionalLight3D.new()
 	fill.name = "SkyFill"
 	fill.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(145.0), 0.0)
-	fill.light_color = Color(0.62, 0.74, 0.95)
-	fill.light_energy = 1.35 # visual3: shadow sides still near-black navy in redo3; fill is shadowless/near-free
+	# texprops: fill was (0.62,0.74,0.95) — that saturated blue
+	# is what Patrick saw on every shade side; tint desat alone
+	# measured sat 0.81 on the east screens. Fill pulled toward
+	# neutral sky grey and lifted so shade value rises instead
+	# of shade saturation. Energy up compensates the desat.
+	fill.light_color = Color(0.78, 0.82, 0.88)
+	fill.light_energy = 1.65 # shadowless/near-free
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	if int(map_def.get("id", 0)) == 1:
@@ -292,7 +308,7 @@ func build() -> void:
 		# ceiling a black void at yard fill levels. Stronger sky
 		# fill + a weak upward ground-bounce (no shadows, two
 		# shadowless directionals are near-free on the 2019 phone).
-		fill.light_energy = 1.45
+		fill.light_energy = 1.80 # texprops: tracks raised base fill
 		var bounce := DirectionalLight3D.new()
 		bounce.name = "GroundBounce"
 		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
@@ -463,7 +479,32 @@ static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 	# Dry Dock measured 18 draws vs the 16 budget in a full-import
 	# tree; the map2 worker's tree had not imported the GLBs).
 	# Shared uv/normal params keep the merged material deterministic.
-	var mat := _pbr_mat("concrete", tint, 0.35, 0.92, 0.0, 0.5)
+	# texprops: every concrete call-site tint is blue-biased to
+	# cancel the OLD warm albedo; over the neutral weathered
+	# albedo they rendered cobalt (centre barrier val 0.11,
+	# sat 0.89). Remap centrally: desaturate 65% toward the
+	# tint's own mean, lift x1.45 (new albedo mean 0.59 vs old
+	# effective product), clamp — call sites keep their relative
+	# values/hues (sandbag green, dark joints, bright caps).
+	var avg := (tint.r + tint.g + tint.b) / 3.0
+	var remapped := Color(
+		minf(lerpf(tint.r, avg, 0.65) * 1.45, 0.92),
+		minf(lerpf(tint.g, avg, 0.65) * 1.45, 0.92),
+		minf(lerpf(tint.b, avg, 0.65) * 1.45, 0.92))
+	var mat := _pbr_mat("concrete", remapped, 0.35, 0.92, 0.0, 0.75)
+	# texprops: the Concrete Wall 008 diff/normal are flat sheets
+	# (measured luminance std 0.008 / normal std 0.002) — barriers
+	# and walls rendered as untextured slabs no tint could save.
+	# Weathered derivative of the in-repo CC0 Road Damaged set
+	# (tools/make_concrete_weathered.py): cracks/patches/stains
+	# lifted to pale concrete, std 0.073, same mean so every
+	# existing concrete tint keeps its value.
+	var alb := _tex("res://assets/textures/concrete_weathered_512.jpg")
+	if alb != null:
+		mat.albedo_texture = alb
+	var nor := _tex("res://assets/textures/concrete_weathered_nor_512.jpg")
+	if nor != null:
+		mat.normal_texture = nor
 	mat.set_meta("tint_bake_group", "concrete")
 	return mat
 
@@ -1372,9 +1413,7 @@ func _add_layout(root: Node3D) -> void:
 						rot, _tint_mat(7)):
 					pass
 				else:
-					var box := BoxMesh.new()
-					box.size = size
-					_mesh_instance(root, String(b["name"]) + "Mesh", box, _tint_mat(7), pos, rot)
+					_barrier_visual(root, b)
 			"barrel":
 				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
 						String(b["name"]) + "CC0", CC0_DRUMS, pos, size,
@@ -1444,6 +1483,167 @@ func _crate_box_visual(root: Node3D, b: Dictionary) -> void:
 	lid.size = Vector3(size.x * 0.82, 0.12, size.z * 0.82)
 	_mesh_instance(root, String(b["name"]) + "Top", lid, _tint_mat(6),
 		pos + Vector3(0, size.y * 0.5 - 0.06, 0), rot)
+
+## Concrete barrier (map 1 + CC0 fallback): jersey-profile mesh
+## instead of the old flat BoxMesh slab (Patrick 2026-12-22).
+## Toe + sloped face + chamfered top catch separate light bands;
+## formwork panel seams, per-panel value drift, base grime and a
+## bleached top are baked vertex colour, so detail costs zero
+## new draws (same merged concrete family). Lifting eyes +
+## off-white marker plates (never yellow) finish the read.
+## Collision/footprint unchanged: profile stays inside `size`.
+func _barrier_visual(root: Node3D, b: Dictionary) -> void:
+	var pos: Vector3 = b["pos"]
+	var size: Vector3 = b["size"]
+	var rot := float(b.get("rot", 0.0))
+	var along_z := size.z > size.x
+	var length := maxf(size.x, size.z)
+	var depth := minf(size.x, size.z)
+	var mesh_rot := rot + (90.0 if along_z else 0.0)
+	_mesh_instance(root, String(b["name"]) + "Mesh",
+		_barrier_mesh(length, size.y, depth), _tint_mat(7), pos, mesh_rot)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(mesh_rot))
+	# Marker plates on both long faces, seated on the upper face
+	# (half-depth 0.40 x depth there), near each end.
+	var plate := BoxMesh.new()
+	plate.size = Vector3(0.20, 0.08, 0.025)
+	var plate_mat := _concrete_mat(Color(0.40, 0.42, 0.44)) # worn off-white, not streaky steel
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var at: Vector3 = pos + basis_y * Vector3(
+				sx * (length / 2.0 - 0.42), size.y * 0.26,
+				sz * (depth * 0.40 + 0.004))
+			_mesh_instance(root, String(b["name"]) + "Marker",
+				plate, plate_mat, at, mesh_rot)
+	# Cast-in lifting eyes: steel loops half-sunk in the top face.
+	if length >= 1.8:
+		var eye := TorusMesh.new()
+		eye.inner_radius = 0.055
+		eye.outer_radius = 0.088
+		eye.rings = 10
+		eye.ring_segments = 6
+		for sx in [-1.0, 1.0]:
+			var mi := MeshInstance3D.new()
+			mi.name = String(b["name"]) + "LiftEye"
+			mi.mesh = eye
+			mi.set_surface_override_material(0, _tint_mat(4))
+			var at: Vector3 = pos + basis_y * Vector3(
+				sx * length * 0.28, size.y / 2.0 - 0.015, 0.0)
+			mi.transform = Transform3D(
+				basis_y * Basis(Vector3.RIGHT, PI / 2.0), at)
+			root.add_child(mi)
+
+static var _barrier_meshes: Dictionary = {}
+static func _barrier_mesh(length: float, height: float, depth: float) -> ArrayMesh:
+	var key := "%s|%s|%s" % [length, height, depth]
+	if _barrier_meshes.has(key):
+		return _barrier_meshes[key]
+	# Half-profile (y frac of height, half-depth frac of depth),
+	# bottom -> top; shade = baked vertex value (grime -> bleach).
+	var half := [
+		[-0.50, 0.50, 0.58], [-0.18, 0.50, 0.80],
+		[0.10, 0.40, 0.97], [0.42, 0.40, 1.02],
+		[0.50, 0.33, 1.14],
+	]
+	# Full cross-section loop (y, z, shade): right side up, top
+	# across, left side down, bottom back.
+	var loop: Array = []
+	for p in half:
+		loop.append([p[0] * height, p[1] * depth, p[2]])
+	for i in range(half.size() - 1, -1, -1):
+		loop.append([half[i][0] * height, -half[i][1] * depth, half[i][2]])
+	# X stations: formwork panels ~0.9 m, dark seam columns at
+	# panel joints, slight per-panel value drift.
+	var panels := maxi(1, int(round(length / 0.9)))
+	var stations: Array = [] # [x, value]
+	for i in panels:
+		var x0 := -length / 2.0 + length * float(i) / panels
+		var x1 := -length / 2.0 + length * float(i + 1) / panels
+		var v := 0.96 + 0.07 * fmod(float(i) * 0.618, 1.0)
+		if i == 0:
+			stations.append([x0, v * 0.92]) # end edge wear-dark
+		else:
+			stations.append([x0, 0.52]) # seam shadow column
+		stations.append([x0 + 0.035, v])
+		stations.append([x1 - 0.035, v])
+		if i == panels - 1:
+			stations.append([x1, v * 0.92])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for s in stations.size() - 1:
+		var xa: float = stations[s][0]
+		var xb: float = stations[s + 1][0]
+		var va: float = stations[s][1]
+		var vb: float = stations[s + 1][1]
+		for i in loop.size():
+			var p: Array = loop[i]
+			var q: Array = loop[(i + 1) % loop.size()]
+			if p[0] <= -height / 2.0 + 0.001 and q[0] <= -height / 2.0 + 0.001:
+				continue # bottom face sits on the ground
+			var n := Vector3(0.0, -(q[1] - p[1]), q[0] - p[0]).normalized()
+			_quad_grad(st,
+				Vector3(xa, p[0], p[1]), Vector3(xb, p[0], p[1]),
+				Vector3(xb, q[0], q[1]), Vector3(xa, q[0], q[1]), n,
+				_shade(va * p[2]), _shade(vb * p[2]),
+				_shade(vb * q[2]), _shade(va * q[2]))
+	# End caps: profile strip, darker cast face + recessed-look
+	# centre panel with two tie holes.
+	for end in [1.0, -1.0]:
+		var xe: float = end * length / 2.0
+		var n := Vector3(end, 0.0, 0.0)
+		for i in half.size() - 1:
+			var p: Array = half[i]
+			var q: Array = half[i + 1]
+			var a := Vector3(xe, p[0] * height, -p[1] * depth)
+			var bb := Vector3(xe, p[0] * height, p[1] * depth)
+			var c := Vector3(xe, q[0] * height, q[1] * depth)
+			var d := Vector3(xe, q[0] * height, -q[1] * depth)
+			if end > 0.0:
+				_quad(st, a, bb, c, d, n, _shade(0.86 * p[2]))
+			else:
+				_quad(st, bb, a, d, c, n, _shade(0.86 * p[2]))
+		var px: float = xe + end * 0.006
+		var pw := depth * 0.30
+		var py0 := -height * 0.30
+		var py1 := height * 0.34
+		var pa := Vector3(px, py0, -pw)
+		var pb := Vector3(px, py0, pw)
+		var pc := Vector3(px, py1, pw)
+		var pd := Vector3(px, py1, -pw)
+		if end > 0.0:
+			_quad(st, pa, pb, pc, pd, n, _shade(0.70))
+		else:
+			_quad(st, pb, pa, pd, pc, n, _shade(0.70))
+		for hy in [-height * 0.12, height * 0.16]:
+			var hx: float = xe + end * 0.012
+			var ha := Vector3(hx, hy - 0.035, -0.035)
+			var hb := Vector3(hx, hy - 0.035, 0.035)
+			var hc := Vector3(hx, hy + 0.035, 0.035)
+			var hd := Vector3(hx, hy + 0.035, -0.035)
+			if end > 0.0:
+				_quad(st, ha, hb, hc, hd, n, _shade(0.30))
+			else:
+				_quad(st, hb, ha, hd, hc, n, _shade(0.30))
+	st.generate_tangents()
+	var mesh := st.commit()
+	_barrier_meshes[key] = mesh
+	return mesh
+
+## Cool-neutral vertex shade (multiplies the concrete tint).
+static func _shade(v: float) -> Color:
+	return Color(v * 0.97, v * 0.99, v * 1.03)
+
+## Quad with per-vertex colours (a, b bottom; c, d top).
+static func _quad_grad(st: SurfaceTool, a: Vector3, b: Vector3,
+		c: Vector3, d: Vector3, n: Vector3,
+		ca: Color, cb: Color, cc: Color, cd: Color) -> void:
+	var verts := [a, b, c, a, c, d]
+	var cols := [ca, cb, cc, ca, cc, cd]
+	for i in verts.size():
+		st.set_normal(n)
+		st.set_color(cols[i])
+		st.set_uv(Vector2(verts[i].x + verts[i].z, verts[i].y))
+		st.add_vertex(verts[i])
 
 ## Ribbed steel wall (warehouse/shed cladding, base screens):
 ## corrugation ribs on both faces, cap rail, concrete plinth.
@@ -1964,10 +2164,11 @@ func _add_signage(root: Node3D) -> void:
 				for side in [1.0, -1.0]:
 					var at: Vector3 = pos + bbasis * Vector3(0.0, 0.0,
 						side * (size.z / 2.0 + 0.03))
-					at.y = 0.26
+					at.y = 0.17 # texprops: jersey toe only — taller
+					# wash floated in front of the sloped face
 					_add_soft_wash(root, at,
 						brot + (0.0 if side > 0.0 else 180.0),
-						size.x * 0.94, 0.52)
+						size.x * 0.94, 0.34)
 			"crate":
 				if int(map_def.get("id", 0)) != 1:
 					_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
