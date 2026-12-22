@@ -35,9 +35,20 @@ func test_model_bounds_match_arena_standard() -> void:
 			"origin centred like the procedural mesh")
 
 func test_tints_lifted_and_no_yellow() -> void:
+	# ref-dec22: saturated liveries over near-white Container Side
+	# albedo (mean 0.90) -- blue reads blue, orange exists, values
+	# are paint values not lifted washes.
 	var blue: Color = ArenaNeon.TINTS[1]
-	assert_gt(blue.b, 0.88, "blue tint lifted off near-black navy")
-	assert_gt(blue.r, 0.50, "blue tint red channel lifted")
+	assert_gt(blue.b, blue.r + 0.2, "blue livery blue-dominant")
+	assert_gt(blue.b, 0.35, "blue livery not near-black navy")
+	var orange: Color = ArenaNeon.TINTS[2]
+	assert_gt(orange.r, orange.g + 0.2, "reference orange livery present")
+	assert_true(ResourceLoader.exists(
+		"res://assets/textures/container_livery_512.jpg"),
+		"Container Side livery albedo shipped")
+	assert_true(ResourceLoader.exists(
+		"res://assets/textures/ground_wet_diff_1k.jpg"),
+		"wet ground albedo shipped")
 	for t in ArenaNeon.TINTS:
 		assert_false(t.r > 0.75 and t.g > 0.65 and t.b < 0.35,
 			"no yellow tint %s" % t)

@@ -7,7 +7,9 @@
 ## (11,696 tris, 5 materials). Patrick 2026-12-21 pivot: real CC0
 ## model instead of boxy procedural containers.
 ##
-## Output: assets/props/container-6m.glb (near, ~900 tris) and
+## Output: assets/props/container-6m.glb (near, ~1.4k tris;
+## ref-dec22 panel protected, rivet hardware decimated harder
+## so corrugation/doors survive at the same total) and
 ## container-6m-far.glb (backdrop, ~260 tris), each two objects:
 ##   panel    - corrugated shell/doors/roof, white vertex colour;
 ##              Godot applies the tinted Poly Haven steel PBR
@@ -31,8 +33,8 @@ SRC = os.path.join(ROOT, "assets/props/source/shipping-container-6m-3dassets-cc0
 # Door steel (rods/handles) is protected; gunmetal frame carries
 # thousands of rivet tris that vanish first.
 RATIOS = {
-    "near": {("panel", False): 0.30, ("panel", True): 0.25,
-             ("gunmetal", False): 0.10, ("steel", False): 0.03,
+    "near": {("panel", False): 0.38, ("panel", True): 0.34,
+             ("gunmetal", False): 0.04, ("steel", False): 0.015,
              ("steel", True): 0.12, ("rubber", False): 0.04},
     "far": {("panel", False): 0.15, ("panel", True): 0.10,
             ("gunmetal", False): 0.015, ("steel", False): 0.02,
@@ -41,8 +43,8 @@ RATIOS = {
 # Hardware vertex colours (linear-ish, tuned in Godot renders):
 # gunmetal frame, galvanised rods, rust, rubber seal.
 HW_COLORS = {
-    "gunmetal": (0.16, 0.17, 0.19, 1.0),
-    "steel": (0.62, 0.65, 0.68, 1.0),
+    "gunmetal": (0.30, 0.32, 0.35, 1.0),
+    "steel": (0.78, 0.81, 0.85, 1.0),
     "rust": (0.30, 0.18, 0.11, 1.0),
     "rubber": (0.05, 0.05, 0.055, 1.0),
 }
