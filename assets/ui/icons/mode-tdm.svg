@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- TDM: two opposing shields, team against team. Custom-drawn for Try Hards (flagship UI, 2026-12-22). -->
+<g fill="none" stroke="#ffffff" stroke-width="7"><path d="M38 18 L62 27 V58 C62 78 52 92 38 102 C24 92 14 78 14 58 V27 Z"/><path d="M90 18 L114 27 V58 C114 78 104 92 90 102 C76 92 66 78 66 58 V27 Z"/></g><circle cx="38" cy="56" r="7" fill="#ff4d00"/><circle cx="90" cy="56" r="7" fill="#00d9ff"/>
+</svg>

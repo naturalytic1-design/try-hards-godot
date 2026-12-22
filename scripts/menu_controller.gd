@@ -132,6 +132,7 @@ var _deploy_sub: Label # line under DEPLOY naming the queued match
 var _lobby_stage: SubViewportContainer # real 3D character centre stage, built once, reparented across rebuilds
 var _lobby_bg_tex: Texture2D
 var _deploy_btn: Button
+var _match_icon: TextureRect # MATCH plate watermark = selected game-mode icon
 var _lan_row: Array[Button] = [] # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
 
 func setup(spawner: BotSpawner, touch_ui: TouchUI) -> void:
@@ -211,6 +212,7 @@ func _rebuild_menu() -> void:
 	_mode_card_subs.clear()
 	_mode_card_bars.clear()
 	_summary_label = null
+	_match_icon = null
 	_deploy_sub = null
 	_game_mode_cards.clear()
 	_map_cards.clear()
@@ -374,18 +376,20 @@ func _rebuild_menu() -> void:
 	gm_header.name = "GameModeHeader"
 	gm_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	gm_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# One unique icon per game mode (flagship UI 2026-12-22; before:
+	# target x3 + ads x2 repeated, Patrick: unique icons).
 	_game_mode_button(vp, scale, MatchController.GameMode.FFA, "FFA",
-		"GameModeFfa", Vector2(lx - 200.0, 130), "res://assets/ui/icons/target.svg")
+		"GameModeFfa", Vector2(lx - 200.0, 130), "res://assets/ui/icons/mode-ffa.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.TDM, "TDM",
-		"GameModeTdm", Vector2(lx, 130), "res://assets/ui/icons/target.svg")
+		"GameModeTdm", Vector2(lx, 130), "res://assets/ui/icons/mode-tdm.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.KILL_CONFIRMED, "KILL\nCONFIRMED",
-		"GameModeKillConfirmed", Vector2(lx + 200.0, 130), "res://assets/ui/icons/target.svg")
+		"GameModeKillConfirmed", Vector2(lx + 200.0, 130), "res://assets/ui/icons/mode-kill-confirmed.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.HARDPOINT, "HARDPOINT",
-		"GameModeHardpoint", Vector2(lx - 200.0, 198), "res://assets/ui/icons/ads.svg")
+		"GameModeHardpoint", Vector2(lx - 200.0, 198), "res://assets/ui/icons/mode-hardpoint.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.DOMINATION, "DOMINATION",
-		"GameModeDomination", Vector2(lx, 198), "res://assets/ui/icons/ads.svg")
+		"GameModeDomination", Vector2(lx, 198), "res://assets/ui/icons/mode-domination.svg")
 	_game_mode_button(vp, scale, MatchController.GameMode.GUN_GAME, "GUN GAME",
-		"GameModeGunGame", Vector2(lx + 200.0, 198), "res://assets/ui/icons/knife.svg")
+		"GameModeGunGame", Vector2(lx + 200.0, 198), "res://assets/ui/icons/mode-gun-game.svg")
 
 	# Bottom-left: loadout card, two real slots, tap = gunsmith.
 	# Button text keeps the LOADOUT+guns contract; the visible type
@@ -402,6 +406,10 @@ func _rebuild_menu() -> void:
 	lo_head.name = "LoadoutHeader"
 	lo_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	lo_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lo_edit := TryHardsUiKit.centred_label(_menu_root, vp, scale, "EDIT >", Vector2(lx + 228.0, 268), Vector2(120, 38), 30, TryHardsUiKit.COL_OK, true)
+	lo_edit.name = "LoadoutEdit"
+	lo_edit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lo_edit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var primary_name := ""
 	var secondary_name := ""
 	if loadout != null:
@@ -439,7 +447,9 @@ func _rebuild_menu() -> void:
 	_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_summary_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var match_icon := TextureRect.new()
-	match_icon.texture = load("res://assets/ui/icons/target.svg")
+	match_icon.name = "MatchModeIcon"
+	_match_icon = match_icon
+	match_icon.texture = load(_game_mode_icon_path(selected_game_mode))
 	match_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	match_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	match_icon.modulate = Color(1, 1, 1, 0.35)
@@ -485,8 +495,35 @@ func _rebuild_menu() -> void:
 		var card := TryHardsUiKit.centred_button(_menu_root, vp, scale,
 			MapCatalog.display_name(map_id), card_pos, Vector2(255, 84), 30, false)
 		card.name = "MapCard%d" % map_id
+		card.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 		card.pressed.connect(func() -> void: select_map(map_id))
 		_map_cards[map_id] = card
+		# Unique map icon + name + the catalog's real sub line
+		# (display_sub was defined but never shown in the lobby).
+		var map_icon := TextureRect.new()
+		map_icon.name = "MapIcon%d" % map_id
+		map_icon.texture = load("res://assets/ui/icons/map-container-yard.svg" \
+			if map_id == 0 else "res://assets/ui/icons/map-dry-dock.svg")
+		map_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		map_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		map_icon.set_anchors_preset(Control.PRESET_CENTER)
+		map_icon.position = (card_pos + Vector2(-118, -26)) * scale
+		map_icon.size = Vector2(52, 52) * scale
+		map_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_menu_root.add_child(map_icon)
+		var map_name := TryHardsUiKit.centred_label(_menu_root, vp, scale,
+			MapCatalog.display_name(map_id), card_pos + Vector2(36, -18),
+			Vector2(164, 36), 29, TryHardsUiKit.COL_INK, true)
+		map_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		map_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Manual two-line break: autowrap did not wrap in render.
+		var map_sub := TryHardsUiKit.centred_label(_menu_root, vp, scale,
+			_map_sub_two_lines(map_id),
+			card_pos + Vector2(36, 16), Vector2(164, 48), 17,
+			Color(0.72, 0.78, 0.84))
+		map_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		map_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		map_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Today's real daily missions (progress save; fresh players
 	# see today's dealt three at 0 progress).
 	var mission_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(rx, 148), Vector2(530, 156))
@@ -506,7 +543,28 @@ func _rebuild_menu() -> void:
 		for m in TryHardsProgress.missions_for_day(TryHardsProgress.today()):
 			var d: Dictionary = m
 			mission_lines.append("%s   0/%d" % [String(d["name"]).to_upper(), int(d["target"])])
-	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(rx - 20.0, 160), Vector2(460, 104), 27, Color(0.82, 0.85, 0.90))
+	# Status icon per mission row (check = done, open dot = live),
+	# aligned to the label's three lines; label shifts right for them.
+	var mission_done: Array[bool] = []
+	if progress != null:
+		for m in progress.daily_missions():
+			mission_done.append(bool((m as Dictionary)["done"]))
+	else:
+		for i in mission_lines.size():
+			mission_done.append(false)
+	for i in mission_lines.size():
+		var micon := TextureRect.new()
+		micon.name = "MissionIcon%d" % i
+		micon.texture = load("res://assets/ui/icons/mission-check.svg" \
+			if mission_done[i] else "res://assets/ui/icons/mission-open.svg")
+		micon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		micon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		micon.set_anchors_preset(Control.PRESET_CENTER)
+		micon.position = Vector2(rx - 248.0, 112.0 + i * 35.0) * scale
+		micon.size = Vector2(30, 30) * scale
+		micon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_menu_root.add_child(micon)
+	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(rx + 2.0, 160), Vector2(416, 104), 27, Color(0.82, 0.85, 0.90))
 	mission_label.name = "MissionList"
 	mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	mission_label.add_theme_constant_override("line_spacing", int(8 * scale))
@@ -520,6 +578,16 @@ func _rebuild_menu() -> void:
 	_deploy_btn.add_theme_stylebox_override("hover", TryHardsUiKit.card_style(Color(1.0, 0.38, 0.05, 0.98), TryHardsUiKit.COL_ACCENT_LIGHT))
 	_deploy_btn.add_theme_stylebox_override("pressed", TryHardsUiKit.card_style(Color(0.85, 0.22, 0.0, 0.98), TryHardsUiKit.COL_ACCENT_LIGHT))
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
+	var deploy_chev := TextureRect.new()
+	deploy_chev.name = "DeployChevrons"
+	deploy_chev.texture = load("res://assets/ui/icons/chevrons.svg")
+	deploy_chev.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	deploy_chev.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	deploy_chev.set_anchors_preset(Control.PRESET_CENTER)
+	deploy_chev.position = Vector2(rx + 168.0, 292.0) * scale
+	deploy_chev.size = Vector2(76, 76) * scale
+	deploy_chev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.add_child(deploy_chev)
 	_deploy_sub = TryHardsUiKit.centred_label(_menu_root, vp, scale, "", Vector2(rx - 15.0, 410), Vector2(520, 36), 29, Color(1, 1, 1, 0.88), true)
 	_deploy_sub.name = "DeploySub"
 	_deploy_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -536,6 +604,22 @@ func _rebuild_menu() -> void:
 	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, version_text, Vector2(half_w - 92.0, -398), Vector2(180, 32), 24, COL_MUTE)
 	version.name = "VersionLabel"
 	_refresh_lobby_mode()
+
+static func _map_sub_two_lines(map_id: int) -> String:
+	var parts := MapCatalog.display_sub(map_id).split(" · ")
+	if parts.size() < 2:
+		return MapCatalog.display_sub(map_id)
+	return parts[0] + "\n" + " · ".join(parts.slice(1))
+
+static func _game_mode_icon_path(mode: int) -> String:
+	return {
+		MatchController.GameMode.FFA: "res://assets/ui/icons/mode-ffa.svg",
+		MatchController.GameMode.TDM: "res://assets/ui/icons/mode-tdm.svg",
+		MatchController.GameMode.KILL_CONFIRMED: "res://assets/ui/icons/mode-kill-confirmed.svg",
+		MatchController.GameMode.HARDPOINT: "res://assets/ui/icons/mode-hardpoint.svg",
+		MatchController.GameMode.DOMINATION: "res://assets/ui/icons/mode-domination.svg",
+		MatchController.GameMode.GUN_GAME: "res://assets/ui/icons/mode-gun-game.svg",
+	}.get(mode, "res://assets/ui/icons/mode-ffa.svg")
 
 func _set_button_icon(btn: Button, path: String, px: int) -> void:
 	if ResourceLoader.exists(path):
@@ -564,6 +648,11 @@ func _lobby_backdrop() -> Texture2D:
 			var glow := clampf(1.0 - sqrt(dx * dx + dy * dy) * 1.55, 0.0, 1.0)
 			c += Color(0.62, 0.22, 0.045) * glow * glow * 0.62
 			c += Color(0.10, 0.16, 0.26) * glow * 0.35
+			# Halo ring behind the operator (reference: lit ring on
+			# the studio wall) — thin orange circle, soft falloff.
+			var ring_d := absf(sqrt(dx * dx + dy * dy) - 0.31)
+			var ring := clampf(1.0 - ring_d * 30.0, 0.0, 1.0)
+			c += Color(1.0, 0.30, 0.0) * ring * ring * 0.28
 			# Diagonal slash lines, stronger toward the right edge.
 			var slash := fposmod(float(x) + float(y) * 0.42, 96.0)
 			if slash < 2.0:
@@ -623,6 +712,14 @@ func _mode_card(vp: Viewport, scale: float, mode: int, title: String, sub: Strin
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mode_card_subs[mode] = sub_lbl
+	var idx_lbl := TryHardsUiKit.centred_label(_menu_root, vp, scale,
+		"01" if mode == LobbyMode.TRAINING else "02",
+		pos + Vector2(252, 42), Vector2(64, 34), 28, Color(0.55, 0.60, 0.66), true)
+	idx_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	idx_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chev_lbl := TryHardsUiKit.centred_label(_menu_root, vp, scale, ">",
+		pos + Vector2(268, -18), Vector2(40, 48), 44, Color(0.72, 0.76, 0.82), true)
+	chev_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 ## Select a lobby mode card: highlight it, show LAN host/join only in
 ## LAN, retitle DEPLOY. Public so tests + future mode cards reuse it.
@@ -635,7 +732,7 @@ func _game_mode_button(vp: Viewport, scale: float, mode: int, text: String,
 		node_name: String, pos: Vector2, icon_path: String) -> void:
 	var btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(190, 64), 22, false)
 	btn.name = node_name
-	_set_button_icon(btn, icon_path, int(30 * scale))
+	_set_button_icon(btn, icon_path, int(44 * scale))
 	btn.pressed.connect(func() -> void: select_game_mode(mode))
 	_game_mode_cards[mode] = btn
 
@@ -693,6 +790,10 @@ func _refresh_lobby_mode() -> void:
 			TryHardsUiKit.COL_ACCENT if sel else Color(0.45, 0.48, 0.52)))
 		card.add_theme_color_override("font_color",
 			Color(1.0, 0.62, 0.35) if sel else Color.WHITE)
+		card.add_theme_color_override("icon_normal_color",
+			Color(1.0, 0.62, 0.35) if sel else Color(0.85, 0.88, 0.92))
+	if _match_icon != null:
+		_match_icon.texture = load(_game_mode_icon_path(selected_game_mode))
 	for map_id in _map_cards:
 		var mcard: Button = _map_cards[map_id]
 		var msel: bool = int(map_id) == selected_map
