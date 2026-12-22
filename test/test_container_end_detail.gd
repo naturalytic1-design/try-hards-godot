@@ -1,7 +1,6 @@
-## Real CC0 container model (visual3 pivot, Patrick 2026-12-21):
-## every yard container is the decimated 3dassets.dev CC0 model
-## (panel tinted steel PBR + vertex-coloured hardware), inside the
-## mobile draw/tri budget, cool tints lifted, no yellow.
+## Meshy container model (Patrick supplied 2026-12-22): every
+## yard container is the decimated Meshy model (single mesh, own
+## PBR, tinted per livery), inside the mobile draw/tri budget.
 extends GutTest
 
 func _parts_tris(detailed: bool) -> Dictionary:
@@ -21,7 +20,7 @@ func test_real_model_loads_panel_and_hardware() -> void:
 	var far := _parts_tris(false)
 	print("[V3-CONT] near ", near, " far ", far)
 	assert_true(near["kinds"].has("panel"), "near panel mesh present")
-	assert_true(near["kinds"].has("hardware"), "near hardware mesh present")
+	assert_false(near["kinds"].has("hardware"), "meshy single mesh, hardware in geometry")
 	assert_gt(near["tris"], 400, "near model is real geometry")
 	assert_lt(near["tris"], 1600, "near container %d tris" % near["tris"])
 	assert_lt(far["tris"], near["tris"], "far LOD cheaper")
@@ -32,8 +31,8 @@ func test_real_model_loads_panel_and_hardware() -> void:
 		"far LOD is panel-only, no hardware tris")
 	var half := _parts_tris_half()
 	print("[V3-CONT] half ", half)
-	assert_true(half["kinds"].has("hardware"),
-		"half variant keeps true-width door hardware")
+	assert_false(half["kinds"].has("hardware"),
+		"half variant single mesh cropped, not squashed")
 	assert_lt(half["tris"], near["tris"],
 		"half variant %d tris cheaper than full" % half["tris"])
 	assert_gt(half["tris"], 700,

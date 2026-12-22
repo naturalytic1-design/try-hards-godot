@@ -650,13 +650,14 @@ static func _ground_mat() -> StandardMaterial3D:
 		# detail_albedo MUST be set: MIX with none mixes toward
 		# white. Self-mix at the ~1.1 m UV2 tile breaks base
 		# repetition; detail normal adds aggregate relief.
-		_ground.detail_albedo = _ground.albedo_texture
+		_ground.detail_albedo = _tex(
+			"res://assets/textures/meshy_ground_detail_diff_512.jpg") # meshy-dec22 aggregate grain
 		# Mask = rough map scaled: detail mixes in with the
 		# base's own wear variation.
 		_ground.detail_mask = _tex(
 			"res://assets/textures/ground_wet_rough_512.jpg") # ground-twin-dec22 mask mean 0.47 (was flat 0.67: detail MIX bypassed vertex tint -> pale wash)
 		_ground.detail_normal = _tex(
-			"res://assets/textures/polyhaven/asphalt_07_nor_gl_512.jpg")
+			"res://assets/textures/meshy_ground_detail_nor_512.jpg") # meshy-dec22
 		# detail_blend_mode defaults to MIX (0)
 		_ground.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 		# Grid UVs are world/56, so 52 repeats = ~1.1 m detail tile.
@@ -1081,50 +1082,45 @@ static func _box(st: SurfaceTool, centre: Vector3, size: Vector3, col: Color = C
 		_quad(st, centre + vs[0], centre + vs[1], centre + vs[2], centre + vs[3], n, col)
 
 # --- Real container model (visual3 pivot, Patrick 2026-12-21) -------
-## "Shipping Container 6 m" by 3dassets.dev, CC0 1.0, decimated in
-## Blender (tools/build_container_model.py) to ~800 tris near /
-## ~330 far, split panel vs hardware. Panel takes the tinted steel
-## PBR (per-instance tint identity); hardware (castings, rails,
-## locking rods, handles, hinges) is vertex-coloured under one
-## shared material. Both feed the static merge: panel joins the
-## existing steel draws, hardware adds one draw per shadow flag.
-## Procedural container_mesh() stays as load-failure fallback.
-const CONTAINER_MODEL := "res://assets/props/container-6m.glb"
-const CONTAINER_MODEL_FAR := "res://assets/props/container-6m-far.glb"
+## Patrick's Meshy container (2026-12-22, image-to-3D of the
+## reference "tex" box; tools/build_meshy_container.py) decimated
+## 172k -> 1,378 tris near / 344 far, single mesh, own UVs + PBR.
+## White albedo tints per livery; feeds the static merge as one
+## tint-bake group. Procedural container_mesh() stays fallback.
+const CONTAINER_MODEL := "res://assets/props/container-meshy.glb"
+const CONTAINER_MODEL_FAR := "res://assets/props/container-meshy-far.glb"
 static var _container_parts: Dictionary = {}
 static var _hardware_mat: StandardMaterial3D
 
-## UV panel atlas (visual-atlas-dec22): authored side branding /
-## painted rails / rib AO / door-end detail that world-triplanar
-## could never carry. Regions + generator: tools/
-## make_container_atlas.py. Panel mean ~0.60 warm-neutral RGB
-## (brown rust/grime weathering in the atlas), small off-white
-## lettering, tint lifted x1.55 (twin-dec22 muted palette). Hardware joins
-## the same tint-bake group (UVs parked on the atlas flat pad,
-## vertex colours carry rod/casting tones): the atlas group adds
-## shadow-on/off draws, deleting far hardware + the old hardware
-## draw pays for both -- merged draw count does not move.
+## Meshy PBR (meshy-dec22): authored corrugation/lettering/rust
+## in the model's own UVs, white panel mean ~0.82 so the muted
+## TINTS lift x1.18 to land on the reference palette. One
+## tint-bake group, shadow on/off draws only.
 static var _container_mats: Dictionary = {}
 static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	if _container_mats.has(tint_idx):
 		return _container_mats[tint_idx]
 	var mat := StandardMaterial3D.new()
 	var t: Color = TINTS[clampi(tint_idx, 0, TINTS.size() - 1)]
-	mat.albedo_color = Color(t.r * 1.55, t.g * 1.55, t.b * 1.55)
+	var avg := (t.r + t.g + t.b) / 3.0
+	# meshy-dec22: desaturate 30% (navy read toy-blue at lift)
+	mat.albedo_color = Color(
+		lerpf(t.r, avg, 0.3) * 1.55, lerpf(t.g, avg, 0.3) * 1.55,
+		lerpf(t.b, avg, 0.3) * 1.55)
 	mat.albedo_texture = _tex(
-		"res://assets/textures/container_atlas_1k.jpg")
+		"res://assets/textures/meshy_container_diff_1k.jpg")
 	mat.normal_enabled = true
 	mat.normal_texture = _tex(
-		"res://assets/textures/container_atlas_nor_1k.jpg")
-	mat.normal_scale = 0.32 # twin-dec22: soft corrugation, no dark stripes
+		"res://assets/textures/meshy_container_nor_1k.jpg")
+	mat.normal_scale = 0.35 # meshy-dec22 authored corrugation
 	mat.roughness_texture = _tex(
-		"res://assets/textures/container_atlas_rough_512.jpg")
-	mat.roughness = 1.0 # rough atlas carries 0.68-0.95 painted steel
+		"res://assets/textures/meshy_container_rough_512.jpg")
+	mat.roughness = 1.0 # meshy roughness map carries the response
 	mat.metallic = 0.04 # twin-dec22: painted steel, not tinted metal
 	mat.metallic_specular = 0.42
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	mat.set_meta("tint_bake_group", "container_atlas")
+	mat.set_meta("tint_bake_group", "container_meshy")
 	GraphicsAAA.register_pbr_material(mat)
 	_container_mats[tint_idx] = mat
 	return mat
@@ -1136,7 +1132,7 @@ static func _hardware_material() -> StandardMaterial3D:
 		_hardware_mat = _container_mat(0).duplicate() as StandardMaterial3D
 		# twin-dec22: galvanised grey rods/handles, not white plastic.
 		_hardware_mat.albedo_color = Color(0.52, 0.53, 0.54)
-		_hardware_mat.set_meta("tint_bake_group", "container_atlas")
+		_hardware_mat.set_meta("tint_bake_group", "container_meshy")
 	return _hardware_mat
 
 ## [{mesh, hardware}] for the LOD, or [] if the GLB is unavailable.
@@ -1196,7 +1192,7 @@ static func container_model_parts(detailed: bool,
 				baked = _strip_down_faces(baked)
 			if half:
 				baked = _crop_half_container(baked, is_hw)
-			baked = _bake_container_ao(baked, half, is_hw)
+			baked = _bake_container_ao(baked, half, is_hw, true) # meshy own UVs
 			parts.append({"mesh": baked, "hardware": is_hw})
 		inst.free()
 	_container_parts[key] = parts
@@ -1275,7 +1271,7 @@ static func _crop_half_container(mesh: ArrayMesh, hardware: bool = false) -> Arr
 					arrays[Mesh.ARRAY_COLOR].append(Color.WHITE)
 			if arrays[Mesh.ARRAY_TEX_UV] != null:
 				for i in 8:
-					arrays[Mesh.ARRAY_TEX_UV].append(Vector2.ZERO)
+					arrays[Mesh.ARRAY_TEX_UV].append(Vector2(0.45, 0.70)) # meshy white texel
 			if arrays[Mesh.ARRAY_TANGENT] != null:
 				for i in 8:
 					arrays[Mesh.ARRAY_TANGENT].append_array(
@@ -1320,7 +1316,7 @@ static func _container_uv(v: Vector3, n: Vector3, half: bool,
 	return Vector2(0.5 + u_side * 0.25, 0.75 + v_roof * 0.25)
 
 static func _bake_container_ao(mesh: ArrayMesh, half: bool = false,
-		hardware: bool = false) -> ArrayMesh:
+		hardware: bool = false, keep_uv: bool = false) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	for surf in mesh.get_surface_count():
 		var src := mesh.surface_get_arrays(surf)
@@ -1352,8 +1348,9 @@ static func _bake_container_ao(mesh: ArrayMesh, half: bool = false,
 			if src[attr] != null:
 				arrays[attr] = src[attr]
 		arrays[Mesh.ARRAY_COLOR] = baked_colors
-		arrays[Mesh.ARRAY_TEX_UV] = baked_uvs
-		arrays[Mesh.ARRAY_TANGENT] = baked_tangents
+		if not keep_uv or src[Mesh.ARRAY_TEX_UV] == null:
+			arrays[Mesh.ARRAY_TEX_UV] = baked_uvs
+			arrays[Mesh.ARRAY_TANGENT] = baked_tangents
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return out
 
