@@ -1190,6 +1190,21 @@ func _add_ground(root: Node3D) -> void:
 			spec[0], spec[2],
 			Vector3(spec[1].x * 0.58, 1.0, spec[1].y * 0.62))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# texprops-decals (Patrick 2026-12-22): small-scale grime
+	# density — oil drips / dirt blooms in rotational pairs so
+	# lanes break up at eye height, same paint merged draw.
+	var grime_rng := RandomNumberGenerator.new()
+	grime_rng.seed = 20261222
+	for i in 36:
+		var gx := grime_rng.randf_range(-_bounds.x + 2.0, _bounds.x - 2.0)
+		var gz := grime_rng.randf_range(-_bounds.y + 2.0, _bounds.y - 2.0)
+		var gs := grime_rng.randf_range(0.7, 2.2)
+		var gmat: Material = _stain_mat if i % 3 == 0 else _wash_mat
+		for sgn in [1.0, -1.0]:
+			var gmi := _mesh_instance(root, "GrimeBloom", _soft_stain_mesh(i % 3), gmat,
+				Vector3(gx * sgn, 0.008, gz * sgn), grime_rng.randf_range(0.0, 360.0),
+				Vector3(gs, 1.0, gs * grime_rng.randf_range(0.55, 0.95)))
+			gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Gravel/dirt wash along all four wall bases (broken soft
 	# strips, never a clean straight edge).
 	for side in [-1.0, 1.0]:
