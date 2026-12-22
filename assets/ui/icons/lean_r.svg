@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- LEAN R: cover wall, peeking operator, chevron. Flagship HUD set 2026-12-22, custom-drawn for Try Hards. -->
+  <g fill="#ffffff">
+    <polygon points="18,14 36,14 36,114 18,114"/>
+    <circle cx="66" cy="34" r="12"/>
+    <polygon points="56,48 72,52 62,92 48,88"/>
+    <polygon points="88,50 112,64 88,78 88,66 98,64 88,62"/>
+  </g>
+</svg>

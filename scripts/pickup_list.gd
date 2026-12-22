@@ -133,7 +133,7 @@ static func claim(entry: Dictionary, combat: PlayerCombat) -> bool:
 ## plates, accent spine, big white silhouette, condensed bold name,
 ## muted category + white ammo, distance + chevron. One header line.
 const PANEL_W := 540.0 # ref px; touch_ui anchors this to the right edge
-const ROW_H := 76.0
+const ROW_H := 68.0
 const FONT_BOLD: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
 const FONT_SEMI: Font = preload("res://fonts/BarlowCondensed-SemiBold.ttf")
 const FONT_MED: Font = preload("res://fonts/BarlowCondensed-Medium.ttf")
@@ -193,6 +193,17 @@ func _ready() -> void:
 	head.add_theme_constant_override("separation", int(10 * ui_scale))
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(head)
+	# Header rule: orange-to-cyan segmented line under the title.
+	var rule := HBoxContainer.new()
+	rule.add_theme_constant_override("separation", int(4 * ui_scale))
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in 14:
+		var seg := ColorRect.new()
+		seg.custom_minimum_size = Vector2(30, 4) * ui_scale
+		seg.color = ORANGE if i < 4 else (CYAN if i < 9 else Color(1, 1, 1, 0.18))
+		seg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rule.add_child(seg)
+	vbox.add_child(rule)
 	var tick := ColorRect.new()
 	tick.custom_minimum_size = Vector2(5, 26) * ui_scale
 	tick.color = ORANGE
@@ -256,6 +267,7 @@ func _make_row(entry: Dictionary, index: int) -> Button:
 	btn.custom_minimum_size = Vector2(PANEL_W, ROW_H) * ui_scale
 	btn.clip_contents = true
 	var normal := _plate(PLATE if in_range else PLATE_DIM)
+	normal.skew = Vector2(-0.03, 0.0)
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("disabled", normal)
 	var hover := _plate(Color(0.07, 0.08, 0.09, 0.92), Color(accent, 0.8),
@@ -275,7 +287,7 @@ func _make_row(entry: Dictionary, index: int) -> Button:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(row)
 	var spine := ColorRect.new()
-	spine.custom_minimum_size = Vector2(5, 0) * ui_scale
+	spine.custom_minimum_size = Vector2(7, 0) * ui_scale
 	spine.color = accent
 	spine.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(spine)
@@ -311,7 +323,7 @@ func _make_row(entry: Dictionary, index: int) -> Button:
 	right.add_child(_label("%.1f m" % float(entry["distance"]),
 		FONT_SEMI, 25, INK if in_range else MUTED))
 	if in_range:
-		right.add_child(_label("›", FONT_BOLD, 40, accent))
+		right.add_child(_label("»", FONT_BOLD, 44, accent))
 	var pad := Control.new()
 	pad.custom_minimum_size = Vector2(12, 0) * ui_scale
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -343,6 +355,15 @@ class LootIcon:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
+		# Icon bay: cut-corner wash + accent corner tick.
+		var cut := h * 0.22
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(2 + cut, 4), Vector2(w - 2, 4), Vector2(w - 2, h - 4 - cut),
+			Vector2(w - 2 - cut, h - 4), Vector2(2, h - 4), Vector2(2, 4 + cut)]),
+			Color(1, 1, 1, 0.055))
+		draw_polyline(PackedVector2Array([
+			Vector2(2, 4 + cut), Vector2(2, 4), Vector2(2 + cut + 8, 4)]),
+			accent, maxf(2.0, 3.0 * ui_scale), true)
 		var ink := Color(0.94, 0.96, 0.98, 0.97)
 		var dim := Color(0.58, 0.63, 0.69, 0.95)
 		var t := maxf(2.0, 3.5 * ui_scale)

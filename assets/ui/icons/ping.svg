@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- PING: radar rings, diamond marker. Flagship HUD set 2026-12-22, custom-drawn for Try Hards. -->
+  <g fill="none" stroke="#ffffff" stroke-width="6">
+    <circle cx="64" cy="64" r="46"/><circle cx="64" cy="64" r="30"/>
+  </g>
+  <polygon points="64,38 84,64 64,90 44,64" fill="#ffffff"/>
+  <circle cx="64" cy="64" r="7" fill="#ff4d00"/>
+</svg>

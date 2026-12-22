@@ -239,6 +239,12 @@ func _draw() -> void:
 		_draw_ticks(c, star_col, 0.9, ang + PI / 4.0, g + 2.0, len * 0.45, true)
 	# Centre dot: idle crosshair dot (player toggle); the kill
 	# variant dot always shows in variant red.
+	# Kill confirm: broken orange ring snaps around the X.
+	if show_dot and morph > 0.05:
+		var rr := (gap + tick_len + 5.0) * pop
+		var rc := Color(COL_KILL, 0.85 * morph * opacity)
+		draw_arc(c, rr, -2.6, -1.15, 20, rc, 2.0, true)
+		draw_arc(c, rr, 0.55, 2.0, 20, rc, 2.0, true)
 	if dot_enabled or show_dot:
 		var dot_col := idle_color.lerp(color, flash) if show_dot else idle_color
 		dot_col.a *= opacity
@@ -248,7 +254,14 @@ func _draw() -> void:
 
 func _draw_ticks(c: Vector2, col: Color, w: float, base_ang: float,
 		g: float, len: float, bob := false) -> void:
+	# Tapered blade ticks (flagship pass): wide at the root, pointed
+	# at the tip — reads as a machined mark, not four sticks.
 	for i in 4:
 		var dir := Vector2.from_angle(base_ang + float(i) * PI / 2.0)
+		var side := Vector2(-dir.y, dir.x)
 		var lift := Vector2(0.0, star_arm_bob(i)) if bob else Vector2.ZERO
-		draw_line(c + lift + dir * g, c + lift + dir * (g + len), col, w, true)
+		var root := c + lift + dir * g
+		var tip := c + lift + dir * (g + len)
+		draw_colored_polygon(PackedVector2Array([
+			root - side * w * 0.62, root + side * w * 0.62,
+			tip + side * w * 0.16, tip - side * w * 0.16]), col)

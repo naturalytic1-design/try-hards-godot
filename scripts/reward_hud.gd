@@ -71,7 +71,7 @@ func _on_pill_gui_input(event: InputEvent) -> void:
 func _sync_pill_button() -> void:
 	if _pill_button == null:
 		return
-	var centre := _ref(0, 332)
+	var centre := _ref(0, 312)
 	_pill_button.position = centre - Vector2(430, 84) * _scale / 2.0
 	_pill_button.size = Vector2(430, 84) * _scale
 	_pill_button.visible = _banked_kind != ""
@@ -172,15 +172,19 @@ func _ref(x: float, y: float) -> Vector2:
 func _font() -> Font:
 	return TryHardsUiKit.DISPLAY_FONT
 
-func _text(at: Vector2, s: String, px: int, col: Color, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
+func _font_bold() -> Font:
+	return TryHardsUiKit.DISPLAY_FONT_BOLD
+
+func _text(at: Vector2, s: String, px: int, col: Color, align := HORIZONTAL_ALIGNMENT_CENTER, bold := false) -> void:
 	# draw_string alignment needs a width; offset manually instead.
-	var w := _font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * _scale)).x
+	var f := _font_bold() if bold else _font()
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * _scale)).x
 	var x := at.x
 	if align == HORIZONTAL_ALIGNMENT_CENTER:
 		x -= w / 2.0
 	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
 		x -= w
-	draw_string(_font(), Vector2(x, at.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * _scale), col)
+	draw_string(f, Vector2(x, at.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * _scale), col)
 
 func _text_w(s: String, px: int) -> float:
 	return _font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * _scale)).x
@@ -222,11 +226,16 @@ func _draw_announcer() -> void:
 		return
 	var a := _fade(_announcer_age, ANNOUNCER_HOLD)
 	var rise := (1.0 - clampf(_announcer_age / 0.22, 0.0, 1.0)) * -14.0
-	var centre := _ref(0, -368 + rise)
+	var centre := _ref(-56, -316 + rise) # stack sits left of the lean buttons
+	# Dark wash plate so the callout covers the objective line cleanly.
+	var tw := maxf(_text_w(String(_announcer["text"]), 58), 420.0 * _scale)
+	_plate(Rect2(centre - Vector2(tw / 2.0 + 44.0 * _scale, 58.0 * _scale),
+		Vector2(tw + 88.0 * _scale, 124.0 * _scale)),
+		Color(COL_PLATE, 0.90 * a), Color(COL_CYAN, 0.35 * a), 16.0)
 	_text(centre + Vector2(0, -34 * _scale), "—  A N N O U N C E R  —", 20,
 		Color(COL_CYAN, a * 0.9))
 	_text(centre + Vector2(0, 22 * _scale), String(_announcer["text"]), 58,
-		Color(COL_INK, a))
+		Color(COL_INK, a), HORIZONTAL_ALIGNMENT_CENTER, true)
 	var sub := String(_announcer.get("sub", ""))
 	if sub != "":
 		_text(centre + Vector2(0, 58 * _scale), sub.to_upper(), 24,
@@ -248,17 +257,22 @@ func _draw_medal() -> void:
 	var col: Color = TIER_COLS[clampi(tier, 0, 2)]
 	var w := 560.0 * _scale * pop
 	var h := 118.0 * _scale * pop
-	var centre := _ref(0, -205)
+	var centre := _ref(-56, -196)
 	var rect := Rect2(centre - Vector2(w, h) / 2.0, Vector2(w, h))
 	_plate(rect, Color(COL_PLATE, COL_PLATE.a * a), Color(col, a * 0.95), 18.0)
 	# tier stripe on the left edge
 	draw_rect(Rect2(rect.position + Vector2(0, 14 * _scale),
 		Vector2(6 * _scale, h - 28 * _scale)), Color(col, a))
-	var disc_c := rect.position + Vector2(72 * _scale * pop, h / 2.0)
-	_draw_medal_disc(disc_c, 42.0 * _scale * pop, String(_medal["id"]), col, a)
+	var disc_c := rect.position + Vector2(58 * _scale * pop, h / 2.0)
+	_draw_medal_disc(disc_c, 50.0 * _scale * pop, String(_medal["id"]), col, a)
 	var tx := rect.position.x + 136.0 * _scale * pop
-	_text(Vector2(tx, centre.y - 6 * _scale), String(_medal["title"]), 44,
-		Color(COL_INK, a), HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(tx, centre.y - 6 * _scale), String(_medal["title"]), 46,
+		Color(COL_INK, a), HORIZONTAL_ALIGNMENT_LEFT, true)
+	# Segmented tier bar under the subtitle (reference-board read).
+	for i in 10:
+		var seg_col := col if i < 3 + tier * 3 else Color(1, 1, 1, 0.16)
+		draw_rect(Rect2(tx + i * 26.0 * _scale, centre.y + 42.0 * _scale,
+			20.0 * _scale, 5.0 * _scale), Color(seg_col, a))
 	_text(Vector2(tx, centre.y + 34 * _scale), String(_medal["sub"]).to_upper(), 22,
 		Color(COL_MUTE, a), HORIZONTAL_ALIGNMENT_LEFT)
 	var pts := "+%d" % int(_medal["points"])
@@ -333,14 +347,18 @@ func _draw_popups() -> void:
 	for i in _popups.size():
 		var age := float(_popups[i]["age"])
 		var a := clampf(1.6 - age / POPUP_SECS, 0.0, 1.0)
-		var at := _ref(215, 46 + i * 40 - age * 26.0)
-		_text(at, String(_popups[i]["text"]), 30, Color(COL_CYAN, a),
-			HORIZONTAL_ALIGNMENT_LEFT)
+		var at := _ref(-332, -62 + i * 44 - age * 26.0) # left of crosshair: right side is the button cluster
+		var pw := _text_w(String(_popups[i]["text"]), 32) + 34.0 * _scale
+		_plate(Rect2(at - Vector2(14.0 * _scale, 30.0 * _scale),
+			Vector2(pw, 42.0 * _scale)),
+			Color(COL_PLATE, 0.78 * a), Color(COL_CYAN, 0.55 * a), 10.0)
+		_text(at, String(_popups[i]["text"]), 32, Color(COL_CYAN, a),
+			HORIZONTAL_ALIGNMENT_LEFT, true)
 
 func _draw_pill() -> void:
 	if not pill_visible():
 		return
-	var centre := _ref(0, 332)
+	var centre := _ref(0, 312)
 	var w := 430.0 * _scale
 	var h := 84.0 * _scale
 	var rect := Rect2(centre - Vector2(w, h) / 2.0, Vector2(w, h))
