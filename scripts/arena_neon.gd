@@ -622,13 +622,13 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(1.0, 0.93, 0.82) # r4 warm vs blue fill # ground-twin-dec22: dark derivative carries tone (mean 0.12); tint near-white warm
+		_ground.albedo_color = Color(1.0, 0.98, 0.95) # ground-texture-dec22 r3: was warm (1,.93,.82) over warm-cast albedo = brown paint (Patrick); grey-brown wet concrete now
 		_ground.albedo_texture = _tex(
 			"res://assets/textures/ground_wet_diff_1k.jpg") # ground-twin-dec22 dark wet slabs, baked 3.5 m joints (tools/make_ground_wet.py)
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
-		_ground.normal_scale = 0.9 # ground-twin-dec22 r2 less glint sparkle at grazing angle
+		_ground.normal_scale = 1.05 # ground-texture-dec22: crack/aggregate relief must shade at grazing angle (was 0.9)
 		_ground.roughness = 1.0 # env-dec22 wet sheen variation via ORM green (0.60/0.72 blew out sun glint; was 0.86 matte)
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
 		# from one fetch; detail_mask below still reads the rough
@@ -658,7 +658,13 @@ static func _ground_mat() -> StandardMaterial3D:
 			"res://assets/textures/ground_wet_rough_512.jpg") # ground-twin-dec22 mask mean 0.47 (was flat 0.67: detail MIX bypassed vertex tint -> pale wash)
 		_ground.detail_normal = _tex(
 			"res://assets/textures/meshy_ground_detail_nor_512.jpg") # meshy-dec22
-		# detail_blend_mode defaults to MIX (0)
+		# ground-texture-dec22: MUL, not MIX. MIX replaced ~half
+		# the base albedo with the dark detail map (mask mean
+		# ~0.5), flattening slab/crack contrast into paint; the
+		# detail diff now ships as neutral multiply grain
+		# (tools/make_meshy_ground_textures.py) so it adds
+		# aggregate over the base instead of covering it.
+		_ground.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
 		_ground.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 		# Grid UVs are world/56, so 52 repeats = ~1.1 m detail tile.
 		_ground.uv2_scale = Vector3(52.0, 52.0, 52.0) # env-dec22 ~1.1 m aggregate detail, reads at eye height
@@ -688,7 +694,7 @@ static func _ground_variation(p: Vector2) -> Color:
 	# up across the board; the grade was crushing the old field
 	# to one flat tan sheet at eye height (depth-before frames).
 	var n := 0.0
-	for oct in [[18.0, 0.24], [9.0, 0.16], [4.5, 0.11], [2.2, 0.06]]:
+	for oct in [[18.0, 0.28], [9.0, 0.19], [4.5, 0.13], [2.2, 0.07]]: # ground-texture-dec22: range was 0.32 (<0.35 test), slabs read one value
 		var q: Vector2 = p / float(oct[0])
 		n += ((_vnoise(q) + _vnoise(-q)) * 0.5 - 0.5) * 2.0 * float(oct[1])
 	# Traffic polish: lane centres darker/cooler, connectors too
@@ -697,11 +703,11 @@ static func _ground_variation(p: Vector2) -> Color:
 		n -= 0.10 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # env-dec22 traffic-polished damp lanes
 	for lane_x in [-13.0, 0.0, 13.0]:
 		n -= 0.06 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
-	var v := clampf(1.0 + n, 0.70, 1.15) # ground-twin-dec22 highs capped: dusty lift was washing slabs pale
+	var v := clampf(1.04 + n * 1.35, 0.68, 1.18) # ground-texture-dec22: unscaled field sampled 0.68..1.00 (range 0.32, test >0.35); highs still capped vs pale wash
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
-	var warm := clampf(n * 1.6, -0.07, 0.07)
+	var warm := clampf(n * 1.6, -0.035, 0.035) # ground-texture-dec22: halved, dusty highs were browning the slabs
 	# env-dec22: damp lows go cool blue-grey, not just dark warm.
 	var cool := clampf(-n * 0.55, 0.0, 0.10)
 	return Color(v * (1.0 + warm - cool), v * (1.0 - cool * 0.3),
@@ -721,6 +727,7 @@ static func _ground_grid_mesh(size: Vector2, cell: float,
 	var tangents := PackedFloat32Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var index := PackedInt32Array()
 	for iz in nz + 1:
 		for ix in nx + 1:
@@ -747,6 +754,12 @@ static func _ground_grid_mesh(size: Vector2, cell: float,
 				col = col.lerp(Color(0.62, 0.62, 0.60), hf)
 			colors.append(col)
 			uvs.append(Vector2(x, z) / 56.0) # world-proportional: uniform detail tile
+			# ground-texture-dec22 ROOT CAUSE: detail layer is
+			# DETAIL_UV_2 but no UV2 was ever emitted (here or
+			# in the tint-bake merge), so detail albedo/normal/
+			# mask sampled one constant texel -- a flat colour
+			# MIXed over the base. That is the painted look.
+			uv2s.append(Vector2(x, z) / 56.0)
 	for iz in nz:
 		for ix in nx:
 			var a := iz * (nx + 1) + ix
@@ -761,6 +774,7 @@ static func _ground_grid_mesh(size: Vector2, cell: float,
 	arrays[Mesh.ARRAY_TANGENT] = tangents
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = index
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -4017,6 +4031,7 @@ static func _empty_arrays() -> Array:
 	arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array()
 	arrays[Mesh.ARRAY_COLOR] = PackedColorArray()
 	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array()
+	arrays[Mesh.ARRAY_TEX_UV2] = PackedVector2Array() # ground-texture-dec22: detail UV2 must survive the merge
 	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
 	return arrays
 
@@ -4035,12 +4050,14 @@ static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
 	var tangents = src[Mesh.ARRAY_TANGENT]
 	var colors = src[Mesh.ARRAY_COLOR]
 	var uvs = src[Mesh.ARRAY_TEX_UV]
+	var uv2s = src[Mesh.ARRAY_TEX_UV2] # ground-texture-dec22
 	var index = src[Mesh.ARRAY_INDEX]
 	var d_verts: PackedVector3Array = dst[Mesh.ARRAY_VERTEX]
 	var d_normals: PackedVector3Array = dst[Mesh.ARRAY_NORMAL]
 	var d_tangents: PackedFloat32Array = dst[Mesh.ARRAY_TANGENT]
 	var d_colors: PackedColorArray = dst[Mesh.ARRAY_COLOR]
 	var d_uvs: PackedVector2Array = dst[Mesh.ARRAY_TEX_UV]
+	var d_uv2s: PackedVector2Array = dst[Mesh.ARRAY_TEX_UV2]
 	var d_index: PackedInt32Array = dst[Mesh.ARRAY_INDEX]
 	var base := d_verts.size()
 	var normal_xf := xf.basis.inverse().transposed()
@@ -4064,6 +4081,9 @@ static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
 		d_colors.append(tint * baked
 			* ((colors as PackedColorArray)[i] if colors != null else Color.WHITE))
 		d_uvs.append((uvs as PackedVector2Array)[i] if uvs != null else Vector2.ZERO)
+		# Meshes without UV2 fall back to UV (only ground reads it).
+		d_uv2s.append((uv2s as PackedVector2Array)[i] if uv2s != null \
+			else ((uvs as PackedVector2Array)[i] if uvs != null else Vector2.ZERO))
 	if index != null:
 		for idx in index as PackedInt32Array:
 			d_index.append(base + idx)
@@ -4075,4 +4095,5 @@ static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
 	dst[Mesh.ARRAY_TANGENT] = d_tangents
 	dst[Mesh.ARRAY_COLOR] = d_colors
 	dst[Mesh.ARRAY_TEX_UV] = d_uvs
+	dst[Mesh.ARRAY_TEX_UV2] = d_uv2s
 	dst[Mesh.ARRAY_INDEX] = d_index

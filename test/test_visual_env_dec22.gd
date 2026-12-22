@@ -12,9 +12,27 @@ func test_wet_ground_material() -> void:
 	assert_gt(g.metallic_specular, 0.08, "wet sky specular present")
 	assert_lt(g.metallic_specular, 0.18,
 		"visual-atlas-dec22 foreground glint anti-blowout cap")
-	assert_lt(g.albedo_color.r, 0.65, "dark wet asphalt, not pale/tan")
-	assert_gt(g.albedo_color.b, g.albedo_color.r,
-		"ground tint is cool, not warm tan")
+	# ground-texture-dec22: tone lives in the dark wet-slab
+	# albedo derivative (mean ~0.31), tint stays near-neutral
+	# grey-brown -- the old dark/cool tint asserts predated
+	# that derivative and already failed on main. Guard the
+	# actual painted-ground root causes instead:
+	assert_not_null(g.albedo_texture, "wet slab albedo present")
+	assert_gt(g.albedo_color.b, g.albedo_color.r * 0.9,
+		"ground tint is grey-brown, not warm tan paint")
+	assert_eq(g.detail_blend_mode, BaseMaterial3D.BLEND_MODE_MUL,
+		"detail grain multiplies, never MIX-flattens the base")
+	assert_eq(g.detail_uv_layer, BaseMaterial3D.DETAIL_UV_2,
+		"detail on UV2")
+	var grid := ArenaNeon._ground_grid_mesh(Vector2(56, 36), 2.0)
+	var uv2: PackedVector2Array = \
+		grid.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+	assert_gt(uv2.size(), 100,
+		"ground grid emits UV2 (missing UV2 = flat detail = paint)")
+	var uv2_seen := {}
+	for p in uv2:
+		uv2_seen["%.2f,%.2f" % [p.x, p.y]] = true
+	assert_gt(uv2_seen.size(), 100, "UV2 varies across the yard")
 
 func test_paint_family_wet_and_worn() -> void:
 	# Contact shadows share the paint tint-bake draw; their

@@ -16,6 +16,8 @@ const VIEWS := [
 	["door_close", Vector3(10.6, 1.7, -5.0), Vector3(12.0, 1.15, -3.05)],
 	["back_end", Vector3(-12.0, 1.7, 7.6), Vector3(-12.0, 1.25, 3.05)],
 	["door_rust", Vector3(0.6, 1.7, 7.0), Vector3(-3.95, 1.25, 7.0)],
+	# ground-texture-dec22: low grazing ground close-up.
+	["ground_close", Vector3(-9.0, 0.55, 3.0), Vector3(-2.5, 0.0, 0.0)],
 ]
 
 func _ready() -> void:
