@@ -961,7 +961,7 @@ func _on_remote_shot(_shooter_peer_id: int, origin: Vector3,
 	var dir := (end - origin).normalized() \
 		if end.distance_squared_to(origin) > 0.01 else Vector3.FORWARD
 	if _effects != null:
-		_effects.muzzle_flash(origin, dir, 1.0)
+		_effects.muzzle_flash(origin, dir, 1.0, GunData.load_for_kind(weapon_kind).gun_id if GunData.load_for_kind(weapon_kind) != null else "")
 	var gun := GunData.load_for_kind(weapon_kind)
 	if gun != null:
 		AudioManager.play_world_event("gunshot_" + gun.gun_id, origin)

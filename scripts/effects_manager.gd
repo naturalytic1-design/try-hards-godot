@@ -81,7 +81,7 @@ extends Node3D
 const MAX_SPARK_PARTICLES := 12   # per hit-spark burst
 const MAX_DEATH_PARTICLES := 24   # per death burst
 const MAX_SMOKE_PARTICLES := 12   # per smoke puff
-const MAX_TOTAL_PARTICLES := 340  # worst case if every pool fires at once (Phase 6: + smoke clouds/flash bursts)
+const MAX_TOTAL_PARTICLES := 380  # worst case if every pool fires at once (Phase 6: + smoke clouds/flash bursts)
 const SMOKE_CLOUD_POOL_SIZE := 3
 const SMOKE_CLOUD_PARTICLES := 24 # per cloud (per-burst cap), scaled by level
 const FLASH_BURST_POOL_SIZE := 2
@@ -142,6 +142,7 @@ var tracer_pool: TracerPool = null
 
 var _flash_pool: Array[Node3D] = []
 var _flash_timers: Array[float] = []
+var _flash_life: Array[float] = []
 var _flash_next := 0
 var _spark_pool: Array[CPUParticles3D] = []
 var _spark_timers: Array[float] = []
@@ -280,6 +281,9 @@ func _apply_particle_level() -> void:
 		p.amount = int(profile["particle_burst"])
 	for p in _footstep_pool:
 		p.amount = int(profile["particle_footstep"])
+	for node in _flash_pool:
+		(node.get_node("Sparks") as CPUParticles3D).amount = [2, 4, 6][level]
+		(node.get_node("Smoke") as CPUParticles3D).amount = [1, 2, 3][level]
 
 func graphics_level() -> int:
 	return _graphics_level
@@ -388,7 +392,12 @@ func _process(delta: float) -> void:
 	for i in _flash_pool.size():
 		if _flash_timers[i] > 0.0:
 			_flash_timers[i] -= delta
+			var fl := _flash_pool[i].get_node_or_null("FlashLight") as OmniLight3D
+			if fl != null and i < _flash_life.size() and _flash_life[i] > 0.0:
+				fl.light_energy *= clampf(_flash_timers[i] / _flash_life[i], 0.0, 1.0)
 			if _flash_timers[i] <= 0.0:
+				if fl != null:
+					fl.light_energy = 0.0
 				_deactivate(_flash_pool[i])
 	for i in _spark_pool.size():
 		if _spark_timers[i] > 0.0:
@@ -519,7 +528,8 @@ static func _basis_along(dir: Vector3) -> Basis:
 ## Two crossed unshaded quads + a bright core sphere, so the flash
 ## reads from any angle (a single quad vanishes edge-on). Random roll
 ## per shot so repeated shots do not look stamped.
-func muzzle_flash(at: Vector3, direction: Vector3, scale_mult: float = 1.0) -> void:
+func muzzle_flash(at: Vector3, direction: Vector3, scale_mult: float = 1.0,
+		weapon_id: String = "", suppressed: bool = false) -> void:
 	if _flash_pool.is_empty():
 		return
 	var idx: int = _flash_next
@@ -528,12 +538,21 @@ func muzzle_flash(at: Vector3, direction: Vector3, scale_mult: float = 1.0) -> v
 	var dir: Vector3 = direction.normalized()
 	if dir.length_squared() < 0.01:
 		dir = Vector3.FORWARD
+	# Legacy callers encode suppressor/flash-hider in scale_mult.
+	var prof := MuzzleFlashProfile.profile_for(weapon_id,
+		suppressed or scale_mult < 0.35)
 	node.global_transform = Transform3D(_basis_along(dir), at)
-	node.rotation.z = randf() * TAU
-	var s: float = randf_range(0.7, 1.0) * scale_mult
-	node.scale = Vector3(s, s, s)
+	node.scale = Vector3.ONE * clampf(scale_mult, 0.35, 1.3) \
+		if not bool(prof["suppressed"]) else Vector3.ONE
 	_activate(node)
-	_flash_timers[idx] = FLASH_VISIBLE_SECS
+	apply_flash_profile(node, prof)
+	var lvl := particle_level()
+	(node.get_node("Sparks") as CPUParticles3D).amount = \
+		mini((node.get_node("Sparks") as CPUParticles3D).amount, [2, 4, 6][lvl])
+	(node.get_node("Smoke") as CPUParticles3D).amount = \
+		mini((node.get_node("Smoke") as CPUParticles3D).amount, [1, 2, 3][lvl])
+	_flash_timers[idx] = float(prof["secs"])
+	_flash_life[idx] = float(prof["secs"])
 	_wake()
 
 
@@ -1129,6 +1148,9 @@ func max_total_particles() -> int:
 		total += p.amount
 	for p in _footstep_pool:
 		total += p.amount
+	for node in _flash_pool:
+		total += (node.get_node("Sparks") as CPUParticles3D).amount
+		total += (node.get_node("Smoke") as CPUParticles3D).amount
 	return total
 
 
@@ -1150,6 +1172,168 @@ func gpu_particles_count() -> int:
 ## still shipping. Every feedback quad now carries a falloff texture.
 static var _soft_tex: ImageTexture = null
 static var _star_tex: ImageTexture = null
+static var _petal_tex: ImageTexture = null
+static var _smoke_tex: ImageTexture = null
+
+## Flame petal: bright base at u=0 tapering to a torn tip at u=1,
+## hollow-feeling edges — layered petals read as real muzzle blast
+## without a solid ball covering the muzzle (Patrick 2026-12-22).
+static func petal_texture() -> ImageTexture:
+	if _petal_tex != null:
+		return _petal_tex
+	var w := 128; var h := 64
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var u := float(x) / float(w - 1)
+			var v := absf(float(y) / float(h - 1) - 0.5) * 2.0
+			var half := pow(1.0 - u, 0.65) * (0.25 + 0.75 * sin(minf(u * 3.0, 1.0) * PI * 0.5))
+			var tear := 0.9 + 0.1 * sin(u * 17.0 + v * 5.0)
+			var a := clampf((half * tear - v) * 3.2, 0.0, 1.0)
+			a *= clampf(1.15 - u, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	_petal_tex = ImageTexture.create_from_image(img)
+	return _petal_tex
+
+## Irregular smoke blob (multi-lobe falloff, not a soft circle).
+static func smoke_texture() -> ImageTexture:
+	if _smoke_tex != null:
+		return _smoke_tex
+	var size := 96
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var lobes := [Vector3(0.5,0.52,0.34), Vector3(0.34,0.4,0.24),
+		Vector3(0.66,0.42,0.26), Vector3(0.44,0.66,0.22), Vector3(0.62,0.64,0.2)]
+	for y in size:
+		for x in size:
+			var uv := Vector2(float(x)/size, float(y)/size)
+			var a := 0.0
+			for l in lobes:
+				var d: float = uv.distance_to(Vector2(l.x, l.y)) / l.z
+				a = maxf(a, clampf(1.0 - d, 0.0, 1.0))
+			img.set_pixel(x, y, Color(1, 1, 1, a * a * 0.85))
+	_smoke_tex = ImageTexture.create_from_image(img)
+	return _smoke_tex
+
+## Build one layered flagship flash node (shared viewmodel+world):
+## 3 forward petals + tiny offset core + side vents + spark cone +
+## smoke cone + Omni light. ALL geometry starts forward of the
+## muzzle tip (profile gap) — nothing covers/fills the muzzle.
+static func build_flash_node() -> Node3D:
+	var node := Node3D.new()
+	node.name = "LayeredFlash"
+	var petal_mat := StandardMaterial3D.new()
+	petal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	petal_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	petal_mat.albedo_color = Color(1.0, 0.42, 0.08)
+	petal_mat.emission_enabled = true
+	petal_mat.emission = Color(1.0, 0.36, 0.05)
+	petal_mat.emission_energy_multiplier = 2.4
+	petal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	petal_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	petal_mat.albedo_texture = petal_texture()
+	petal_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	for j in 3:
+		var holder := Node3D.new()
+		holder.name = "Petal%d" % j
+		holder.rotation.z = float(j) * PI / 3.0
+		var quad := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.24, 0.07)
+		quad.mesh = qm
+		quad.material_override = petal_mat
+		quad.rotation.y = PI / 2.0
+		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(quad)
+		node.add_child(holder)
+	var core_mat := petal_mat.duplicate() as StandardMaterial3D
+	core_mat.albedo_color = Color(1.0, 0.85, 0.65)
+	core_mat.emission = Color(1.0, 0.65, 0.32)
+	core_mat.emission_energy_multiplier = 3.0
+	core_mat.albedo_texture = soft_texture()
+	var core := MeshInstance3D.new()
+	core.name = "Core"
+	var cm := QuadMesh.new()
+	cm.size = Vector2(0.035, 0.035)
+	core.mesh = cm
+	core.material_override = core_mat
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(core)
+	for kind in ["Sparks", "Smoke"]:
+		var p := CPUParticles3D.new()
+		p.name = kind
+		p.one_shot = true
+		p.explosiveness = 0.92
+		p.local_coords = true
+		p.direction = Vector3(0, 0.12, -1)
+		p.spread = 14.0 if kind == "Sparks" else 22.0
+		p.gravity = Vector3(0, -1.2, 0) if kind == "Sparks" else Vector3(0, 0.35, 0)
+		p.initial_velocity_min = 1.6 if kind == "Sparks" else 0.35
+		p.initial_velocity_max = 3.2 if kind == "Sparks" else 0.8
+		p.lifetime = 0.22 if kind == "Sparks" else 0.65
+		p.amount = 6 if kind == "Sparks" else 3
+		var pm := QuadMesh.new()
+		pm.size = Vector2(0.012, 0.012) if kind == "Sparks" else Vector2(0.09, 0.09)
+		var pmat := StandardMaterial3D.new()
+		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pmat.albedo_texture = soft_texture() if kind == "Sparks" else smoke_texture()
+		if kind == "Sparks":
+			pmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			pmat.albedo_color = Color(1.0, 0.62, 0.25, 0.95)
+			pmat.emission_enabled = true
+			pmat.emission = Color(1.0, 0.5, 0.15)
+			pmat.emission_energy_multiplier = 2.0
+		else:
+			pmat.albedo_color = Color(0.72, 0.72, 0.74, 0.34)
+		pm.material = pmat
+		p.mesh = pm
+		p.emitting = false
+		node.add_child(p)
+	var light := OmniLight3D.new()
+	light.name = "FlashLight"
+	light.light_color = Color(1.0, 0.55, 0.22)
+	light.omni_range = 3.2
+	light.light_energy = 0.0
+	light.shadow_enabled = false
+	node.add_child(light)
+	return node
+
+## Apply a MuzzleFlashProfile: petals/core/sparks/smoke/light all
+## offset forward by gap — muzzle device itself stays uncovered.
+static func apply_flash_profile(node: Node3D, prof: Dictionary) -> void:
+	var gap := float(prof.get("gap", 0.045))
+	var length := float(prof.get("length", 0.24)) * randf_range(0.85, 1.12)
+	var width := float(prof.get("width", 0.07)) * randf_range(0.85, 1.1)
+	var roll := randf() * TAU
+	for j in 3:
+		var holder := node.get_node_or_null("Petal%d" % j) as Node3D
+		if holder == null:
+			continue
+		holder.rotation.z = roll + float(j) * PI / 3.0
+		holder.position = Vector3(0, 0, -(gap + length * 0.5))
+		var quad := holder.get_child(0) as MeshInstance3D
+		(quad.mesh as QuadMesh).size = Vector2(length, width)
+	var core := node.get_node_or_null("Core") as MeshInstance3D
+	if core != null:
+		core.position = Vector3(0, 0, -(gap + length * 0.16))
+		var cs := width * 0.5
+		(core.mesh as QuadMesh).size = Vector2(cs, cs)
+	for kind in ["Sparks", "Smoke"]:
+		var p := node.get_node_or_null(kind) as CPUParticles3D
+		if p == null:
+			continue
+		p.position = Vector3(0, 0, -(gap + length * 0.35))
+		if kind == "Sparks":
+			p.amount = maxi(1, int(prof.get("sparks", 6)))
+		else:
+			p.amount = maxi(1, int(round(5.0 * float(prof.get("smoke", 0.5)))))
+		p.restart()
+	var light := node.get_node_or_null("FlashLight") as OmniLight3D
+	if light != null:
+		light.position = Vector3(0, 0, -(gap + length * 0.4))
+		light.light_energy = float(prof.get("light", 1.3))
+
 
 static func soft_texture() -> ImageTexture:
 	if _soft_tex != null:
@@ -1202,46 +1386,16 @@ func _unshaded(albedo: Color, emission: Color, energy: float = 1.0) -> StandardM
 
 
 func _build_flash_pool() -> void:
-	# Orange-white star burst, additive + alpha falloff. NO yellow,
-	# NO solid quad (Patrick 2026-12-20 yellow-box verdict).
-	var mat := _unshaded(Color(1.0, 0.52, 0.16), Color(1.0, 0.42, 0.10), 2.2)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_texture = star_texture()
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var core_mat := _unshaded(Color(1.0, 0.82, 0.62), Color(1.0, 0.62, 0.30), 2.6)
-	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	core_mat.albedo_texture = soft_texture()
-	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	# Layered flagship flash (Patrick 2026-12-22): forward petals +
+	# core + sparks + smoke + light, gap in front of muzzle tip.
 	for i in FLASH_POOL_SIZE:
-		var node := Node3D.new()
+		var node := build_flash_node()
 		node.name = "WorldFlash%d" % i
-		# Two crossed quads (an X from the front, a + from the side) so
-		# the flash never vanishes edge-on.
-		for j in 2:
-			var quad := MeshInstance3D.new()
-			quad.name = "Quad%d" % j
-			var qm := QuadMesh.new()
-			qm.size = Vector2(FLASH_QUAD_SIZE, FLASH_QUAD_SIZE)
-			quad.mesh = qm
-			quad.material_override = mat
-			quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			quad.rotation.y = float(j) * PI / 2.0
-			node.add_child(quad)
-		var core := MeshInstance3D.new()
-		core.name = "Core"
-		var sphere := SphereMesh.new()
-		sphere.radius = FLASH_CORE_RADIUS
-		sphere.height = FLASH_CORE_RADIUS * 2.0
-		core.mesh = sphere
-		core.material_override = core_mat
-		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(core)
 		add_child(node)
 		_deactivate(node)
 		_flash_pool.append(node)
 		_flash_timers.append(0.0)
+		_flash_life.append(FLASH_VISIBLE_SECS)
 
 
 func _build_spark_pool() -> void:

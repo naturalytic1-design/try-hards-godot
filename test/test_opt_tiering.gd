@@ -80,11 +80,11 @@ func test_apply_level_drives_world_bias_and_keeps_vm_sharp() -> void:
 	assert_almost_eq(world_vp.texture_mipmap_bias, 1.0, 0.001, "Low texture bias")
 	assert_almost_eq(vm_vp.texture_mipmap_bias, 0.0, 0.001, "VM textures stay sharp")
 	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "VM native (black-screen path)")
-	assert_eq(fx.max_total_particles(), 168, "Low particle budget (all pools)")
+	assert_eq(fx.max_total_particles(), 180, "Low particle budget (all pools)")
 	FeelAdaptiveQuality.apply_level(2, sun, world_vp, -1.0, vm_vp, fx)
 	assert_almost_eq(world_vp.scaling_3d_scale, 1.0, 0.001, "High world scale")
 	assert_almost_eq(world_vp.texture_mipmap_bias, 0.0, 0.001, "High texture bias off")
-	assert_eq(fx.max_total_particles(), 336, "High particle budget (all pools)")
+	assert_eq(fx.max_total_particles(), 372, "High particle budget (all pools)")
 	FeelAdaptiveQuality.apply_level(1, sun) # restore Medium default
 
 # --- Runtime sustained step-down ------------------------------------

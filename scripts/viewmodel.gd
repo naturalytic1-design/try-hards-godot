@@ -569,8 +569,8 @@ var tac_raise_lift := 0.0
 var _fill_light: OmniLight3D
 var _look_vel := Vector2.ZERO
 var _prev_rig_rot := Vector3.ZERO
-var _flash_pool: Array[MeshInstance3D] = []
-var _flash_core_pool: Array[MeshInstance3D] = []
+var _flash_pool: Array[Node3D] = []
+var _flash_life: Array[float] = []
 var _flash_timers: Array[float] = []
 var _flash_next := 0
 ## Muzzle-flash light blink timer (audit #5): counts down from
@@ -1752,24 +1752,27 @@ func flash() -> void:
 	if _flash_pool.is_empty():
 		return
 	var idx: int = _flash_next
-	var quad: MeshInstance3D = _flash_pool[idx]
-	var core: MeshInstance3D = _flash_core_pool[idx]
+	var node: Node3D = _flash_pool[idx]
 	_flash_next = (_flash_next + 1) % FLASH_POOL_SIZE
-	quad.visible = true
-	core.visible = true
-	quad.rotation.z = randf() * TAU
-	var s: float = randf_range(0.7, 1.0)
-	quad.scale = Vector3(s, s, 1.0)
-	core.scale = Vector3(randf_range(0.7, 1.0), randf_range(0.7, 1.0), 1.0)
-	_flash_timers[idx] = FLASH_VISIBLE_SECS
-	# Muzzle-flash LIGHT blink (audit #5): the fill OmniLight3D
-	# flares warm orange-yellow for the same 0.05 s the quad shows,
-	# so the gun and hands catch the flash instead of the quad
-	# glowing alone. Restored in _update_flash.
+	# Per-class profile; suppressor/flash-hider via muzzle_flash_mult.
+	# All layers start forward of the muzzle tip (gap) so the flash
+	# never fills/covers the muzzle (Patrick 2026-12-22).
+	var gun_id := ""
+	var mult := 1.0
+	if _weapon != null:
+		var gun := GunData.load_for_kind(_weapon.weapon_id)
+		if gun != null:
+			gun_id = gun.gun_id
+			mult = gun.muzzle_flash_mult
+	var prof := MuzzleFlashProfile.profile_for(gun_id, mult < 0.35)
+	node.visible = true
+	EffectsManager.apply_flash_profile(node, prof)
+	_flash_timers[idx] = float(prof["secs"])
+	_flash_life[idx] = float(prof["secs"])
 	if _fill_light != null:
-		_fill_light.light_energy = FLASH_LIGHT_ENERGY
+		_fill_light.light_energy = FILL_LIGHT_ENERGY + float(prof["light"]) * 0.55
 		_fill_light.light_color = FLASH_LIGHT_COLOR
-		_flash_light_timer = FLASH_VISIBLE_SECS
+		_flash_light_timer = float(prof["secs"])
 
 
 ## Viewport texture for the main scene to display (SUBVIEWPORT mode only):
@@ -2517,11 +2520,13 @@ func _update_flash(delta: float) -> void:
 	for i in _flash_pool.size():
 		if _flash_timers[i] > 0.0:
 			_flash_timers[i] -= delta
+			var fl := _flash_pool[i].get_node_or_null("FlashLight") as OmniLight3D
+			if fl != null and _flash_life[i] > 0.0:
+				fl.light_energy *= clampf(_flash_timers[i] / _flash_life[i], 0.0, 1.0)
 			if _flash_timers[i] <= 0.0:
 				_flash_pool[i].visible = false
-				_flash_core_pool[i].visible = false
-	# Muzzle-flash light blink (audit #5): restore the fill light to
-	# its base warm-white energy when the 0.05 s blink ends.
+				if fl != null:
+					fl.light_energy = 0.0
 	if _flash_light_timer > 0.0:
 		_flash_light_timer -= delta
 		if _flash_light_timer <= 0.0 and _fill_light != null:
@@ -3077,52 +3082,14 @@ func _apply_weapon_shape(res: WeaponResource) -> void:
 func _build_flash_pool() -> void:
 	if muzzle == null:
 		return
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	# Star-burst texture + orange: never a solid yellow box
-	# (Patrick 2026-12-20; same fix as EffectsManager world flash).
-	mat.albedo_color = Color(1.0, 0.52, 0.16)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.42, 0.10)
-	mat.emission_energy_multiplier = 1.6
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_texture = EffectsManager.star_texture()
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var core_mat := StandardMaterial3D.new()
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	core_mat.albedo_color = Color(1.0, 0.82, 0.62)
-	core_mat.emission_enabled = true
-	core_mat.emission = Color(1.0, 0.62, 0.30)
-	core_mat.emission_energy_multiplier = 2.0
-	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	core_mat.albedo_texture = EffectsManager.soft_texture()
-	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	for i in FLASH_POOL_SIZE:
-		var quad := MeshInstance3D.new()
-		quad.name = "Flash%d" % i
-		var qm := QuadMesh.new()
-		qm.size = Vector2(FLASH_QUAD_SIZE, FLASH_QUAD_SIZE)
-		quad.mesh = qm
-		quad.material_override = mat
-		quad.position = Vector3(0.0, 0.0, -0.02)
-		quad.visible = false
-		muzzle.add_child(quad)
-		_flash_pool.append(quad)
-		# Bright core: a smaller quad in front of the main flash so
-		# the shot reads as a burst, not a pale square.
-		var core := MeshInstance3D.new()
-		core.name = "FlashCore%d" % i
-		var cm := QuadMesh.new()
-		cm.size = Vector2(FLASH_CORE_SIZE, FLASH_CORE_SIZE)
-		core.mesh = cm
-		core.material_override = core_mat
-		core.position = Vector3(0.0, 0.0, -0.03)
-		core.visible = false
-		muzzle.add_child(core)
-		_flash_core_pool.append(core)
+		var node := EffectsManager.build_flash_node()
+		node.name = "Flash%d" % i
+		node.visible = false
+		muzzle.add_child(node)
+		_flash_pool.append(node)
 		_flash_timers.append(0.0)
+		_flash_life.append(FLASH_VISIBLE_SECS)
 
 
 ## Muzzle smoke: a pool of grey transparent quads at the muzzle
@@ -3138,6 +3105,8 @@ func _build_smoke_pool() -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.albedo_color = Color(0.75, 0.75, 0.75, 0.0)
+		mat.albedo_texture = EffectsManager.smoke_texture()
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		var quad := MeshInstance3D.new()
 		quad.name = "Smoke%d" % i
 		var qm := QuadMesh.new()
@@ -3158,11 +3127,11 @@ func _spawn_smoke() -> void:
 		var quad: MeshInstance3D = item["quad"]
 		quad.visible = true
 		quad.rotation.z = randf() * TAU
-		quad.position = Vector3(randf_range(-0.01, 0.01), randf_range(-0.01, 0.01), -0.03 - float(n) * 0.03)
+		quad.position = Vector3(randf_range(-0.01, 0.01), randf_range(-0.01, 0.01), -0.09 - float(n) * 0.05)
 		quad.scale = Vector3.ONE * 0.6
 		item["age"] = 0.0
 		item["active"] = true
-		(item["mat"] as StandardMaterial3D).albedo_color = Color(0.75, 0.75, 0.75, 0.55)
+		(item["mat"] as StandardMaterial3D).albedo_color = Color(0.75, 0.75, 0.75, 0.32)
 
 
 func _update_smoke(delta: float) -> void:
@@ -3179,7 +3148,7 @@ func _update_smoke(delta: float) -> void:
 		quad.scale = Vector3.ONE * lerpf(0.6, 2.2, k)
 		quad.position += Vector3(0.0, 0.05 * delta, -0.12 * delta)
 		var mat := item["mat"] as StandardMaterial3D
-		mat.albedo_color = Color(0.75, 0.75, 0.75, 0.55 * (1.0 - k))
+		mat.albedo_color = Color(0.75, 0.75, 0.75, 0.32 * (1.0 - k))
 
 
 func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:

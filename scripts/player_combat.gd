@@ -1455,7 +1455,8 @@ func _play_shot_effects(origin: Vector3, dir: Vector3, end: Vector3, result: Dic
 	if effects != null:
 		effects.muzzle_flash(muzzle_pos, dir,
 			clampf(current_gun().viewmodel_kick_rot.x / 0.05, 0.6, 1.3)
-			* current_gun().muzzle_flash_mult) # suppressor/flash hider
+			* current_gun().muzzle_flash_mult, current_gun().gun_id,
+			current_gun().muzzle_flash_mult < 0.35)
 		# Shell casing from the EjectPort marker (§4).
 		if viewmodel != null and viewmodel.eject_port != null:
 			var cam_basis := fps_camera.global_transform.basis
