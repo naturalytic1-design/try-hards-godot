@@ -16,12 +16,10 @@ not a half-screen surface like the ground).
 Inputs vendored at assets/textures/polyhaven/container_side_*_512.jpg
 (1K downloads downscaled; smallest useful option).
 
-Ground (same order): reference is bright wet concrete/asphalt --
-pale grey slabs, broad sky sheen, damp dark patches, aggregate.
-Blend Clean Asphalt (fine aggregate, in repo) with Road Damaged
-(cracks/patches) luminance, lift to wet-concrete value, cool cast.
-Roughness derivative: damp patches drop roughness hard (wet film),
-highs stay matte -- the wet read lives in the roughness map.
+Ground textures are NOT written here any more: the pale
+wet-concrete lift this tool used to apply was the wrong read of
+the reference (Patrick, ground-twin-dec22). Dark wet slabs live
+in tools/make_ground_wet.py.
 """
 import numpy as np
 from PIL import Image, ImageFilter
@@ -84,38 +82,4 @@ img.save("assets/textures/container_livery_512.jpg", quality=90)
 print("livery mean", rgb.reshape(-1, 3).mean(0).round(3),
       "std", round(float(g.std()), 3))
 
-# --- Wet ground albedo + roughness -------------------------------
-clean = np.asarray(Image.open(PH + "clean_asphalt_diff_1k.jpg")
-                   .convert("L").resize((1024, 1024), Image.LANCZOS),
-                   dtype=np.float64) / 255.0
-road = np.asarray(Image.open(PH + "road_damaged_diff_1k.jpg")
-                  .convert("L").resize((1024, 1024), Image.LANCZOS),
-                  dtype=np.float64) / 255.0
-# Aggregate from clean asphalt, cracks/patches from road damaged.
-agg = clean - np.asarray(Image.fromarray((clean * 255).astype(np.uint8))
-                         .filter(ImageFilter.GaussianBlur(3)),
-                         dtype=np.float64) / 255.0
-lo, hi = np.percentile(road, [2, 98])
-road_n = np.clip((road - lo) / (hi - lo), 0, 1)
-g = 0.30 + 0.34 * road_n + agg * 1.15
-# Damp patch field at tile scale (periodic via 512 fbm, upscaled).
-damp = np.asarray(Image.fromarray(
-    ((fbm([(3, 1.0), (6, 0.55), (12, 0.3)], 7102) + 0.5) * 255)
-    .clip(0, 255).astype(np.uint8)).resize((1024, 1024), Image.BICUBIC),
-    dtype=np.float64) / 255.0
-g -= np.clip(damp - 0.52, 0, 1) * 0.16               # damp = darker
-g = np.clip(g, 0.06, 0.92)
-rgb = np.stack([g * 0.97, g * 1.0, g * 1.05], axis=-1)  # cool wet cast
-Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).save(
-    "assets/textures/ground_wet_diff_1k.jpg", quality=90)
-print("ground mean", rgb.reshape(-1, 3).mean(0).round(3),
-      "std", round(float(g.std()), 3))
-# Roughness: wet film in damp lows (0.22), matte highs (0.78).
-rough = 0.78 - np.clip(damp - 0.42, 0, 1) * 0.95
-rough -= np.clip(0.35 - road_n, 0, 1) * 0.35         # cracks hold water
-rough = np.clip(rough, 0.16, 0.88)
-Image.fromarray((rough * 255).astype(np.uint8)).resize(
-    (512, 512), Image.LANCZOS).save(
-    "assets/textures/ground_wet_rough_512.jpg", quality=90)
-print("rough mean", round(float(rough.mean()), 3),
-      "min", round(float(rough.min()), 3))
+# Ground: see tools/make_ground_wet.py (dark wet slabs).
