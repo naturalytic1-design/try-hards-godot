@@ -50,29 +50,37 @@ const SUPPLIED_PIVOT_PROFILES := {
 ## Active profiles on this branch = supplied rotations, Iron Rift
 ## look positions (bigger hip z, ADS pulled back). CodVmVariant
 ## reads these; do not edit one without the render proof.
+## CODM/WZ framing pass (Patrick 2026-12-22: gun stretched/
+## centred): hip pivots pushed BACK (z -0.205 -> -0.30 rifle) and
+## right/down with more yaw/roll, so the receiver/stock sit in the
+## lower-right quadrant at natural perspective instead of a huge
+## foreshortened slab filling the right half; barrel runs diagonal
+## up-left, muzzle below/right of the crosshair. ADS pulled back
+## too (rail slab smaller); ADS y unchanged so sights stay centred.
+## Pivot only — per-gun grips/contacts/AK74U authored grip untouched.
 const ACTIVE_PIVOT_PROFILES := {
 	"modular_rifle": {
-		"hip_pos": Vector3(0.125, -0.20, -0.205),
-		"hip_rot": Vector3(3.5, 5.0, -4.0),
-		"ads_pos": Vector3(0.0, -0.177, -0.10),
+		"hip_pos": Vector3(0.16, -0.26, -0.31),
+		"hip_rot": Vector3(6.5, 7.0, -8.0),
+		"ads_pos": Vector3(0.0, -0.177, -0.16),
 		"ads_rot": Vector3.ZERO},
 	"modular_pistol": {
-		"hip_pos": Vector3(0.082, -0.23, -0.21),
+		"hip_pos": Vector3(0.11, -0.25, -0.27),
 		"hip_rot": Vector3(10.0, 12.0, -4.0),
-		"ads_pos": Vector3(0.0, -0.1765, -0.06),
+		"ads_pos": Vector3(0.0, -0.1765, -0.10),
 		"ads_rot": Vector3.ZERO},
 	"ak74u": {
-		"hip_pos": Vector3(0.13, -0.20, -0.135),
-		"hip_rot": Vector3(-2.0, 6.0, -4.0),
-		"ads_pos": Vector3(0.03, -0.145, -0.15),
+		"hip_pos": Vector3(0.16, -0.23, -0.22),
+		"hip_rot": Vector3(0.0, 9.0, -6.0),
+		"ads_pos": Vector3(0.03, -0.145, -0.20),
 		"ads_rot": Vector3.ZERO},
 	# Sniper class base pose (base-poses/BASE_POSE_SNIPER.jpg):
 	# low-right, muzzle up-left, support hand forward, scope
 	# prominent; ADS pulled back for scope eye relief.
 	"modular_sniper": {
-		"hip_pos": Vector3(0.13, -0.20, -0.26),
-		"hip_rot": Vector3(4.0, 10.0, -4.0),
-		"ads_pos": Vector3(0.0, -0.177, -0.22),
+		"hip_pos": Vector3(0.16, -0.23, -0.33),
+		"hip_rot": Vector3(5.0, 11.0, -6.0),
+		"ads_pos": Vector3(0.0, -0.177, -0.26),
 		"ads_rot": Vector3.ZERO},
 }
 

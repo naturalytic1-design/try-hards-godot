@@ -1154,6 +1154,69 @@ func _make_arm_ik(ik_name: String, root_bone: String, tip_bone: String,
 	return ik
 
 
+## Material-class optics (Patrick 2026-12-22: black iron, not
+## rubber). The old blanket clamp (metallic >= 0.25, roughness
+## <= 0.55, flat emission 0.25-0.38 on EVERY surface) made
+## rubber/walnut/skin mirror the blue VM sky and blew light
+## textures (CAR-15) to white. Tune by material-name class:
+## iron = real metal (high metallic, mid roughness, sky streak
+## reflection, whisper of emission so bake detail reads in
+## shadow); polymer/rubber/wood = dielectric matte; glass =
+## dark tinted reflector; skin/cloth = untouched dielectric.
+## Returns a tuned duplicate; caller owns the override slot.
+static func tune_viewmodel_material(orig: StandardMaterial3D) -> StandardMaterial3D:
+	var dup := orig.duplicate() as StandardMaterial3D
+	var n := orig.resource_name.to_lower()
+	dup.emission_enabled = false
+	dup.emission_energy_multiplier = 0.0
+	if "glass" in n or "lens" in n:
+		# Optic glass: see-through tint + hard sky reflection.
+		dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dup.albedo_color = Color(0.10, 0.14, 0.18, 0.22)
+		dup.metallic = 0.85
+		dup.roughness = 0.06
+		dup.metallic_specular = 1.0
+	elif "rubber" in n or "polymer" in n or "walnut" in n \
+			or "wood" in n or "ember" in n or "grip" in n:
+		dup.metallic = 0.0
+		dup.roughness = 0.82
+		dup.metallic_specular = 0.22
+		if "_bake" in n:
+			# Baked walnut/rubber albedo is near-black too: lift
+			# so wood reads brown-black, not a void slab.
+			dup.albedo_color = Color(1.7, 1.55, 1.4, dup.albedo_color.a)
+	elif "arm" in n or "skin" in n or "body" in n or "cloth" in n \
+			or "sleeve" in n or "glove" in n:
+		dup.metallic = 0.0
+		dup.roughness = maxf(dup.roughness, 0.8)
+		dup.metallic_specular = 0.25
+	elif "gunmetal" in n or "alloy" in n or "steel" in n \
+			or "iron" in n or "krinkov" in n or "magazine" in n \
+			or "car15" in n or "a2000" in n or "divelight" in n \
+			or "receiver" in n or "barrel" in n or "metal" in n:
+		# Black iron: metallic reflection does the modelling;
+		# albedo stays near-black (no HDR lift -> no white blowout).
+		dup.metallic = 0.82
+		dup.roughness = 0.42
+		if "_bake" in n:
+			# Baked albedo is near-black (diffuse attenuated by
+			# 1-metallic at bake time): lift texture, not emission,
+			# so detail reads without a grey wash. Light-texture
+			# guns (CAR15/A2000, no _bake) get no lift.
+			dup.albedo_color = Color(1.45, 1.45, 1.5, dup.albedo_color.a)
+		dup.metallic_specular = 0.55
+		if dup.albedo_texture != null:
+			dup.emission_enabled = true
+			dup.emission_texture = dup.albedo_texture
+			dup.emission = Color(0.42, 0.43, 0.45)
+			dup.emission_energy_multiplier = 0.13
+	else:
+		dup.metallic = minf(dup.metallic, 0.6)
+		dup.roughness = clampf(dup.roughness, 0.4, 0.75)
+		dup.metallic_specular = 0.35
+	return dup
+
+
 ## CoD black read for Mega low5k guns: baked albedo is already
 ## black, but source metallic 0.85-0.95 mirrors the SubViewport
 ## sky and the gun renders blue-grey (render-judged 2026-12-21).
@@ -1170,17 +1233,8 @@ static func apply_black_materials(scene: Node) -> void:
 			var orig := mesh_inst.mesh.surface_get_material(surf) as StandardMaterial3D
 			if orig == null:
 				continue
-			var dup := orig.duplicate() as StandardMaterial3D
-			dup.metallic = minf(dup.metallic, 0.55)
-			dup.roughness = clampf(dup.roughness, 0.5, 0.8)
-			dup.metallic_specular = 0.25
-			dup.albedo_color = Color(1.1, 1.12, 1.18, dup.albedo_color.a)
-			if dup.albedo_texture != null:
-				dup.emission_enabled = true
-				dup.emission_texture = dup.albedo_texture
-				dup.emission = Color(0.5, 0.52, 0.57)
-				dup.emission_energy_multiplier = 0.25
-			mesh_inst.set_surface_override_material(surf, dup)
+			mesh_inst.set_surface_override_material(surf,
+				tune_viewmodel_material(orig))
 
 
 ## Build one alternate gun's real model under GunParts (hidden):
@@ -1732,8 +1786,8 @@ func _clip_reload(full: bool) -> Animation:
 	var out1: Vector3 = MAG_REMOVE_DIR * 0.05
 	# Tactical mag is retained in hand (shorter travel); empty
 	# mag drops clear before the rack.
-	var out2: Vector3 = (MAG_REMOVE_DIR * 0.16 \
-		+ Vector3(-0.015, 0.0, 0.01)) * (1.0 if full else 0.8)
+	var out2: Vector3 = (MAG_REMOVE_DIR * 0.23 \
+		+ Vector3(-0.02, -0.02, 0.01)) * (1.0 if full else 0.85)
 	if full:
 		_track(a, "mag_offset", [
 			[0.0, Vector3.ZERO], [0.24, Vector3.ZERO], [0.36, out1],
@@ -2042,10 +2096,17 @@ func _make_lens_clear(mi: MeshInstance3D) -> void:
 		var orig := mi.mesh.surface_get_material(surf) as BaseMaterial3D
 		if orig == null:
 			continue
-		var mat := orig.duplicate() as BaseMaterial3D
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color.a = 0.12
-		mi.set_surface_override_material(surf, mat)
+		var std := orig as StandardMaterial3D
+		if std != null:
+			# Glass class: tinted reflector, alpha low enough to
+			# aim through (0.22), sky streak sells the optic.
+			mi.set_surface_override_material(surf,
+				tune_viewmodel_material(std))
+		else:
+			var mat := orig.duplicate() as BaseMaterial3D
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_color.a = 0.12
+			mi.set_surface_override_material(surf, mat)
 
 
 ## Camo sleeve/glove (Iron Rift look, Patrick 2026-12-19): the
@@ -2129,26 +2190,15 @@ func _apply_viewmodel_layers(n: Node) -> void:
 		# Materials are per-load copies, world models unaffected.
 		if mi.mesh != null:
 			for surf in mi.mesh.get_surface_count():
+				# Surfaces with an override (camo arms, clear lens,
+				# black-material pass) already own their optics.
+				if mi.get_surface_override_material(surf) != null:
+					continue
 				var mat := mi.mesh.surface_get_material(surf) \
 					as StandardMaterial3D
 				if mat != null:
-					mat.metallic = clampf(mat.metallic, 0.25, 0.85)
-					mat.roughness = clampf(mat.roughness, 0.3, 0.55)
-					# Lift near-black gunmetal so the key light reads
-					# (Iron Rift look). Skip surfaces with an override
-					# (camo arms / clear lens own those). HDR albedo
-					# multiplier lifts the texture itself.
-					if mi.get_surface_override_material(surf) == null:
-						mat.albedo_color = mat.albedo_color * Color(1.25, 1.25, 1.3)
-						# Source albedo tex is near-black: diffuse
-						# alone reads as silhouette. Low emission
-						# from the same tex lifts detail (Iron Rift
-						# product-lit gun), lights still model it.
-						if mat.albedo_texture != null:
-							mat.emission_enabled = true
-							mat.emission_texture = mat.albedo_texture
-							mat.emission = Color(0.55, 0.57, 0.62)
-							mat.emission_energy_multiplier = 0.38
+					mi.set_surface_override_material(surf,
+						tune_viewmodel_material(mat))
 	for c in n.get_children():
 		_apply_viewmodel_layers(c)
 
