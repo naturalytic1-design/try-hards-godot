@@ -1,0 +1,188 @@
+{
+	"avg_fps": 9.43,
+	"display_server": "headless",
+	"draw_calls": {
+		"max": 0.0,
+		"mean": 0.0,
+		"p50": 0.0,
+		"p95": 0.0,
+		"p99": 0.0
+	},
+	"frame_ms": {
+		"max": 5901.84,
+		"mean": 106.02,
+		"p50": 57.74,
+		"p95": 199.08,
+		"p99": 374.98
+	},
+	"frames": 624,
+	"graphics_level": 2,
+	"label": "headless-high-65s-r2",
+	"load_proof": {
+		"bot_brain_frames": {
+			"1": 6537,
+			"2": 60,
+			"3": 5264,
+			"4": 619
+		},
+		"bot_shots": 231,
+		"bot_speed_max": 10.52,
+		"bot_state_frames": {
+			"0": 779,
+			"1": 2972,
+			"2": 4879,
+			"3": 2,
+			"4": 28,
+			"6": 1799,
+			"7": 4,
+			"8": 599,
+			"11": 1418
+		},
+		"bots_alive_max": 20,
+		"bots_alive_mean": 20.0,
+		"bots_alive_min": 20,
+		"cluster_placements_in_sample": 0,
+		"emitting_cpu_particle_nodes_max_1hz": 10,
+		"emitting_cpu_particle_nodes_mean_1hz": 6.06,
+		"engaged_bot_frames": 12480,
+		"hitmarker_events": 23,
+		"hud_visible_frame_frac": 1.0,
+		"killfeed_entries": 0,
+		"maneuver_counts_delta": {
+			"bhop_shoot": 6,
+			"knife": 63,
+			"slide": 183,
+			"slide_yy_shoot": 65
+		},
+		"perf_probe_visible_frame_frac": 1.0,
+		"player_hits": 23,
+		"player_kills": 0,
+		"player_shots": 60,
+		"player_slide_frames": 77,
+		"player_speed_max": 7.15,
+		"player_state": 1,
+		"sim_drive_s": 38.08,
+		"slide_bot_frames": 1799,
+		"slide_maneuver_triggers": 183,
+		"slide_max_simultaneous": 7,
+		"sprint_bot_frames_speed_gt_4p8": 3381,
+		"sprint_max_simultaneous": 14,
+		"target_bot_frames": 12480,
+		"visible_tracers_max_1hz": 6
+	},
+	"node_classes_top": {
+		"AnimationPlayer": 24,
+		"AudioStreamPlayer": 34,
+		"BoneAttachment3D": 48,
+		"Button": 69,
+		"CollisionShape3D": 397,
+		"ColorRect": 31,
+		"Label": 73,
+		"Label3D": 32,
+		"Marker3D": 79,
+		"MeshInstance3D": 786,
+		"Node3D": 566,
+		"Skeleton3D": 46,
+		"StaticBody3D": 57,
+		"hitbox.gd": 308,
+		"kill_tag.gd": 24
+	},
+	"node_count": 3063,
+	"node_series_5s": [
+		[
+			0.1,
+			3063
+		],
+		[
+			5.2,
+			3064
+		],
+		[
+			10.3,
+			3064
+		],
+		[
+			15.3,
+			3063
+		],
+		[
+			20.4,
+			3063
+		],
+		[
+			25.4,
+			3064
+		],
+		[
+			30.5,
+			3063
+		],
+		[
+			35.5,
+			3063
+		],
+		[
+			40.6,
+			3063
+		],
+		[
+			45.6,
+			3063
+		],
+		[
+			53.2,
+			3063
+		],
+		[
+			59.9,
+			3063
+		],
+		[
+			66.2,
+			3063
+		]
+	],
+	"note": "HEADLESS xvfb/llvmpipe software GL on shared VM CPU, NOT a device, NOT phone FPS",
+	"one_percent_low": {
+		"fps": 0.44,
+		"frames_in_tail": 7,
+		"mean_ms": 2251.0,
+		"p99_ms": 374.98
+	},
+	"perf_probe_text": "FPS: 25   avg 49.0 ms   worst 60 ms\nFrame: 54.3 ms   Physics: 25.7 ms   Nav: 0.0 ms\nDraw calls: 0   Primitives: 0\nRender objects: 0   Nodes: 3063\n3D active bodies: 21   Collision pairs: 37\nVideo memory: 0 MB   1280x720\ntier HIGH  scale 1.00  target 60 fps  bots 0  ",
+	"physics_ms": {
+		"max": 141.88,
+		"mean": 59.2,
+		"p50": 67.48,
+		"p95": 95.86,
+		"p99": 112.06
+	},
+	"primitives": {
+		"max": 0.0,
+		"mean": 0.0,
+		"p50": 0.0,
+		"p95": 0.0,
+		"p99": 0.0
+	},
+	"process_ms": {
+		"max": 5720.23,
+		"mean": 158.9,
+		"p50": 69.22,
+		"p95": 200.38,
+		"p99": 1621.05
+	},
+	"render_objects": {
+		"max": 0.0,
+		"mean": 0.0,
+		"p50": 0.0,
+		"p95": 0.0,
+		"p99": 0.0
+	},
+	"rendering_method": "gl_compatibility",
+	"resolution": "1280x720",
+	"sample_s": 66.16,
+	"scenario": "Container Yard, 20-bot Training FFA (MAX_BOTS), HARD bots clustered centre lanes + respawn re-place, staggered slide maneuvers, player sprint-strafe/slide/aimed fire, HUD+killfeed+hitmarkers+perf_probe visible, player health harness-refilled",
+	"video_mem_mb": 0.0,
+	"warmup_s": 12.0,
+	"warmup_sim_s": 10.0
+}

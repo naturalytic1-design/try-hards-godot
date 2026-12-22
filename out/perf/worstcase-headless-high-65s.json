@@ -1,0 +1,121 @@
+{
+	"avg_fps": 21.15,
+	"display_server": "headless",
+	"draw_calls": {
+		"max": 0.0,
+		"mean": 0.0,
+		"p50": 0.0,
+		"p95": 0.0,
+		"p99": 0.0
+	},
+	"frame_ms": {
+		"max": 216.1,
+		"mean": 47.28,
+		"p50": 42.46,
+		"p95": 102.79,
+		"p99": 158.68
+	},
+	"frames": 1375,
+	"graphics_level": 2,
+	"label": "headless-high-65s",
+	"load_proof": {
+		"bot_brain_frames": {
+			"0": 3,
+			"1": 13551,
+			"2": 107,
+			"3": 11348,
+			"4": 2491
+		},
+		"bot_shots": 397,
+		"bot_speed_max": 10.13,
+		"bot_state_frames": {
+			"0": 1722,
+			"1": 5329,
+			"2": 9065,
+			"3": 41,
+			"4": 87,
+			"5": 6,
+			"6": 3368,
+			"7": 150,
+			"8": 1099,
+			"10": 19,
+			"11": 6326,
+			"12": 288
+		},
+		"bots_alive_max": 20,
+		"bots_alive_mean": 20.0,
+		"bots_alive_min": 20,
+		"cluster_placements_in_sample": 0,
+		"emitting_cpu_particle_nodes_max_1hz": 10,
+		"emitting_cpu_particle_nodes_mean_1hz": 5.91,
+		"engaged_bot_frames": 27434,
+		"hitmarker_events": 30,
+		"hud_visible_frame_frac": 1.0,
+		"killfeed_entries": 0,
+		"maneuver_counts_delta": {
+			"bhop_shoot": 14,
+			"knife": 84,
+			"slide": 339,
+			"slide_yy_shoot": 99
+		},
+		"perf_probe_visible_frame_frac": 1.0,
+		"player_hits": 30,
+		"player_kills": 0,
+		"player_shots": 106,
+		"player_slide_frames": 114,
+		"player_speed_max": 7.19,
+		"player_state": 2,
+		"sim_drive_s": 63.57,
+		"slide_bot_frames": 3368,
+		"slide_maneuver_triggers": 342,
+		"slide_max_simultaneous": 7,
+		"sprint_bot_frames_speed_gt_4p8": 6661,
+		"sprint_max_simultaneous": 10,
+		"target_bot_frames": 27392,
+		"visible_tracers_max_1hz": 6
+	},
+	"node_count": 3132,
+	"note": "HEADLESS xvfb/llvmpipe software GL on shared VM CPU, NOT a device, NOT phone FPS",
+	"one_percent_low": {
+		"fps": 5.62,
+		"frames_in_tail": 14,
+		"mean_ms": 177.87,
+		"p99_ms": 158.68
+	},
+	"perf_probe_text": "FPS: 36   avg 43.2 ms   worst 79 ms\nFrame: 19.7 ms   Physics: 12.2 ms   Nav: 0.0 ms\nDraw calls: 0   Primitives: 0\nRender objects: 0   Nodes: 3146\n3D active bodies: 21   Collision pairs: 57\nVideo memory: 0 MB   1280x720\ntier HIGH  scale 1.00  target 60 fps  bots 0  ",
+	"physics_ms": {
+		"max": 91.78,
+		"mean": 38.71,
+		"p50": 37.07,
+		"p95": 75.99,
+		"p99": 91.78
+	},
+	"primitives": {
+		"max": 0.0,
+		"mean": 0.0,
+		"p50": 0.0,
+		"p95": 0.0,
+		"p99": 0.0
+	},
+	"process_ms": {
+		"max": 184.16,
+		"mean": 40.46,
+		"p50": 30.53,
+		"p95": 82.01,
+		"p99": 184.16
+	},
+	"render_objects": {
+		"max": 0.0,
+		"mean": 0.0,
+		"p50": 0.0,
+		"p95": 0.0,
+		"p99": 0.0
+	},
+	"rendering_method": "gl_compatibility",
+	"resolution": "1280x720",
+	"sample_s": 65.01,
+	"scenario": "Container Yard, 20-bot Training FFA (MAX_BOTS), HARD bots clustered centre lanes + respawn re-place, staggered slide maneuvers, player sprint-strafe/slide/aimed fire, HUD+killfeed+hitmarkers+perf_probe visible, player health harness-refilled",
+	"video_mem_mb": 0.0,
+	"warmup_s": 12.0,
+	"warmup_sim_s": 10.0
+}
