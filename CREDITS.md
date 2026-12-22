@@ -110,7 +110,9 @@ Audio credits are also listed in `audio/README.md`.
   in `scripts/arena_pvp.gd`).
 - **Zombie Quarantine Streets** (3DAssets.dev), CC0 1.0
   (`assets/props/zombie-quarantine-streets/`, military cover props in
-  `scripts/arena_pvp.gd`).
+  `scripts/arena_pvp.gd`; supply crates, fuel drums, sandbag walls,
+  diesel generators, cable reels and stacked road plates as edge
+  dressing on both played maps in `scripts/arena_neon.gd`).
 - **"FPS MAP PVP, PVE GAME NEON"** by **neosearch**, CC-BY 4.0 —
   https://skfb.ly/pAKqt (`assets/maps/fps_map_pvp_pve_game_neon.glb`,
   included in the build preload in `scripts/boot_loader.gd`).

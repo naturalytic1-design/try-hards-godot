@@ -1286,10 +1286,113 @@ func _cc0_prop(root: Node3D, node_name: String, path: String,
 	root.add_child(inst)
 	return true
 
+## Edge prop density (texprops-props, 2026-12-22): real CC0 models
+## (Zombie Quarantine Streets, 3DAssets.dev, CC0 1.0 — CREDITS.md)
+## hug walls/container faces in dead pockets on BOTH maps, filling
+## the gaps between the procedural _add_props clusters (map 1) and
+## the sparse Dry Dock dressing. Visual only: no collision,
+## footprint, navmesh, spawn or sightline change; depth off the
+## face stays <=0.95 m so lanes/connectors/doors stay clear (same
+## rule as _add_props). Map 1 spots are 180-degree rotational
+## pairs, Dry Dock spots x-mirror pairs (each map's symmetry).
+## Materials are the existing tint-bake families with cast-shadow
+## ON, so _merge_static folds every prop into draws that already
+## exist (+0 draws; measured in test_prop_density.gd). Model tris:
+## crate 48, plates 48, generator 96, reel 120, sandbag 144,
+## drum pair 320 — whole pass ~3k tris per map. Pallets/tires have
+## no CC0 model in the repo: original procedural geometry
+## (_prop_pallet slats, _tire_stack torus), same merged families.
+func _edge_prop(root: Node3D, path: String, pos: Vector3,
+		size: Vector3, rot_deg: float, tint: int) -> void:
+	_bd_shadow(root, Vector3(pos.x, 0.02, pos.z),
+		Vector2(size.x + 0.5, size.z + 0.5), rot_deg)
+	_cc0_prop(root, "EdgeProp", path, pos, size, rot_deg,
+		_tint_mat(tint))
+
+## Stack of three worn tires (no CC0 tire model in repo): one
+## shared low-segment torus (12x6 = 144 tris/tire) in the dark
+## concrete tint-bake family — rough near-black rubber read, no
+## new merged draw. Slight per-tire yaw/offset so the stack does
+## not read as one extruded ring.
+func _tire_stack(root: Node3D, pos: Vector3) -> void:
+	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(1.15, 1.15))
+	var tire := TorusMesh.new()
+	tire.inner_radius = 0.16
+	tire.outer_radius = 0.38
+	tire.rings = 12
+	tire.ring_segments = 6
+	var rubber := _concrete_mat(Color(0.15, 0.16, 0.18))
+	for i in 3:
+		var off := Vector3(0.02 * float(i % 2), 0.11 + float(i) * 0.21,
+			-0.015 * float(i))
+		_mesh_instance(root, "TireStack", tire, rubber, pos + off,
+			float(i) * 23.0)
+
+## Pallet (procedural slats) carrying a real CC0 supply crate.
+func _pallet_crate(root: Node3D, pos: Vector3, rot_deg: float) -> void:
+	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(1.9, 1.6),
+		rot_deg)
+	_prop_pallet(root, pos, rot_deg)
+	_cc0_prop(root, "EdgeProp", CC0_CRATE,
+		pos + Vector3(0, 0.18 + 0.4, 0), Vector3(0.95, 0.8, 0.8),
+		rot_deg + 4.0, _tint_mat(6))
+
+func _add_edge_props(root: Node3D) -> void:
+	if int(map_def.get("id", 0)) == 0:
+		# Map 1: [path, pos, size, rot, tint], each + 180-degree pair.
+		var spots := [
+			[CC0_DRUMS, Vector3(-14.2, 0.45, -17.45), Vector3(1.25, 0.9, 0.75), 0.0, 3],
+			[CC0_GENERATOR, Vector3(-24.6, 0.68, -17.45), Vector3(1.6, 1.35, 0.85), 0.0, 2],
+			[CC0_PLATES, Vector3(18.3, 0.16, -17.55), Vector3(2.0, 0.32, 0.8), 0.0, 4],
+			[CC0_SANDBAG, Vector3(25.9, 0.38, -17.55), Vector3(2.2, 0.75, 0.45), 0.0, 2],
+			[CC0_REEL, Vector3(-27.35, 0.4, 10.5), Vector3(1.33, 0.8, 0.85), 90.0, 3],
+		]
+		for spec in spots:
+			var p: Vector3 = spec[1]
+			_edge_prop(root, spec[0], p, spec[2], spec[3], int(spec[4]))
+			_edge_prop(root, spec[0], Vector3(-p.x, p.y, -p.z),
+				spec[2], float(spec[3]) + 180.0, int(spec[4]))
+		# Crate stack, north wall gap between barrels and pallet.
+		for s in [1.0, -1.0]:
+			var base := Vector3(s * 11.6, 0.0, -s * 17.4)
+			_edge_prop(root, CC0_CRATE, base + Vector3(-s * 0.45, 0.43, 0),
+				Vector3(0.85, 0.85, 0.8), 0.0 if s > 0.0 else 180.0, 6)
+			_edge_prop(root, CC0_CRATE, base + Vector3(s * 0.45, 0.4, 0.05),
+				Vector3(0.8, 0.8, 0.75), 7.0 if s > 0.0 else 187.0, 6)
+			_cc0_prop(root, "EdgeProp", CC0_CRATE,
+				base + Vector3(-s * 0.42, 1.2, 0), Vector3(0.7, 0.7, 0.65),
+				-9.0 if s > 0.0 else 171.0, _tint_mat(6))
+			# Tire stack against the divider face, clear of the
+			# connector barrier and centre crate.
+			_tire_stack(root, Vector3(s * 9.3, 0.0, -s * 8.62))
+			# Pallet + crate against the spawn-base side wall.
+			_pallet_crate(root, Vector3(-s * 27.35, 0.0, -s * 14.6), 90.0)
+		return
+	# Dry Dock: x-mirror pairs. Hall back wall, hall wall apron
+	# face (between side doors), alley south wall, shed wall.
+	for s in [-1.0, 1.0]:
+		_edge_prop(root, CC0_DRUMS, Vector3(s * 8.8, 0.45, -17.45),
+			Vector3(1.25, 0.9, 0.75), 0.0, 3)
+		_tire_stack(root, Vector3(s * 12.55, 0.0, -17.4))
+		_edge_prop(root, CC0_CRATE, Vector3(s * 9.8, 0.45, -8.9),
+			Vector3(0.9, 0.9, 0.8), 5.0 * s, 6)
+		_cc0_prop(root, "EdgeProp", CC0_CRATE,
+			Vector3(s * 9.8, 1.25, -8.9), Vector3(0.7, 0.7, 0.65),
+			-8.0 * s, _tint_mat(6))
+		_edge_prop(root, CC0_GENERATOR, Vector3(s * 19.4, 0.65, -7.95),
+			Vector3(1.5, 1.3, 0.8), 0.0, 2)
+		_edge_prop(root, CC0_PLATES, Vector3(s * 16.4, 0.16, 7.95),
+			Vector3(2.0, 0.32, 0.9), 0.0, 4)
+		_edge_prop(root, CC0_SANDBAG, Vector3(s * 12.3, 0.38, 17.55),
+			Vector3(2.2, 0.75, 0.45), 180.0, 2)
+		_tire_stack(root, Vector3(s * 4.3, 0.0, 17.45))
+		_pallet_crate(root, Vector3(s * 24.0, 0.0, 17.35), 0.0)
+
 ## Dry Dock CC0 dressing: mirrored pairs in dead pockets (visual
 ## only, no collision/footprint/navmesh change), plus guard
 ## booths/searchlight towers outside the walls in the backdrop.
 func _add_cc0_dressing(root: Node3D) -> void:
+	_add_edge_props(root)
 	if int(map_def.get("id", 0)) != 1:
 		return
 	var props := [
