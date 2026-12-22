@@ -19,8 +19,13 @@ import zipfile
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Line-free centre of the top face in the 2048 atlas.
-CROP = (220, 180, 700, 660)
+# Line-free patch of the top face in the 2048 atlas.
+# ground-texture-dec22: old crop (220,180,700,660) contained a
+# painted yellow line (verified in the shipped detail map);
+# it never showed only because the ground mesh had no UV2.
+# This crop sits between the painted grid lines (checked
+# against the atlas: verticals x~330/895, horizontal y~355).
+CROP = (430, 390, 850, 810)
 
 
 def mirror_tile(im, size=512):
@@ -47,8 +52,27 @@ def main():
             else:
                 dst = "meshy_ground_detail_diff_512.jpg"
             im = Image.open(f).convert("RGB").crop(CROP)
+            im = mirror_tile(im)
+            # ground-texture-dec22: detail layer now blends MUL,
+            # so the diff ships as neutral multiply grain
+            # (mean ~0.90, contrast boosted) instead of a dark
+            # albedo that MIXed over and flattened the base.
+            # The Meshy normal was near-flat (xy std 0.015);
+            # boost xy and renormalise so aggregate relief
+            # actually shades at grazing angle.
+            import numpy as np
+            a = np.asarray(im, dtype=np.float64) / 255.0
+            if dst.startswith("meshy_ground_detail_diff"):
+                lum = a.mean(2)
+                g = np.clip(0.93 + (lum - lum.mean()) * 1.35, 0.62, 1.0) # r3 calmer grain
+                a = np.repeat(g[..., None], 3, axis=2)
+            else:
+                xy = (a[..., :2] - 0.5) * 2.0 * 2.4
+                z = np.sqrt(np.clip(1.0 - (xy ** 2).sum(2), 0.05, 1.0))
+                a = np.dstack([xy * 0.5 + 0.5, z])
+            im = Image.fromarray((np.clip(a, 0, 1) * 255).astype("uint8"))
             out = os.path.join(ROOT, "assets/textures", dst)
-            mirror_tile(im).save(out, quality=88)
+            im.save(out, quality=88)
             print(out, os.path.getsize(out))
 
 
