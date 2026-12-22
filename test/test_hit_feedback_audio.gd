@@ -174,6 +174,10 @@ func test_gunfire_duck_does_not_dip_hit_bus() -> void:
 		assert_eq(String(p.bus), "Voice")
 	assert_eq(AudioServer.get_bus_send(
 		AudioServer.get_bus_index("Footsteps")), "SFX")
-	for bus_name in ["Music", "SFX", "Voice"]:
+	for bus_name in ["Music", "Voice"]:
 		assert_eq(AudioServer.get_bus_send(
 			AudioServer.get_bus_index(bus_name)), "Master")
+	# Dec 22 reverb: SFX routes through the shared interior
+	# reverb bus (wet near-zero outdoors), then to Master.
+	assert_eq(AudioServer.get_bus_send(
+		AudioServer.get_bus_index("SFX")), "ReverbInterior")

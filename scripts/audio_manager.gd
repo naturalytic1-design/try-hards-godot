@@ -339,18 +339,55 @@ const BUS_MUSIC := "Music"
 const BUS_SFX := "SFX"
 const BUS_VOICE := "Voice"
 const BUS_FOOTSTEPS := "Footsteps"
+## Acoustic reverb (Patrick 2026-12-22 feel gaps): ONE shared
+## interior reverb bus in the SFX chain (Footsteps sends into
+## SFX, so steps reverberate too; Voice/Music stay dry so hit
+## ticks and music never wash out). Wet is driven by where the
+## LISTENER stands (Area3D zone volumes registered by the arena),
+## NOT by source position and NOT by the occlusion low-pass —
+## occlusion is loudness through walls, reverb is the character
+## of the space you are standing in. Exterior = near-zero wet.
+const BUS_REVERB := "ReverbInterior"
+const REVERB_WET_EXTERIOR := 0.02
+const REVERB_WET_INTERIOR := 0.34
+const REVERB_BLEND_PER_S := 1.6 # ~0.6 s wet crossfade at a doorway
+## Adaptive combat music (same task): rolling combat heat 0..1
+## crossfades three synced pre-authored loops (original synth,
+## same Am-F-C-G progression so layers never clash). Heat eases
+## in over ~2-3 s of engagement, decays over ~5-8 s after.
+const MUSIC_HEAT_ATTACK_PER_S := 0.45
+const MUSIC_HEAT_DECAY_PER_S := 0.16
+const MUSIC_BASE_DB := -20.0
+const MUSIC_LOOP_S := 8.0
 var footstep_boost := 0.0 # 0..1 mirror of the settings slider
+var _reverb_fx: AudioEffectReverb = null
+var _reverb_wet := REVERB_WET_EXTERIOR
+var _reverb_zones: Array[Dictionary] = [] # {area, centre, half}
+var reverb_interior := false # tests/diagnostics: listener in a zone
+var _music_players: Array[AudioStreamPlayer] = []
+var _music_streams: Array[AudioStreamWAV] = []
+var _music_running := false
+var combat_heat := 0.0 # 0 calm .. 1 intense (tests/diagnostics)
+var _heat_target := 0.0
+var _proximity_timer := 0.0
+var nearest_enemy_m := 999.0 # tests/diagnostics
 
 ## Create the split buses if missing (idempotent; settings calls
 ## this before writing volumes, _ready before building players).
 static func ensure_buses() -> void:
-	for pair in [[BUS_MUSIC, "Master"], [BUS_SFX, "Master"],
+	for pair in [[BUS_MUSIC, "Master"], [BUS_REVERB, "Master"],
+			[BUS_SFX, BUS_REVERB],
 			[BUS_VOICE, "Master"], [BUS_FOOTSTEPS, BUS_SFX]]:
 		if AudioServer.get_bus_index(pair[0]) < 0:
 			var idx := AudioServer.bus_count
 			AudioServer.add_bus(idx)
 			AudioServer.set_bus_name(idx, pair[0])
 			AudioServer.set_bus_send(idx, pair[1])
+	# Existing SFX bus from an older layout still sends to Master:
+	# re-route through the shared reverb bus (wet ~0 outdoors).
+	var sfx := AudioServer.get_bus_index(BUS_SFX)
+	if sfx >= 0 and AudioServer.get_bus_send(sfx) != BUS_REVERB:
+		AudioServer.set_bus_send(sfx, BUS_REVERB)
 
 ## Footstep boost: bus gain (+12 dB max) + longer audible range
 ## for enemy steps. Own steps stay put (they are not intel).
@@ -541,11 +578,13 @@ func advance_duck(delta: float) -> void:
 	_apply_duck()
 	if _duck_amount <= 0.0 and _duck_target <= 0.0 \
 			and _hit_duck_amount <= 0.0 and _hit_duck_target <= 0.0 \
-			and _ann_duck_amount <= 0.0 and _ann_duck_target <= 0.0:
+			and _ann_duck_amount <= 0.0 and _ann_duck_target <= 0.0 \
+			and not _music_running and _reverb_zones.is_empty():
 		set_process(false)
 
 func _process(delta: float) -> void:
 	advance_duck(delta)
+	advance_feel(delta)
 
 func _apply_duck() -> void:
 	for bus_name in _duck_effects:
@@ -567,7 +606,8 @@ func _ready() -> void:
 	_ensure_muffle_filter()
 	_ensure_duck_effects()
 	_apply_duck() # fresh envelopes are 0: adopted stages back to unity
-	set_process(false) # duck envelope only runs while ducking
+	_ensure_reverb()
+	set_process(true) # duck + reverb-zone + music-heat ticker
 
 ## Flash muffle (Phase 6): a low-pass on the Master bus, cutoff
 ## swept 20500 Hz (clear) down to 500 Hz (fully flashed). Combat
@@ -735,6 +775,7 @@ func play_shot_gun(stream: AudioStream, pitch: float,
 	# shot itself sounded identical (CODM audit gap).
 	trigger_duck(duck_strength_for(
 		"gunshot_suppressed" if suppressed else "gunshot", 0.0), 0.12)
+	add_combat_heat(0.10) # own fire feeds adaptive music
 	last_action = "shot_suppressed" if suppressed else "shot"
 	if _audio_disabled:
 		return
@@ -1088,6 +1129,7 @@ func play_hit_variant(headshot: bool, killed: bool) -> void:
 	last_action = String(profile["kind"])
 	hit_feedback_count += 1
 	trigger_hit_duck(1.0, float(profile["duck_hold_s"]))
+	add_combat_heat(0.18 if killed else 0.10)
 	var indices: Array[int] = []
 	if killed:
 		var kill_idx := _play_hit_voice("kill_confirm",
@@ -1126,6 +1168,7 @@ func _play_hit_voice(kind: String, pitch: float,
 ## attacker side of the listener so left/right/behind reads by ear.
 func play_damage_taken(from_pos: Vector3, amount: float) -> void:
 	last_action = "damage_taken"
+	add_combat_heat(clampf(0.25 + amount * 0.01, 0.25, 0.6))
 	if _audio_disabled or _damage_player3d == null:
 		return
 	var stream: AudioStream = _action_streams.get("damage_taken")
@@ -1440,6 +1483,7 @@ func play_match_end() -> void:
 ## Subtle looping drone under the match. Quiet (-18 dB) by design — it
 ## is ambience, not music. Loops via the stream's `loop` flag.
 func start_ambient() -> void:
+	start_combat_music()
 	if _audio_disabled or _ambient_stream == null:
 		return
 	if _ambient_player.playing:
@@ -1449,6 +1493,7 @@ func start_ambient() -> void:
 
 
 func stop_ambient() -> void:
+	stop_combat_music()
 	if _ambient_player != null:
 		_ambient_player.stop()
 
@@ -1757,6 +1802,8 @@ func play_world_event(kind: String, pos: Vector3,
 	# Enemy/remote gunfire ducks by distance; own shot already
 	# triggered in play_shot_gun (max() makes the double harmless).
 	trigger_duck(duck_strength_for(kind, distance), 0.12)
+	if kind.begins_with("gunshot") or kind.begins_with("equipment"):
+		add_combat_heat(clampf(0.35 - distance * 0.008, 0.0, 0.35))
 	emit_sound_event(kind, pos)
 	if _audio_disabled or not bool(result["audible"]):
 		return result
@@ -1838,6 +1885,219 @@ func _stream_for_kind(kind: String, surface: String = "concrete",
 func play_footstep_kind(pos: Vector3, kind: String,
 		surface: String = "concrete", left_foot: bool = true) -> Dictionary:
 	return play_world_event(kind, pos, surface, left_foot)
+
+## --- Reverb zones + adaptive music (Patrick 2026-12-22) ---
+
+## Find-or-create the shared interior reverb on its bus. Short
+## boxy tail: small room, heavy damping, dry stays 1 so the
+## direct sound never loses punch; only wet moves.
+func _ensure_reverb() -> void:
+	ensure_buses()
+	if _reverb_fx != null:
+		return
+	var bus := AudioServer.get_bus_index(BUS_REVERB)
+	if bus < 0:
+		return
+	for i in AudioServer.get_bus_effect_count(bus):
+		var fx := AudioServer.get_bus_effect(bus, i)
+		if fx is AudioEffectReverb:
+			_reverb_fx = fx
+			return
+	_reverb_fx = AudioEffectReverb.new()
+	_reverb_fx.room_size = 0.38
+	_reverb_fx.damping = 0.62
+	_reverb_fx.spread = 0.7
+	_reverb_fx.dry = 1.0
+	_reverb_fx.wet = _reverb_wet
+	_reverb_fx.predelay_msec = 18.0
+	_reverb_fx.predelay_feedback = 0.25
+	AudioServer.add_bus_effect(bus, _reverb_fx)
+
+## Arena registers each interior Area3D volume (warehouse hall,
+## container tunnel). Centre/half-extents are captured in world
+## space; the listener test is a cheap AABB check, no physics.
+func register_reverb_zone(area: Area3D, centre: Vector3,
+		half_extents: Vector3) -> void:
+	_ensure_reverb()
+	_reverb_zones.append({"area": area, "centre": centre,
+		"half": half_extents})
+	set_process(true)
+
+func clear_reverb_zones() -> void:
+	_reverb_zones.clear()
+	reverb_interior = false
+
+func reverb_zone_count() -> int:
+	return _reverb_zones.size()
+
+## Pure listener-in-zone test (tests measure): inside any
+## registered interior volume?
+static func point_in_zones(pos: Vector3, zones: Array) -> bool:
+	for z in zones:
+		var c: Vector3 = z["centre"]
+		var h: Vector3 = z["half"]
+		if absf(pos.x - c.x) <= h.x and absf(pos.y - c.y) <= h.y \
+				and absf(pos.z - c.z) <= h.z:
+			return true
+	return false
+
+func reverb_wet() -> float:
+	return _reverb_wet
+
+## Heat input: shots fired/taken nearby, hits, damage. Target
+## jumps, actual heat eases toward it (attack ~2-3 s), then
+## decays to calm over ~5-8 s once inputs stop.
+func add_combat_heat(amount: float) -> void:
+	_heat_target = clampf(maxf(_heat_target,
+		combat_heat + amount), 0.0, 1.0)
+	set_process(true)
+
+## Layer weights at a heat value (pure; tests measure): calm
+## fades out by mid heat, tense peaks at mid, intense takes
+## over past mid. Weights always sum to ~1.
+static func music_layer_weights(heat: float) -> Vector3:
+	var h := clampf(heat, 0.0, 1.0)
+	return Vector3(clampf(1.0 - 2.0 * h, 0.0, 1.0),
+		1.0 - absf(2.0 * h - 1.0), clampf(2.0 * h - 1.0, 0.0, 1.0))
+
+static func music_layer_db(heat: float, layer: int) -> float:
+	var w := music_layer_weights(heat)
+	var weight: float = [w.x, w.y, w.z][clampi(layer, 0, 2)]
+	if weight <= 0.001:
+		return -60.0
+	return MUSIC_BASE_DB + linear_to_db(weight)
+
+## One feel tick: reverb wet toward listener zone, heat toward
+## target then decay, music layer gains, enemy proximity scan
+## (4x/s, combatants group, teammates excluded).
+func advance_feel(delta: float) -> void:
+	if listener_node != null and not _reverb_zones.is_empty():
+		reverb_interior = point_in_zones(
+			listener_node.global_position, _reverb_zones)
+	var wet_target := REVERB_WET_INTERIOR if reverb_interior \
+		else REVERB_WET_EXTERIOR
+	_reverb_wet = move_toward(_reverb_wet, wet_target,
+		REVERB_BLEND_PER_S * delta * REVERB_WET_INTERIOR)
+	if _reverb_fx != null:
+		_reverb_fx.wet = _reverb_wet
+	_proximity_timer -= delta
+	if _proximity_timer <= 0.0:
+		_proximity_timer = 0.25
+		_scan_enemy_proximity()
+	if combat_heat < _heat_target:
+		combat_heat = minf(_heat_target,
+			combat_heat + MUSIC_HEAT_ATTACK_PER_S * delta)
+	else:
+		_heat_target = maxf(0.0,
+			_heat_target - MUSIC_HEAT_DECAY_PER_S * delta)
+		combat_heat = maxf(_heat_target,
+			combat_heat - MUSIC_HEAT_DECAY_PER_S * delta)
+	for i in _music_players.size():
+		_music_players[i].volume_db = music_layer_db(combat_heat, i)
+
+func _scan_enemy_proximity() -> void:
+	nearest_enemy_m = 999.0
+	if listener_node == null or not is_inside_tree():
+		return
+	var lp := listener_node.global_position
+	for node in get_tree().get_nodes_in_group("combatants"):
+		var c := node as Node3D
+		if c == null or bool(c.get("is_local_player")):
+			continue
+		var d := lp.distance_to(c.global_position)
+		if d < nearest_enemy_m:
+			nearest_enemy_m = d
+	# A close enemy is tension even before a shot: floor the
+	# target, never snap heat itself.
+	if nearest_enemy_m < 6.0:
+		_heat_target = maxf(_heat_target, 0.65)
+	elif nearest_enemy_m < 12.0:
+		_heat_target = maxf(_heat_target, 0.4)
+
+## Start the three synced loops together (calm audible, others
+## silent until heat rises). Silence rule: state/players are
+## built headless for tests, play() only on a real device.
+func start_combat_music() -> void:
+	if _music_running:
+		return
+	_music_running = true
+	if _music_players.is_empty():
+		for layer in 3:
+			var p := AudioStreamPlayer.new()
+			p.bus = BUS_MUSIC
+			p.volume_db = music_layer_db(0.0, layer)
+			add_child(p)
+			_music_players.append(p)
+	if _music_streams.is_empty():
+		for layer in 3:
+			_music_streams.append(_make_music_layer(layer))
+	for i in 3:
+		_music_players[i].stream = _music_streams[i]
+		if not _audio_disabled:
+			_music_players[i].play()
+	set_process(true)
+
+func stop_combat_music() -> void:
+	_music_running = false
+	combat_heat = 0.0
+	_heat_target = 0.0
+	for p in _music_players:
+		p.stop()
+
+func music_running() -> bool:
+	return _music_running
+
+## Original synth loops, one progression (Am-F-C-G, 2 s/bar):
+## calm = soft pad, tense = pad + low pulse, intense = pulse +
+## driving arp + kick/hat noise. Same length/tempo = synced.
+static func _make_music_layer(layer: int) -> AudioStreamWAV:
+	var rate := 22050
+	var frames := int(rate * MUSIC_LOOP_S)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var roots := [110.0, 87.31, 130.81, 98.0] # A2 F2 C3 G2
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31337 + layer
+	var lp := 0.0
+	for i in frames:
+		var t := float(i) / rate
+		var bar := int(t / 2.0) % 4
+		var root: float = roots[bar]
+		var bar_t := fmod(t, 2.0)
+		var env := sin(PI * clampf(bar_t / 2.0, 0.0, 1.0))
+		var pad := (sin(TAU * root * 2.0 * t)
+			+ sin(TAU * root * 3.0 * t) * 0.5
+			+ sin(TAU * root * 4.0 * t) * 0.3) * 0.16 * env
+		var v := pad
+		if layer >= 1:
+			var beat := fmod(t, 0.5)
+			v += sin(TAU * root * t) * exp(-beat * 9.0) * 0.30
+			v += sin(TAU * root * 6.0 * t) * 0.05 * env
+		if layer >= 2:
+			var step := int(t / 0.25) % 8
+			var arp_mult: float = [4.0, 6.0, 8.0, 6.0, 4.0, 6.0, 8.0, 12.0][step]
+			var step_t := fmod(t, 0.25)
+			v += sin(TAU * root * arp_mult * t) \
+				* exp(-step_t * 14.0) * 0.14
+			var kick_t := fmod(t, 0.5)
+			v += sin(TAU * 55.0 * t) * exp(-kick_t * 22.0) * 0.35
+			lp = lp * 0.6 + rng.randf_range(-1.0, 1.0) * 0.4
+			var hat_t := fmod(t + 0.25, 0.5)
+			v += lp * exp(-hat_t * 60.0) * 0.10
+		# Loop seam fade (50 ms) so layers cycle click-free.
+		var seam := clampf(minf(t, MUSIC_LOOP_S - t) / 0.05, 0.0, 1.0)
+		data.encode_s16(i * 2,
+			int(clampf(v * seam, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = frames
+	return stream
+
 
 func _make_2d_player(volume_db: float, bus: String = BUS_SFX) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()

@@ -303,6 +303,10 @@ static func _dry_dock_def() -> Dictionary:
 			Grenade.Kind.FRAG: Vector3(-1.2, 0.0, -10.3)},
 		"navmesh_path": "res://resources/dry_dock_navmesh.tres",
 		"perimeter_h": 4.4,
+		# Interior acoustic volume: warehouse hall (walls z -8.5..-18,
+		# ends x +/-20.8, roof y 4.4). Listener inside = boxy reverb.
+		"reverb_zones": [[Vector3(0.0, 2.2, -13.25),
+			Vector3(41.6, 4.4, 9.5)]],
 		# Ground paint: [pos, size(Vector2), colour key]. Keys are
 		# ArenaNeon's paint family (white/cyan/rust/blue, no yellow).
 		"markings": [

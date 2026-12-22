@@ -280,6 +280,7 @@ func build() -> void:
 	_add_backdrop(root)
 	_add_cc0_dressing(root)
 	_add_ladders(root)
+	_add_reverb_zones(root)
 	_add_signage(root)
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
@@ -2093,6 +2094,37 @@ func _add_skyline(root: Node3D) -> void:
 			var lmi := _mesh_instance(root, "LightLamp", lamp,
 				_tint_mat(4), p + Vector3(dx, 6.9, 0), 0.0)
 			lmi.rotation = Vector3(deg_to_rad(24.0), 0.0, 0.0)
+
+## Acoustic reverb zones (Patrick 2026-12-22): Area3D volumes
+## over the map's interior spaces (def "reverb_zones":
+## [centre, size]). Audio-only layer 20, no physics interaction;
+## registered with AudioManager, which drives the shared
+## interior reverb wet from the LISTENER's position. Default
+## (map 1) is the container tunnel interior.
+func _add_reverb_zones(root: Node3D) -> void:
+	var zones: Array = map_def.get("reverb_zones", [[
+		Vector3(0.0, 1.4, 0.0), Vector3(7.5, 2.8, 2.7)]])
+	AudioManager.clear_reverb_zones()
+	for spec in zones:
+		var centre: Vector3 = spec[0]
+		var size: Vector3 = spec[1]
+		var area := Area3D.new()
+		area.name = "ReverbZone"
+		area.collision_layer = 1 << 19 # audio-only layer 20
+		area.collision_mask = 0
+		area.monitoring = false
+		area.monitorable = true
+		area.reverb_bus_enable = true
+		area.reverb_bus_name = TryHardsAudioManager.BUS_REVERB
+		area.reverb_bus_amount = 0.0 # listener wet owns the send
+		area.position = centre
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = size
+		shape.shape = box
+		area.add_child(shape)
+		root.add_child(area)
+		AudioManager.register_reverb_zone(area, centre, size * 0.5)
 
 ## Ladders from the map def: [volume pos, volume size, climb_dir,
 ## visual base pos, visual height, visual rot_y]. Default is map 1's
