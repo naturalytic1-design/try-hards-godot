@@ -467,6 +467,8 @@ func _on_stepped(_kind: String, surface: String, left_foot: bool) -> void:
 	AudioManager.emit_sound_event(kind, global_position)
 
 func _on_combat_died() -> void:
+	# Nearby listeners hear the body fall (22 m radius, positional).
+	AudioManager.play_world_event("death_body_fall", global_position)
 	if world_model != null and world_model.hitboxes != null:
 		world_model.hitboxes.set_active(false)
 	_burst_left = 0

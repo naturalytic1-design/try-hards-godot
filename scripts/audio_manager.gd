@@ -216,6 +216,7 @@ const SOUND_RADII := {
 	"dive_land": 18.0,
 	"impact": 55.0,
 	"ricochet": 70.0,
+	"death_body_fall": 22.0, # body hitting ground: nearby only
 }
 ## Low-pass behind walls (§6): occluded sources play through this
 ## cutoff instead of full bandwidth.
@@ -1511,6 +1512,10 @@ func reset_announcer_match() -> void:
 func register_local_death() -> void:
 	_kill_chain = 0
 	_kill_streak = 0
+	# Victim-local body fall (was registered, never played);
+	# breathing stops with the body.
+	set_breath("")
+	play_action("death_body_fall", -5.0)
 
 ## A local kill landed: multi-kill chain (4 s window) beats the
 ## streak call on the same kill; first kill of the match is
@@ -2263,6 +2268,7 @@ const AMBIENCE_PATHS := {
 var _ambience_streams: Dictionary = {}
 var _breath_player: AudioStreamPlayer = null
 var _breath_kind := ""
+var breath_start_count := 0 # tests/diagnostics: logical loop starts
 var last_medal_tier := -1
 
 func start_ambient_for(map_key: String) -> void:
@@ -2298,6 +2304,8 @@ func set_breath(kind: String) -> void:
 	if kind == _breath_kind:
 		return
 	_breath_kind = kind
+	if kind != "":
+		breath_start_count += 1
 	last_action = "breath_" + kind if kind != "" else last_action
 	if _breath_player == null:
 		_breath_player = _make_2d_player(-18.0, BUS_SFX)
@@ -2322,6 +2330,23 @@ func set_breath(kind: String) -> void:
 
 func breath_kind() -> String:
 	return _breath_kind
+
+## Gameplay hook (main.gd _process, every frame): priority
+## dead > downed > ADS hold > sprint exertion > silence.
+## set_breath() early-returns on the same kind, so per-frame
+## calls never double-start the loop.
+func update_breath_from_state(sprinting: bool, ads: bool,
+		dead: bool, downed: bool) -> void:
+	if dead:
+		set_breath("")
+	elif downed:
+		set_breath("downed")
+	elif ads:
+		set_breath("ads")
+	elif sprinting:
+		set_breath("sprint")
+	else:
+		set_breath("")
 
 
 func _make_2d_player(volume_db: float, bus: String = BUS_SFX) -> AudioStreamPlayer:

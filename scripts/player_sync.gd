@@ -555,6 +555,8 @@ func apply_death_event(killer_peer_id: int, from_pos: Vector3,
 		character_anim.visible = true
 		_rig_revealed = true
 		character_anim.play_death(from_pos, headshot)
+		# Nearby listeners hear the remote body fall (22 m radius).
+		AudioManager.play_world_event("death_body_fall", global_position)
 		_death_ragdoll = RagdollDeath.start_for(character_anim,
 			from_pos, headshot, clean_impulse)
 		ragdoll_active = _death_ragdoll != null
