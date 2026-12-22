@@ -159,9 +159,9 @@ func test_hud_score_shows_kills_and_deaths() -> void:
 	c.kills = 2
 	c.deaths = 1
 	c.score_changed.emit(2)
-	assert_eq(ui._score_label.text, "KILLS 2  •  DEATHS 1", "the score shows kills and deaths")
+	assert_eq(ui._score_label.text, "1        2", "twin counts: deaths fallback + kills")
 	c.died.emit()
-	assert_eq(ui._score_label.text, "KILLS 2  •  DEATHS 1", "a death refreshes the score too")
+	assert_eq(ui._score_label.text, "1        2", "a death refreshes the counts too")
 	# The feed is owned by the MatchController now (kill_feed signal) —
 	# a bare died signal refreshes the score but feeds nothing.
 	assert_eq(ui.kill_feed.entry_count(), 0, "a death alone does not feed — the MatchController owns the feed")

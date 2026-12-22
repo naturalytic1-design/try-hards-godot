@@ -180,6 +180,8 @@ func _apply_map(map_id: int) -> void:
 		_spawner.set_map_spawns(_map_def)
 	if _touch_ui != null and _touch_ui.minimap != null:
 		_touch_ui.minimap.set_map(_map_def)
+	if _touch_ui != null:
+		_touch_ui.set_map_name(MapCatalog.display_name(_map_id))
 	_rebuild_pickups()
 	if _movement != null:
 		_place_player_at_spawn(_movement)
@@ -611,9 +613,9 @@ func _on_local_respawned() -> void:
 		_movement.view_rig.rotation.y = atan2(pos.x, pos.z)
 		_movement.snap_look()
 
-func _on_kill_feed(killer_name: String, victim_name: String, _weapon_name: String, _killer_is_bot: bool, _victim_is_bot: bool) -> void:
+func _on_kill_feed(killer_name: String, victim_name: String, weapon_name: String, _killer_is_bot: bool, _victim_is_bot: bool) -> void:
 	if _touch_ui != null:
-		_touch_ui.kill_feed_add(killer_name, victim_name, false)
+		_touch_ui.kill_feed_add(killer_name, victim_name, false, weapon_name)
 	# First Blood tracking for non-local kills (local kills report
 	# through on_local_kill with full context).
 	if killer_name != "YOU":
@@ -1103,6 +1105,12 @@ func _sync_minimap() -> void:
 	if _touch_ui == null or _touch_ui.minimap == null or _movement == null:
 		return
 	var mm := _touch_ui.minimap
+	var alive := 1
+	if _spawner != null:
+		for b in _spawner.spawned_bots:
+			if b != null and b.combat != null and not b.combat.is_dead:
+				alive += 1
+	_touch_ui.set_alive_count(alive)
 	mm.set_actor("local", _movement, Minimap.Kind.SELF)
 	if _movement.view_rig != null:
 		mm.set_self_yaw(_movement.view_rig.rotation.y)
@@ -1160,6 +1168,8 @@ func _on_ping_pressed() -> void:
 		if not hit.is_empty():
 			target = hit["position"]
 	_touch_ui.minimap.add_ping(target)
+	var to_ping := target - _movement.global_position
+	_touch_ui.set_compass_marker(rad_to_deg(atan2(to_ping.x, -to_ping.z)))
 	var marker := Label3D.new()
 	marker.text = "◆ PING"
 	marker.font_size = 64

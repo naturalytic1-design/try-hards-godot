@@ -348,9 +348,9 @@ func test_damage_flash_and_kill_pop() -> void:
 	assert_almost_eq(touch._damage_flash.color.a, 0.28, 0.001, "a refill does not re-flash (stays at the fading value)")
 	touch._on_hit_confirmed(10.0, false, true)
 	assert_true(touch._hitmarker.visible, "kill shows the hitmarker")
-	assert_eq(touch._hitmarker.scale, Vector2(1.5, 1.5), "kill pops the hitmarker 1.5x")
+	assert_eq(touch._hitmarker.scale, Vector2(1.25, 1.25), "kill pops the twin hit star 1.25x")
 	touch._on_hit_confirmed(10.0, false, false)
-	assert_eq(touch._hitmarker.scale, Vector2.ONE, "a non-kill hit does not pop")
+	assert_eq(touch._hitmarker.scale, Vector2(1.08, 1.08), "a body hit pops the star slightly")
 
 # --- Pass 3 answer: deaths/shots/hits + accuracy, shown on the results screen ---
 func test_combat_stats_and_results_row() -> void:
@@ -439,7 +439,7 @@ func test_left_half_touch_routes_to_stick() -> void:
 	touch.movement = m
 	add_child_autofree(touch)
 	# The rest position is bottom-left, not under the KILLS label.
-	assert_eq(touch._stick_base_pos, Vector2(-780.0, 360.0), "the stick rests bottom-left")
+	assert_eq(touch._stick_base_pos, Vector2(-712.0, 185.0), "the stick rests at the twin joystick spot")
 	# A press at the bottom-left (200, 900) is claimed by our
 	# custom stick (left-half area), not aim.
 	var press := InputEventScreenTouch.new()
@@ -612,11 +612,12 @@ func test_weapon_label_names_the_weapon() -> void:
 	var m := _make_movement()
 	var c := _make_combat(m)
 	var ui := _make_touch_ui(c, m)
-	assert_eq(ui._weapon_label.text, "AK • AUTO", "the HUD names the starting weapon")
+	ui._update_weapon_label()
+	assert_eq(ui._weapon_label.text, "AUTO    AK    [AR]", "twin weapon line")
 	c.swap_weapon() # previous_weapon defaults to MP5
-	assert_eq(ui._weapon_label.text, "MP5 • AUTO", "after SWAP the HUD names the MP5")
+	assert_eq(ui._weapon_label.text, "AUTO    MP5    [SMG]", "after SWAP the HUD names the MP5")
 	c.swap_weapon()
-	assert_eq(ui._weapon_label.text, "AK • AUTO", "swapping back names the AK again")
+	assert_eq(ui._weapon_label.text, "AUTO    AK    [AR]", "swapping back names the AK again")
 
 func test_ammo_label_shows_mag_count_only() -> void:
 	var m := _make_movement()
@@ -625,7 +626,7 @@ func test_ammo_label_shows_mag_count_only() -> void:
 	assert_eq(ui._ammo_label.text, "30", "the ammo label is just the mag count, not mag/reserve")
 	c.try_fire(true)
 	assert_eq(ui._ammo_label.text, "29", "one shot drops the count to 29, with no redundant second number")
-	assert_false(ui._ammo_label.text.contains("/"), "no '/' — there is no reserve ammo system to display")
+	assert_true(ui._reserve_label.text.begins_with("/"), "reserve count beside the mag (twin)")
 
 # --- Round 5: mantle clip lookup (F2, UAL BUILD 11) ---
 func test_mantle_clip_resolves_from_extra_library() -> void:

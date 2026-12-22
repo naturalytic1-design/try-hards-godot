@@ -36,21 +36,23 @@ func test_action_buttons_carry_icons_not_text() -> void:
 	for key in ICON_PATHS:
 		var btn: Button = ui._hud_buttons[key]
 		assert_not_null(btn, "HUD has a %s button" % key)
-		assert_not_null(btn.icon, "%s carries an icon texture" % key)
+		assert_not_null(btn.get_node_or_null("Glyph"), "%s carries a twin glyph" % key)
 		assert_eq(btn.text, "", "%s shows no text label — the icon is the label" % key)
-		assert_true(btn.expand_icon, "%s scales its icon to the button" % key)
+		assert_null(btn.icon, "%s uses a drawn glyph, not a chunky SVG" % key)
 
-func test_action_button_icons_are_the_expected_svgs() -> void:
+func test_action_button_glyphs_are_twin_kinds() -> void:
 	var ui := _make_ui()
-	for key in ICON_PATHS:
+	var kinds := {"FIRE": "fire", "JUMP": "jump", "SPRINT": "sprint",
+		"ADS": "ads", "CROUCH": "crouch", "KNIFE": "knife",
+		"RLD": "reload", "SWAP": "swap", "NADES": "nades"}
+	for key in kinds:
 		var btn: Button = ui._hud_buttons[key]
-		var expected: Texture2D = load(ICON_PATHS[key])
-		assert_eq(btn.icon, expected, "%s uses %s" % [key, ICON_PATHS[key]])
+		assert_eq(btn.get_node("Glyph").kind, kinds[key], "%s glyph kind" % key)
 
 func test_pause_button_keeps_its_text_label() -> void:
 	var ui := _make_ui()
-	assert_eq(ui._pause_button.text, "II", "pause stays the text label II")
-	assert_null(ui._pause_button.icon, "pause gets no icon")
+	assert_eq(ui._pause_button.text, "", "pause is the twin gear glyph")
+	assert_eq(ui._pause_button.get_node("Glyph").kind, "gear")
 
 # --- The SVG textures load and are non-empty ---
 func test_svg_textures_load() -> void:

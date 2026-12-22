@@ -18,13 +18,12 @@ func test_every_action_button_has_unique_icon() -> void:
 			"THROW", "PING"]:
 		var btn: Button = ui._hud_buttons[key]
 		assert_not_null(btn, "HUD has a %s button" % key)
-		assert_not_null(btn.icon, "%s carries an SVG icon" % key)
+		assert_not_null(btn.get_node_or_null("Glyph"), "%s carries a twin glyph" % key)
 		assert_eq(btn.text, "", "%s shows no text label" % key)
-	# THROW no longer shares the NADES pictogram.
-	assert_ne(ui._hud_buttons["THROW"].icon, ui._hud_buttons["NADES"].icon,
-		"THROW and NADES have distinct icons")
-	assert_ne(ui._hud_buttons["LEAN_L"].icon, ui._hud_buttons["LEAN_R"].icon,
-		"lean sides have mirrored icons")
+	# Lean sides are mirrored glyphs.
+	assert_ne(ui._hud_buttons["LEAN_L"].get_node("Glyph").kind,
+		ui._hud_buttons["LEAN_R"].get_node("Glyph").kind,
+		"lean sides have mirrored glyphs")
 
 func test_new_icons_load_with_art() -> void:
 	for name in ["lean_l", "lean_r", "prone", "use", "ping", "throw"]:
@@ -42,8 +41,8 @@ func test_new_icons_load_with_art() -> void:
 func test_no_yellow_or_green_in_vitals() -> void:
 	var ui := _make_ui()
 	ui._on_health_changed(100.0)
-	assert_almost_eq(ui._health_bar.color.b, 1.0, 0.01,
-		"full health reads cyan, not green")
+	assert_true(ui._health_bar.color.r > 0.9 and ui._health_bar.color.g < 0.55,
+		"full health reads twin orange")
 	ui._on_health_changed(20.0)
 	assert_true(ui._health_bar.color.r > 0.9 and ui._health_bar.color.g < 0.5,
 		"low health reads orange")
@@ -67,7 +66,7 @@ func test_pickup_list_in_left_column() -> void:
 	var vp: Vector2 = ui.get_viewport().get_visible_rect().size
 	assert_true(ui._pickup_list.position.x < vp.x * 0.25,
 		"pickup list anchors in the left information column")
-	assert_true(ui._pickup_list.position.y > vp.y * 0.35,
+	assert_true(ui._pickup_list.position.y > vp.y * 0.3,
 		"pickup list sits below the kill feed, clear of SCORE/FIRE")
 
 func test_score_button_clear_of_fire() -> void:

@@ -21,7 +21,7 @@ extends RefCounted
 const KNOWN_BUTTONS: Array[String] = [
 	"FIRE", "JUMP", "ADS", "CROUCH", "KNIFE", "RLD", "SWAP", "NADES", "SPRINT", "LEAN_L", "LEAN_R", "FIRE_L", "PRONE", "THROW", "USE", "JOYSTICK", "MINIMAP", "PING",
 ]
-const DEFAULT_JOYSTICK_POS := Vector2(-780.0, 360.0) # TouchUI._stick_base_pos
+const DEFAULT_JOYSTICK_POS := Vector2(-712.0, 185.0) # twin reference joystick centre
 
 var overrides: Dictionary = {} # name -> {"pos": Vector2, "scale": float, "opacity": float}
 
@@ -30,9 +30,9 @@ static func default_pos(name: String) -> Vector2:
 	if name == "JOYSTICK":
 		return DEFAULT_JOYSTICK_POS
 	if name == "MINIMAP":
-		return Vector2(-750.0, -335.0) # below KILLS score (was -390, overlapped it)
+		return Vector2(-774.0, -369.0) # twin circular minimap centre (reference)
 	if name == "PING":
-		return Vector2(-520.0, -335.0)
+		return Vector2(-869.0, -205.0) # speaker/ping under minimap
 	if TouchUI.BTN_LAYOUT.has(name):
 		return (TouchUI.BTN_LAYOUT[name] as Array)[0]
 	return Vector2.ZERO
@@ -40,11 +40,11 @@ static func default_pos(name: String) -> Vector2:
 ## Default size of a button (reference space). Zero for unknown names.
 static func default_size(name: String) -> Vector2:
 	if name == "JOYSTICK":
-		return Vector2(280, 280)
+		return Vector2(248, 248)
 	if name == "MINIMAP":
-		return Vector2(360, 231)
+		return Vector2(274, 274) # circular
 	if name == "PING":
-		return Vector2(110, 110)
+		return Vector2(84, 62) # speaker glyph button
 	if TouchUI.BTN_LAYOUT.has(name):
 		return (TouchUI.BTN_LAYOUT[name] as Array)[1]
 	return Vector2.ZERO

@@ -126,7 +126,7 @@ func test_hud_layout_opacity_editor_path() -> void:
 	assert_true(layout.set_opacity("FIRE", 0.5))
 	var rect := layout.button_rect("FIRE")
 	assert_eq(rect["opacity"], 0.5)
-	assert_eq(rect["pos"], Vector2(770.0, -360.0), "opacity keeps position")
+	assert_eq(rect["pos"], Vector2(812.0, 163.0), "opacity keeps position")
 	assert_eq(layout.button_scale("FIRE"), 1.0, "opacity keeps scale")
 	assert_true(layout.set_opacity("FIRE", 0.01))
 	assert_eq(layout.button_rect("FIRE")["opacity"], 0.2, "floor 0.2, never invisible")
