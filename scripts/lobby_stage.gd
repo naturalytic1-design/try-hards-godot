@@ -48,7 +48,7 @@ func _build() -> void:
 	# Warm neutral to match the late-afternoon arena sky
 	# (visual3-sky); the old blue-grey read as a different game.
 	env.ambient_light_color = Color(0.74, 0.69, 0.62)
-	env.ambient_light_energy = 0.66
+	env.ambient_light_energy = 0.52
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	we.environment = env
 	_viewport.add_child(we)
@@ -59,7 +59,7 @@ func _build() -> void:
 	# the contact blob on the podium grounds the character instead,
 	# same baked-lighting language as the arena/blob shadows.
 	_add_light(Vector3(-42, -32, 0), Color(1.0, 0.90, 0.78), 1.65) # warm key, arena sun family
-	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.65) # rim kept under 0.9: that blew the lobby gun pink-white
+	_add_light(Vector3(-18, 145, 0), Color(1.0, 0.42, 0.10), 0.70) # rim kept under 0.9: that blew the lobby gun pink-white
 	_add_light(Vector3(-25, 55, 0), Color(0.55, 0.70, 1.0), 0.70)
 	_add_light(Vector3(-12, 8, 0), Color(0.92, 0.95, 1.0), 0.45) # camera fill: face/gun read
 
@@ -122,6 +122,7 @@ func _build() -> void:
 	halo_torus.material = hm
 	halo.mesh = halo_torus
 	halo.position = Vector3(0, 1.00, 0.72)
+	halo.visible = false # twin lobby: no halo ring in reference
 	halo.rotation_degrees = Vector3(90, 0, 0)
 	_viewport.add_child(halo)
 
@@ -148,11 +149,11 @@ func _build() -> void:
 
 	var cam := Camera3D.new()
 	cam.name = "LobbyCamera"
-	cam.fov = 32.0
-	cam.position = Vector3(0, 1.36, -3.55) # character faces -Z
+	cam.fov = 30.0
+	cam.position = Vector3(0, 1.36, -3.02) # character faces -Z
 	cam.current = true
 	_viewport.add_child(cam)
-	cam.look_at(Vector3(0, 0.92, 0), Vector3.UP)
+	cam.look_at(Vector3(0, 1.00, 0), Vector3.UP)
 
 func _add_light(rot_deg: Vector3, color: Color, energy: float) -> void:
 	var l := DirectionalLight3D.new()

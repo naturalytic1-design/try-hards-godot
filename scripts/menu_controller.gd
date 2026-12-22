@@ -133,7 +133,12 @@ var _lobby_stage: SubViewportContainer # real 3D character centre stage, built o
 var _lobby_bg_tex: Texture2D
 var _deploy_btn: Button
 var _match_icon: TextureRect # MATCH plate watermark = selected game-mode icon
-var _lan_row: Array[Button] = [] # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
+var _lan_row: Array[Button] = []
+var _twin_borders: Dictionary = {} # card id -> border Panel (twin lobby)
+var _twin_ffa_sub: Label
+var _private_plus: TextureRect
+var _deploy_label: Label
+var _mission_plate_ref: Panel # Guards the no-Net "searching…" timer: a stale timer must not flip a newer search to EMPTY.
 
 func setup(spawner: BotSpawner, touch_ui: TouchUI) -> void:
 	_spawner = spawner
@@ -200,9 +205,123 @@ func _build_menu() -> void:
 	add_child(_menu_layer)
 	_rebuild_menu()
 
+## --- Lobby twin (Patrick 2026-12-22) ---------------------------------
+## Home screen rebuilt element-for-element against the generated
+## reference (2048x1152): profile+legend top-left, nav top-centre,
+## currency chips + gear/mail/menu top-right, mode cards left,
+## friends + daily missions right, bottom tiles, huge DEPLOY,
+## squad/chat strip. Real-data mappings (no fake placeholders):
+## Shipment card = Container Yard + Domination; Dry Dock = Dry Dock
+## + TDM; FFA card = free-for-all bots (no battle royale exists);
+## Private Match = LAN host/join; chips = total XP / medals / wins;
+## friends = you + LAN roster; progress tile = level/XP (no battle
+## pass); store/gunsmith/operator/progress open the loadout screen
+## (attachments/perks/progression live there); mail/events pulse the
+## real daily-missions plate; chat/mic open Private Match/settings.
+const TWIN_GLASS := Color(0.035, 0.05, 0.07, 0.88)
+const TWIN_GLASS2 := Color(0.05, 0.07, 0.10, 0.82)
+const TWIN_ORANGE := Color(1.0, 0.42, 0.05)
+const TWIN_BORDER := Color(0.45, 0.50, 0.56, 0.55)
+
+func _twin_rect(scale: float, pos: Vector2, size: Vector2, color: Color) -> ColorRect:
+	var r := ColorRect.new()
+	r.color = color
+	r.set_anchors_preset(Control.PRESET_CENTER)
+	r.position = (pos - size / 2.0) * scale
+	r.size = size * scale
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.add_child(r)
+	return r
+
+func _twin_panel(scale: float, pos: Vector2, size: Vector2,
+		bg: Color = TWIN_GLASS, border: Color = TWIN_BORDER, bw: int = 2) -> Panel:
+	var p := Panel.new()
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.position = (pos - size / 2.0) * scale
+	p.size = size * scale
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := StyleBoxFlat.new()
+	st.bg_color = bg
+	st.set_corner_radius_all(2)
+	st.set_border_width_all(bw)
+	st.border_color = border
+	p.add_theme_stylebox_override("panel", st)
+	_menu_root.add_child(p)
+	return p
+
+func _twin_label(vp: Viewport, scale: float, text: String, pos: Vector2,
+		size: Vector2, font_size: int, color: Color = Color.WHITE,
+		bold: bool = true, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l := TryHardsUiKit.centred_label(_menu_root, vp, scale, text, pos, size,
+		font_size, color, bold)
+	l.horizontal_alignment = align
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("shadow_offset_x", int(2 * scale))
+	l.add_theme_constant_override("shadow_offset_y", int(2 * scale))
+	return l
+
+func _twin_icon(scale: float, path: String, pos: Vector2, size: Vector2,
+		modulate: Color = Color.WHITE) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = load(path)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.modulate = modulate
+	t.set_anchors_preset(Control.PRESET_CENTER)
+	t.position = (pos - size / 2.0) * scale
+	t.size = size * scale
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.add_child(t)
+	return t
+
+func _twin_image(scale: float, path: String, pos: Vector2, size: Vector2,
+		modulate: Color = Color.WHITE) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = load(path)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	t.clip_contents = true
+	t.modulate = modulate
+	t.set_anchors_preset(Control.PRESET_CENTER)
+	t.position = (pos - size / 2.0) * scale
+	t.size = size * scale
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.add_child(t)
+	return t
+
+func _twin_poly(vp: Viewport, scale: float, pts: Array, color: Color) -> Polygon2D:
+	var poly := Polygon2D.new()
+	var arr := PackedVector2Array()
+	for pt in pts:
+		arr.append((pt as Vector2) * scale)
+	poly.polygon = arr
+	poly.color = color
+	poly.position = vp.get_visible_rect().size / 2.0
+	_menu_root.add_child(poly)
+	return poly
+
+func _twin_button(vp: Viewport, scale: float, text: String, pos: Vector2,
+		size: Vector2, font_size: int = 30) -> Button:
+	var b := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, size,
+		font_size, false)
+	var empty := StyleBoxEmpty.new()
+	for state_name in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(state_name, empty)
+	b.add_theme_color_override("font_color", Color(1, 1, 1, 0))
+	b.add_theme_color_override("font_hover_color", Color(1, 1, 1, 0))
+	b.add_theme_color_override("font_pressed_color", Color(1, 1, 1, 0))
+	return b
+
+func _fmt_num(n: int) -> String:
+	var s := str(n)
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.right(3) + out
+		s = s.left(s.length() - 3)
+	return s + out
+
 func _rebuild_menu() -> void:
-	# Detach the character stage before freeing the old root, or the
-	# rig would be freed with it (rebuilding it costs seconds).
 	if _lobby_stage != null and _lobby_stage.get_parent() != null:
 		_lobby_stage.get_parent().remove_child(_lobby_stage)
 	if _menu_root != null:
@@ -214,8 +333,10 @@ func _rebuild_menu() -> void:
 	_summary_label = null
 	_match_icon = null
 	_deploy_sub = null
+	_deploy_label = null
 	_game_mode_cards.clear()
 	_map_cards.clear()
+	_twin_borders.clear()
 	_hardpoint_info = null
 	_lan_row.clear()
 	_bot_count_row.clear()
@@ -224,386 +345,576 @@ func _rebuild_menu() -> void:
 	_bot_count_plus = null
 	var vp := get_viewport()
 	var scale := TryHardsUiKit.scale_factor(vp)
-	# Edge anchoring (BO6 wave 3): columns pin to the real screen
-	# edges (±half_w ref units: 960 at 16:9, 1200 on 20:9 phones)
-	# instead of the old fixed 16:9 positions floating in dead
-	# margins. lx = left column centre, rx = right plates centre.
 	var half_w := TryHardsUiKit.half_width(vp, scale)
-	var lx := -half_w + 340.0
-	var rx := half_w - 305.0
+	var L := -half_w
+	var R := half_w
 	_menu_root = Control.new()
 	_menu_root.name = "MenuRoot"
 	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_layer.add_child(_menu_root)
-	# Studio backdrop (Patrick: a lobby doesn't have a map) — dark
-	# gradient + warm glow behind the character, no map picture.
+
+	# Cinematic dusk container-yard backdrop (real map render, graded).
 	var bg := TextureRect.new()
 	bg.name = "LobbyBackdrop"
-	bg.texture = _lobby_backdrop()
+	bg.texture = load("res://assets/ui/lobby/backdrop.jpg")
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.stretch_mode = TextureRect.STRETCH_SCALE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.clip_contents = true
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_root.add_child(bg)
-	for i in 3:
-		var slash_bg := ColorRect.new()
-		slash_bg.color = Color(1.0, 0.30, 0.0, 0.045)
-		slash_bg.set_anchors_preset(Control.PRESET_CENTER)
-		slash_bg.position = Vector2(-260.0 + i * 190.0, -540.0) * scale
-		slash_bg.size = Vector2(54, 1080) * scale
-		slash_bg.rotation = 0.32
-		slash_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_menu_root.add_child(slash_bg)
+	_twin_rect(scale, Vector2(0, -505), Vector2(half_w * 2 + 40, 90), Color(0, 0, 0, 0.45))
+	_twin_rect(scale, Vector2(0, 512), Vector2(half_w * 2 + 40, 70), Color(0, 0, 0, 0.55))
 
-	# Character centre stage (real 3D, drag to rotate).
+	# Operator centre stage: large, head near top bar, cropped by
+	# the bottom tiles like the reference.
 	if _lobby_stage == null:
 		_lobby_stage = preload("res://scripts/lobby_stage.gd").new()
 		_lobby_stage.name = "LobbyStage"
 	_menu_root.add_child(_lobby_stage)
-	# Anchors set once only: re-setting the preset on a reparented
-	# stage recomputes offsets from its detached rect and throws it
-	# to the top-left corner (seen in capture).
 	_lobby_stage.anchor_left = 0.5
 	_lobby_stage.anchor_top = 0.5
 	_lobby_stage.anchor_right = 0.5
 	_lobby_stage.anchor_bottom = 0.5
-	# Operator centre-right, big: the hero of the lobby (CoD read),
-	# menu column owns the left, match/deploy own the right.
-	# Stage sits between the columns, podium clear of the bottom
-	# edge and the gun clear of the right plates (before: podium
-	# clipped by the screen bottom, arm/gun behind MATCH plate).
-	var stage_cx := clampf(half_w - 1080.0, 40.0, 180.0)
-	_lobby_stage.offset_left = (stage_cx - 460.0) * scale
-	_lobby_stage.offset_top = -432.0 * scale
-	_lobby_stage.offset_right = (stage_cx + 460.0) * scale
-	_lobby_stage.offset_bottom = 494.0 * scale
+	var stage_cx := clampf(half_w - 1400.0, -460.0, 60.0)
+	_lobby_stage.offset_left = (stage_cx - 400.0) * scale
+	_lobby_stage.offset_top = -515.0 * scale
+	_lobby_stage.offset_right = (stage_cx + 400.0) * scale
+	_lobby_stage.offset_bottom = 545.0 * scale
 	if loadout != null:
 		var gun := GunData.load_for_kind(loadout.primary_kind)
 		if gun != null:
 			_lobby_stage.set_weapon(gun.gun_id)
 
-	# Top bar: full-bleed dark strip, orange rule under the player
-	# card. Player identity left, wordmark centre, gear right.
-	var top_bar := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(0, -482), Vector2(half_w * 2.0 + 40.0, 116))
-	top_bar.name = "TopBar"
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(-half_w + 320.0, -422), Vector2(640, 5))
-	var avatar_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(-half_w + 92.0, -482), Vector2(88, 88))
-	avatar_plate.name = "PlayerAvatarPlate"
-	avatar_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var avatar := TextureRect.new()
-	avatar.name = "PlayerAvatar"
-	avatar.texture = load("res://assets/ui/icons/avatar.svg")
-	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	avatar.set_anchors_preset(Control.PRESET_CENTER)
-	avatar.position = Vector2(-half_w + 60.0, -514) * scale
-	avatar.size = Vector2(64, 64) * scale
-	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_root.add_child(avatar)
-	var player := TryHardsUiKit.centred_label(_menu_root, vp, scale, local_player_name, Vector2(-half_w + 430.0, -508), Vector2(560, 50), 48, TryHardsUiKit.COL_INK, true)
-	player.name = "PlayerCard"
-	player.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	player.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Cyan, palette-locked — the old amber read yellow (banned).
-	var stats := TryHardsUiKit.centred_label(_menu_root, vp, scale, _player_stats_text(), Vector2(-half_w + 430.0, -470), Vector2(560, 34), 27, TryHardsUiKit.COL_OK)
-	stats.name = "PlayerStats"
-	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var xp_ratio := 0.0
-	if progress != null:
-		var lp := progress.level_progress()
-		xp_ratio = float(lp.x) / float(maxi(lp.y, 1))
-	var xp_bar := TryHardsUiKit.progress_bar(_menu_root, vp, scale, Vector2(-half_w + 430.0, -444), Vector2(560, 7), xp_ratio)
-	xp_bar.name = "XpBar"
-
-	# Top-centre wordmark: orange slash + bold condensed.
-	var slash := TryHardsUiKit.centred_label(_menu_root, vp, scale, "//", Vector2(-188, -484), Vector2(90, 72), 64, TryHardsUiKit.COL_ACCENT, true)
-	slash.name = "LobbySlash"
-	slash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var title := TryHardsUiKit.centred_label(_menu_root, vp, scale, "TRY HARDS", Vector2(78, -484), Vector2(430, 76), 70, TryHardsUiKit.COL_INK, true)
-	title.name = "LobbyTitle"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	# Top-right: settings gear icon (icon, not writing).
-	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "", Vector2(half_w - 92.0, -482), Vector2(96, 96), 34, false)
-	settings_btn.name = "SettingsButton"
-	_set_button_icon(settings_btn, "res://assets/ui/icons/gear.svg", int(64 * scale))
-	settings_btn.pressed.connect(_on_settings_pressed)
-
-	# Left column header.
-	var mode_header := TryHardsUiKit.section_header(_menu_root, vp, scale, "SELECT MODE", Vector2(lx - 292.0, -372))
-	mode_header.name = "ModeHeader"
-	mode_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	mode_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	# Left: selectable mode cards with icons.
-	_mode_card(vp, scale, LobbyMode.TRAINING, "TRAINING GROUND", "Bots: %d · FFA" % selected_bot_count, Vector2(lx, -272), "res://assets/ui/icons/target.svg")
-	_mode_card(vp, scale, LobbyMode.LAN, "LAN WIFI", "Same WiFi · host / join", Vector2(lx, -124), "res://assets/ui/icons/wifi.svg")
-	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST", Vector2(lx - 155.0, 0), Vector2(290, 80), 36, false)
-	host_btn.name = "HostButton"
-	host_btn.pressed.connect(_on_host_pressed)
-	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN", Vector2(lx + 155.0, 0), Vector2(290, 80), 36, false)
-	join_btn.name = "JoinButton"
-	join_btn.pressed.connect(_on_join_pressed)
-	_lan_row = [host_btn, join_btn]
-
-	# Training only, same row HOST/JOIN occupy in LAN: bot-count
-	# stepper [-] N [+] (Patrick 2026-12-19). Thumb targets 110x84.
-	var bots_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "BOTS", Vector2(lx - 215.0, 0), Vector2(170, 80), 38)
-	bots_label.name = "BotCountLabel"
-	_bot_count_minus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "-", Vector2(lx - 60.0, 0), Vector2(110, 80), 48, false)
-	_bot_count_minus.name = "BotCountMinus"
-	_bot_count_minus.pressed.connect(func() -> void: set_bot_count(selected_bot_count - 1))
-	_bot_count_value = TryHardsUiKit.centred_label(_menu_root, vp, scale, str(selected_bot_count), Vector2(lx + 65.0, 0), Vector2(120, 80), 52)
-	_bot_count_value.name = "BotCountValue"
-	_bot_count_plus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "+", Vector2(lx + 190.0, 0), Vector2(110, 80), 48, false)
-	_bot_count_plus.name = "BotCountPlus"
-	_bot_count_plus.pressed.connect(func() -> void: set_bot_count(selected_bot_count + 1))
-	_bot_count_row = [bots_label, _bot_count_minus, _bot_count_value, _bot_count_plus]
-	# Team modes replace the stepper in Training: fixed 5v5.
-	# (Node name kept from the Hardpoint slice; text follows mode.)
-	_hardpoint_info = TryHardsUiKit.centred_label(_menu_root, vp, scale,
-		"5v5 · FIRST TO 150 · HILL ROTATES 60s", Vector2(lx, 0), Vector2(600, 80), 30,
-		Color(0.35, 0.85, 1.0))
-	_hardpoint_info.name = "HardpointInfo"
-	# 3x2 game-mode grid (bo6-modes2): FFA / TDM / KILL CONFIRMED
-	# over HARDPOINT / DOMINATION / GUN GAME, inside the lobby
-	# left column (lx +- 300): 190-wide columns at lx-200/lx/lx+200,
-	# rows 64 tall at centres 130/198 clear the loadout card top
-	# at y=240.
-	var gm_header := TryHardsUiKit.section_header(_menu_root, vp, scale, "GAME MODE", Vector2(lx - 292.0, 72))
-	gm_header.name = "GameModeHeader"
-	gm_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	gm_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# One unique icon per game mode (flagship UI 2026-12-22; before:
-	# target x3 + ads x2 repeated, Patrick: unique icons).
-	_game_mode_button(vp, scale, MatchController.GameMode.FFA, "FFA",
-		"GameModeFfa", Vector2(lx - 200.0, 130), "res://assets/ui/icons/mode-ffa.svg")
-	_game_mode_button(vp, scale, MatchController.GameMode.TDM, "TDM",
-		"GameModeTdm", Vector2(lx, 130), "res://assets/ui/icons/mode-tdm.svg")
-	_game_mode_button(vp, scale, MatchController.GameMode.KILL_CONFIRMED, "KILL\nCONFIRMED",
-		"GameModeKillConfirmed", Vector2(lx + 200.0, 130), "res://assets/ui/icons/mode-kill-confirmed.svg")
-	_game_mode_button(vp, scale, MatchController.GameMode.HARDPOINT, "HARDPOINT",
-		"GameModeHardpoint", Vector2(lx - 200.0, 198), "res://assets/ui/icons/mode-hardpoint.svg")
-	_game_mode_button(vp, scale, MatchController.GameMode.DOMINATION, "DOMINATION",
-		"GameModeDomination", Vector2(lx, 198), "res://assets/ui/icons/mode-domination.svg")
-	_game_mode_button(vp, scale, MatchController.GameMode.GUN_GAME, "GUN GAME",
-		"GameModeGunGame", Vector2(lx + 200.0, 198), "res://assets/ui/icons/mode-gun-game.svg")
-
-	# Bottom-left: loadout card, two real slots, tap = gunsmith.
-	# Button text keeps the LOADOUT+guns contract; the visible type
-	# is overlay labels so PRIMARY/SECONDARY get their own hierarchy.
-	var loadout_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, _loadout_card_text(), Vector2(lx, 338), Vector2(600, 196), 34, false)
-	loadout_btn.name = "LoadoutButton"
-	loadout_btn.add_theme_color_override("font_color", Color(1, 1, 1, 0))
-	loadout_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	loadout_btn.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(0.05, 0.07, 0.10, 0.94), Color(0.45, 0.48, 0.52)))
-	_set_button_icon(loadout_btn, "res://assets/ui/icons/loadout.svg", int(72 * scale))
-	loadout_btn.pressed.connect(_on_loadout_pressed)
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(lx - 294.0, 338), Vector2(10, 196))
-	var lo_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "LOADOUT  —  TAP TO EDIT", Vector2(lx - 60.0, 268), Vector2(460, 38), 30, TryHardsUiKit.COL_MUTE, true)
-	lo_head.name = "LoadoutHeader"
-	lo_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	lo_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lo_edit := TryHardsUiKit.centred_label(_menu_root, vp, scale, "EDIT >", Vector2(lx + 228.0, 268), Vector2(120, 38), 30, TryHardsUiKit.COL_OK, true)
-	lo_edit.name = "LoadoutEdit"
-	lo_edit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lo_edit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var level := progress.level() if progress != null else 1
+	var title := progress.title() if progress != null else "RECRUIT"
+	var lp := progress.level_progress() if progress != null else Vector2i(0, 400)
+	var xp_ratio := float(lp.x) / float(maxi(lp.y, 1))
 	var primary_name := ""
 	var secondary_name := ""
 	if loadout != null:
 		primary_name = String(WeaponDefs.for_kind(loadout.primary_kind).get("name", ""))
 		secondary_name = String(WeaponDefs.for_kind(loadout.secondary_kind).get("name", ""))
-	var lo_primary := TryHardsUiKit.centred_label(_menu_root, vp, scale, primary_name.to_upper(), Vector2(lx - 30.0, 322), Vector2(320, 60), 58 if primary_name.length() <= 10 else 42, TryHardsUiKit.COL_INK, true)
-	lo_primary.name = "LoadoutPrimary"
-	lo_primary.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	lo_primary.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lo_secondary := TryHardsUiKit.centred_label(_menu_root, vp, scale, "SECONDARY  " + secondary_name.to_upper(), Vector2(lx - 60.0, 388), Vector2(460, 42), 34, Color(0.75, 0.78, 0.82))
-	lo_secondary.name = "LoadoutSecondary"
-	lo_secondary.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	lo_secondary.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Real primary silhouette fills the card's right half (before:
-	# empty slab, tiny glyph floating at the left edge).
+
+	# --- Top-left profile card + diagonal legend panel ---
+	var top_bar := _twin_rect(scale, Vector2(0, -492), Vector2(half_w * 2 + 40, 96),
+		Color(0.01, 0.02, 0.03, 0.55))
+	top_bar.name = "TopBar"
+	var prof := _twin_panel(scale, Vector2(L + 296, -462), Vector2(560, 124))
+	prof.name = "ProfileCard"
+	_twin_poly(vp, scale, [Vector2(L + 576, -524), Vector2(L + 640, -400),
+		Vector2(L + 576, -400)], TWIN_GLASS)
+	_twin_panel(scale, Vector2(L + 82, -462), Vector2(104, 104),
+		Color(0.10, 0.05, 0.02, 0.9), TWIN_ORANGE, 3)
+	var avatar := _twin_image(scale, "res://assets/ui/lobby/thumb_operator.jpg",
+		Vector2(L + 82, -462), Vector2(96, 96))
+	avatar.name = "PlayerAvatar"
+	var player := _twin_label(vp, scale, local_player_name, Vector2(L + 300, -492),
+		Vector2(360, 56), 54)
+	player.name = "PlayerCard"
+	_twin_icon(scale, "res://assets/ui/icons/twin-rank-wings.svg",
+		Vector2(L + 168, -448), Vector2(34, 34))
+	_twin_label(vp, scale, "LVL %d" % level, Vector2(L + 225, -448),
+		Vector2(110, 36), 32, TWIN_ORANGE)
+	var xp_bar := TryHardsUiKit.progress_bar(_menu_root, vp, scale,
+		Vector2(L + 262, -420), Vector2(215, 9), xp_ratio, TWIN_ORANGE)
+	xp_bar.name = "XpBar"
+	_twin_label(vp, scale, "%s / %s XP" % [_fmt_num(lp.x), _fmt_num(lp.y)],
+		Vector2(L + 430, -420), Vector2(160, 32), 26, Color(0.88, 0.90, 0.94),
+		false, HORIZONTAL_ALIGNMENT_RIGHT)
+	var plus_btn := _twin_button(vp, scale, "+", Vector2(L + 500, -448), Vector2(44, 44), 34)
+	plus_btn.name = "ProfilePlusButton"
+	plus_btn.tooltip_text = "Progression"
+	plus_btn.pressed.connect(_on_loadout_pressed)
+	_twin_icon(scale, "res://assets/ui/icons/twin-plus.svg", Vector2(L + 500, -448), Vector2(26, 26))
+	# Legend / season panel (real rank title, not a fake LEGEND).
+	_twin_icon(scale, "res://assets/ui/icons/twin-rank-wings.svg",
+		Vector2(L + 545, -498), Vector2(46, 46))
+	_twin_label(vp, scale, title, Vector2(L + 545, -462), Vector2(110, 30), 24,
+		Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER)
+	var stats := _twin_label(vp, scale, _player_stats_text(), Vector2(L + 285, -406),
+		Vector2(280, 22), 17, TryHardsUiKit.COL_OK, false)
+	stats.name = "PlayerStats"
+	var edit_btn := _twin_button(vp, scale, "", Vector2(L + 545, -412), Vector2(44, 32), 24)
+	edit_btn.name = "ProfileEditButton"
+	edit_btn.tooltip_text = "Settings"
+	edit_btn.pressed.connect(_on_settings_pressed)
+	_twin_icon(scale, "res://assets/ui/icons/twin-edit.svg", Vector2(L + 545, -412), Vector2(26, 26))
+
+	# --- Top-centre nav ---
+	var nav_items := [["LOBBY", -282.0], ["STORE", -165.0], ["BATTLE PASS", -38.0],
+		["EVENTS", 92.0], ["RANKED", 198.0]]
+	for item in nav_items:
+		var nav_name: String = item[0]
+		var nav_x: float = item[1]
+		var w := 150.0 if nav_name == "BATTLE PASS" else 105.0
+		var nb := _twin_button(vp, scale, nav_name, Vector2(nav_x, -492), Vector2(w, 48), 30)
+		nb.name = "Nav" + nav_name.replace(" ", "")
+		nb.add_theme_color_override("font_color",
+			Color.WHITE if nav_name == "LOBBY" else Color(0.78, 0.80, 0.84))
+		nb.add_theme_color_override("font_hover_color", TWIN_ORANGE)
+		match nav_name:
+			"STORE", "BATTLE PASS":
+				nb.pressed.connect(_on_loadout_pressed)
+			"EVENTS":
+				nb.pressed.connect(_pulse_missions)
+			"RANKED":
+				nb.pressed.connect(func() -> void:
+					select_mode(LobbyMode.TRAINING)
+					select_map(MapCatalog.MapId.CONTAINER_YARD)
+					select_game_mode(MatchController.GameMode.DOMINATION))
+		_twin_label(vp, scale, nav_name, Vector2(nav_x, -492), Vector2(w, 40), 30,
+			Color.WHITE if nav_name == "LOBBY" else Color(0.80, 0.82, 0.86),
+			true, HORIZONTAL_ALIGNMENT_CENTER)
+	_twin_rect(scale, Vector2(-282, -464), Vector2(96, 4), TWIN_ORANGE)
+	_twin_rect(scale, Vector2(-40, -464), Vector2(590, 2), Color(1, 1, 1, 0.18))
+
+	# --- Top-right chips (XP / medals / wins) + gear/mail/menu ---
+	var chips := [
+		["res://assets/ui/icons/twin-coin.svg", _fmt_num(progress.total_xp if progress != null else 0), "Total XP", R - 603.0, 150.0],
+		["res://assets/ui/icons/twin-gem.svg", _fmt_num(progress.total_medals() if progress != null else 0), "Medals earned", R - 449.0, 140.0],
+		["res://assets/ui/icons/twin-ticket.svg", "%02d" % (progress.lifetime_wins if progress != null else 0), "Matches won", R - 320.0, 105.0],
+	]
+	for i in chips.size():
+		var c: Array = chips[i]
+		_twin_panel(scale, Vector2(c[3], -492), Vector2(c[4], 52), TWIN_GLASS2)
+		_twin_icon(scale, c[0], Vector2(c[3] - c[4] / 2.0 + 28, -492), Vector2(36, 36))
+		_twin_label(vp, scale, c[1], Vector2(c[3] + 6, -492), Vector2(c[4] - 62, 36), 30,
+			Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER)
+		var cb := _twin_button(vp, scale, "+", Vector2(c[3] + c[4] / 2.0 - 20, -492),
+			Vector2(38, 48), 30)
+		cb.name = "ChipPlus%d" % i
+		cb.tooltip_text = c[2]
+		cb.pressed.connect(_on_loadout_pressed if i == 0 else _pulse_missions)
+		_twin_icon(scale, "res://assets/ui/icons/twin-plus.svg",
+			Vector2(c[3] + c[4] / 2.0 - 20, -492), Vector2(22, 22))
+	var settings_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "",
+		Vector2(R - 205, -492), Vector2(58, 58), 34, false)
+	settings_btn.name = "SettingsButton"
+	_set_button_icon(settings_btn, "res://assets/ui/icons/gear.svg", int(46 * scale))
+	settings_btn.pressed.connect(_on_settings_pressed)
+	var mail_btn := _twin_button(vp, scale, "", Vector2(R - 132, -492), Vector2(58, 58), 30)
+	mail_btn.name = "MailButton"
+	mail_btn.tooltip_text = "Daily missions"
+	mail_btn.pressed.connect(_pulse_missions)
+	_twin_icon(scale, "res://assets/ui/icons/twin-mail.svg", Vector2(R - 132, -492), Vector2(48, 48))
+	var menu_btn := _twin_button(vp, scale, "", Vector2(R - 58, -492), Vector2(58, 58), 30)
+	menu_btn.name = "MenuButton"
+	menu_btn.tooltip_text = "Settings"
+	menu_btn.pressed.connect(_on_settings_pressed)
+	_twin_icon(scale, "res://assets/ui/icons/twin-menu.svg", Vector2(R - 58, -492), Vector2(44, 44))
+
+	# --- Left mode cards ---
+	var card_x := L + 228.0
+	_twin_mode_card(vp, scale, "shipment", "Shipment", "5v5 • Domination",
+		"res://assets/ui/lobby/thumb_shipment.jpg", Vector2(card_x, -273),
+		Vector2(400, 206), "HOT", "ModeCardTraining",
+		"res://assets/ui/icons/mode-domination.svg")
+	_twin_icon(scale, "res://assets/ui/icons/map-container-yard.svg",
+		Vector2(card_x + 168, -348), Vector2(40, 40)).name = "MapIcon0"
+	_twin_mode_card(vp, scale, "drydock", "Dry Dock", "5v5 • Team Deathmatch",
+		"res://assets/ui/lobby/thumb_drydock.jpg", Vector2(card_x, -68),
+		Vector2(400, 183), "", "MapCard1",
+		"res://assets/ui/icons/mode-tdm.svg")
+	_twin_icon(scale, "res://assets/ui/icons/map-dry-dock.svg",
+		Vector2(card_x + 168, -128), Vector2(40, 40)).name = "MapIcon1"
+	_twin_mode_card(vp, scale, "ffa", "Free For All", "%d Bots • Container Yard" % selected_bot_count,
+		"res://assets/ui/lobby/thumb_ffa.jpg", Vector2(card_x, 110),
+		Vector2(400, 155), "", "ModeCardFfa",
+		"res://assets/ui/icons/mode-ffa.svg")
+	# MULTIPLAYER tab over the first card.
+	_twin_poly(vp, scale, [Vector2(L + 28, -376), Vector2(L + 232, -376),
+		Vector2(L + 196, -334), Vector2(L + 28, -334)], Color(0.02, 0.03, 0.04, 0.92))
+	_twin_rect(scale, Vector2(L + 32, -355), Vector2(6, 42), TWIN_ORANGE)
+	var mode_header := _twin_label(vp, scale, "MULTIPLAYER", Vector2(L + 140, -355),
+		Vector2(190, 38), 32)
+	mode_header.name = "ModeHeader"
+	# Private Match (LAN) card.
+	var priv_border := _twin_panel(scale, Vector2(card_x, 226), Vector2(400, 62),
+		TWIN_GLASS, TWIN_BORDER)
+	_twin_borders["private"] = priv_border
+	_twin_label(vp, scale, "Private Match", Vector2(card_x - 92, 214), Vector2(200, 34), 32)
+	_twin_label(vp, scale, "Create or Join", Vector2(card_x - 92, 242), Vector2(200, 28), 24,
+		Color(0.75, 0.78, 0.82), false)
+	var priv_btn := _twin_button(vp, scale, "Private Match\nCreate or Join",
+		Vector2(card_x - 70, 226), Vector2(260, 62), 30)
+	priv_btn.name = "ModeCardLan"
+	_set_button_icon(priv_btn, "res://assets/ui/icons/wifi.svg", int(40 * scale))
+	priv_btn.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0))
+	priv_btn.pressed.connect(func() -> void: select_mode(LobbyMode.LAN))
+	_mode_cards[LobbyMode.LAN] = priv_btn
+	_private_plus = _twin_icon(scale, "res://assets/ui/icons/twin-plus.svg",
+		Vector2(card_x + 162, 226), Vector2(34, 34))
+	var host_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "HOST",
+		Vector2(card_x + 92, 226), Vector2(104, 52), 28, false)
+	host_btn.name = "HostButton"
+	host_btn.pressed.connect(_on_host_pressed)
+	var join_btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, "JOIN",
+		Vector2(card_x + 172, 226), Vector2(52, 52), 24, false)
+	join_btn.name = "JoinButton"
+	join_btn.pressed.connect(_on_join_pressed)
+	_lan_row = [host_btn, join_btn]
+
+	# --- Right: friends (you + LAN roster) ---
+	var fr_x := R - 210.0
+	var fr_panel := _twin_panel(scale, Vector2(fr_x, -238), Vector2(372, 400))
+	fr_panel.name = "MatchPlate"
+	_twin_label(vp, scale, "FRIENDS", Vector2(fr_x - 110, -406), Vector2(150, 36), 32)
+	var roster: Array = _last_lobby_players.duplicate()
+	if roster.is_empty():
+		roster = [{"name": local_player_name, "is_host": true}]
+	_twin_label(vp, scale, "%d/%d ONLINE" % [roster.size(), LobbyUI.MAX_SLOTS],
+		Vector2(fr_x - 110, -376), Vector2(150, 30), 25, TWIN_ORANGE)
+	var squad_btn := _twin_button(vp, scale, "", Vector2(fr_x + 148, -392), Vector2(56, 56), 28)
+	squad_btn.name = "FriendsSquadButton"
+	squad_btn.tooltip_text = "Private Match"
+	squad_btn.pressed.connect(func() -> void: select_mode(LobbyMode.LAN))
+	_twin_icon(scale, "res://assets/ui/icons/squad.svg", Vector2(fr_x + 148, -392), Vector2(44, 44))
+	for i in 4:
+		var ry := -322.0 + i * 74.0
+		if i > 0:
+			_twin_rect(scale, Vector2(fr_x, ry - 37), Vector2(356, 1), Color(1, 1, 1, 0.10))
+		if i < roster.size():
+			var d: Dictionary = roster[i]
+			_twin_panel(scale, Vector2(fr_x - 142, ry), Vector2(56, 56),
+				Color(0.08, 0.06, 0.03, 0.9), TWIN_ORANGE if i == 0 else TWIN_BORDER, 2)
+			_twin_image(scale, "res://assets/ui/lobby/thumb_operator.jpg",
+				Vector2(fr_x - 142, ry), Vector2(50, 50))
+			_twin_label(vp, scale, String(d.get("name", "?")), Vector2(fr_x - 18, ry - 14),
+				Vector2(180, 32), 29)
+			_twin_rect(scale, Vector2(fr_x - 104, ry + 16), Vector2(11, 11),
+				Color(0.25, 0.95, 0.45))
+			_twin_label(vp, scale, "In Lobby" + (" • Host" if bool(d.get("is_host", false)) else ""),
+				Vector2(fr_x - 12, ry + 16), Vector2(190, 28), 23,
+				Color(0.78, 0.81, 0.85), false)
+		else:
+			_twin_icon(scale, "res://assets/ui/icons/avatar.svg", Vector2(fr_x - 142, ry),
+				Vector2(48, 48), Color(1, 1, 1, 0.25))
+			_twin_label(vp, scale, "Open Slot", Vector2(fr_x - 18, ry - 14),
+				Vector2(180, 32), 29, Color(0.55, 0.58, 0.62))
+			_twin_label(vp, scale, "Invite via Private Match", Vector2(fr_x - 12, ry + 16),
+				Vector2(210, 28), 23, Color(0.55, 0.58, 0.62), false)
+		var chat_btn := _twin_button(vp, scale, "", Vector2(fr_x + 150, ry), Vector2(48, 52), 26)
+		chat_btn.name = "FriendChat%d" % i
+		chat_btn.tooltip_text = "Private Match"
+		chat_btn.pressed.connect(func() -> void: select_mode(LobbyMode.LAN))
+		_twin_icon(scale, "res://assets/ui/icons/twin-chat.svg", Vector2(fr_x + 150, ry),
+			Vector2(34, 34), Color(1, 1, 1, 0.75))
+	_twin_rect(scale, Vector2(fr_x, -72), Vector2(356, 1), Color(1, 1, 1, 0.12))
+	var view_all := _twin_button(vp, scale, "VIEW ALL", Vector2(fr_x + 40, -52),
+		Vector2(220, 38), 26)
+	view_all.name = "FriendsViewAll"
+	view_all.add_theme_color_override("font_color", Color(0.85, 0.87, 0.90))
+	view_all.pressed.connect(func() -> void: select_mode(LobbyMode.LAN))
+
+	_twin_icon(scale, "res://assets/ui/icons/twin-chevron.svg", Vector2(fr_x + 152, -52), Vector2(26, 26)).rotation = PI / 2.0
+
+	# --- Right: daily missions (real dealt three) ---
+	var mi_x := R - 272.0
+	var mi_panel := _twin_panel(scale, Vector2(mi_x, 140), Vector2(496, 272))
+	mi_panel.name = "MissionPlate"
+	_mission_plate_ref = mi_panel
+	_twin_icon(scale, "res://assets/ui/icons/twin-refresh.svg", Vector2(mi_x - 218, 30), Vector2(32, 32))
+	_twin_label(vp, scale, "DAILY MISSIONS", Vector2(mi_x - 92, 30), Vector2(220, 36), 31)
+	_twin_label(vp, scale, "03", Vector2(mi_x + 92, 30), Vector2(52, 36), 32,
+		Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER)
+	_twin_panel(scale, Vector2(mi_x + 176, 30), Vector2(140, 42),
+		Color(0.16, 0.07, 0.02, 0.9), TWIN_ORANGE, 2)
+	_twin_label(vp, scale, "RESET " + _mission_reset_text(), Vector2(mi_x + 176, 30),
+		Vector2(140, 34), 21, TWIN_ORANGE, true, HORIZONTAL_ALIGNMENT_CENTER)
+	var missions: Array = progress.daily_missions() if progress != null else \
+		TryHardsProgress.missions_for_day(TryHardsProgress.today())
+	var mission_lines: Array[String] = []
+	for i in mini(missions.size(), 3):
+		var d: Dictionary = missions[i]
+		var done := bool(d.get("done", false))
+		var prog := int(d.get("progress", 0))
+		var target := int(d.get("target", 1))
+		mission_lines.append("%s   %s" % [String(d["name"]).to_upper(),
+			"DONE" if done else "%d/%d" % [prog, target]])
+		var ry := 92.0 + i * 72.0
+		if i > 0:
+			_twin_rect(scale, Vector2(mi_x, ry - 36), Vector2(472, 1), Color(1, 1, 1, 0.10))
+		var micon := _twin_icon(scale,
+			"res://assets/ui/icons/mission-check.svg" if done else
+			("res://assets/ui/icons/twin-skull.svg" if i == 0 else "res://assets/ui/icons/target.svg"),
+			Vector2(mi_x - 216, ry), Vector2(40, 40))
+		micon.name = "MissionIcon%d" % i
+		_twin_label(vp, scale, String(d["name"]), Vector2(mi_x + 6, ry - 16),
+			Vector2(380, 32), 27, Color.WHITE, false)
+		_twin_label(vp, scale, "%d / %d" % [prog, target], Vector2(mi_x + 196, ry - 16),
+			Vector2(84, 32), 27, Color.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
+		if done:
+			_twin_label(vp, scale, "COMPLETED", Vector2(mi_x - 128, ry + 16),
+				Vector2(150, 28), 24, TWIN_ORANGE)
+			_twin_icon(scale, "res://assets/ui/icons/twin-check.svg",
+				Vector2(mi_x + 92, ry + 16), Vector2(30, 30))
+			_twin_panel(scale, Vector2(mi_x + 168, ry + 16), Vector2(104, 34),
+				Color(0.20, 0.09, 0.02, 0.95), TWIN_ORANGE, 2)
+			_twin_label(vp, scale, "COMPLETED", Vector2(mi_x + 168, ry + 16),
+				Vector2(104, 30), 21, TWIN_ORANGE, true, HORIZONTAL_ALIGNMENT_CENTER)
+			_twin_icon(scale, "res://assets/ui/icons/twin-crate.svg",
+				Vector2(mi_x + 232, ry + 8), Vector2(34, 34))
+		else:
+			TryHardsUiKit.progress_bar(_menu_root, vp, scale, Vector2(mi_x + 24, ry + 18),
+				Vector2(420, 7), float(prog) / float(maxi(target, 1)), TWIN_ORANGE)
+	var mission_label := _twin_label(vp, scale, "\n".join(mission_lines),
+		Vector2(mi_x, 140), Vector2(400, 90), 24)
+	mission_label.name = "MissionList"
+	mission_label.visible = false
+
+	# --- Bottom tiles ---
+	var tile_y := 390.0
+	var tile_xs := [L + 172.0, L + 462.0, L + 752.0, L + 1042.0]
+	# LOADOUT
+	_twin_panel(scale, Vector2(tile_xs[0], tile_y), Vector2(272, 192), TWIN_GLASS)
+	_twin_image(scale, "res://assets/ui/lobby/thumb_drydock.jpg", Vector2(tile_xs[0], tile_y - 32), Vector2(264, 124), Color(0.55, 0.55, 0.58))
+	_twin_rect(scale, Vector2(tile_xs[0], tile_y + 64), Vector2(272, 64), Color(0.02, 0.03, 0.04, 0.92))
 	if loadout != null:
 		var sil := GunSilhouette.new(loadout.primary_kind)
 		sil.name = "LoadoutSilhouette"
+		sil.ink = Color(0.42, 0.45, 0.50)
 		sil.set_anchors_preset(Control.PRESET_CENTER)
-		sil.position = Vector2(lx + 8.0, 290.0) * scale
-		sil.size = Vector2(282, 100) * scale
+		sil.position = Vector2(tile_xs[0] - 126, tile_y - 84) * scale
+		sil.size = Vector2(252, 104) * scale
 		_menu_root.add_child(sil)
-
-	# Right plates: queued MATCH summary + OPERATOR identity, real
-	# data only (mode/game-mode/bots, rank title, primary gun).
-	var match_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(rx, -272), Vector2(530, 128))
-	match_plate.name = "MatchPlate"
-	match_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(rx - 261.0, -272), Vector2(10, 128), TryHardsUiKit.COL_OK)
-	var match_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "MATCH", Vector2(rx - 20.0, -318), Vector2(460, 34), 28, TryHardsUiKit.COL_MUTE, true)
-	match_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	match_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_summary_label = TryHardsUiKit.centred_label(_menu_root, vp, scale, "", Vector2(rx - 20.0, -256), Vector2(460, 76), 36, TryHardsUiKit.COL_INK, true)
-	_summary_label.name = "MatchSummary"
-	_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_summary_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var match_icon := TextureRect.new()
-	match_icon.name = "MatchModeIcon"
-	_match_icon = match_icon
-	match_icon.texture = load(_game_mode_icon_path(selected_game_mode))
-	match_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	match_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	match_icon.modulate = Color(1, 1, 1, 0.35)
-	match_icon.set_anchors_preset(Control.PRESET_CENTER)
-	match_icon.position = Vector2(rx + 150.0, -316.0) * scale
-	match_icon.size = Vector2(88, 88) * scale
-	match_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_root.add_child(match_icon)
-	var op_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(rx, -124), Vector2(530, 128))
-	op_plate.name = "OperatorPlate"
-	op_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(rx - 261.0, -124), Vector2(10, 128))
-	var op_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "OPERATOR", Vector2(rx - 20.0, -168), Vector2(460, 34), 28, TryHardsUiKit.COL_MUTE, true)
-	op_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	op_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var op_title := progress.title() if progress != null else "RECRUIT"
-	var op_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "%s  ·  %s" % [op_title, primary_name], Vector2(rx - 20.0, -114), Vector2(460, 72), 44, TryHardsUiKit.COL_INK, true)
+	var loadout_btn := _twin_button(vp, scale, _loadout_card_text(),
+		Vector2(tile_xs[0], tile_y), Vector2(272, 192), 30)
+	loadout_btn.name = "LoadoutButton"
+	_set_button_icon(loadout_btn, "res://assets/ui/icons/loadout.svg", int(48 * scale))
+	loadout_btn.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0))
+	loadout_btn.pressed.connect(_on_loadout_pressed)
+	_twin_label(vp, scale, "LOADOUT", Vector2(tile_xs[0] - 62, tile_y + 50),
+		Vector2(150, 36), 32)
+	var lo_primary := _twin_label(vp, scale, "Primary • " + primary_name,
+		Vector2(tile_xs[0] - 42, tile_y + 80), Vector2(190, 30), 25,
+		Color(0.82, 0.85, 0.89), false)
+	lo_primary.name = "LoadoutPrimary"
+	var lo_secondary := _twin_label(vp, scale, secondary_name,
+		Vector2(tile_xs[0] + 92, tile_y + 80), Vector2(80, 30), 23,
+		Color(0.65, 0.68, 0.72), false, HORIZONTAL_ALIGNMENT_RIGHT)
+	lo_secondary.name = "LoadoutSecondary"
+	# GUNSMITH
+	_twin_panel(scale, Vector2(tile_xs[1], tile_y), Vector2(272, 192), TWIN_GLASS)
+	_twin_image(scale, "res://assets/ui/lobby/thumb_shipment.jpg", Vector2(tile_xs[1], tile_y - 32), Vector2(264, 124), Color(0.55, 0.55, 0.58))
+	_twin_rect(scale, Vector2(tile_xs[1], tile_y + 64), Vector2(272, 64), Color(0.02, 0.03, 0.04, 0.92))
+	if loadout != null:
+		var sil2 := GunSilhouette.new(loadout.primary_kind)
+		sil2.name = "GunsmithSilhouette"
+		sil2.ink = Color(0.42, 0.45, 0.50)
+		sil2.set_anchors_preset(Control.PRESET_CENTER)
+		sil2.position = Vector2(tile_xs[1] - 126, tile_y - 84) * scale
+		sil2.size = Vector2(252, 104) * scale
+		_menu_root.add_child(sil2)
+	var gunsmith_btn := _twin_button(vp, scale, "GUNSMITH", Vector2(tile_xs[1], tile_y),
+		Vector2(272, 192), 30)
+	gunsmith_btn.name = "GunsmithButton"
+	gunsmith_btn.pressed.connect(_on_loadout_pressed)
+	_twin_label(vp, scale, "GUNSMITH", Vector2(tile_xs[1] - 62, tile_y + 50),
+		Vector2(150, 36), 32)
+	var weapon_level := progress.weapon_level(loadout.primary_kind) \
+		if progress != null and loadout != null else 1
+	_twin_label(vp, scale, "Attachments • Level %d" % weapon_level,
+		Vector2(tile_xs[1] - 28, tile_y + 80), Vector2(220, 30), 25,
+		Color(0.82, 0.85, 0.89), false)
+	_twin_icon(scale, "res://assets/ui/icons/twin-wrench.svg",
+		Vector2(tile_xs[1] + 104, tile_y + 64), Vector2(38, 38))
+	# OPERATOR
+	var op_panel := _twin_panel(scale, Vector2(tile_xs[2], tile_y), Vector2(272, 192), TWIN_GLASS)
+	op_panel.name = "OperatorPlate"
+	_twin_image(scale, "res://assets/ui/lobby/thumb_operator.jpg",
+		Vector2(tile_xs[2], tile_y - 32), Vector2(264, 124))
+	_twin_rect(scale, Vector2(tile_xs[2], tile_y + 64), Vector2(272, 64), Color(0.02, 0.03, 0.04, 0.94))
+	var operator_btn := _twin_button(vp, scale, "OPERATOR", Vector2(tile_xs[2], tile_y),
+		Vector2(272, 192), 30)
+	operator_btn.name = "OperatorButton"
+	operator_btn.pressed.connect(_on_loadout_pressed)
+	_twin_label(vp, scale, "OPERATOR", Vector2(tile_xs[2] - 58, tile_y + 50),
+		Vector2(160, 36), 32)
+	var op_label := _twin_label(vp, scale, "%s • %s" % [title, primary_name],
+		Vector2(tile_xs[2] - 38, tile_y + 80), Vector2(200, 30), 25,
+		Color(0.82, 0.85, 0.89), false)
 	op_label.name = "OperatorSummary"
-	op_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	op_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_twin_icon(scale, "res://assets/ui/icons/avatar.svg",
+		Vector2(tile_xs[2] + 104, tile_y + 64), Vector2(40, 40))
+	# PROGRESS (level/XP — no battle pass exists)
+	_twin_panel(scale, Vector2(tile_xs[3], tile_y), Vector2(272, 192), TWIN_GLASS)
+	_twin_image(scale, "res://assets/ui/lobby/thumb_progress.jpg",
+		Vector2(tile_xs[3], tile_y - 32), Vector2(264, 124))
+	_twin_rect(scale, Vector2(tile_xs[3], tile_y + 64), Vector2(272, 64), Color(0.02, 0.03, 0.04, 0.94))
+	var progress_btn := _twin_button(vp, scale, "PROGRESS", Vector2(tile_xs[3], tile_y),
+		Vector2(272, 192), 30)
+	progress_btn.name = "ProgressButton"
+	progress_btn.pressed.connect(_on_loadout_pressed)
+	_twin_label(vp, scale, "PROGRESS", Vector2(tile_xs[3] - 58, tile_y + 50),
+		Vector2(160, 36), 32, TWIN_ORANGE)
+	_twin_label(vp, scale, "Level %d / %d" % [level, TryHardsProgress.MAX_LEVEL],
+		Vector2(tile_xs[3] - 72, tile_y + 80), Vector2(130, 30), 25,
+		Color(0.82, 0.85, 0.89), false)
+	TryHardsUiKit.progress_bar(_menu_root, vp, scale, Vector2(tile_xs[3] + 42, tile_y + 80),
+		Vector2(92, 8), xp_ratio, TWIN_ORANGE)
+	_twin_panel(scale, Vector2(tile_xs[3] + 104, tile_y + 52), Vector2(52, 58),
+		Color(0.16, 0.07, 0.02, 0.95), TWIN_ORANGE, 2)
+	_twin_label(vp, scale, "LV\n%d" % level, Vector2(tile_xs[3] + 104, tile_y + 52),
+		Vector2(52, 54), 24, TWIN_ORANGE, true, HORIZONTAL_ALIGNMENT_CENTER)
 
-	var op_icon := TextureRect.new()
-	op_icon.texture = load("res://assets/ui/icons/avatar.svg")
-	op_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	op_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	op_icon.modulate = Color(1, 1, 1, 0.35)
-	op_icon.set_anchors_preset(Control.PRESET_CENTER)
-	op_icon.position = Vector2(rx + 150.0, -168.0) * scale
-	op_icon.size = Vector2(88, 88) * scale
-	op_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_root.add_child(op_icon)
-
-	# Right-middle: MAP selector (two cards, CODM map-vote row)
-	# above today's daily missions, both in the rx column.
-	# Operator plate bottom y=-60, DEPLOY top y=240: header -38,
-	# cards cy 20 (h84), missions plate cy 148 (h156, 70..226).
-	var map_header := TryHardsUiKit.centred_label(_menu_root, vp, scale, "MAP", Vector2(rx - 20.0, -38), Vector2(460, 34), 30, TryHardsUiKit.COL_INK, true)
-	map_header.name = "MapHeader"
-	map_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	map_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for map_id in range(MapCatalog.map_count()):
-		var card_pos := Vector2(rx - 133.0 if map_id == 0 else rx + 133.0, 20)
-		var card := TryHardsUiKit.centred_button(_menu_root, vp, scale,
-			MapCatalog.display_name(map_id), card_pos, Vector2(255, 84), 30, false)
-		card.name = "MapCard%d" % map_id
-		card.add_theme_color_override("font_color", Color(1, 1, 1, 0))
-		card.pressed.connect(func() -> void: select_map(map_id))
-		_map_cards[map_id] = card
-		# Unique map icon + name + the catalog's real sub line
-		# (display_sub was defined but never shown in the lobby).
-		var map_icon := TextureRect.new()
-		map_icon.name = "MapIcon%d" % map_id
-		map_icon.texture = load("res://assets/ui/icons/map-container-yard.svg" \
-			if map_id == 0 else "res://assets/ui/icons/map-dry-dock.svg")
-		map_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		map_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		map_icon.set_anchors_preset(Control.PRESET_CENTER)
-		map_icon.position = (card_pos + Vector2(-118, -26)) * scale
-		map_icon.size = Vector2(52, 52) * scale
-		map_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_menu_root.add_child(map_icon)
-		var map_name := TryHardsUiKit.centred_label(_menu_root, vp, scale,
-			MapCatalog.display_name(map_id), card_pos + Vector2(36, -18),
-			Vector2(164, 36), 29, TryHardsUiKit.COL_INK, true)
-		map_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		map_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Manual two-line break: autowrap did not wrap in render.
-		var map_sub := TryHardsUiKit.centred_label(_menu_root, vp, scale,
-			_map_sub_two_lines(map_id),
-			card_pos + Vector2(36, 16), Vector2(164, 48), 17,
-			Color(0.72, 0.78, 0.84))
-		map_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		map_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		map_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Today's real daily missions (progress save; fresh players
-	# see today's dealt three at 0 progress).
-	var mission_plate := TryHardsUiKit.panel(_menu_root, vp, scale, Vector2(rx, 148), Vector2(530, 156))
-	mission_plate.name = "MissionPlate"
-	mission_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	TryHardsUiKit.accent_bar(_menu_root, scale, Vector2(rx - 261.0, 148), Vector2(10, 156), TryHardsUiKit.COL_OK)
-	var mission_head := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DAILY MISSIONS", Vector2(rx - 20.0, 90), Vector2(460, 36), 30, TryHardsUiKit.COL_MUTE, true)
-	mission_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	mission_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var mission_lines: Array[String] = []
-	if progress != null:
-		for m in progress.daily_missions():
-			var d: Dictionary = m
-			mission_lines.append("%s   %s" % [String(d["name"]).to_upper(),
-				"DONE" if bool(d["done"]) else "%d/%d" % [int(d["progress"]), int(d["target"])]])
-	else:
-		for m in TryHardsProgress.missions_for_day(TryHardsProgress.today()):
-			var d: Dictionary = m
-			mission_lines.append("%s   0/%d" % [String(d["name"]).to_upper(), int(d["target"])])
-	# Status icon per mission row (check = done, open dot = live),
-	# aligned to the label's three lines; label shifts right for them.
-	var mission_done: Array[bool] = []
-	if progress != null:
-		for m in progress.daily_missions():
-			mission_done.append(bool((m as Dictionary)["done"]))
-	else:
-		for i in mission_lines.size():
-			mission_done.append(false)
-	for i in mission_lines.size():
-		var micon := TextureRect.new()
-		micon.name = "MissionIcon%d" % i
-		micon.texture = load("res://assets/ui/icons/mission-check.svg" \
-			if mission_done[i] else "res://assets/ui/icons/mission-open.svg")
-		micon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		micon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		micon.set_anchors_preset(Control.PRESET_CENTER)
-		micon.position = Vector2(rx - 248.0, 112.0 + i * 35.0) * scale
-		micon.size = Vector2(30, 30) * scale
-		micon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_menu_root.add_child(micon)
-	var mission_label := TryHardsUiKit.centred_label(_menu_root, vp, scale, "\n".join(mission_lines), Vector2(rx + 2.0, 160), Vector2(416, 104), 27, Color(0.82, 0.85, 0.90))
-	mission_label.name = "MissionList"
-	mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	mission_label.add_theme_constant_override("line_spacing", int(8 * scale))
-	mission_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	# Bottom-right: big deploy, label follows selected mode.
-	_deploy_btn = TryHardsUiKit.centred_button(_menu_root, vp, scale, "DEPLOY", Vector2(rx - 15.0, 338), Vector2(560, 196), 84)
-	_deploy_btn.name = "PlayButton"
-	_set_button_icon(_deploy_btn, "res://assets/ui/icons/play.svg", int(72 * scale))
-	_deploy_btn.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(1.0, 0.30, 0.0, 0.96), TryHardsUiKit.COL_ACCENT_LIGHT))
-	_deploy_btn.add_theme_stylebox_override("hover", TryHardsUiKit.card_style(Color(1.0, 0.38, 0.05, 0.98), TryHardsUiKit.COL_ACCENT_LIGHT))
-	_deploy_btn.add_theme_stylebox_override("pressed", TryHardsUiKit.card_style(Color(0.85, 0.22, 0.0, 0.98), TryHardsUiKit.COL_ACCENT_LIGHT))
-	_deploy_btn.pressed.connect(_on_deploy_pressed)
-	var deploy_chev := TextureRect.new()
-	deploy_chev.name = "DeployChevrons"
-	deploy_chev.texture = load("res://assets/ui/icons/chevrons.svg")
-	deploy_chev.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	deploy_chev.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	deploy_chev.set_anchors_preset(Control.PRESET_CENTER)
-	deploy_chev.position = Vector2(rx + 168.0, 292.0) * scale
-	deploy_chev.size = Vector2(76, 76) * scale
-	deploy_chev.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_root.add_child(deploy_chev)
-	_deploy_sub = TryHardsUiKit.centred_label(_menu_root, vp, scale, "", Vector2(rx - 15.0, 410), Vector2(520, 36), 29, Color(1, 1, 1, 0.88), true)
+	# --- DEPLOY (cut-corner orange polygon) ---
+	var dep_x := R - 272.0
+	var dep_y := 378.0
+	_twin_poly(vp, scale, [Vector2(dep_x - 248, dep_y - 58), Vector2(dep_x - 218, dep_y - 88),
+		Vector2(dep_x + 248, dep_y - 88), Vector2(dep_x + 248, dep_y + 58),
+		Vector2(dep_x + 218, dep_y + 88), Vector2(dep_x - 248, dep_y + 88)],
+		Color(1.0, 0.42, 0.04, 0.98))
+	for i in 3:
+		_twin_poly(vp, scale, [Vector2(dep_x - 248 + i * 22, dep_y + 88),
+			Vector2(dep_x - 196 + i * 22, dep_y - 88),
+			Vector2(dep_x - 182 + i * 22, dep_y - 88),
+			Vector2(dep_x - 234 + i * 22, dep_y + 88)], Color(0.55, 0.16, 0.0, 0.55))
+		_twin_poly(vp, scale, [Vector2(dep_x + 182 - i * 22, dep_y + 88),
+			Vector2(dep_x + 234 - i * 22, dep_y - 88),
+			Vector2(dep_x + 248 - i * 22, dep_y - 88),
+			Vector2(dep_x + 196 - i * 22, dep_y + 88)], Color(0.55, 0.16, 0.0, 0.55))
+	_summary_label = _twin_label(vp, scale, "", Vector2(dep_x, dep_y - 56),
+		Vector2(440, 34), 27, Color(0.16, 0.05, 0.0), true, HORIZONTAL_ALIGNMENT_CENTER)
+	_summary_label.name = "MatchSummary"
+	_deploy_label = _twin_label(vp, scale, "DEPLOY", Vector2(dep_x - 24, dep_y + 2),
+		Vector2(380, 84), 92, Color(0.10, 0.03, 0.0), true, HORIZONTAL_ALIGNMENT_CENTER)
+	_deploy_label.name = "DeployLabel"
+	_deploy_sub = _twin_label(vp, scale, "", Vector2(dep_x - 24, dep_y + 60),
+		Vector2(400, 34), 29, Color(0.16, 0.05, 0.0), true, HORIZONTAL_ALIGNMENT_CENTER)
 	_deploy_sub.name = "DeploySub"
-	_deploy_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chev := _twin_icon(scale, "res://assets/ui/icons/chevrons.svg",
+		Vector2(dep_x + 196, dep_y + 2), Vector2(64, 64), Color(0.12, 0.04, 0.0))
+	chev.name = "DeployChevrons"
+	_match_icon = _twin_icon(scale, _game_mode_icon_path(selected_game_mode),
+		Vector2(dep_x + 196, dep_y + 60), Vector2(36, 36), Color(0.12, 0.04, 0.0, 0.8))
+	_match_icon.name = "MatchModeIcon"
+	_deploy_btn = _twin_button(vp, scale, "DEPLOY", Vector2(dep_x, dep_y),
+		Vector2(496, 176), 84)
+	_deploy_btn.name = "PlayButton"
+	_set_button_icon(_deploy_btn, "res://assets/ui/icons/play.svg", int(64 * scale))
+	_deploy_btn.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0))
+	_deploy_btn.pressed.connect(_on_deploy_pressed)
 
-	var drag_hint := TryHardsUiKit.centred_label(_menu_root, vp, scale, "DRAG TO ROTATE OPERATOR", Vector2(stage_cx, 514), Vector2(520, 32), 24, Color(0.62, 0.66, 0.72))
-	drag_hint.name = "DragHint"
-	drag_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	# Version comes from project settings (single source, guarded
-	# against export_presets version/name by
-	# test/test_prod_readiness_perf.gd) — never hardcode it here,
-	# it went stale at v0.2.1 while the APK shipped 0.3.1.
+	# --- Bottom strip: game-mode chips, squad, chat, version ---
+	_twin_rect(scale, Vector2(0, 514), Vector2(half_w * 2 + 40, 54), Color(0.02, 0.03, 0.04, 0.88))
+	var gm_items := [[MatchController.GameMode.FFA, "FFA", "GameModeFfa"],
+		[MatchController.GameMode.TDM, "TDM", "GameModeTdm"],
+		[MatchController.GameMode.KILL_CONFIRMED, "KILL CONF.", "GameModeKillConfirmed"],
+		[MatchController.GameMode.HARDPOINT, "HARDPOINT", "GameModeHardpoint"],
+		[MatchController.GameMode.DOMINATION, "DOMINATION", "GameModeDomination"],
+		[MatchController.GameMode.GUN_GAME, "GUN GAME", "GameModeGunGame"]]
+	for i in gm_items.size():
+		var gm: Array = gm_items[i]
+		_game_mode_button(vp, scale, gm[0], gm[1], gm[2],
+			Vector2(L + 92.0 + i * 128.0, 514), _game_mode_icon_path(gm[0]))
+	_hardpoint_info = _twin_label(vp, scale, "", Vector2(-80, -428),
+		Vector2(560, 30), 23, TryHardsUiKit.COL_OK, true, HORIZONTAL_ALIGNMENT_CENTER)
+	_hardpoint_info.name = "HardpointInfo"
+	# Squad + bot stepper.
+	_twin_label(vp, scale, "SQUAD", Vector2(R - 618, 504), Vector2(90, 30), 27)
+	_twin_label(vp, scale, "%d/%d" % [roster.size(), LobbyUI.MAX_SLOTS],
+		Vector2(R - 618, 528), Vector2(90, 26), 23, Color(0.78, 0.81, 0.85),
+		false, HORIZONTAL_ALIGNMENT_CENTER)
+	for i in 4:
+		_twin_icon(scale, "res://assets/ui/icons/avatar.svg",
+			Vector2(R - 540 + i * 34, 514), Vector2(32, 32),
+			TWIN_ORANGE if i == 0 else Color(1, 1, 1, 0.45))
+	var bots_label := _twin_label(vp, scale, "BOTS", Vector2(R - 372, 514),
+		Vector2(64, 32), 25, Color(0.82, 0.85, 0.89), true, HORIZONTAL_ALIGNMENT_CENTER)
+	bots_label.name = "BotCountLabel"
+	_bot_count_minus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "-",
+		Vector2(R - 322, 514), Vector2(42, 44), 32, false)
+	_bot_count_minus.name = "BotCountMinus"
+	_bot_count_minus.pressed.connect(func() -> void: set_bot_count(selected_bot_count - 1))
+	_bot_count_value = _twin_label(vp, scale, str(selected_bot_count),
+		Vector2(R - 282, 514), Vector2(40, 36), 32, Color.WHITE, true,
+		HORIZONTAL_ALIGNMENT_CENTER)
+	_bot_count_value.name = "BotCountValue"
+	_bot_count_plus = TryHardsUiKit.centred_button(_menu_root, vp, scale, "+",
+		Vector2(R - 242, 514), Vector2(42, 44), 32, false)
+	_bot_count_plus.name = "BotCountPlus"
+	_bot_count_plus.pressed.connect(func() -> void: set_bot_count(selected_bot_count + 1))
+	_bot_count_row = [bots_label, _bot_count_minus, _bot_count_value, _bot_count_plus]
+	var mic_btn := _twin_button(vp, scale, "", Vector2(R - 248, 514), Vector2(44, 48), 26)
+	mic_btn.name = "MicButton"
+	mic_btn.tooltip_text = "Audio settings"
+	mic_btn.pressed.connect(_on_settings_pressed)
+	_twin_icon(scale, "res://assets/ui/icons/twin-mic.svg", Vector2(R - 248, 514), Vector2(34, 34))
+	_twin_panel(scale, Vector2(R - 150, 514), Vector2(150, 46), TWIN_GLASS2)
+	var chat_btn := _twin_button(vp, scale, "Tap to Chat", Vector2(R - 150, 514),
+		Vector2(150, 46), 24)
+	chat_btn.name = "ChatButton"
+	chat_btn.tooltip_text = "Private Match lobby"
+	chat_btn.pressed.connect(func() -> void: select_mode(LobbyMode.LAN))
+	_twin_icon(scale, "res://assets/ui/icons/twin-chat.svg", Vector2(R - 202, 514), Vector2(28, 28))
+	_twin_label(vp, scale, "Tap to Chat", Vector2(R - 132, 514), Vector2(110, 32), 24,
+		Color(0.85, 0.87, 0.90), false)
+	var spk_btn := _twin_button(vp, scale, "", Vector2(R - 38, 514), Vector2(48, 48), 26)
+	spk_btn.name = "SpeakerButton"
+	spk_btn.pressed.connect(_on_settings_pressed)
+	_twin_icon(scale, "res://assets/ui/icons/twin-speaker.svg", Vector2(R - 38, 514), Vector2(36, 36))
 	var version_text := "v" + str(ProjectSettings.get_setting("application/config/version", ""))
-	var version := TryHardsUiKit.centred_label(_menu_root, vp, scale, version_text, Vector2(half_w - 92.0, -398), Vector2(180, 32), 24, COL_MUTE)
+	var version := _twin_label(vp, scale, version_text, Vector2(R - 150, 476),
+		Vector2(120, 26), 22, Color(0.70, 0.73, 0.77), false, HORIZONTAL_ALIGNMENT_RIGHT)
 	version.name = "VersionLabel"
 	_refresh_lobby_mode()
+
+func _twin_mode_card(vp: Viewport, scale: float, card_id: String, title: String,
+		sub: String, thumb: String, pos: Vector2, size: Vector2, badge: String,
+		btn_name: String, icon_path: String) -> void:
+	var border := _twin_panel(scale, pos, size, TWIN_GLASS, TWIN_BORDER)
+	_twin_borders[card_id] = border
+	_twin_image(scale, thumb, pos, size - Vector2(6, 6))
+	_twin_rect(scale, pos + Vector2(0, size.y / 2.0 - 44), Vector2(size.x - 6, 88),
+		Color(0.01, 0.02, 0.03, 0.72))
+	_twin_rect(scale, pos + Vector2(-size.x / 2.0 + 3, 0), Vector2(6, size.y - 6), TWIN_ORANGE)
+	_twin_label(vp, scale, title, pos + Vector2(-size.x / 2.0 + 134, size.y / 2.0 - 62),
+		Vector2(220, 52), 50)
+	var sub_lbl := _twin_label(vp, scale, sub, pos + Vector2(-size.x / 2.0 + 144, size.y / 2.0 - 24),
+		Vector2(240, 34), 27, Color(0.86, 0.88, 0.91), false)
+	if card_id == "ffa":
+		_twin_ffa_sub = sub_lbl
+	if badge != "":
+		_twin_panel(scale, pos + Vector2(52, size.y / 2.0 - 24), Vector2(62, 34),
+			Color(0.85, 0.32, 0.02, 0.98), TWIN_ORANGE, 1)
+		_twin_label(vp, scale, badge, pos + Vector2(52, size.y / 2.0 - 24),
+			Vector2(62, 32), 25, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER)
+	_twin_icon(scale, "res://assets/ui/icons/twin-chevron.svg",
+		pos + Vector2(size.x / 2.0 - 30, size.y / 2.0 - 42), Vector2(34, 34))
+	var btn := _twin_button(vp, scale, title + "\n" + sub, pos, size, 34)
+	btn.name = btn_name
+	_set_button_icon(btn, icon_path, int(52 * scale))
+	btn.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0))
+	match card_id:
+		"shipment":
+			_mode_cards[LobbyMode.TRAINING] = btn
+			_map_cards[MapCatalog.MapId.CONTAINER_YARD] = btn
+			btn.pressed.connect(func() -> void:
+				select_mode(LobbyMode.TRAINING)
+				select_map(MapCatalog.MapId.CONTAINER_YARD)
+				select_game_mode(MatchController.GameMode.DOMINATION))
+		"drydock":
+			_map_cards[MapCatalog.MapId.DRY_DOCK] = btn
+			btn.pressed.connect(func() -> void:
+				select_mode(LobbyMode.TRAINING)
+				select_map(MapCatalog.MapId.DRY_DOCK)
+				select_game_mode(MatchController.GameMode.TDM))
+		"ffa":
+			btn.pressed.connect(func() -> void:
+				select_mode(LobbyMode.TRAINING)
+				select_game_mode(MatchController.GameMode.FFA))
+
+func _mission_reset_text() -> String:
+	var now := Time.get_datetime_dict_from_system()
+	var left := 86400 - (int(now.hour) * 3600 + int(now.minute) * 60 + int(now.second))
+	return "%02d:%02d:%02d" % [left / 3600, (left % 3600) / 60, left % 60]
+
+func _pulse_missions() -> void:
+	AudioManager.play_ui_click()
+	if _mission_plate_ref != null and is_instance_valid(_mission_plate_ref):
+		var tw := create_tween()
+		_mission_plate_ref.modulate = Color(1.6, 1.25, 1.0)
+		tw.tween_property(_mission_plate_ref, "modulate", Color.WHITE, 0.7)
 
 static func _map_sub_two_lines(map_id: int) -> String:
 	var parts := MapCatalog.display_sub(map_id).split(" · ")
@@ -730,9 +1041,9 @@ func select_mode(mode: int) -> void:
 
 func _game_mode_button(vp: Viewport, scale: float, mode: int, text: String,
 		node_name: String, pos: Vector2, icon_path: String) -> void:
-	var btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(190, 64), 22, false)
+	var btn := TryHardsUiKit.centred_button(_menu_root, vp, scale, text, pos, Vector2(120, 44), 21, false)
 	btn.name = node_name
-	_set_button_icon(btn, icon_path, int(44 * scale))
+	_set_button_icon(btn, icon_path, int(30 * scale))
 	btn.pressed.connect(func() -> void: select_game_mode(mode))
 	_game_mode_cards[mode] = btn
 
@@ -754,17 +1065,31 @@ func select_map(map_id: int) -> void:
 	map_selected.emit(selected_map)
 
 func _refresh_lobby_mode() -> void:
-	for mode in _mode_cards:
-		var card: Button = _mode_cards[mode]
-		var selected: bool = int(mode) == selected_mode
-		# Dark slab + orange spine when selected — never the old
-		# full-orange block, never amber/yellow trim.
-		card.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(
-			Color(0.13, 0.06, 0.025, 0.96) if selected else Color(0.05, 0.07, 0.10, 0.92),
-			TryHardsUiKit.COL_ACCENT if selected else Color(0.38, 0.42, 0.48)))
-		var bar: ColorRect = _mode_card_bars.get(mode, null)
-		if bar != null:
-			bar.color = TryHardsUiKit.COL_ACCENT if selected else Color(0.38, 0.42, 0.48)
+	# Twin card selection: orange border on the card matching the
+	# queued map+mode (Private Match when LAN).
+	var sel_card := ""
+	if selected_mode == LobbyMode.LAN:
+		sel_card = "private"
+	elif selected_game_mode == MatchController.GameMode.DOMINATION \
+			and selected_map == MapCatalog.MapId.CONTAINER_YARD:
+		sel_card = "shipment"
+	elif selected_game_mode == MatchController.GameMode.TDM \
+			and selected_map == MapCatalog.MapId.DRY_DOCK:
+		sel_card = "drydock"
+	elif selected_game_mode == MatchController.GameMode.FFA:
+		sel_card = "ffa"
+	for card_id in _twin_borders:
+		var border: Panel = _twin_borders[card_id]
+		if border == null or not is_instance_valid(border):
+			continue
+		var st := StyleBoxFlat.new()
+		st.bg_color = TWIN_GLASS
+		st.set_corner_radius_all(2)
+		st.set_border_width_all(3 if card_id == sel_card else 2)
+		st.border_color = TWIN_ORANGE if card_id == sel_card else TWIN_BORDER
+		border.add_theme_stylebox_override("panel", st)
+	if _private_plus != null and is_instance_valid(_private_plus):
+		_private_plus.visible = selected_mode != LobbyMode.LAN
 	for b in _lan_row:
 		b.visible = selected_mode == LobbyMode.LAN
 	# Team modes fix 5v5 (stepper replaced by the info line);
@@ -775,7 +1100,7 @@ func _refresh_lobby_mode() -> void:
 	for c in _bot_count_row:
 		c.visible = selected_mode == LobbyMode.TRAINING and not team_mode
 	if _hardpoint_info != null:
-		_hardpoint_info.visible = selected_mode == LobbyMode.TRAINING and team_mode
+		_hardpoint_info.visible = false # twin: info rides DEPLOY sub, no extra line
 		_hardpoint_info.text = {
 			MatchController.GameMode.HARDPOINT: "5v5 · FIRST TO 150 · HILL ROTATES 60s",
 			MatchController.GameMode.TDM: "5v5 · FIRST TO 40 KILLS · RESPAWN WAVES",
@@ -794,12 +1119,6 @@ func _refresh_lobby_mode() -> void:
 			Color(1.0, 0.62, 0.35) if sel else Color(0.85, 0.88, 0.92))
 	if _match_icon != null:
 		_match_icon.texture = load(_game_mode_icon_path(selected_game_mode))
-	for map_id in _map_cards:
-		var mcard: Button = _map_cards[map_id]
-		var msel: bool = int(map_id) == selected_map
-		mcard.add_theme_stylebox_override("normal", TryHardsUiKit.button_style(
-			Color(0.05, 0.35, 0.55, 0.92) if msel else Color(0.08, 0.12, 0.18, 0.88),
-			Color(0.35, 0.85, 1.0) if msel else Color(0.45, 0.48, 0.52)))
 	if _deploy_btn != null:
 		_deploy_btn.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST MATCH"
 	var game_mode_name: String = {
@@ -811,14 +1130,16 @@ func _refresh_lobby_mode() -> void:
 		MatchController.GameMode.GUN_GAME: "GUN GAME",
 	}.get(selected_game_mode, "FFA")
 	var map_name := MapCatalog.display_name(selected_map)
+	if _deploy_label != null and is_instance_valid(_deploy_label):
+		_deploy_label.text = "DEPLOY" if selected_mode == LobbyMode.TRAINING else "HOST"
+	var card_map_name := "SHIPMENT" if selected_map == MapCatalog.MapId.CONTAINER_YARD else map_name
 	if _summary_label != null:
-		if selected_mode == LobbyMode.TRAINING:
-			_summary_label.text = "TRAINING GROUND\n%s · %s · %s" % [game_mode_name,
-				"5v5" if team_mode else "%d BOTS" % selected_bot_count, map_name]
-		else:
-			_summary_label.text = "LAN WIFI\n%s · %s" % [game_mode_name, map_name]
+		_summary_label.text = "MULTIPLAYER — TRAINING" if selected_mode == LobbyMode.TRAINING else "PRIVATE MATCH — LAN"
 	if _deploy_sub != null:
-		_deploy_sub.text = (("TRAINING GROUND · " + game_mode_name) if selected_mode == LobbyMode.TRAINING else ("LAN WIFI · " + game_mode_name)) + " · " + map_name
+		_deploy_sub.text = "%s • %s %s" % [card_map_name,
+			"5V5" if team_mode else "%d BOTS" % selected_bot_count, game_mode_name]
+		if selected_mode == LobbyMode.LAN:
+			_deploy_sub.text = "LAN • " + _deploy_sub.text
 	_refresh_bot_selector()
 
 ## Set the Training bot count (stepper taps + tests): clamped
@@ -832,22 +1153,14 @@ func set_bot_count(n: int) -> void:
 	_refresh_bot_selector()
 
 func _refresh_bot_selector() -> void:
-	if _bot_count_value != null:
+	if _bot_count_value != null and is_instance_valid(_bot_count_value):
 		_bot_count_value.text = str(selected_bot_count)
-	if _bot_count_minus != null:
+	if _bot_count_minus != null and is_instance_valid(_bot_count_minus):
 		_bot_count_minus.disabled = selected_bot_count <= BOT_COUNT_MIN
-	if _bot_count_plus != null:
+	if _bot_count_plus != null and is_instance_valid(_bot_count_plus):
 		_bot_count_plus.disabled = selected_bot_count >= BOT_COUNT_MAX
-	var card: Button = _mode_cards.get(LobbyMode.TRAINING, null)
-	if card != null:
-		card.text = "TRAINING GROUND\nBots: %d · FFA" % selected_bot_count
-	var sub: Label = _mode_card_subs.get(LobbyMode.TRAINING, null)
-	if sub != null:
-		sub.text = "Bots: %d · FFA" % selected_bot_count
-	if _summary_label != null and selected_mode == LobbyMode.TRAINING \
-			and selected_game_mode == MatchController.GameMode.FFA:
-		_summary_label.text = "TRAINING GROUND\nFFA · %d BOTS · %s" % [
-			selected_bot_count, MapCatalog.display_name(selected_map)]
+	if _twin_ffa_sub != null and is_instance_valid(_twin_ffa_sub):
+		_twin_ffa_sub.text = "%d Bots • Container Yard" % selected_bot_count
 
 func _on_deploy_pressed() -> void:
 	if selected_mode == LobbyMode.LAN:
