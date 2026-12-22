@@ -22,9 +22,12 @@ func test_paint_family_wet_and_worn() -> void:
 	var mat := ArenaNeon._shadow_mat()
 	assert_eq(String(mat.get_meta("tint_bake_group")), "paint",
 		"no extra draw for contact shadows")
-	assert_lt(mat.roughness, 0.35,
-		"paint family (tar/puddle/markings) is wet-glossy")
-	assert_gt(mat.metallic_specular, 0.48, "puddle sky reflection")
+	# glare-dec22: family response is anti-glare now; shadow mat
+	# mirrors paint exactly so the tint-bake merge winner cannot
+	# reintroduce mirror gloss on the floor.
+	assert_gt(mat.roughness, 0.55,
+		"paint family (tar/puddle/markings) glare-capped roughness")
+	assert_lt(mat.metallic_specular, 0.20, "no white glint pool")
 
 func test_ground_variation_damp_cool_lows() -> void:
 	var lo := Color(9, 9, 9)
