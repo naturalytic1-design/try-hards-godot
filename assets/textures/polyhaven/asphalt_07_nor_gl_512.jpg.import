@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://v3bb71e33d5f"
-path.s3tc="res://.godot/imported/asphalt_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.s3tc.ctex"
-path.etc2="res://.godot/imported/asphalt_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.etc2.ctex"
+path.s3tc="res://.godot/imported/asphalt_07_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.s3tc.ctex"
+path.etc2="res://.godot/imported/asphalt_07_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/polyhaven/asphalt_nor_gl_512.jpg"
-dest_files=["res://.godot/imported/asphalt_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.s3tc.ctex", "res://.godot/imported/asphalt_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.etc2.ctex"]
+source_file="res://assets/textures/polyhaven/asphalt_07_nor_gl_512.jpg"
+dest_files=["res://.godot/imported/asphalt_07_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.s3tc.ctex", "res://.godot/imported/asphalt_07_nor_gl_512.jpg-bb71e33d5f120e78900b32b04e4a8b26.etc2.ctex"]
 
 [params]
 

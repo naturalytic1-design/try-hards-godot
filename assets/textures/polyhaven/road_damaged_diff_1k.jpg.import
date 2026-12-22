@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://v3ea44bc3a92"
-path.s3tc="res://.godot/imported/asphalt_diff_512.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.s3tc.ctex"
-path.etc2="res://.godot/imported/asphalt_diff_512.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.etc2.ctex"
+uid="uid://v3ea44bc3ba2"
+path.s3tc="res://.godot/imported/road_damaged_diff_1k.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.s3tc.ctex"
+path.etc2="res://.godot/imported/road_damaged_diff_1k.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/polyhaven/asphalt_diff_512.jpg"
-dest_files=["res://.godot/imported/asphalt_diff_512.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.s3tc.ctex", "res://.godot/imported/asphalt_diff_512.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.etc2.ctex"]
+source_file="res://assets/textures/polyhaven/road_damaged_diff_1k.jpg"
+dest_files=["res://.godot/imported/road_damaged_diff_1k.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.s3tc.ctex", "res://.godot/imported/road_damaged_diff_1k.jpg-ea44bc3a92c9c5ba9c1c69f0b160ce42.etc2.ctex"]
 
 [params]
 

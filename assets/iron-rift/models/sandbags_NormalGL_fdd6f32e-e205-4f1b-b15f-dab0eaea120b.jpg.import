@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bmttw28lnmwa4"
-path="res://.godot/imported/sandbags_NormalGL_fdd6f32e-e205-4f1b-b15f-dab0eaea120b.jpg-a7add69d7710af5aad5f8f5c2990a1b7.ctex"
+path.s3tc="res://.godot/imported/sandbags_NormalGL_fdd6f32e-e205-4f1b-b15f-dab0eaea120b.jpg-a7add69d7710af5aad5f8f5c2990a1b7.s3tc.ctex"
+path.etc2="res://.godot/imported/sandbags_NormalGL_fdd6f32e-e205-4f1b-b15f-dab0eaea120b.jpg-a7add69d7710af5aad5f8f5c2990a1b7.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9d3589389f62d173e196195420f72574"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/iron-rift/models/sandbags_NormalGL_fdd6f32e-e205-4f1b-b15f-dab0eaea120b.jpg"
-dest_files=["res://.godot/imported/sandbags_NormalGL_fdd6f32e-e205-4f1b-b15f-dab0eaea120b.jpg-a7add69d7710af5aad5f8f5c2990a1b7.ctex"]
+dest_files=["res://.godot/imported/sandbags_NormalGL_fdd6f32e-e205-4f1b-b15f-dab0eaea120b.jpg-a7add69d7710af5aad5f8f5c2990a1b7.s3tc.ctex", "res://.godot/imported/sandbags_NormalGL_fdd6f32e-e205-4f1b-b15f-dab0eaea120b.jpg-a7add69d7710af5aad5f8f5c2990a1b7.etc2.ctex"]
 
 [params]
 

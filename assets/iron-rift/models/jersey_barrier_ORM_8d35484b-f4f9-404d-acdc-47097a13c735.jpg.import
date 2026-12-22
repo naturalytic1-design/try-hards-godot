@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bejib36j75j7l"
-path="res://.godot/imported/jersey_barrier_ORM_8d35484b-f4f9-404d-acdc-47097a13c735.jpg-db0440ed6fb868937b955deea963081c.ctex"
+path.s3tc="res://.godot/imported/jersey_barrier_ORM_8d35484b-f4f9-404d-acdc-47097a13c735.jpg-db0440ed6fb868937b955deea963081c.s3tc.ctex"
+path.etc2="res://.godot/imported/jersey_barrier_ORM_8d35484b-f4f9-404d-acdc-47097a13c735.jpg-db0440ed6fb868937b955deea963081c.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7fb7836ad48de05696e408441c5f822c"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/iron-rift/models/jersey_barrier_ORM_8d35484b-f4f9-404d-acdc-47097a13c735.jpg"
-dest_files=["res://.godot/imported/jersey_barrier_ORM_8d35484b-f4f9-404d-acdc-47097a13c735.jpg-db0440ed6fb868937b955deea963081c.ctex"]
+dest_files=["res://.godot/imported/jersey_barrier_ORM_8d35484b-f4f9-404d-acdc-47097a13c735.jpg-db0440ed6fb868937b955deea963081c.s3tc.ctex", "res://.godot/imported/jersey_barrier_ORM_8d35484b-f4f9-404d-acdc-47097a13c735.jpg-db0440ed6fb868937b955deea963081c.etc2.ctex"]
 
 [params]
 
