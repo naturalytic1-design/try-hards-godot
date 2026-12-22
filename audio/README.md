@@ -158,3 +158,31 @@ and voice picks need a human listen pass on device. Mix: gun pool
 -7 dB for -14 LUFS masters, synth transient layer dropped to
 -20 dB (layered attack carries), existing ducking (gunfire/hit/
 announcer) and listener reverb unchanged and composing.
+
+## Character hit sounds — 2026-12-22 (Patrick: hated the old one)
+
+Old `hit.ogg`/`hit_body.ogg` were the same Mixkit retro click
+(identical MD5) — replaced. Clean-room mechanism only (short dry
+tick layered over impact, as flagship shooters do); every recording
+CC0, no copied game audio:
+
+- `hit.ogg` tick: Kenney Interface `click_004` + `select_008`
+  (CC0), 0.09 s, head tick pitched up / armour tick down at runtime.
+- `hit_body_a|b` flesh thud: qubodup *Impact* meat01/02 + *Punch*
+  05/01 (OpenGameArt, CC0) over Kenney `impactPunch_medium`.
+- `hit_head_a|b`: qubodup wood crack + meat + punch + Kenney
+  `impactMetal_light` tick — brighter/shorter than flesh.
+- `hit_armour_a|b`: Kenney `impactPlate_medium` + qubodup metal +
+  Kenney metal-light clang + muffled punch/meat behind plate.
+- `armour_plate_break`: Kenney plate-heavy + glass-medium crackle
+  (two cracks) + qubodup wood/metal — cracked ceramic plate.
+  Now wired: shooter hears it on the hit that empties a plate,
+  victim hears it when own armour empties (was never played).
+- `kill_confirm`: Kenney Music Jingles `jingles_HIT00` +
+  Interface `confirmation_003` + soft thump.
+
+Zone wiring: head crack > armour plate > flesh (neck/limbs flesh
+pitched brighter); two takes alternate per kind. QA spectral:
+peak −1.4…−3.3 dB, 0 clipping, DC <0.001, onset ≤1 ms; body
+centroid ~1.3–1.4 kHz, head ~2.3 kHz, armour ~0.9–2.0 kHz,
+tick ~10 kHz. Phone listen still final judge.

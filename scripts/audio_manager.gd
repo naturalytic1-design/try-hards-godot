@@ -91,7 +91,14 @@ const ACTION_PATHS := {
 	"dive_land": "res://audio/dive_land.ogg",
 	"mantle": "res://audio/mantle.ogg",
 	"hit_body": "res://audio/hit_body.ogg",
+	"hit_body_a": "res://audio/hit_body_a.ogg",
+	"hit_body_b": "res://audio/hit_body_b.ogg",
 	"hit_head": "res://audio/hit_head.ogg",
+	"hit_head_a": "res://audio/hit_head_a.ogg",
+	"hit_head_b": "res://audio/hit_head_b.ogg",
+	"hit_armour_a": "res://audio/hit_armour_a.ogg",
+	"hit_armour_b": "res://audio/hit_armour_b.ogg",
+	"hit_tick": "res://audio/hit.ogg",
 	"kill_confirm": "res://audio/kill_confirm.ogg",
 	"damage_taken": "res://audio/damage_taken.ogg",
 	"casing": "res://audio/casing.ogg",
@@ -237,23 +244,25 @@ const DUCK_DEPTH_DB := {"Music": -12.0, "Footsteps": -5.0}
 const DUCK_ATTACK_PER_S := 25.0 # ~40 ms to full duck on a shot
 const DUCK_RELEASE_PER_S := 1.25 # ~0.8 s back to unity after hold
 
-## Hit feedback (body thud / head ding / kill confirm), existing
-## streams only — identity comes from deterministic pitch, never
-## randomised, so the ear learns it: body pitched down into a
-## thud, head pitched up into a ding and lifted in volume (the
-## head sample's mean level sits ~9 dB under the body sample).
-## Dedicated pool, not the shared action pool: at the fastest gun
-## (MP5, 800 rpm = a hit every 75 ms) the longest pitched voice
-## (body, ~0.31 s) overlaps ~5 deep, so 8 voices mean a rapid
-## string never cuts an earlier tick off; the 9th reuses the
-## oldest, which has already finished.
-const HIT_POOL_SIZE := 8
-const HIT_BODY_PITCH := 0.82
-const HIT_HEAD_PITCH := 1.38
-const HIT_KILL_PITCH := 1.12
-const HIT_BODY_VOLUME_DB := -4.0
-const HIT_HEAD_VOLUME_DB := -1.0
-const HIT_KILL_VOLUME_DB := -4.0
+## Hit feedback (Patrick 2026-12-22, hated the old retro click):
+## clean-room Warzone-style mechanism — a short dry tick layered
+## over a real bullet-flesh thud. Distinct CC0 composites for
+## flesh/body, head crack and armour plate, two takes each
+## alternating so a spray never machine-guns one sample; cracked
+## plate break layers over the armour hit that empties the plate.
+## Dedicated pool: tick + impact (+ kill/break) is 2-4 voices per
+## hit, longest ~0.55 s; 16 voices cover 800 rpm overlap.
+const HIT_POOL_SIZE := 16
+const HIT_BODY_PITCH := 1.0
+const HIT_HEAD_PITCH := 1.0
+const HIT_ARMOUR_PITCH := 1.0
+const HIT_KILL_PITCH := 1.0
+const HIT_BODY_VOLUME_DB := -5.0
+const HIT_HEAD_VOLUME_DB := -3.0
+const HIT_ARMOUR_VOLUME_DB := -4.0
+const HIT_TICK_VOLUME_DB := -13.0
+const HIT_KILL_VOLUME_DB := -5.0
+const HIT_BREAK_VOLUME_DB := -4.0
 ## Hit sidechain: SFX (gunfire) dips briefly under the tick.
 ## Faster attack/release than the music duck — the dip must land
 ## with the tick and be gone before the next shot reads weak.
@@ -537,20 +546,54 @@ static func duck_depth_db(bus_name: String, amount: float) -> float:
 static func hit_duck_depth_db(amount: float) -> float:
 	return HIT_DUCK_DEPTH_DB * clampf(amount, 0.0, 1.0)
 
-## Hit-feedback voice profile (pure; tests measure). Body = low
-## thud, head = high ding lifted over its quieter sample, kill =
-## confirm layered over the hit voice (hit voice trimmed so the
-## stack does not clip). Bus is Voice: never ducked, so the tick
-## sits above the SFX dip it triggers.
-static func hit_feedback_profile(headshot: bool, killed: bool) -> Dictionary:
+## Hit-feedback voice profile (pure; tests measure). Zone/armour
+## pick the impact recording: head crack wins over armour (no
+## helmet plate), armour plate wins over flesh on torso/limbs,
+## neck/limbs are flesh pitched a touch brighter. `take` (0/1)
+## alternates the two recordings per kind. Bus is Voice: never
+## ducked, so tick+thud sit above the SFX dip they trigger.
+static func hit_feedback_profile(headshot: bool, killed: bool,
+		zone: String = "", armored: bool = false,
+		armour_broken: bool = false, take: int = 0) -> Dictionary:
+	var kind := "hit_body"
+	var pitch := HIT_BODY_PITCH
+	var volume := HIT_BODY_VOLUME_DB
+	var tick_pitch := 1.0
+	if headshot or zone == "head":
+		kind = "hit_head"
+		pitch = HIT_HEAD_PITCH
+		volume = HIT_HEAD_VOLUME_DB
+		tick_pitch = 1.35
+	elif armored or armour_broken:
+		kind = "hit_armour"
+		pitch = HIT_ARMOUR_PITCH
+		volume = HIT_ARMOUR_VOLUME_DB
+		tick_pitch = 0.85
+	elif zone == "neck":
+		pitch = 1.08
+		tick_pitch = 1.15
+	elif zone in ["upper_arm", "lower_arm", "hand", "thigh", "calf", "limb"]:
+		pitch = 1.05
+		volume -= 1.0
+	if killed:
+		volume -= 2.0
+		tick_pitch = maxf(tick_pitch, 1.2)
 	return {
-		"variant": "kill" if killed else ("head" if headshot else "body"),
-		"kind": "hit_head" if headshot else "hit_body",
-		"pitch": HIT_HEAD_PITCH if headshot else HIT_BODY_PITCH,
-		"volume_db": (HIT_HEAD_VOLUME_DB if headshot
-			else HIT_BODY_VOLUME_DB) - (2.0 if killed else 0.0),
+		"variant": "kill" if killed else ("armour_break" if armour_broken
+			else ("head" if kind == "hit_head"
+			else ("armour" if kind == "hit_armour" else "body"))),
+		"kind": kind,
+		"stream_kind": kind + ("_b" if take % 2 == 1 else "_a"),
+		"zone": zone,
+		"armored": armored,
+		"armour_broken": armour_broken,
+		"pitch": pitch,
+		"volume_db": volume,
+		"tick_pitch": tick_pitch,
+		"tick_volume_db": HIT_TICK_VOLUME_DB,
 		"kill_pitch": HIT_KILL_PITCH,
 		"kill_volume_db": HIT_KILL_VOLUME_DB,
+		"break_volume_db": HIT_BREAK_VOLUME_DB,
 		"bus": BUS_VOICE,
 		"duck_depth_db": HIT_DUCK_DEPTH_DB,
 		"duck_hold_s": HIT_DUCK_HOLD_S,
@@ -1189,30 +1232,41 @@ func play_casing_delayed() -> void:
 	get_tree().create_timer(randf_range(0.18, 0.32)).timeout.connect(
 		func() -> void: play_action("casing_a" if randf() < 0.5 else "casing_b", -22.0))
 
-## Hit feedback variants: body thud / head ding / kill confirm.
-## Zero delay: the voice is allocated, configured and played in
-## this same call — no timer, no await, no shared action pool to
-## wait behind. The hit sidechain is armed first so the SFX dip
-## lands with the tick; the tick plays on Voice, above the dip.
-## Allocation/configuration also happen headless (only play() is
-## gated by the silence rule), so tests can verify the voice.
-func play_hit_variant(headshot: bool, killed: bool) -> void:
-	var profile := hit_feedback_profile(headshot, killed)
+## Hit feedback: dry tick + flesh/head/armour impact, kill
+## confirm and cracked-plate break layered when earned. Zero
+## delay: voices allocated/configured/played in this same call.
+## Sidechain armed first so the SFX dip lands with the tick;
+## layers play on Voice, above the dip. Allocation also happens
+## headless (only play() gated), so tests verify every voice.
+func play_hit_variant(headshot: bool, killed: bool,
+		zone: String = "", armored: bool = false,
+		armour_broken: bool = false) -> void:
+	var profile := hit_feedback_profile(headshot, killed, zone,
+		armored, armour_broken, hit_feedback_count)
 	last_hit_variant = String(profile["variant"])
-	last_action = String(profile["kind"])
+	last_action = String(profile["stream_kind"])
 	hit_feedback_count += 1
 	trigger_hit_duck(1.0, float(profile["duck_hold_s"]))
 	add_combat_heat(0.18 if killed else 0.10)
 	var indices: Array[int] = []
+	var tick_idx := _play_hit_voice("hit_tick",
+		float(profile["tick_pitch"]), float(profile["tick_volume_db"]))
+	if tick_idx >= 0:
+		indices.append(tick_idx)
+	var hit_idx := _play_hit_voice(String(profile["stream_kind"]),
+		float(profile["pitch"]), float(profile["volume_db"]))
+	if hit_idx >= 0:
+		indices.append(hit_idx)
+	if armour_broken:
+		var break_idx := _play_hit_voice("armour_plate_break", 1.0,
+			float(profile["break_volume_db"]))
+		if break_idx >= 0:
+			indices.append(break_idx)
 	if killed:
 		var kill_idx := _play_hit_voice("kill_confirm",
 			float(profile["kill_pitch"]), float(profile["kill_volume_db"]))
 		if kill_idx >= 0:
 			indices.append(kill_idx)
-	var hit_idx := _play_hit_voice(String(profile["kind"]),
-		float(profile["pitch"]), float(profile["volume_db"]))
-	if hit_idx >= 0:
-		indices.append(hit_idx)
 	profile["voices"] = indices.size()
 	profile["player_indices"] = indices
 	last_hit_feedback = profile
@@ -1351,8 +1405,8 @@ func _play_impact_now(profile: Dictionary, pos: Vector3) -> void:
 		r.pitch_scale = randf_range(0.92, 1.10)
 		r.play()
 
-## Hitmarker tick. `killed` plays it a touch higher — the kill confirm
-## sounds different from a plain hit without needing a second file.
+## Hitmarker tick alone (dry mechanical click, CC0 composite).
+## `killed` plays it a touch higher.
 ## Same contract as play_hit_variant: Voice bus, SFX dips under it.
 func play_hit(killed: bool = false) -> void:
 	trigger_hit_duck()
@@ -1644,6 +1698,13 @@ func _load_one(path: String) -> AudioStream:
 	var res: Resource = ResourceLoader.load(path)
 	if res is AudioStream:
 		return res as AudioStream
+	# Fresh worktree without .godot/imported cache: the imported
+	# dest is missing but the source OGG is right there (dev only;
+	# exports carry the imported dest and take the path above).
+	if path.ends_with(".ogg"):
+		var direct := AudioStreamOggVorbis.load_from_file(path)
+		if direct != null:
+			return direct
 	push_warning("AudioManager: not an audio stream: " + path)
 	return null
 

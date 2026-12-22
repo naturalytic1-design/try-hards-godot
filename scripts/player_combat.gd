@@ -762,6 +762,11 @@ var match_controller: MatchController = null
 @export var respawn_delay_secs: float = GameConfig.RESPAWN_DELAY_SECS
 var last_hit_victim_id: String = ""
 var last_hit_victim_name: String = ""
+## Last confirmed hit's zone/armour for hit-feedback audio
+## (main reads these in the hit_confirmed handler, same stack).
+var last_hit_zone: String = "torso"
+var last_hit_armored: bool = false
+var last_hit_armour_broken: bool = false
 
 var _fire_timer := 0.0
 var _reload_timer := 0.0
@@ -1582,6 +1587,11 @@ func _apply_shot_result(result: Dictionary) -> void:
 		var zone: String = String(result["zone"])
 		var head: bool = zone == "head"
 		var victim_id: String = _victim_id_for(collider)
+		last_hit_zone = zone
+		last_hit_armored = bool(result.get("armored", false))
+		last_hit_armour_broken = false
+		var victim_combat := _combat_for_collider(collider)
+		var armour_before: float = victim_combat.armor if victim_combat != null else 0.0
 		# PvP victim: report a claim with geometry — the server
 		# validates/recomputes instead of trusting this damage.
 		# Bots/offline keep the direct apply_damage path.
@@ -1594,6 +1604,9 @@ func _apply_shot_result(result: Dictionary) -> void:
 				int(result.get("pellets_hit", 1)))
 		else:
 			killed = collider.apply_damage(dmg, head, global_position, current_weapon)
+		if victim_combat != null and armour_before > 0.0 \
+				and victim_combat.armor <= 0.0:
+			last_hit_armour_broken = true
 		if killed:
 			_on_kill()
 			if victim_id != "":
@@ -1648,6 +1661,9 @@ func _register_dummy_hit(dummy: Node) -> void:
 	hits += 1
 	last_hit_victim_id = "dummy"
 	last_hit_victim_name = "DUMMY"
+	last_hit_zone = "torso"
+	last_hit_armored = false
+	last_hit_armour_broken = false
 	hit_confirmed.emit(0.0, false, false)
 	var disc: Node3D = dummy.get_node_or_null("TargetDisc") as Node3D
 	if disc != null:
@@ -1657,6 +1673,9 @@ func _register_dummy_hit(dummy: Node) -> void:
 
 func register_grenade_hit(dmg: float, killed: bool, victim_id: String = "") -> void:
 	hits += 1
+	last_hit_zone = "torso"
+	last_hit_armored = false
+	last_hit_armour_broken = false
 	if victim_id != "":
 		last_hit_victim_id = victim_id
 		last_hit_victim_name = victim_id.to_upper()
@@ -2020,6 +2039,10 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 			and to_attacker.normalized().dot(facing.normalized()) < -0.3
 		var dmg: float = damage * BACKSTAB_MULT if backstab else damage
 		var victim_id: String = _victim_id_for(collider)
+		last_hit_zone = ShotPipeline.resolve_zone(collider, "")
+		last_hit_armored = ShotPipeline.resolve_armored(collider, -1.0)
+		last_hit_armour_broken = false
+		var armour_before: float = victim.armor if victim != null else 0.0
 		var sync := _sync_for(collider)
 		var killed: bool
 		if sync != null:
@@ -2027,6 +2050,8 @@ func _melee_attack(damage: float, stab: bool = false) -> void:
 		else:
 			killed = collider.apply_damage(dmg, false, global_position,
 				WeaponDefs.WeaponKind.KNIFE)
+		if victim != null and armour_before > 0.0 and victim.armor <= 0.0:
+			last_hit_armour_broken = true
 		if killed:
 			_on_kill()
 			if victim_id != "":
@@ -2294,6 +2319,8 @@ func apply_damage(amount: float, _headshot: bool, _from_pos: Vector3 = Vector3.Z
 		armor -= absorbed
 		remaining -= absorbed
 		armor_changed.emit(armor, plates_carried)
+		if armor <= 0.0 and is_local_player:
+			AudioManager.play_action("armour_plate_break", -4.0)
 	health -= remaining
 	health = maxf(health, 0.0)
 	health_changed.emit(health)

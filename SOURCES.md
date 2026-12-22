@@ -198,7 +198,7 @@ Additional map assets referenced by `scripts/arena_pvp.gd`:
 Per-file provenance, licence terms and conversion notes are in
 `audio/README.md`. Summary:
 
-- **Mixkit** sound effects (base shot, footsteps, reload, hitmarker, UI
+- **Mixkit** sound effects (base shot, footsteps, reload, UI
   click, match stingers, ambient drone) under the **Mixkit Sound
   Effects Free License** (https://mixkit.co/license/): free for
   commercial use including video games, no attribution required; the
@@ -214,6 +214,10 @@ Per-file provenance, licence terms and conversion notes are in
   **CC0 1.0** — surface footsteps, slide/land/mantle foley, hit and
   damage feedback, casing, dry-fire, kill/UI confirm, UI select/back,
   and the layered per-gun reload sequences.
+- **qubodup** (Iwan Gabovitch) *Impact* and *Punch* packs
+  (OpenGameArt), licence **CC0 1.0** — meat/flesh, punch, wood and
+  metal layers in the character hit / head / armour / plate-break
+  composites (2026-12-22, detail in `audio/README.md`).
 - Bullet-impact and ricochet sounds are original layered synthesis; no
   third-party recording.
 

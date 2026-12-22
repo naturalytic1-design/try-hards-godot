@@ -1,4 +1,4 @@
-## Hit-feedback audio tests (body thud / head ding / kill confirm).
+## Hit-feedback audio tests (tick + flesh/head/armour impact / kill / plate break).
 ## Covers: deterministic pitch/volume identity from the existing
 ## streams, zero-delay same-call voice allocation, rapid hits
 ## overlapping in a dedicated pool instead of cutting off, and the
@@ -34,27 +34,26 @@ func _amplify_on(bus_name: String) -> AudioEffectAmplify:
 	return null
 
 
-func test_head_ding_and_body_thud_are_distinct() -> void:
-	var body := TryHardsAudioManager.hit_feedback_profile(false, false)
-	var head := TryHardsAudioManager.hit_feedback_profile(true, false)
+func test_flesh_head_armour_are_distinct_recordings() -> void:
+	var body := TryHardsAudioManager.hit_feedback_profile(false, false, "chest", false)
+	var head := TryHardsAudioManager.hit_feedback_profile(true, false, "head", true)
+	var armour := TryHardsAudioManager.hit_feedback_profile(false, false, "chest", true)
+	var limb := TryHardsAudioManager.hit_feedback_profile(false, false, "thigh", false)
 	assert_eq(String(body["kind"]), "hit_body")
-	assert_eq(String(head["kind"]), "hit_head")
-	# Pitch identity: body pitched down into a thud, head up into
-	# a ding, far enough apart to read instantly mid-spray.
-	assert_true(float(body["pitch"]) < 0.9, "body pitch is a thud")
-	assert_true(float(head["pitch"]) > 1.3, "head pitch is a ding")
-	assert_true(float(head["pitch"]) / float(body["pitch"]) >= 1.5,
-		"head/body pitch ratio is unmistakable")
-	# The head sample is the quieter recording, so it is lifted
-	# above the body voice instead of hiding under gunfire.
-	assert_true(float(head["volume_db"]) > float(body["volume_db"]),
-		"head voice sits above body voice")
-	# Existing streams only, and they are different recordings.
-	var body_stream: AudioStream = _am._action_streams["hit_body"]
-	var head_stream: AudioStream = _am._action_streams["hit_head"]
-	assert_not_null(body_stream)
-	assert_not_null(head_stream)
-	assert_ne(body_stream, head_stream)
+	assert_eq(String(head["kind"]), "hit_head", "head crack wins over armour")
+	assert_eq(String(armour["kind"]), "hit_armour", "plate wins over flesh")
+	assert_eq(String(limb["kind"]), "hit_body")
+	assert_true(float(head["tick_pitch"]) > float(body["tick_pitch"]))
+	assert_true(float(armour["tick_pitch"]) < float(body["tick_pitch"]))
+	# Two takes per kind, all distinct loaded recordings.
+	var seen := {}
+	for kind in ["hit_body_a", "hit_body_b", "hit_head_a", "hit_head_b",
+			"hit_armour_a", "hit_armour_b", "hit_tick", "kill_confirm",
+			"armour_plate_break"]:
+		var stream: AudioStream = _am._action_streams[kind]
+		assert_not_null(stream, kind)
+		assert_false(seen.has(stream), "reused recording: " + kind)
+		seen[stream] = true
 
 
 func test_hit_voice_allocated_same_call_zero_delay() -> void:
@@ -63,10 +62,12 @@ func test_hit_voice_allocated_same_call_zero_delay() -> void:
 	_am.play_hit_variant(true, false)
 	assert_eq(_am.last_hit_variant, "head")
 	assert_eq(_am.hit_feedback_count, 1)
-	assert_eq(int(_am.last_hit_feedback["voices"]), 1)
-	var idx: int = _am.last_hit_feedback["player_indices"][0]
+	assert_eq(int(_am.last_hit_feedback["voices"]), 2, "tick + head impact")
+	var tick := _am._hit_players[_am.last_hit_feedback["player_indices"][0]]
+	assert_eq(tick.stream, _am._action_streams["hit_tick"])
+	var idx: int = _am.last_hit_feedback["player_indices"][1]
 	var p := _am._hit_players[idx]
-	assert_eq(p.stream, _am._action_streams["hit_head"])
+	assert_eq(p.stream, _am._action_streams["hit_head_a"])
 	assert_almost_eq(p.pitch_scale,
 		TryHardsAudioManager.HIT_HEAD_PITCH, 0.001)
 	assert_almost_eq(p.volume_db,
@@ -75,52 +76,40 @@ func test_hit_voice_allocated_same_call_zero_delay() -> void:
 	assert_false(p.playing, "silence rule: nothing plays headless")
 
 
-func test_kill_layers_confirm_over_hit_voice_same_call() -> void:
-	_am.play_hit_variant(false, true)
+func test_kill_and_plate_break_layer_same_call() -> void:
+	_am.play_hit_variant(false, true, "chest", true, true)
 	assert_eq(_am.last_hit_variant, "kill")
-	assert_eq(int(_am.last_hit_feedback["voices"]), 2,
-		"kill confirm + hit voice, both in the same call")
+	assert_eq(int(_am.last_hit_feedback["voices"]), 4,
+		"tick + armour impact + plate break + kill confirm")
 	var indices: Array = _am.last_hit_feedback["player_indices"]
-	assert_ne(indices[0], indices[1], "layers take distinct players")
-	var confirm := _am._hit_players[indices[0]]
-	var hit := _am._hit_players[indices[1]]
-	assert_eq(confirm.stream, _am._action_streams["kill_confirm"])
-	assert_almost_eq(confirm.pitch_scale,
-		TryHardsAudioManager.HIT_KILL_PITCH, 0.001)
-	assert_eq(hit.stream, _am._action_streams["hit_body"])
-	assert_true(hit.volume_db
-		< TryHardsAudioManager.HIT_BODY_VOLUME_DB,
-		"hit voice trimmed under the confirm so the stack clips not")
+	var streams: Array = []
+	for idx in indices:
+		streams.append(_am._hit_players[idx].stream)
+	assert_eq(streams[0], _am._action_streams["hit_tick"])
+	assert_eq(streams[1], _am._action_streams["hit_armour_a"])
+	assert_eq(streams[2], _am._action_streams["armour_plate_break"])
+	assert_eq(streams[3], _am._action_streams["kill_confirm"])
+	assert_true(_am._hit_players[indices[1]].volume_db
+		< TryHardsAudioManager.HIT_ARMOUR_VOLUME_DB,
+		"impact trimmed under kill stack")
 
 
 func test_rapid_hits_overlap_never_cut_off() -> void:
-	# A full pool of alternating hits: every tick keeps its own
-	# player, stream and pitch — none is overwritten by the next.
+	# Alternating body/head: tick+impact per hit, takes alternate,
+	# no live player reused within the pool.
 	var seen := {}
-	for i in TryHardsAudioManager.HIT_POOL_SIZE:
-		_am.play_hit_variant(i % 2 == 1, false)
-		var idx: int = _am.last_hit_feedback["player_indices"][0]
-		assert_false(seen.has(idx), "hit %d reused a live player" % i)
-		seen[idx] = true
-	for i in TryHardsAudioManager.HIT_POOL_SIZE:
-		var p := _am._hit_players[i]
-		var head := i % 2 == 1
-		assert_eq(p.stream,
-			_am._action_streams["hit_head" if head else "hit_body"])
-		assert_almost_eq(p.pitch_scale,
-			TryHardsAudioManager.HIT_HEAD_PITCH if head
-			else TryHardsAudioManager.HIT_BODY_PITCH, 0.001)
-	# Pool depth vs the fastest gun: the pool only wraps after
-	# HIT_POOL_SIZE intervals, longer than any pitched voice, so
-	# the reused (oldest) voice has already finished.
-	for kind in ["hit_body", "hit_head", "kill_confirm"]:
-		var profile := TryHardsAudioManager.hit_feedback_profile(
-			kind == "hit_head", kind == "kill_confirm")
-		var pitch := float(profile["kill_pitch"]) \
-			if kind == "kill_confirm" else float(profile["pitch"])
-		var voice_s: float = _am._action_streams[kind].get_length() / pitch
+	for i in 8:
+		_am.play_hit_variant(i % 2 == 1, false,
+			"head" if i % 2 == 1 else "chest", false)
+		for idx in _am.last_hit_feedback["player_indices"]:
+			assert_false(seen.has(idx), "hit %d reused a live player" % i)
+			seen[idx] = true
+	# Pool depth vs fastest gun: longest voice ends before wrap.
+	for kind in ["hit_body_a", "hit_head_a", "hit_armour_a",
+			"kill_confirm", "armour_plate_break", "hit_tick"]:
+		var voice_s: float = _am._action_streams[kind].get_length()
 		assert_true(TryHardsAudioManager.HIT_POOL_SIZE
-			* FASTEST_HIT_INTERVAL_S > voice_s,
+			* FASTEST_HIT_INTERVAL_S / 2.0 > voice_s,
 			"%s voice (%.3fs) ends before pool wraps" % [kind, voice_s])
 
 

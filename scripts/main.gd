@@ -874,7 +874,8 @@ func _on_gg_level_changed(player_id: String, level: int, weapon_kind: int) -> vo
 ## footsteps (local 2D, bots 3D positional), ambience under the game.
 func _wire_audio() -> void:
 	_combat.hit_confirmed.connect(func(_dmg: float, head: bool, killed: bool) -> void:
-		AudioManager.play_hit_variant(head, killed)
+		AudioManager.play_hit_variant(head, killed, _combat.last_hit_zone,
+			_combat.last_hit_armored, _combat.last_hit_armour_broken)
 		if killed:
 			AudioManager.register_local_kill())
 	_movement.stepped_detail.connect(func(kind: String, surface: String, left_foot: bool) -> void:
@@ -1008,7 +1009,10 @@ func _on_remote_hit_confirmed(damage: float, headshot: bool, killed: bool, victi
 		return
 	if _touch_ui != null:
 		_touch_ui.show_hitmarker(0.0, headshot, true)
-	AudioManager.play_hit_variant(headshot, true)
+	AudioManager.play_hit_variant(headshot, true,
+		_combat.last_hit_zone if _combat != null else "",
+		_combat.last_hit_armored if _combat != null else false,
+		_combat.last_hit_armour_broken if _combat != null else false)
 	AudioManager.register_local_kill()
 	if _combat != null:
 		var victim_id := str(victim_peer_id) if victim_peer_id != 0 else _combat.last_hit_victim_id
