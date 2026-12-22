@@ -21,17 +21,19 @@ static func _mats() -> void:
 		return
 	_mat_black = StandardMaterial3D.new()
 	_mat_black.albedo_color = Color(0.075, 0.075, 0.082)
-	_mat_black.metallic = 0.55
-	_mat_black.roughness = 0.45
+	_mat_black.metallic = 0.8 # black iron, not rubber (2026-12-22)
+	_mat_black.roughness = 0.4
+	_mat_black.metallic_specular = 0.55
 	_mat_iron = StandardMaterial3D.new()
 	_mat_iron.albedo_color = Color(0.11, 0.11, 0.12)
 	_mat_iron.metallic = 0.75
 	_mat_iron.roughness = 0.38
 	_mat_glass = StandardMaterial3D.new()
-	_mat_glass.albedo_color = Color(0.10, 0.35, 0.45, 0.35)
+	_mat_glass.albedo_color = Color(0.08, 0.12, 0.16, 0.28) # dark tinted reflector
 	_mat_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_glass.metallic = 0.2
-	_mat_glass.roughness = 0.15
+	_mat_glass.metallic = 0.85
+	_mat_glass.roughness = 0.06
+	_mat_glass.metallic_specular = 1.0
 	_mat_dot = StandardMaterial3D.new()
 	_mat_dot.albedo_color = Color(1.0, 0.08, 0.05)
 	_mat_dot.emission_enabled = true

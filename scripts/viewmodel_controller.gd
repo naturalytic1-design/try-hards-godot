@@ -98,13 +98,13 @@ func _stance_target() -> Array:
 @export_group("CoD Framing (Hip Fire)")
 ## X right, Y down(-), Z forward(-)/closer(+). Patrick: pushed back into
 ## camera a little vs spec -0.22 -> -0.18, bigger FPV read.
-@export var hip_position := Vector3(0.09, -0.12, -0.10) # Patrick: bigger/closer again
-@export var hip_rotation_deg := Vector3(2.5, 5.5, -3.0)
+@export var hip_position := Vector3(0.16, -0.26, -0.31) # CODM lower-right, pushed back (2026-12-22); per-gun profile overwrites on equip
+@export var hip_rotation_deg := Vector3(6.5, 7.0, -8.0)
 
 @export_group("ADS")
 ## Tuned so the AK74U iron sight lands dead centre (measured, see
 ## out/codvm/ captures); spec base was (0,-0.085,-0.16).
-@export var ads_position := Vector3(0.03, -0.16, -0.10)
+@export var ads_position := Vector3(0.0, -0.177, -0.16)
 @export var ads_rotation_deg := Vector3.ZERO
 @export var ads_speed := 10.0 # external advice: smoother raise
 @export var ads_viewmodel_fov := 50.0 # Iron Rift look: clearer ADS, sight smaller in frame

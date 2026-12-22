@@ -35,14 +35,14 @@ const MOD_RIG_OFFSET := Vector3(0.0, 0.0, -0.12)
 ## right-aligned, pushed forward for natural perspective (scope no
 ## longer dominates top-right); yaw eased in so bore line stays on
 ## crosshair. Pivot only — authored per-weapon grips untouched.
-const MOD_HIP_POS := Vector3(0.125, -0.20, -0.205) # Iron Rift look 2026-12-19: bigger hip presence, pivot only
-const MOD_HIP_ROT := Vector3(3.5, 5.0, -4.0)
+const MOD_HIP_POS := Vector3(0.16, -0.26, -0.31) # CODM lower-right pushed back 2026-12-22 (Patrick: stretched/centred)
+const MOD_HIP_ROT := Vector3(6.5, 7.0, -8.0)
 ## Pistol hip aligned to the 65 px target (muzzle +65 px right,
 ## ~44 px below centre at 1280x720; was +97/+23, sight level
 ## with the crosshair). Lower + more yaw, gun not shrunk.
 ## FPV polish: pitch 10/yaw 12 measured tip +58px, bore line
 ## 1px from crosshair (was +68px tip, 30px bore miss).
-const MOD_HIP_POS_PISTOL := Vector3(0.082, -0.23, -0.21)
+const MOD_HIP_POS_PISTOL := Vector3(0.11, -0.25, -0.27)
 const MOD_HIP_ROT_PISTOL := Vector3(10.0, 12.0, -4.0)
 ## ADS brought back toward camera (Patrick 2026-12-13 01:29: gun
 ## too forward, scope should almost fill screen): pivot z
@@ -55,14 +55,14 @@ const MOD_HIP_ROT_PISTOL := Vector3(10.0, 12.0, -4.0)
 ## measured -4px sight offset). Pistols z=-0.02, y -2mm for
 ## their measured -6px offset. Sight px re-measured in
 ## out/fpv-polish/after/measurements.txt.
-const MOD_ADS_POS := Vector3(0.0, -0.177, -0.10) # pulled back: clearer sight picture, optic/drum smaller
-const MOD_ADS_POS_PISTOL := Vector3(0.0, -0.1765, -0.06)
+const MOD_ADS_POS := Vector3(0.0, -0.177, -0.16) # pulled back 2026-12-22: rail slab smaller, sight y unchanged
+const MOD_ADS_POS_PISTOL := Vector3(0.0, -0.1765, -0.10)
 ## AK lowered (Patrick 2026-12-13 02:22: AK ain't perfect, too
 ## upwards): pivot down 5 cm, pitch +2.5 (up) -> -2.0 (barrel
 ## forward/level), yaw eased. Pivot only; authored rig untouched.
-const AK_HIP_POS := Vector3(0.13, -0.20, -0.135) # bigger hip, authored rig/grip untouched # muzzle toward +65 px alignment, hand right/down out of centre
-const AK_HIP_ROT := Vector3(-2.0, 6.0, -4.0)
-const AK_ADS_POS := Vector3(0.03, -0.145, -0.15) # front post raised onto centre axis (was ~29 px low)
+const AK_HIP_POS := Vector3(0.16, -0.23, -0.22) # lower-right pushed back 2026-12-22, authored rig/grip untouched
+const AK_HIP_ROT := Vector3(0.0, 9.0, -6.0)
+const AK_ADS_POS := Vector3(0.03, -0.145, -0.20) # front post on centre axis, pulled back
 ## Per-weapon viewmodel profile (showcase spec, Patrick 2026-12-19):
 ## hip/ads pivot, recoil scale per gun. Sight anchor = HP_sight
 ## hardpoint on modular rig / authored sight on AK rig; ADS pivot
@@ -84,6 +84,15 @@ static func shot_visual_scale(weapon_scale: float, ads: bool,
 var muzzle: Node3D
 var eject_port: Marker3D
 var tuned_resources: Dictionary = {}
+## Per-kind camo selection from main._apply_loadout (kind -> camo
+## id). MUST exist: assigning a missing property aborted
+## _apply_loadout before set_weapon(), leaving the default AK74U
+## fallback centred on screen instead of the loadout gun.
+var camo_by_kind: Dictionary = {}
+var _camo_applied_id := WeaponCamo.DEFAULT_ID
+
+func camo_applied_id() -> String:
+	return _camo_applied_id
 ## Settings HIP FOV slider (Patrick bug 2026-12-13: slider did
 ## nothing — this was declared but never read, camera hardcoded
 ## 90). Setter pushes it into the controller's hip world FOV; the
@@ -211,8 +220,8 @@ func _build() -> void:
 	var vm_env := Environment.new()
 	vm_env.background_mode = Environment.BG_CLEAR_COLOR
 	vm_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	vm_env.ambient_light_color = Color(0.62, 0.66, 0.72)
-	vm_env.ambient_light_energy = 0.85
+	vm_env.ambient_light_color = Color(0.52, 0.52, 0.54)
+	vm_env.ambient_light_energy = 0.62 # 2026-12-22: was 0.85 blue wash over hands/gun
 	# Metal needs something to reflect or it reads as rubber
 	# (Mega pack verdict): reflections were DISABLED here, so the
 	# world sky/probe never reached the gun and metallic had to be
@@ -223,8 +232,8 @@ func _build() -> void:
 	vm_sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
 	vm_sky.radiance_size = Sky.RADIANCE_SIZE_64
 	var vm_sky_mat := ProceduralSkyMaterial.new()
-	vm_sky_mat.sky_top_color = Color(0.10, 0.28, 0.58)
-	vm_sky_mat.sky_horizon_color = Color(0.76, 0.82, 0.88)
+	vm_sky_mat.sky_top_color = Color(0.16, 0.24, 0.34) # desaturated: iron reflects neutral, not blue rubber
+	vm_sky_mat.sky_horizon_color = Color(0.58, 0.60, 0.62)
 	vm_sky_mat.sky_curve = 0.09
 	vm_sky_mat.ground_bottom_color = Color(0.16, 0.14, 0.12)
 	vm_sky_mat.ground_horizon_color = Color(0.62, 0.58, 0.50)
@@ -241,14 +250,14 @@ func _build() -> void:
 	var key := DirectionalLight3D.new()
 	key.name = "ViewmodelKey"
 	key.rotation = Vector3(-0.85, 0.45, 0.0)
-	key.light_energy = 1.15
+	key.light_energy = 1.3
 	key.light_color = Color(1.0, 0.96, 0.88)
 	key.shadow_enabled = false
 	key.light_cull_mask = 2
 	vm_cam.add_child(key)
 	var rim := OmniLight3D.new()
 	rim.name = "ViewmodelRim"
-	rim.light_energy = 0.7
+	rim.light_energy = 0.5
 	rim.light_color = Color(0.75, 0.85, 1.0)
 	rim.omni_range = 1.4
 	rim.position = Vector3(0.3, 0.32, 0.18)
@@ -257,7 +266,7 @@ func _build() -> void:
 	# fill light so hands read (layer 2 only via light cull mask)
 	var fill := OmniLight3D.new()
 	fill.name = "ViewmodelFill"
-	fill.light_energy = 0.9
+	fill.light_energy = 0.45 # was 0.9: hands blown pale
 	fill.omni_range = 1.6
 	fill.position = Vector3(0, 0.12, -0.45)
 	fill.light_cull_mask = 2
@@ -299,19 +308,11 @@ func _build() -> void:
 			for surf in m.mesh.get_surface_count():
 				var sm := m.mesh.surface_get_material(surf) as StandardMaterial3D
 				if sm != null:
-					var dup := sm.duplicate() as StandardMaterial3D
-					dup.metallic = clampf(dup.metallic, 0.25, 0.85)
-					dup.roughness = clampf(dup.roughness, 0.3, 0.55)
-					# Multiply, never replace: plain-colour
-					# materials (sniper scope) carry their black
-					# in albedo_color, not a texture.
-					dup.albedo_color = dup.albedo_color * Color(1.2, 1.2, 1.25)
-					if dup.albedo_texture != null:
-						dup.emission_enabled = true
-						dup.emission_texture = dup.albedo_texture
-						dup.emission = Color(0.5, 0.52, 0.57)
-						dup.emission_energy_multiplier = 0.32
-					m.set_surface_override_material(surf, dup)
+					# Material-class optics (black iron, not blue
+					# rubber): shared classifier, duplicate-first
+					# so TPS/shared materials stay untouched.
+					m.set_surface_override_material(surf,
+						TryHardsFpvBsRig.tune_viewmodel_material(sm))
 	# Diagnostic attachment points (Patrick 2026-12-12): right-hand
 	# BoneAttachment3D + WeaponGripOffset, left foregrip marker. The AK
 	# rig is ONE skin (hands+gun authored together) so the gun is NOT
@@ -880,6 +881,16 @@ func _equip_weapon(res: Resource, with_draw := true) -> void:
 		var att_raw: Variant = res.get("attachment_ids") if res != null else null
 		_mod_rig.apply_gunsmith_attachments(
 			att_raw if att_raw is Dictionary else {})
+	# Camo finish for this kind (matte = exact stock black).
+	var kind_raw: Variant = res.get("weapon_id") if res != null else null
+	var camo_id := String(camo_by_kind.get(
+		int(kind_raw) if kind_raw != null else -1, WeaponCamo.DEFAULT_ID))
+	_camo_applied_id = camo_id
+	if camo_id != WeaponCamo.DEFAULT_ID:
+		if _using_ak and _ak_rig != null:
+			WeaponCamo.apply_to_root(_ak_rig, camo_id)
+		elif _mod_rig != null:
+			WeaponCamo.apply_to_meshes(_mod_rig.gun_meshes(), camo_id)
 	if with_draw:
 		_play_draw()
 	else:
