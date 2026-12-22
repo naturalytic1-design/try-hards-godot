@@ -185,32 +185,19 @@ const LAYOUT: Array = [
 ## reference yard — faded rust, dull blue, grey-green, charcoal.
 ## The lifted BO6 tints read cartoon teal/orange in Patrick's render.
 const TINTS: Array[Color] = [
-	Color(0.95, 0.62, 0.52), # faded rust red (west identity)
-	# visual3: cool tints lifted — shadow sides read near-black
-	# navy in the redo3 frames, hiding door detail and enemies.
-	# Real-model panel + tan desat albedo washed the old tints to
-	# khaki, so saturation is up across the board.
-	# texprops (2026-12-22): Patrick — blue/green STILL saturated
-	# in shadow. Cause: the blue SkyFill (0.62,0.74,0.95) x1.35
-	# multiplies the tint on every shade side, so tint saturation
-	# roughly doubles there. Cool tints pulled halfway to grey
-	# (channel spread halved: blue 0.24 -> 0.13) and lifted ~0.05
-	# so shade sides stay readable, not navy. Hue order kept:
-	# east blue still calls out against west rust.
-	# Value lifted hard too: texprops1 frame measured shade-side
-	# blue at val 0.05 / sat 1.0 (near-black navy) — desat alone
-	# at the old value just made darker grey-blue. Product with
-	# the 0.41-mean desat albedo now matches rust's sun value.
-	# shade-dec22: value lifted, hue spread kept (first pass
-	# trimmed spread + warm fill erased blue identity to grey,
-	# measured sat 0.02 — pulled back, see SkyFill note);
-	# saturation was fixed last wave, VALUE was still near-black
-	# navy (spawn_east shade median val 0.15 / sat 0.42).
-	Color(0.84, 0.89, 0.96), # faded shipping blue (east identity)
-	Color(0.78, 0.85, 0.79), # grey-green
-	Color(0.80, 0.86, 0.93), # slate blue-grey
-	Color(0.73, 0.79, 0.86), # charcoal blue-grey
-	Color(0.75, 0.86, 0.87), # slate teal
+	# ref-dec22 (Patrick: caravans making it look low quality vs
+	# reference pic): liveries are saturated painted steel now --
+	# rust red / shipping blue / orange / offwhite / slate / teal
+	# like the reference yard -- multiplied over the near-white
+	# Container Side livery albedo (mean 0.90), not the old pale
+	# tints over brown rust (mean 0.41) that washed every box to
+	# grey-brown curtains. West rust / east blue identity kept.
+	Color(0.55, 0.16, 0.10), # rust red (west identity)
+	Color(0.16, 0.30, 0.46), # shipping blue (east identity)
+	Color(0.60, 0.27, 0.06), # reference orange
+	Color(0.52, 0.58, 0.62), # offwhite-grey (white stencil still reads)
+	Color(0.28, 0.38, 0.48), # slate blue-grey
+	Color(0.10, 0.42, 0.38), # teal-green
 ]
 
 var _built := false
@@ -316,8 +303,8 @@ func build() -> void:
 	# sky ambient gave shade val 0.32/sat 0.23. Ambient colour
 	# blend is real now (graphics_aaa), so fill steps down to
 	# 1.75 — directional bounce + flat warm ambient together.
-	fill.light_color = Color(0.80, 0.85, 0.90) # env-dec22 cooler sky bounce
-	fill.light_energy = 1.60 # env-dec22 sun/shade separation; ambient+fill still lift shade (was 1.75)
+	fill.light_color = Color(0.87, 0.90, 0.93) # env-dec22 cooler sky bounce
+	fill.light_energy = 1.75 # env-dec22 sun/shade separation; ambient+fill still lift shade (was 1.75)
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	if int(map_def.get("id", 0)) == 1:
@@ -327,7 +314,7 @@ func build() -> void:
 		# ceiling a black void at yard fill levels. Stronger sky
 		# fill + a weak upward ground-bounce (no shadows, two
 		# shadowless directionals are near-free on the 2019 phone).
-		fill.light_energy = 1.90 # shade-dec22: tracks base fill
+		fill.light_energy = 1.75 # shade-dec22: tracks base fill
 		var bounce := DirectionalLight3D.new()
 		bounce.name = "GroundBounce"
 		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
@@ -439,11 +426,37 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 	# the same CC0 diff (assets/textures/container_desat_512.jpg):
 	# multiplying blue over rust-brown albedo only ever made grey,
 	# so east-base "shipping blue" never read blue in frame.
-	var mat := _pbr_mat("container", tint, 0.22, 0.68, 0.08, 0.35) # visual3: texture normal ribs zebra-striped sunlit sides; vertex rib shading carries now
+	var mat: StandardMaterial3D
 	if desat:
-		var alb := _tex("res://assets/textures/container_desat_512.jpg")
-		if alb != null:
-			mat.albedo_texture = alb
+		# ref-dec22 container livery skin: Poly Haven Container
+		# Side (real corrugated panel, CC0) luminance albedo +
+		# its own normal/roughness, triplanar at the set's true
+		# 1.9 m tile (uv 0.53) so texture ribs pitch ~0.24 m
+		# like the geometry. Replaces rusty_painted_metal at
+		# 4.5 m tile -- the brown curtain streaks Patrick called
+		# low quality. Same steel_desat tint-bake group: no new
+		# draw. Built manually so tiering registry captures THESE
+		# maps, not the rusty ORM pack.
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = tint
+		mat.albedo_texture = _tex(
+			"res://assets/textures/container_livery_512.jpg")
+		mat.normal_enabled = true
+		mat.normal_texture = _tex(
+			"res://assets/textures/polyhaven/container_side_nor_gl_512.jpg")
+		mat.normal_scale = 0.65
+		mat.roughness_texture = _tex(
+			"res://assets/textures/polyhaven/container_side_rough_512.jpg")
+		mat.roughness = 0.82 # x rough map (~0.66) = painted steel
+		mat.metallic = 0.18
+		mat.metallic_specular = 0.62
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = true
+		mat.uv1_scale = Vector3.ONE * 0.53
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		GraphicsAAA.register_pbr_material(mat)
+	else:
+		mat = _pbr_mat("container", tint, 0.22, 0.68, 0.08, 0.35)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # corrugated shell reads both sides (tunnel interior)
 	# B2 draw merge: steel mats differ ONLY by albedo tint, so the
 	# static merge bakes tint into vertex colours and every steel
@@ -475,7 +488,7 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 	if _mats.is_empty():
 		for ti in TINTS.size():
 			# 0 rust keeps the rust albedo; every other tint desat.
-			_mats.append(_steel_mat(TINTS[ti], ti != 0))
+			_mats.append(_steel_mat(TINTS[ti], true)) # ref-dec22: every livery on Container Side skin
 		_mats.append(_pbr_mat("planks", Color(0.63, 0.61, 0.57), 0.55, 0.9, 0.0)) # crate: weathered wood
 		# visual2: stained GREY concrete (was tan — centre barrier
 		# read as a sand block). Shared by caps/pilasters/walls.
@@ -606,20 +619,27 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(0.52, 0.58, 0.72) # env-dec22 dark wet asphalt (round1 0.80/0.86/1.00 rendered pale grey; was tan-bright)
+		_ground.albedo_color = Color(0.37, 0.41, 0.47) # ref-dec22 wet concrete value; derivative carries the tone
 		_ground.albedo_texture = _tex(
-			"res://assets/textures/ground_asphalt_diff_1k.jpg") # ground-dec22 contrast derivative
+			"res://assets/textures/ground_wet_diff_1k.jpg") # ref-dec22 Clean Asphalt aggregate + Road Damaged cracks, wet-concrete lift
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
-		_ground.normal_scale = 1.85 # env-dec22 crack/patch relief at grazing angle
-		_ground.roughness = 0.80 # env-dec22 wet sheen variation via ORM green (0.60/0.72 blew out sun glint; was 0.86 matte)
+		_ground.normal_scale = 1.25 # env-dec22 crack/patch relief at grazing angle
+		_ground.roughness = 1.0 # env-dec22 wet sheen variation via ORM green (0.60/0.72 blew out sun glint; was 0.86 matte)
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
 		# from one fetch; detail_mask below still reads the rough
 		# derivative separately (different job, UV2 detail blend).
 		GraphicsAAA.apply_orm(_ground, "road_damaged")
+		# ref-dec22 wet film: roughness from the damp-patch
+		# derivative (lows 0.2 mirror the sky, highs matte);
+		# road ORM keeps AO only, metallic mask dropped.
+		_ground.roughness_texture = _tex(
+			"res://assets/textures/ground_wet_rough_512.jpg")
+		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		_ground.metallic_texture = null
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.38 # env-dec22 wet sheen without white blowout (measured blowout frac)
+		_ground.metallic_specular = 0.20 # env-dec22 wet sheen without white blowout (measured blowout frac)
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
 		_ground.uv1_scale = Vector3.ONE * 0.34 # env-dec22 ~2.9 m tile: larger crack/patch features survive grazing mip blur
@@ -673,7 +693,7 @@ static func _ground_variation(p: Vector2) -> Color:
 		n -= 0.16 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # env-dec22 traffic-polished damp lanes
 	for lane_x in [-13.0, 0.0, 13.0]:
 		n -= 0.10 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
-	var v := clampf(1.0 + n, 0.44, 1.30) # env-dec22 deeper damp lows, dusty highs capped
+	var v := clampf(1.0 + n, 0.60, 1.24) # env-dec22 deeper damp lows, dusty highs capped
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
@@ -1075,9 +1095,9 @@ static func _hardware_material() -> StandardMaterial3D:
 	if _hardware_mat == null:
 		_hardware_mat = StandardMaterial3D.new()
 		_hardware_mat.vertex_color_use_as_albedo = true
-		_hardware_mat.roughness = 0.48
-		_hardware_mat.metallic = 0.25
-		_hardware_mat.metallic_specular = 0.65
+		_hardware_mat.roughness = 0.42
+		_hardware_mat.metallic = 0.45
+		_hardware_mat.metallic_specular = 0.80
 	return _hardware_mat
 
 ## [{mesh, hardware}] for the LOD, or [] if the GLB is unavailable.
@@ -1399,7 +1419,7 @@ func _add_ground(root: Node3D) -> void:
 	# 14-draw budget; dark slate tint bakes into vertex colour and
 	# the ground roughness map carries the damp sheen.
 	var puddle := StandardMaterial3D.new()
-	puddle.albedo_color = Color(0.18, 0.24, 0.32, 0.58) # env-dec22 sky-mirror slate: puddles reflect sky, read lighter than wet asphalt (dark tint was invisible)
+	puddle.albedo_color = Color(0.38, 0.45, 0.53, 0.50) # env-dec22 sky-mirror slate: puddles reflect sky, read lighter than wet asphalt (dark tint was invisible)
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	puddle.roughness = 0.07
 	puddle.metallic = 0.0
@@ -1819,7 +1839,7 @@ func _add_layout(root: Node3D) -> void:
 				# mouth). Grey-brown tint over the same albedo keeps
 				# the rust identity, drops the saturation. Same
 				# tint-bake group, so no new merged draw.
-				var tmat := _steel_mat(Color(0.58, 0.64, 0.64), false)
+				var tmat := _steel_mat(Color(0.40, 0.14, 0.09), true) # ref-dec22 tunnel on livery skin, rust identity
 				var box := BoxMesh.new()
 				box.size = size
 				_mesh_instance(root, String(b["name"]) + "Mesh", box, tmat, pos, rot)
@@ -2396,7 +2416,7 @@ func _add_skyline(root: Node3D) -> void:
 	# Iron Rift cranes/props skyline dressing (outside walls, no
 	# collision). No procedural fallback if a GLB fails to load.
 	IronRiftDressing.add_skyline(root)
-	var crane_mat := _steel_mat(Color(0.60, 0.64, 0.70))
+	var crane_mat := _steel_mat(Color(0.40, 0.45, 0.52))
 	# Yard light poles inside the walls (visual only).
 	var poles: Array = map_def.get("light_poles",
 		[Vector3(-24, 0, -16), Vector3(24, 0, -16), Vector3(-24, 0, 16), Vector3(24, 0, 16)])
@@ -2461,7 +2481,7 @@ func _add_ladders(root: Node3D) -> void:
 	var ladders: Array = map_def.get("ladders", [[
 		Vector3(2.6, 1.45, 1.95), Vector3(1.0, 2.9, 0.9),
 		Vector3(0.0, 0.0, -1.0), Vector3(2.6, 0.0, 1.62), 2.9, 0.0]])
-	var rail_mat := _steel_mat(Color(0.60, 0.64, 0.70))
+	var rail_mat := _steel_mat(Color(0.40, 0.45, 0.52))
 	for spec in ladders:
 		var ladder := LadderVolume.create(spec[0], spec[1], spec[2])
 		ladder.name = "Ladder"

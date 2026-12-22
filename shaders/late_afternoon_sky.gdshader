@@ -33,9 +33,9 @@ uniform float pano_energy = 1.0;
 // alignment lives here, next to the glow it has to agree with.
 uniform float pano_yaw = 0.20944; // 12 deg, the old sky_rotation
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.45, 0.56, 0.68); // env-dec22 brighter steel blue, was storm slate
-uniform vec3 horizon_color : source_color = vec3(0.78, 0.78, 0.74); // env-dec22 cool pale haze, matches fog
-uniform vec3 ground_color : source_color = vec3(0.55, 0.56, 0.55);
+uniform vec3 zenith_color : source_color = vec3(0.58, 0.68, 0.80); // env-dec22 brighter steel blue, was storm slate
+uniform vec3 horizon_color : source_color = vec3(0.87, 0.88, 0.85); // env-dec22 cool pale haze, matches fog
+uniform vec3 ground_color : source_color = vec3(0.64, 0.65, 0.64);
 uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.82, 0.66); // env-dec22 less orange
 
 void sky() {
@@ -57,16 +57,16 @@ void sky() {
 		// Soften: gamma lift compresses the puffy white/grey
 		// cloud contrast; the roll keeps the photo's own sun
 		// disk from competing with the painted glow.
-		photo = pow(max(photo, vec3(0.0)), vec3(0.74)) * 0.90;
+		photo = pow(max(photo, vec3(0.0)), vec3(0.62)) * 1.02;
 		photo = photo / (1.0 + max(photo - vec3(1.15), vec3(0.0)) * 0.55);
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-		photo = mix(photo, vec3(luma), 0.38); // env-dec22 keep some sky blue
+		photo = mix(photo, vec3(luma), 0.30); // env-dec22 keep some sky blue
 		photo *= vec3(1.0, 0.99, 0.95); // env-dec22 cooler photo grade
 		// Lift the photo's deep-blue shadows toward haze so the
 		// anti-sun zenith is steel blue, not dark slate.
-		photo += (vec3(0.36, 0.42, 0.50) - photo) * 0.22 * (1.0 - clamp(luma, 0.0, 1.0)); // env-dec22 lift storm-dark zenith
-		col = mix(photo, grad, 0.16);
+		photo += (vec3(0.50, 0.57, 0.66) - photo) * 0.30 * (1.0 - clamp(luma, 0.0, 1.0)); // env-dec22 lift storm-dark zenith
+		col = mix(photo, grad, 0.22);
 		// Horizon: melt the photo into the haze gradient so
 		// low clouds and the beige band disappear into fog.
 		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.34, h)) * 0.88); // env-dec22 wider haze melt
