@@ -622,13 +622,13 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(0.24, 0.28, 0.34) # visual-atlas-dec22 darker wet slab vs reference # ref-dec22 wet concrete value; derivative carries the tone
+		_ground.albedo_color = Color(1.0, 0.93, 0.82) # r4 warm vs blue fill # ground-twin-dec22: dark derivative carries tone (mean 0.12); tint near-white warm
 		_ground.albedo_texture = _tex(
-			"res://assets/textures/ground_wet_diff_1k.jpg") # ref-dec22 Clean Asphalt aggregate + Road Damaged cracks, wet-concrete lift
+			"res://assets/textures/ground_wet_diff_1k.jpg") # ground-twin-dec22 dark wet slabs, baked 3.5 m joints (tools/make_ground_wet.py)
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
-		_ground.normal_scale = 1.25 # env-dec22 crack/patch relief at grazing angle
+		_ground.normal_scale = 0.9 # ground-twin-dec22 r2 less glint sparkle at grazing angle
 		_ground.roughness = 1.0 # env-dec22 wet sheen variation via ORM green (0.60/0.72 blew out sun glint; was 0.86 matte)
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
 		# from one fetch; detail_mask below still reads the rough
@@ -642,10 +642,10 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		_ground.metallic_texture = null
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.13 # visual-atlas-dec22 foreground glint blowout cut # env-dec22 wet sheen without white blowout (measured blowout frac)
+		_ground.metallic_specular = 0.17 # ground-twin-dec22 r2 sky sheen without white glint pool (r1 0.45 blew foreground)
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
-		_ground.uv1_scale = Vector3.ONE * 0.34 # env-dec22 ~2.9 m tile: larger crack/patch features survive grazing mip blur
+		_ground.uv1_scale = Vector3.ONE * (1.0 / 3.5) # ground-twin-dec22 3.5 m slab tile; baked joint grid, geometry joints on every 2nd line
 		_ground.detail_enabled = true
 		# detail_albedo MUST be set: MIX with none mixes toward
 		# white. Self-mix at the ~1.1 m UV2 tile breaks base
@@ -654,7 +654,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		# Mask = rough map scaled: detail mixes in with the
 		# base's own wear variation.
 		_ground.detail_mask = _tex(
-			"res://assets/textures/polyhaven/road_damaged_detail_mask_512.jpg")
+			"res://assets/textures/ground_wet_rough_512.jpg") # ground-twin-dec22 mask mean 0.47 (was flat 0.67: detail MIX bypassed vertex tint -> pale wash)
 		_ground.detail_normal = _tex(
 			"res://assets/textures/polyhaven/asphalt_07_nor_gl_512.jpg")
 		# detail_blend_mode defaults to MIX (0)
@@ -693,10 +693,10 @@ static func _ground_variation(p: Vector2) -> Color:
 	# Traffic polish: lane centres darker/cooler, connectors too
 	# (the north-south routes read as worn paths, not fresh tar).
 	for lane_z in [0.0, -10.0, 10.0]:
-		n -= 0.16 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # env-dec22 traffic-polished damp lanes
+		n -= 0.10 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # env-dec22 traffic-polished damp lanes
 	for lane_x in [-13.0, 0.0, 13.0]:
-		n -= 0.10 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
-	var v := clampf(1.0 + n, 0.60, 1.24) # env-dec22 deeper damp lows, dusty highs capped
+		n -= 0.06 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
+	var v := clampf(1.0 + n, 0.70, 1.15) # ground-twin-dec22 highs capped: dusty lift was washing slabs pale
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
@@ -1478,25 +1478,25 @@ func _add_ground(root: Node3D) -> void:
 	# Low roughness on the whole paint family = cheap sun/sky sheen
 	# on the dark tar/puddle patches below, same tint-bake draw.
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.80, 0.81, 0.77, 0.54) # env-dec22 markings worn + cooler, not fresh white
+	paint.albedo_color = Color(0.72, 0.73, 0.69, 0.40) # ground-twin-dec22 worn lines on dark slabs, not fresh white
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	paint.roughness = 0.32 # env-dec22 paint family wet: tar/puddle sheen at grazing, markings glint only (0.18 blew white; tint-bake shared mat, zero extra draws)
-	paint.metallic_specular = 0.52 # env-dec22 wet sky reflection, tamed
+	paint.roughness = 0.50 # ground-twin-dec22 r2 paint-family sheen tamed: r1 puddle/tar pooled white in foreground
+	paint.metallic_specular = 0.28 # ground-twin-dec22 r2 wet sky reflection, tamed
 	paint.set_meta("tint_bake_group", "paint") # markings merge to 1 draw
 	var paint_faint := paint.duplicate() as StandardMaterial3D
-	paint_faint.albedo_color = Color(0.78, 0.79, 0.75, 0.26) # env-dec22 worn-through
+	paint_faint.albedo_color = Color(0.70, 0.71, 0.67, 0.20) # ground-twin-dec22 worn-through
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.04, 0.045, 0.055, 0.60) # env-dec22 tar = dark wet patch, sheens via paint roughness
+	tar.albedo_color = Color(0.05, 0.05, 0.055, 0.45) # ground-twin r3 overlays were blacking the floor # env-dec22 tar = dark wet patch, sheens via paint roughness
 	var dirt := paint.duplicate() as StandardMaterial3D
-	dirt.albedo_color = Color(0.11, 0.10, 0.09, 0.60) # env-dec22 cooler damp dirt
+	dirt.albedo_color = Color(0.12, 0.11, 0.10, 0.45) # env-dec22 cooler damp dirt
 	# visual3 soft stains (replace atlas oil speckle everywhere):
 	# near-black oil with a long falloff, and a weaker dirt wash
 	# for under-box grounding. Peak alphas are higher than the
 	# old flat values because vertex alpha now does the fading.
 	_stain_mat = paint.duplicate() as StandardMaterial3D
-	_stain_mat.albedo_color = Color(0.04, 0.035, 0.03, 0.78)
+	_stain_mat.albedo_color = Color(0.05, 0.045, 0.04, 0.60)
 	_wash_mat = paint.duplicate() as StandardMaterial3D
-	_wash_mat.albedo_color = Color(0.10, 0.085, 0.07, 0.55)
+	_wash_mat.albedo_color = Color(0.11, 0.10, 0.09, 0.42)
 	# Legacy colour keys from map defs (Dry Dock): cyan/rust/blue
 	# must never reach the screen again — remap/drop them here so
 	# no map-catalog edit is needed for the visual rule.
@@ -1592,7 +1592,7 @@ func _add_ground(root: Node3D) -> void:
 	# 14-draw budget; dark slate tint bakes into vertex colour and
 	# the ground roughness map carries the damp sheen.
 	var puddle := StandardMaterial3D.new()
-	puddle.albedo_color = Color(0.38, 0.45, 0.53, 0.50) # env-dec22 sky-mirror slate: puddles reflect sky, read lighter than wet asphalt (dark tint was invisible)
+	puddle.albedo_color = Color(0.24, 0.29, 0.35, 0.34) # r4 no pale pool # ground-twin-dec22 sky-mirror slate, lighter than dark slabs but not pale blobs
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	puddle.roughness = 0.07
 	puddle.metallic = 0.0
@@ -1619,29 +1619,29 @@ func _add_ground(root: Node3D) -> void:
 	# a 7 m yard grid, broken/worn, same paint draw. Gives the
 	# asphalt a slab structure instead of one endless sheet.
 	var joint := paint.duplicate() as StandardMaterial3D
-	joint.albedo_color = Color(0.05, 0.05, 0.055, 0.78) # visual-atlas-dec22 slab joints read at grazing sun
+	joint.albedo_color = Color(0.03, 0.03, 0.035, 0.90) # ground-twin-dec22 slab joints read at eye height
 	var jrng := RandomNumberGenerator.new()
 	jrng.seed = 20261223
 	for gx in range(-21, 22, 7):
 		var jt := -_bounds.y + 1.0
 		while jt < _bounds.y - 2.0:
 			var jseg := jrng.randf_range(4.5, 7.5)
-			if jrng.randf() > 0.14:
+			if jrng.randf() > 0.05: # ground-twin-dec22 joints near-continuous
 				var jmi := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
 					joint, Vector3(float(gx), 0.009, jt + jseg / 2.0), 90.0,
-					Vector3(jseg, 1.0, 0.22))
+					Vector3(jseg, 1.0, 0.34)) # ground-twin-dec22 wider seam
 				jmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			jt += jseg + jrng.randf_range(0.3, 1.4)
+			jt += jseg + jrng.randf_range(0.1, 0.6)
 	for gz in range(-14, 15, 7):
 		var jt2 := -_bounds.x + 1.0
 		while jt2 < _bounds.x - 2.0:
 			var jseg2 := jrng.randf_range(4.5, 7.5)
-			if jrng.randf() > 0.14:
+			if jrng.randf() > 0.05: # ground-twin-dec22 joints near-continuous
 				var jmi2 := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
 					joint, Vector3(jt2 + jseg2 / 2.0, 0.009, float(gz)), 0.0,
-					Vector3(jseg2, 1.0, 0.22))
+					Vector3(jseg2, 1.0, 0.34))
 				jmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			jt2 += jseg2 + jrng.randf_range(0.3, 1.4)
+			jt2 += jseg2 + jrng.randf_range(0.1, 0.6)
 	# ground-dec22: crack chains + tyre scuffs — short dark jagged
 	# strip segments wandering across lanes, rotational pairs.
 	for i in 10: # depth-dec22 diet: tyre tracks below replace 6 chains
@@ -1697,8 +1697,8 @@ func _add_ground(root: Node3D) -> void:
 	]
 	# Dark tints: the concrete remap lift rendered the first
 	# pass as pale paper sheets (depth-after wall_north).
-	var slab_mats := [_concrete_mat(Color(0.17, 0.19, 0.24)),
-		_concrete_mat(Color(0.22, 0.24, 0.29))]
+	var slab_mats := [_concrete_mat(Color(0.04, 0.045, 0.05)),
+		_concrete_mat(Color(0.055, 0.06, 0.065))] # ground-twin-dec22 repair slabs match dark floor, not pale paper
 	for i in slab_specs.size():
 		var sp: Array = slab_specs[i]
 		for sgn in [1.0, -1.0]:
