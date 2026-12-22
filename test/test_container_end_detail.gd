@@ -11,7 +11,9 @@ func _parts_tris(detailed: bool) -> Dictionary:
 		var mesh: ArrayMesh = part["mesh"]
 		kinds["hardware" if part["hardware"] else "panel"] = true
 		for surf in mesh.get_surface_count():
-			tris += mesh.surface_get_arrays(surf)[Mesh.ARRAY_VERTEX].size() / 3
+			var arrays := mesh.surface_get_arrays(surf)
+			var idx = arrays[Mesh.ARRAY_INDEX]
+			tris += (idx.size() if idx != null else arrays[Mesh.ARRAY_VERTEX].size()) / 3
 	return {"tris": tris, "kinds": kinds}
 
 func test_real_model_loads_panel_and_hardware() -> void:
@@ -24,6 +26,30 @@ func test_real_model_loads_panel_and_hardware() -> void:
 	assert_lt(near["tris"], 1600, "near container %d tris" % near["tris"])
 	assert_lt(far["tris"], near["tris"], "far LOD cheaper")
 	assert_lt(far["tris"], 700, "far container %d tris" % far["tris"])
+	# visual-atlas-dec22: far hardware deleted (painted door
+	# detail in the atlas carries backdrop/crane distance).
+	assert_false(far["kinds"].has("hardware"),
+		"far LOD is panel-only, no hardware tris")
+	var half := _parts_tris_half()
+	print("[V3-CONT] half ", half)
+	assert_true(half["kinds"].has("hardware"),
+		"half variant keeps true-width door hardware")
+	assert_lt(half["tris"], near["tris"],
+		"half variant %d tris cheaper than full" % half["tris"])
+	assert_gt(half["tris"], 700,
+		"half variant is cropped geometry, not a squash")
+
+func _parts_tris_half() -> Dictionary:
+	var tris := 0
+	var kinds := {}
+	for part in ArenaNeon.container_model_parts(true, true, true):
+		var mesh: ArrayMesh = part["mesh"]
+		kinds["hardware" if part["hardware"] else "panel"] = true
+		for surf in mesh.get_surface_count():
+			var arrays := mesh.surface_get_arrays(surf)
+			var idx = arrays[Mesh.ARRAY_INDEX]
+			tris += (idx.size() if idx != null else arrays[Mesh.ARRAY_VERTEX].size()) / 3
+	return {"tris": tris, "kinds": kinds}
 
 func test_model_bounds_match_arena_standard() -> void:
 	for part in ArenaNeon.container_model_parts(true):
@@ -46,6 +72,9 @@ func test_tints_lifted_and_no_yellow() -> void:
 	assert_true(ResourceLoader.exists(
 		"res://assets/textures/container_livery_512.jpg"),
 		"Container Side livery albedo shipped")
+	assert_true(ResourceLoader.exists(
+		"res://assets/textures/container_atlas_1k.jpg"),
+		"UV panel atlas with side branding shipped")
 	assert_true(ResourceLoader.exists(
 		"res://assets/textures/ground_wet_diff_1k.jpg"),
 		"wet ground albedo shipped")
