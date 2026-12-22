@@ -412,10 +412,10 @@ static func _pbr_mat(set_name: String, tint: Color, uv_scale: float, rough: floa
 		mat.normal_enabled = true
 		mat.normal_texture = nor
 		mat.normal_scale = normal_scale
-	var rgh := _tex(base + "_rough_512.jpg")
-	if rgh != null:
-		mat.roughness_texture = rgh
-		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	# Packed ORM (aaa-orm-trim): AO/roughness/metallic-mask from
+	# one texture; falls back to the lone roughness map. Registry
+	# below captures the pack so Low/Medium drop it whole.
+	GraphicsAAA.apply_orm(mat, set_name)
 	mat.roughness = rough
 	mat.metallic = metallic
 	mat.metallic_specular = 0.55
@@ -613,9 +613,10 @@ static func _ground_mat() -> StandardMaterial3D:
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
 		_ground.normal_scale = 1.65 # ground-dec22: crack/patch relief at grazing angle
 		_ground.roughness = 0.86 # ground-dec22: rough-map sheen variation, not uniform matte
-		_ground.roughness_texture = _tex(
-			"res://assets/textures/polyhaven/road_damaged_rough_512.jpg")
-		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
+		# from one fetch; detail_mask below still reads the rough
+		# derivative separately (different job, UV2 detail blend).
+		GraphicsAAA.apply_orm(_ground, "road_damaged")
 		_ground.metallic = 0.0
 		_ground.metallic_specular = 0.55
 		_ground.uv1_triplanar = true
