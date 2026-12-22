@@ -673,10 +673,10 @@ static func _soft_stain_mesh(variant: int) -> ArrayMesh:
 		return _stain_meshes[variant]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7101 + variant * 131
-	# Tri diet (2026-12-22): 12 segs, not 18 — 139 stains x 30 tris
-	# saved. Rim alpha is 0 and jitter breaks the outline, so the
-	# coarser disc is invisible at eye height (capture-verified).
-	var segs := 12
+	# Tri diet (2026-12-22): 10 segs, not 18 — rim alpha is 0 and
+	# jitter breaks the outline, so the coarser disc is invisible
+	# at eye height (capture-verified).
+	var segs := 10
 	var rings := [[0.42, 0.92], [0.72, 0.52], [1.0, 0.0]]
 	var jitter: Array[float] = []
 	for i in segs:
@@ -738,8 +738,10 @@ static func _soft_strip_mesh(end_fade: float) -> ArrayMesh:
 	# (32 -> 24 tris/strip, tri diet 2026-12-22).
 	var xs := [-0.5, -0.38, 0.38, 0.5]
 	var xa := [1.0 - end_fade, 1.0, 1.0, 1.0 - end_fade]
-	var zs := [-0.5, -0.28, 0.0, 0.28, 0.5]
-	var za := [0.0, 0.72, 1.0, 0.72, 0.0]
+	# 4 stations, not 5 (merge diet): plateau alpha, same edge
+	# falloff slope, 24 -> 18 tris/strip across ~250 strips.
+	var zs := [-0.5, -0.16, 0.16, 0.5]
+	var za := [0.0, 0.85, 0.85, 0.0]
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var tangents := PackedFloat32Array()
@@ -1153,7 +1155,7 @@ func _add_ground(root: Node3D) -> void:
 	# sheet in redo4). Apron gets the same field at coarse cells
 	# so the overview outside the walls is not a flat slab.
 	var ground_mi := _mesh_instance(root, "Ground",
-		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 1.0), # ground-dec22 1 m cells
+		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 2.0), # 2 m cells: 1 m cost +3,024 tris over budget (merge diet)
 		_ground_mat(), Vector3.ZERO, 0.0)
 	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Tri diet (2026-12-22): the old 220x160 apron grid at y=-0.05
@@ -1274,17 +1276,17 @@ func _add_ground(root: Node3D) -> void:
 				Vector3(gx * sgn, 0.008, gz * sgn), grime_rng.randf_range(0.0, 360.0),
 				Vector3(gs, 1.0, gs * grime_rng.randf_range(0.55, 0.95)))
 			gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# ground-dec22: puddle sheen — own material/draw (+1) because
-	# paint family roughness 0.38 cannot mirror sky. Dark slate,
-	# roughness 0.07, specular 1.0: sun/sky glints at grazing angle
-	# in lane low spots, rotational pairs.
+	# ground-dec22 puddle spots, folded into the paint draw by the
+	# ground/shade/diet merge (2026-12-22): own draw broke the
+	# 14-draw budget; dark slate tint bakes into vertex colour and
+	# the ground roughness map carries the damp sheen.
 	var puddle := StandardMaterial3D.new()
 	puddle.albedo_color = Color(0.10, 0.13, 0.16, 0.58)
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	puddle.roughness = 0.07
 	puddle.metallic = 0.0
 	puddle.metallic_specular = 1.0
-	puddle.set_meta("tint_bake_group", "puddle")
+	puddle.set_meta("tint_bake_group", "paint")
 	var puddle_spots := [
 		[Vector3(-6.5, 0.014, -1.8), Vector2(2.6, 1.5), 12.0],
 		[Vector3(-14.0, 0.014, 8.6), Vector2(3.2, 1.8), -8.0],
@@ -1310,8 +1312,8 @@ func _add_ground(root: Node3D) -> void:
 	for gx in range(-21, 22, 7):
 		var jt := -_bounds.y + 1.0
 		while jt < _bounds.y - 2.0:
-			var jseg := jrng.randf_range(3.5, 6.5)
-			if jrng.randf() > 0.18:
+			var jseg := jrng.randf_range(4.5, 7.5)
+			if jrng.randf() > 0.32:
 				var jmi := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
 					joint, Vector3(float(gx), 0.009, jt + jseg / 2.0), 90.0,
 					Vector3(jseg, 1.0, 0.14))
@@ -1320,8 +1322,8 @@ func _add_ground(root: Node3D) -> void:
 	for gz in range(-14, 15, 7):
 		var jt2 := -_bounds.x + 1.0
 		while jt2 < _bounds.x - 2.0:
-			var jseg2 := jrng.randf_range(3.5, 6.5)
-			if jrng.randf() > 0.18:
+			var jseg2 := jrng.randf_range(4.5, 7.5)
+			if jrng.randf() > 0.32:
 				var jmi2 := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
 					joint, Vector3(jt2 + jseg2 / 2.0, 0.009, float(gz)), 0.0,
 					Vector3(jseg2, 1.0, 0.14))
@@ -1329,7 +1331,7 @@ func _add_ground(root: Node3D) -> void:
 			jt2 += jseg2 + jrng.randf_range(0.3, 1.4)
 	# ground-dec22: crack chains + tyre scuffs — short dark jagged
 	# strip segments wandering across lanes, rotational pairs.
-	for i in 22:
+	for i in 16: # merge diet: 22 chains x 4 segs cost 4,224 tris
 		var cx := jrng.randf_range(-_bounds.x + 3.0, _bounds.x - 3.0)
 		var cz := jrng.randf_range(-_bounds.y + 3.0, _bounds.y - 3.0)
 		var ang := jrng.randf_range(0.0, 360.0)
@@ -1338,8 +1340,8 @@ func _add_ground(root: Node3D) -> void:
 			var px: float = cx * sgn
 			var pz: float = cz * sgn
 			var pa: float = ang
-			for k in 4:
-				var seglen := jrng.randf_range(0.7, 1.4)
+			for k in 3:
+				var seglen := jrng.randf_range(0.9, 1.7)
 				var cmi := _mesh_instance(root, "Crack", _soft_strip_mesh(0.8),
 					joint, Vector3(px, 0.010, pz), pa,
 					Vector3(seglen, 1.0, wide))
