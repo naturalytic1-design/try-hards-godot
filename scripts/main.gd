@@ -231,6 +231,7 @@ func _stage_match() -> void:
 	_rewards.name = "RewardLayer"
 	add_child(_rewards)
 	_rewards.medal_earned.connect(func(id: String, title: String, sub: String, pts: int, tier: int) -> void:
+		AudioManager.play_medal(tier)
 		if _touch_ui != null:
 			_touch_ui.reward_medal(id, title, sub, pts, tier))
 	_rewards.announcer.connect(func(text: String, sub: String) -> void:
@@ -888,7 +889,7 @@ func _wire_audio() -> void:
 	_movement.action_sound.connect(func(kind: String) -> void:
 		AudioManager.play_action(kind, -8.0)
 		AudioManager.emit_sound_event(kind, _movement.global_position))
-	AudioManager.start_ambient()
+	AudioManager.start_ambient_for("dry_dock" if _map_id == 1 else "container_yard")
 
 ## Net wiring (Slice 2): the NetManager owns the ENet connection, the
 ## adapter translates it into the menu's contract, and this lead wires

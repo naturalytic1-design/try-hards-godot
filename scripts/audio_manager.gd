@@ -70,7 +70,8 @@ const AMBIENT_PATH := "res://audio/ambient.ogg"
 ## recordings (Free Firearm Sound Library) + Kenney CC0 foley/interface.
 ## Sources/credits: audio/README.md + SOURCES.md.
 const GUN_IDS: Array[String] = ["ak47", "mp5", "glock", "colt1911",
-	"pump_shotgun", "mag_shotgun", "semi_shotgun"]
+	"pump_shotgun", "mag_shotgun", "semi_shotgun", "sniper",
+	"marksman", "lmg", "smg_bullpup"]
 ## Mega class guns share class audio (unique pitch is
 ## GunData.fire_pitch; fire streams ride the .tres): AR bases /
 ## snipers / marksman / GPMG -> ak47, SMGs -> mp5, service
@@ -78,9 +79,9 @@ const GUN_IDS: Array[String] = ["ak47", "mp5", "glock", "colt1911",
 const GUN_STREAM_ALIAS := {
 	"mega_ar": "ak47", "short_carbine": "ak47",
 	"service_pistol": "glock",
-	"chassis_sniper": "ak47", "wood_sniper": "ak47",
-	"battle_marksman": "ak47", "gpmg": "ak47",
-	"bullpup_smg": "mp5", "classic_smg": "mp5",
+	"chassis_sniper": "sniper", "wood_sniper": "sniper",
+	"battle_marksman": "marksman", "gpmg": "lmg",
+	"bullpup_smg": "smg_bullpup", "classic_smg": "mp5",
 	"folding_smg": "mp5",
 }
 const ACTION_PATHS := {
@@ -100,6 +101,66 @@ const ACTION_PATHS := {
 	"ui_select": "res://audio/ui_select.ogg",
 	"ui_back": "res://audio/ui_back.ogg",
 	"ui_confirm": "res://audio/ui_confirm.ogg",
+	"ui_hover": "res://audio/ui_hover.ogg",
+	"ui_open": "res://audio/ui_open.ogg",
+	"ui_close": "res://audio/ui_close.ogg",
+	"ui_toggle": "res://audio/ui_toggle.ogg",
+	"ui_deploy": "res://audio/ui_deploy.ogg",
+	"ui_error": "res://audio/ui_error.ogg",
+	"medal_stinger": "res://audio/medal_stinger.ogg",
+	"medal_stinger_2": "res://audio/medal_stinger_2.ogg",
+	"medal_stinger_3": "res://audio/medal_stinger_3.ogg",
+	"medal_rare_stinger": "res://audio/medal_rare_stinger.ogg",
+	"killfeed_tick": "res://audio/killfeed_tick.ogg",
+	"score_tick": "res://audio/score_tick.ogg",
+	"xp_tick": "res://audio/xp_tick.ogg",
+	"unlock_stinger": "res://audio/unlock_stinger.ogg",
+	"level_up": "res://audio/level_up.ogg",
+	"objective_capture_tick": "res://audio/objective_capture_tick.ogg",
+	"objective_capture_complete": "res://audio/objective_capture_complete.ogg",
+	"streak_ready": "res://audio/streak_ready.ogg",
+	"streak_callin": "res://audio/streak_callin.ogg",
+	"uav_callin": "res://audio/uav_callin.ogg",
+	"announcer_squelch": "res://audio/announcer_squelch.ogg",
+	"hurt_feedback": "res://audio/hurt_feedback.ogg",
+	"death_feedback": "res://audio/death_feedback.ogg",
+	"revive_prompt": "res://audio/revive_prompt.ogg",
+	"revive_complete": "res://audio/revive_complete.ogg",
+	"revive_loop": "res://audio/revive_loop.ogg",
+	"armour_plate_insert": "res://audio/armour_plate_insert.ogg",
+	"armour_plate_break": "res://audio/armour_plate_break.ogg",
+	"pickup_gun": "res://audio/pickup_gun.ogg",
+	"pickup_ammo": "res://audio/pickup_ammo.ogg",
+	"pickup_armour": "res://audio/pickup_armour.ogg",
+	"pickup_equipment": "res://audio/pickup_equipment.ogg",
+	"ads_in": "res://audio/ads_in.ogg",
+	"ads_out": "res://audio/ads_out.ogg",
+	"weapon_equip": "res://audio/weapon_equip.ogg",
+	"weapon_swap": "res://audio/weapon_swap.ogg",
+	"weapon_holster": "res://audio/weapon_holster.ogg",
+	"inspect_mech": "res://audio/inspect_mech.ogg",
+	"fire_mode_switch": "res://audio/fire_mode_switch.ogg",
+	"bolt_cycle": "res://audio/bolt_cycle.ogg",
+	"melee_swing": "res://audio/melee_swing.ogg",
+	"melee_hit": "res://audio/melee_hit.ogg",
+	"grenade_pin": "res://audio/grenade_pin.ogg",
+	"grenade_throw": "res://audio/grenade_throw.ogg",
+	"grenade_bounce": "res://audio/grenade_bounce.ogg",
+	"explosion_frag": "res://audio/explosion_frag.ogg",
+	"flash_pop": "res://audio/flash_pop.ogg",
+	"smoke_hiss": "res://audio/smoke_hiss.ogg",
+	"stun_thump": "res://audio/stun_thump.ogg",
+	"heartbeat": "res://audio/heartbeat.ogg",
+	"near_miss_crack": "res://audio/near_miss_crack.ogg",
+	"suppressed_shot": "res://audio/suppressed_shot.ogg",
+	"breath_hurt": "res://audio/breath_hurt.ogg",
+	"death": "res://audio/death.ogg",
+	"death_body_fall": "res://audio/death_body_fall.ogg",
+	"hurt_gear_a": "res://audio/hurt_gear_a.ogg",
+	"hurt_gear_b": "res://audio/hurt_gear_b.ogg",
+	"landing_gear_rattle": "res://audio/landing_gear_rattle.ogg",
+	"casing_a": "res://audio/casing_a.ogg",
+	"casing_b": "res://audio/casing_b.ogg",
 }
 ## Surfaces with their own step samples (step_<surface>_{a,b}.ogg).
 ## Concrete/grass/wood/carpet are Kenney CC0 recordings; metal/
@@ -108,11 +169,11 @@ const ACTION_PATHS := {
 ## canonical FootstepSurface surface has its own material read
 ## instead of pitch-shifted concrete (CODM parity, Dec 21 audit).
 const SURFACES: Array[String] = ["concrete", "grass", "wood", "carpet",
-	"metal", "dirt", "sand"]
+	"metal", "dirt", "sand", "gravel"]
 ## Bullet impact by struck material (Patrick 2026-12-17). Original
 ## layered synthesis (crack + material resonance/debris), 2 variants
 ## each; ricochet is a descending metallic chirp on grazing hits.
-const IMPACT_SURFACES: Array[String] = ["metal", "concrete", "wood", "dirt"]
+const IMPACT_SURFACES: Array[String] = ["metal", "concrete", "wood", "dirt", "glass"]
 const IMPACT_POOL_SIZE := 10
 const SPEED_OF_SOUND_MPS := 343.0
 
@@ -245,6 +306,7 @@ var last_world_event: Dictionary = {}
 ## Last footstep resolved (tests/diagnostics, recorded even headless
 ## where playback is silent): kind, surface, sample, left_foot, pitch.
 var last_footstep: Dictionary = {}
+var _step_variant := 0
 
 var _audio_disabled: bool = false
 var _master_volume := 1.0
@@ -674,7 +736,11 @@ func play_equipment_detonation(kind: int, pos: Vector3) -> void:
 	if _audio_disabled or _action_players.is_empty():
 		return
 	if not _equip_streams.has(kind):
-		_equip_streams[kind] = _make_equipment_stream(kind)
+		var eq_name: String = {Grenade.Kind.FRAG: "explosion_frag",
+			Grenade.Kind.FLASH: "flash_pop", Grenade.Kind.SMOKE: "smoke_hiss",
+			Grenade.Kind.STUN: "stun_thump"}.get(kind, "")
+		var eq: AudioStream = _action_streams.get(eq_name)
+		_equip_streams[kind] = eq if eq != null else _make_equipment_stream(kind)
 	var p := _action_players[_action_next]
 	_action_next = (_action_next + 1) % _action_players.size()
 	p.stream = _equip_streams[kind]
@@ -830,7 +896,10 @@ func _transient_stream() -> AudioStreamWAV:
 ## Suppressed shot, original synthesis: low-passed gas thwip
 ## with a mechanical click tail. Shared by own gun (2D) and
 ## world gunshot_suppressed (3D, further low-passed by range).
-func suppressed_stream() -> AudioStreamWAV:
+func suppressed_stream() -> AudioStream:
+	var real: AudioStream = _action_streams.get("suppressed_shot")
+	if real != null:
+		return real
 	if _suppressed_stream != null:
 		return _suppressed_stream
 	var rate := 22050
@@ -872,9 +941,10 @@ func play_heartbeat(intensity: float = 0.5) -> void:
 		return
 	if _heartbeat_stream == null:
 		_heartbeat_stream = _make_heartbeat_stream()
+	var hb: AudioStream = _action_streams.get("heartbeat", _heartbeat_stream)
 	var p := _shot_players[_shot_next]
 	_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
-	p.stream = _heartbeat_stream
+	p.stream = hb
 	p.volume_db = lerpf(-16.0, -5.0, clampf(intensity, 0.0, 1.0))
 	p.pitch_scale = lerpf(0.92, 1.08, clampf(intensity, 0.0, 1.0))
 	p.play()
@@ -916,6 +986,7 @@ func play_near_miss_crack(closeness: float = 0.5) -> void:
 		return
 	if _crack_stream == null:
 		_crack_stream = _make_crack_stream()
+	var crack: AudioStream = _action_streams.get("near_miss_crack", _crack_stream)
 	var p: AudioStreamPlayer = null
 	if not _transient_players.is_empty():
 		p = _transient_players[_transient_next]
@@ -925,7 +996,7 @@ func play_near_miss_crack(closeness: float = 0.5) -> void:
 		_shot_next = (_shot_next + 1) % SHOT_POOL_SIZE
 	if p == null:
 		return
-	p.stream = _crack_stream
+	p.stream = crack
 	p.volume_db = lerpf(-15.0, -4.0, clampf(closeness, 0.0, 1.0))
 	p.pitch_scale = randf_range(0.94, 1.08)
 	p.play()
@@ -991,8 +1062,9 @@ static func _make_dry_fire_stream() -> AudioStreamWAV:
 func _step_stream(surface: String, left_foot: bool) -> AudioStream:
 	var pair: Array = _surface_streams.get(
 		String(FootstepSurface.profile(surface)["sample"]), [])
-	if pair.size() == 2:
-		return pair[0 if left_foot else 1]
+	if pair.size() >= 2:
+		_step_variant = (_step_variant + 1) % pair.size()
+		return pair[(_step_variant + (0 if left_foot else 2)) % pair.size()]
 	if not _footstep_streams.is_empty():
 		return _footstep_streams[0 if left_foot else _footstep_streams.size() - 1]
 	return null
@@ -1114,7 +1186,7 @@ func play_casing_delayed() -> void:
 	if _audio_disabled:
 		return
 	get_tree().create_timer(randf_range(0.18, 0.32)).timeout.connect(
-		func() -> void: play_action("casing", -22.0))
+		func() -> void: play_action("casing_a" if randf() < 0.5 else "casing_b", -22.0))
 
 ## Hit feedback variants: body thud / head ding / kill confirm.
 ## Zero delay: the voice is allocated, configured and played in
@@ -1194,6 +1266,8 @@ static func impact_surface(raw: String) -> String:
 		return "metal"
 	if "wood" in s or "crate" in s or "timber" in s:
 		return "wood"
+	if "glass" in s or "window" in s:
+		return "glass"
 	if "dirt" in s or "sand" in s or "grass" in s or "soil" in s:
 		return "dirt"
 	return "concrete"
@@ -1423,13 +1497,17 @@ func play_ui(kind: String) -> bool:
 	var stream: AudioStream = null
 	match kind:
 		"error":
-			if _ui_error_stream == null:
-				_ui_error_stream = _make_ui_error_stream()
-			stream = _ui_error_stream
+			stream = _action_streams.get("ui_error")
+			if stream == null:
+				if _ui_error_stream == null:
+					_ui_error_stream = _make_ui_error_stream()
+				stream = _ui_error_stream
 		"confirm":
 			stream = _action_streams.get("ui_confirm")
 		"back":
 			stream = _action_streams.get("ui_back")
+		"hover", "open", "close", "toggle", "deploy", "click":
+			stream = _action_streams.get("ui_" + kind)
 		_:
 			stream = _action_streams.get("ui_select", _ui_click_stream)
 	if stream == null:
@@ -1547,7 +1625,9 @@ func _load_streams() -> void:
 	for surf in SURFACES:
 		_surface_streams[surf] = [
 			_load_one("res://audio/step_%s_a.ogg" % surf),
-			_load_one("res://audio/step_%s_b.ogg" % surf)]
+			_load_one("res://audio/step_%s_b.ogg" % surf),
+			_load_one("res://audio/step_%s_c.ogg" % surf),
+			_load_one("res://audio/step_%s_d.ogg" % surf)]
 	for surf in IMPACT_SURFACES:
 		_impact_streams[surf] = [
 			_load_one("res://audio/impact_%s_a.ogg" % surf),
@@ -1571,13 +1651,13 @@ func _build_players() -> void:
 	for i in SHOT_POOL_SIZE:
 		var p := AudioStreamPlayer.new()
 		p.bus = BUS_SFX
-		p.volume_db = -2.0
+		p.volume_db = -7.0
 		add_child(p)
 		_shot_players.append(p)
 	for i in SHOT_POOL_SIZE:
 		var tp := AudioStreamPlayer.new()
 		tp.bus = BUS_SFX
-		tp.volume_db = -11.0
+		tp.volume_db = -20.0
 		add_child(tp)
 		_transient_players.append(tp)
 	for i in FOOTSTEP_POOL_SIZE:
@@ -2097,6 +2177,80 @@ static func _make_music_layer(layer: int) -> AudioStreamWAV:
 	stream.loop_begin = 0
 	stream.loop_end = frames
 	return stream
+
+
+## --- Flagship wave (Patrick 2026-12-22): map ambience, medals,
+## breathing/exertion loops. Real CC0 layered recordings; see
+## audio/README.md. Ambience loops are stereo beds under combat
+## music; medal tier picks the stinger ladder; breath loops are
+## one shared player so states never stack.
+const AMBIENCE_PATHS := {
+	"container_yard": "res://audio/ambience_container_yard.ogg",
+	"dry_dock": "res://audio/ambience_dry_dock.ogg",
+	"lobby": "res://audio/ambience_lobby.ogg",
+}
+var _ambience_streams: Dictionary = {}
+var _breath_player: AudioStreamPlayer = null
+var _breath_kind := ""
+var last_medal_tier := -1
+
+func start_ambient_for(map_key: String) -> void:
+	start_combat_music()
+	var path: String = AMBIENCE_PATHS.get(map_key, AMBIENT_PATH)
+	if not _ambience_streams.has(map_key):
+		var s := _load_one(path)
+		if s is AudioStreamOggVorbis:
+			(s as AudioStreamOggVorbis).loop = true
+		_ambience_streams[map_key] = s
+	var stream: AudioStream = _ambience_streams[map_key]
+	if stream == null:
+		stream = _ambient_stream
+	if _audio_disabled or stream == null or _ambient_player == null:
+		return
+	if _ambient_player.playing and _ambient_player.stream == stream:
+		return
+	_ambient_player.stream = stream
+	_ambient_player.volume_db = -16.0
+	_ambient_player.play()
+
+## Medal stinger by tier (0 common .. 2+ rare): ladder files,
+## Voice bus so gunfire duck never buries the reward.
+func play_medal(tier: int) -> void:
+	last_medal_tier = tier
+	var kind := "medal_stinger" if tier <= 0 else \
+		("medal_stinger_2" if tier == 1 else "medal_rare_stinger")
+	play_action(kind, -6.0)
+
+## Breathing/exertion state loop: sprint/hurt/ads/downed/none.
+## Real recorded breathing (CC0), quiet, SFX bus (reverb applies).
+func set_breath(kind: String) -> void:
+	if kind == _breath_kind:
+		return
+	_breath_kind = kind
+	last_action = "breath_" + kind if kind != "" else last_action
+	if _breath_player == null:
+		_breath_player = _make_2d_player(-18.0, BUS_SFX)
+	if kind == "" or _audio_disabled:
+		_breath_player.stop()
+		return
+	var path: String = {"sprint": "res://audio/breath_sprint_loop.ogg",
+		"hurt": "res://audio/breath_hurt.ogg",
+		"ads": "res://audio/breath_ads_hold.ogg",
+		"downed": "res://audio/downed_loop.ogg"}.get(kind, "")
+	if path == "":
+		_breath_player.stop()
+		return
+	var s := _load_one(path)
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	if s == null:
+		return
+	_breath_player.stream = s
+	_breath_player.volume_db = -20.0 if kind == "ads" else -16.0
+	_breath_player.play()
+
+func breath_kind() -> String:
+	return _breath_kind
 
 
 func _make_2d_player(volume_db: float, bus: String = BUS_SFX) -> AudioStreamPlayer:

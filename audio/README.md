@@ -121,3 +121,40 @@ points: `play_shot()`, `play_shot_gun()`, `play_reload()`,
 
 Tests: `test/test_audio.gd`, `test/test_audio_duck_occlusion.gd`,
 `test/test_audio_announcer_world.gd`, `test/test_footstep_surface.gd`.
+
+## Flagship wave — 2026-12-22 (Patrick: everything flagship)
+
+190 OGGs, ~4.3 MB. Synth shotguns/impacts/metal-dirt-sand steps/
+suppressed/UI-error/heartbeat/near-miss/equipment replaced with
+layered real CC0 recordings (body+mech+tail composites, loudness-
+normalised, true-peak ceiling, mono 44.1 kHz q5; ambience stereo
+loops). Sources all CC0 1.0 verified on source page or bundled
+License.txt: Free Firearm Sound Library (OpenGameArt), Kenney
+(Impact/Interface/UI Audio/Digital/Sci-fi/RPG/Music Jingles/
+Voiceover), OpenGameArt CC0 packs (rubberduck, qubodup, bart,
+zer0_sol, HaelDB, Fantozzi, TinyWorlds, mikeask, primbal and
+others), Freesound CC0 previews (suppressed FNX .45 + Osprey).
+Rejected after licence check: CC-BY/CC-BY-SA/GPL packs, paid itch
+packs, Mixkit for new material.
+
+New: distinct fire/far/reload for sniper (Tikka .30-06), marksman
+(SKS), LMG, bullpup SMG (no longer AK/MP5 aliases); re-layered
+AK/MP5/Glock/1911 + all three shotguns; real suppressed shot;
+4 footstep variants × 8 surfaces (incl. gravel; metal/dirt/sand
+now real); glass impacts; real ricochet/casing substitutes
+(layered real metal, labelled substitutes — no CC0 literal found);
+map ambience loops (container yard / dry dock / lobby); medal
+stinger ladder; breathing/exertion loops (real recorded breathing);
+ADS/equip/swap/holster/inspect/fire-mode/bolt mech; melee,
+grenade pin/throw/bounce/cook, frag/flash/smoke/stun; armour
+plate insert/break, pickups, revive, death/hurt gear; full UI set
+(hover/open/close/toggle/deploy/error), killfeed/score/xp ticks,
+objective/streak/UAV/announcer cues.
+
+Honest gaps: mag/semi shotguns differentiated by EQ/mech (FFSL
+12-gauges are pump/bolt); no CC0 belt-fed LMG/bullpup shot (layered
+substitutes); no CC0 supersonic crack or UAV voice line; breathing
+and voice picks need a human listen pass on device. Mix: gun pool
+-7 dB for -14 LUFS masters, synth transient layer dropped to
+-20 dB (layered attack carries), existing ducking (gunfire/hit/
+announcer) and listener reverb unchanged and composing.

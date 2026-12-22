@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="GunData" format=3]
 
-[ext_resource type="AudioStream" path="res://audio/fire_mp5.ogg" id="1_fire"]
-[ext_resource type="AudioStream" path="res://audio/fire_mp5_far.ogg" id="4_far"]
+[ext_resource type="AudioStream" path="res://audio/fire_smg_bullpup.ogg" id="1_fire"]
+[ext_resource type="AudioStream" path="res://audio/fire_smg_bullpup_far.ogg" id="4_far"]
 [ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_dry"]
 [ext_resource type="AudioStream" path="res://audio/reload_mp5.ogg" id="2_reload"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_gun"]

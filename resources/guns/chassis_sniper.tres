@@ -1,9 +1,9 @@
 [gd_resource type="Resource" script_class="GunData" format=3]
 
-[ext_resource type="AudioStream" path="res://audio/fire_ak47.ogg" id="1_fire"]
-[ext_resource type="AudioStream" path="res://audio/fire_ak47_far.ogg" id="4_far"]
+[ext_resource type="AudioStream" path="res://audio/fire_sniper.ogg" id="1_fire"]
+[ext_resource type="AudioStream" path="res://audio/fire_sniper_far.ogg" id="4_far"]
 [ext_resource type="AudioStream" path="res://audio/dry_fire.ogg" id="5_dry"]
-[ext_resource type="AudioStream" path="res://audio/reload_ak47.ogg" id="2_rel"]
+[ext_resource type="AudioStream" path="res://audio/reload_sniper.ogg" id="2_rel"]
 [ext_resource type="Script" path="res://scripts/gun_data.gd" id="3_gd"]
 [ext_resource type="Curve" path="res://resources/recoil/chassis_sniper_vertical.tres" id="rc_vertical"]
 [ext_resource type="Curve" path="res://resources/recoil/chassis_sniper_horizontal.tres" id="rc_horizontal"]
@@ -61,6 +61,6 @@ recoil_decay_secs = 0.55
 projectile_speed_mps = 850.0
 fire_near = ExtResource("1_fire")
 fire_far = ExtResource("4_far")
-fire_pitch = 0.68
+fire_pitch = 1.0
 dry_fire = ExtResource("5_dry")
 reload_steps = Array[AudioStream]([ExtResource("2_rel")])

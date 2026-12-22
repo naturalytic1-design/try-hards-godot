@@ -19,11 +19,11 @@ class_name FootstepSurface
 extends RefCounted
 
 const SURFACES: Array[String] = [
-	"concrete", "metal", "wood", "dirt", "grass", "carpet", "sand",
+	"concrete", "metal", "wood", "dirt", "grass", "carpet", "sand", "gravel",
 ]
 ## Surfaces with their own recordings; the rest pitch-shift concrete.
 const SAMPLED_SURFACES: Array[String] = ["concrete", "grass", "wood",
-	"carpet", "metal", "dirt", "sand"]
+	"carpet", "metal", "dirt", "sand", "gravel"]
 const DEFAULT_SURFACE := "concrete"
 ## World geometry lives on physics layer 1 (arena bodies, floor).
 ## Masking the foot ray to it keeps hitboxes (layer 6) and triggers
@@ -51,6 +51,8 @@ const PROFILES := {
 		"speed": 0.30, "lifetime": 0.35, "rise": 0.12},
 	"sand": {"sample": "sand", "color": Color(0.85, 0.74, 0.52, 0.55),
 		"speed": 0.75, "lifetime": 0.70, "rise": 0.30},
+	"gravel": {"sample": "gravel", "color": Color(0.60, 0.56, 0.50, 0.45),
+		"speed": 0.65, "lifetime": 0.55, "rise": 0.35},
 }
 
 
@@ -71,9 +73,11 @@ static func normalize(raw: String) -> String:
 		return "grass"
 	if "carpet" in s or "rug" in s:
 		return "carpet"
+	if "gravel" in s:
+		return "gravel"
 	if "sand" in s:
 		return "sand"
-	if "dirt" in s or "soil" in s or "mud" in s or "gravel" in s:
+	if "dirt" in s or "soil" in s or "mud" in s:
 		return "dirt"
 	return DEFAULT_SURFACE
 
