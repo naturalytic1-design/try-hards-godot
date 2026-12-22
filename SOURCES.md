@@ -159,15 +159,40 @@ the following third-party textures and dressing:
   panel/hardware-split and vertex-coloured by
   `tools/build_container_model.py` (Blender). Every layout/backdrop
   container in the yard is this model, tinted per instance.
-- **Sky HDRI**: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal
+- **Sky HDRI**: "Kloofendal Overcast (Pure Sky)" by Greg Zaal
   (Poly Haven), licence **CC0 1.0**,
-  https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky; 1K,
-  converted HDR to EXR (`assets/sky/kloofendal_puresky_1k.exr`), loaded
-  in `scripts/graphics_aaa.gd`.
+  https://polyhaven.com/a/kloofendal_overcast_puresky; 1K,
+  converted HDR to EXR
+  (`assets/sky/kloofendal_overcast_puresky_1k.exr`), loaded in
+  `scripts/graphics_aaa.gd` (replaced the partly-cloudy sky
+  2026-12-22; pale overcast reference grade in
+  `shaders/late_afternoon_sky.gdshader`).
+- **Yard props/structures** (`assets/props/yard-dec22/*.glb`,
+  atlas `assets/textures/yard_props_atlas_1k.jpg`, generator
+  `tools/build_yard_assets.py`): Poly Haven CC0 1.0 models
+  barrel_03 (Serhii Khromov, https://polyhaven.com/a/barrel_03),
+  Barrel_01 (Jorge Camacho, https://polyhaven.com/a/Barrel_01),
+  cement_bag (PierreB3D, https://polyhaven.com/a/cement_bag),
+  old_tyre (MP, https://polyhaven.com/a/old_tyre) and trashbag
+  (Benny Weimer, https://polyhaven.com/a/trashbag), decimated to
+  300-600 tris with diffuse UVs remapped into one 1024 atlas;
+  Lucian Pavel slat crate, CC0
+  (https://opengameart.org/content/cc0-crates-wooden-pallet),
+  700 tris; **James White pallets, CC-BY 2.0**
+  (https://opengameart.org/content/pallets — page states CC0 but
+  the bundled `License Information.txt` states CC-BY 2.0; treated
+  as CC-BY, credit in CREDITS.md), 240 tris. Structures from
+  3DAssets.dev Shipyard and Dry Dock pack, licence **CC0 1.0**
+  (manifests state AI-generated geometry): dock gantry crane
+  1,148 tris, floodlight mast decimated 1,032->747, scaffold run
+  392, staging tower decimated 1,060->798; flat colours remapped
+  onto existing PBR families at runtime. Rejected after licence
+  check: Yughues barrels (CC0 page vs CC BY-SA readme conflict).
+
 - **Iron Rift: Onslaught dressing props**
   (`assets/iron-rift/models/sandbags.glb`,
-  `assets/iron-rift/models/jersey_barrier.glb`, placed outside the walls
-  by `scripts/iron_rift_dressing.gd`): from the supplied Iron Rift
+  `assets/iron-rift/models/jersey_barrier.glb`; placement retired
+  2026-12-22 to fund the yard-assets budget, assets banked): from the supplied Iron Rift
   package; models AI-generated (Tripo), package environment textures
   Poly Haven CC0 per the package README. Dressing only — no Iron Rift
   code or systems are used.
