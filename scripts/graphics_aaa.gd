@@ -116,7 +116,20 @@ static func make_world_environment() -> WorldEnvironment:
 	# (pano_yaw), so the photographed sun, the painted glow and
 	# the baked shadows stay locked together.
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 1.05 # grade-dec22: lower fill = directional modelling, flat ambient read cartoon
+	# shade-dec22 hemisphere fake, measured: sky-source ambient
+	# is BLACK on vertical faces in Compatibility here (Medium
+	# shade sides rendered RGB 0,0,0 with fill off; contribution
+	# 1.0 = black, 0.0 = ambient colour works). So the old
+	# ambient_light_energy was a no-op and shade was SkyFill-
+	# only on High, black on Medium. Contribution 0.55 blends
+	# 45% warm ground-bounce colour under the sky term (0.30
+	# measured too flat/warm: shade sat 0.23->0.14): shade
+	# reads bounced daylight, not blue void. Energy stays near
+	# grade-dec22's lowered fill (flat ambient reads cartoon);
+	# the directional SkyFill re-aim carries most of the lift.
+	e.ambient_light_color = Color(0.72, 0.67, 0.58)
+	e.ambient_light_sky_contribution = 0.55
+	e.ambient_light_energy = 1.12
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# Film grade: ACES rolls highlights off like a camera instead of
 	# clipping to white/blue the way Linear did.
@@ -201,15 +214,28 @@ static func apply_level(level: int) -> void:
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		# Warm-grey bounce to match the graded sky/fog; the old
 		# blue 0.62/0.70/0.84 at 1.28 washed Low flat lavender.
-		_env.ambient_light_color = Color(0.60, 0.56, 0.49)
-		_env.ambient_light_energy = 0.78 # grade-dec22
+		# shade-dec22: Low has no SkyFill and no probe, flat
+		# colour ambient is the only shade lift. Measured at
+		# (0.64,0.60,0.53)@0.95 shade was val 0.10 (near-black,
+		# contrast crush). Neutral colour (warm flat ambient is
+		# the only shade light on Low, warm = blue identity
+		# erased, measured sat 0.06) at product ~0.89: shade
+		# readable on the 2019-phone tier, sun side runs bright
+		# — readability over modelling here.
+		_env.ambient_light_color = Color(0.60, 0.60, 0.59)
+		_env.ambient_light_sky_contribution = 0.0
+		_env.ambient_light_energy = 1.48
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	else:
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		# SkyFill directional is off below High; its bounce is
-		# baked into a stronger ambient so shadow sides don't
-		# crush to black (verified in bench captures).
-		_env.ambient_light_energy = 1.05 if l >= 2 else 1.18 # grade-dec22 lower fill
+		# SkyFill directional runs Medium+High (off on Low).
+		# shade-dec22: warm bounce blend restored after a Low
+		# step (Low overwrites ambient colour/contribution).
+		# Medium keeps SkyFill now (feel_adaptive_quality) and
+		# gets a touch more ambient than High (no SSAO there).
+		_env.ambient_light_color = Color(0.72, 0.67, 0.58)
+		_env.ambient_light_sky_contribution = 0.55
+		_env.ambient_light_energy = 1.12 if l >= 2 else 1.20
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 static func _tex(path: String) -> Texture2D:
