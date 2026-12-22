@@ -240,3 +240,181 @@ static func _slider_touch_to(s: HSlider, local_x: float) -> void:
 	# Setting value emits value_changed (snapped to step), so the
 	# panel handlers apply + persist exactly as a mouse drag does.
 	s.value = s.min_value + ratio * (s.max_value - s.min_value)
+
+# --- Cut-plate icon system (2026-12-22) -------------------------------
+# 64 original SVG icons in assets/ui/icons/ (generator:
+# tools/gen_ui_icons.py, reference sheet in the ui-icons-dec22 work
+# folder). Language: white silhouette + one orange wedge, chamfered
+# plates, 128x128 viewBox, readable at 40 px. Screens should ask
+# here by NAME instead of hard-coding paths, so a rename is one edit.
+# Tint via modulate: white stays the tint, the orange wedge darkens
+# with it (use Color.WHITE for the full flagship look).
+const ICON_DIR := "res://assets/ui/icons/"
+const ICONS := {
+	"ads": "ads.svg",
+	"ammo": "ammo.svg",
+	"armour": "armour.svg",
+	"avatar": "avatar.svg",
+	"class_ar": "class_ar.svg",
+	"class_lmg": "class_lmg.svg",
+	"class_marksman": "class_marksman.svg",
+	"class_pistol": "class_pistol.svg",
+	"class_shotgun": "class_shotgun.svg",
+	"class_smg": "class_smg.svg",
+	"class_sniper": "class_sniper.svg",
+	"crouch": "crouch.svg",
+	"fire": "fire.svg",
+	"gear": "gear.svg",
+	"health": "health.svg",
+	"jump": "jump.svg",
+	"knife": "knife.svg",
+	"loadout": "loadout.svg",
+	"medal_bloodthirsty": "medal_bloodthirsty.svg",
+	"medal_brutal": "medal_brutal.svg",
+	"medal_buzzkill": "medal_buzzkill.svg",
+	"medal_comeback": "medal_comeback.svg",
+	"medal_double_kill": "medal_double_kill.svg",
+	"medal_first_blood": "medal_first_blood.svg",
+	"medal_fury_kill": "medal_fury_kill.svg",
+	"medal_headshot": "medal_headshot.svg",
+	"medal_kill_confirmed": "medal_kill_confirmed.svg",
+	"medal_long_shot": "medal_long_shot.svg",
+	"medal_merciless": "medal_merciless.svg",
+	"medal_nuclear": "medal_nuclear.svg",
+	"medal_point_blank": "medal_point_blank.svg",
+	"medal_quad_kill": "medal_quad_kill.svg",
+	"medal_relentless": "medal_relentless.svg",
+	"medal_revenge": "medal_revenge.svg",
+	"medal_ruthless": "medal_ruthless.svg",
+	"medal_tag_denied": "medal_tag_denied.svg",
+	"medal_triple_kill": "medal_triple_kill.svg",
+	"mode_domination": "mode_domination.svg",
+	"mode_ffa": "mode_ffa.svg",
+	"mode_gun_game": "mode_gun_game.svg",
+	"mode_hardpoint": "mode_hardpoint.svg",
+	"mode_kill_confirmed": "mode_kill_confirmed.svg",
+	"mode_lan": "mode_lan.svg",
+	"mode_tdm": "mode_tdm.svg",
+	"mode_training": "mode_training.svg",
+	"nades": "nades.svg",
+	"play": "play.svg",
+	"reload": "reload.svg",
+	"set_audio": "set_audio.svg",
+	"set_controls": "set_controls.svg",
+	"set_gfx": "set_gfx.svg",
+	"set_gyro": "set_gyro.svg",
+	"set_hud": "set_hud.svg",
+	"set_log": "set_log.svg",
+	"set_profiles": "set_profiles.svg",
+	"set_sens": "set_sens.svg",
+	"slide": "slide.svg",
+	"sprint": "sprint.svg",
+	"swap": "swap.svg",
+	"target": "target.svg",
+	"uav": "uav.svg",
+	"uav_advanced": "uav_advanced.svg",
+	"wifi": "wifi.svg",
+	"xp": "xp.svg",
+}
+static var _icon_cache: Dictionary = {}
+
+static func icon_names() -> Array:
+	var names := ICONS.keys()
+	names.sort()
+	return names
+
+static func icon_path(icon_name: String) -> String:
+	if not ICONS.has(icon_name):
+		return ""
+	return ICON_DIR + String(ICONS[icon_name])
+
+static func icon_texture(icon_name: String) -> Texture2D:
+	if _icon_cache.has(icon_name):
+		return _icon_cache[icon_name]
+	var path := icon_path(icon_name)
+	if path == "":
+		return null
+	var tex: Texture2D = load(path)
+	_icon_cache[icon_name] = tex
+	return tex
+
+## Centred icon in reference space (ref_pos = centre, like labels).
+static func icon_rect(parent: Control, vp: Viewport, scale: float, icon_name: String, ref_pos: Vector2, ref_size: Vector2, tint: Color = Color.WHITE) -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = icon_texture(icon_name)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.modulate = tint
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_preset(Control.PRESET_CENTER)
+	r.position = (ref_pos - ref_size / 2.0) * scale
+	r.size = ref_size * scale
+	parent.add_child(r)
+	return r
+
+## Put an icon on an existing button (menu/HUD plates).
+static func set_button_icon(button: Button, icon_name: String, tint: Color = Color.WHITE) -> void:
+	button.icon = icon_texture(icon_name)
+	button.expand_icon = true
+	button.add_theme_color_override("icon_normal_color", tint)
+	button.add_theme_color_override("icon_hover_color", tint)
+	button.add_theme_color_override("icon_pressed_color", tint)
+
+## MatchController.GameMode order: FFA, HARDPOINT, TDM, DOMINATION,
+## KILL_CONFIRMED, GUN_GAME. String keys ("tdm", "hardpoint", ...)
+## and lobby keys ("training", "lan") work too. "" = unknown.
+static func mode_icon_name(mode: Variant) -> String:
+	if mode is int:
+		var by_index := ["mode_ffa", "mode_hardpoint", "mode_tdm",
+			"mode_domination", "mode_kill_confirmed", "mode_gun_game"]
+		return by_index[mode] if mode >= 0 and mode < by_index.size() else ""
+	var key := String(mode).to_lower().replace(" ", "_").replace("-", "_")
+	var aliases := {"ffa": "mode_ffa", "free_for_all": "mode_ffa",
+		"tdm": "mode_tdm", "team_deathmatch": "mode_tdm",
+		"hardpoint": "mode_hardpoint", "domination": "mode_domination",
+		"kill_confirmed": "mode_kill_confirmed", "gun_game": "mode_gun_game",
+		"training": "mode_training", "lan": "mode_lan", "wifi": "mode_lan"}
+	return String(aliases.get(key, ""))
+
+## Weapon class from a GunData class string / display name fragment
+## ("ASSAULT RIFLE", "sniper", "LIGHT MACHINE GUN", ...). "" unknown.
+static func weapon_class_icon_name(weapon_class: String) -> String:
+	var key := weapon_class.to_lower()
+	if key.contains("sniper"):
+		return "class_sniper"
+	if key.contains("marksman"):
+		return "class_marksman"
+	if key.contains("shotgun"):
+		return "class_shotgun"
+	if key.contains("submachine") or key.contains("smg"):
+		return "class_smg"
+	if key.contains("machine") or key.contains("lmg"):
+		return "class_lmg"
+	if key.contains("pistol"):
+		return "class_pistol"
+	if key.contains("knife") or key.contains("melee"):
+		return "knife"
+	if key.contains("grenade"):
+		return "nades"
+	if key.contains("assault") or key.contains("rifle") or key == "ar":
+		return "class_ar"
+	return ""
+
+## RewardLayer medal id ("double_kill", "nuclear", ...) -> icon name.
+static func medal_icon_name(medal_id: String) -> String:
+	var icon_name := "medal_" + medal_id.to_lower()
+	return icon_name if ICONS.has(icon_name) else ""
+
+## SettingsPanel page index (MAIN SENS GYRO GFX CTRL PROFILES HUD
+## AUDIO LOG) or page name -> icon name. "" = unknown.
+static func settings_icon_name(page: Variant) -> String:
+	var by_index := ["gear", "set_sens", "set_gyro", "set_gfx",
+		"set_controls", "set_profiles", "set_hud", "set_audio", "set_log"]
+	if page is int:
+		return by_index[page] if page >= 0 and page < by_index.size() else ""
+	var key := String(page).to_lower()
+	var aliases := {"main": "gear", "sens": "set_sens", "gyro": "set_gyro",
+		"gfx": "set_gfx", "graphics": "set_gfx", "ctrl": "set_controls",
+		"controls": "set_controls", "profiles": "set_profiles",
+		"hud": "set_hud", "audio": "set_audio", "log": "set_log"}
+	return String(aliases.get(key, ""))

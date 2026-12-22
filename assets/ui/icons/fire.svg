@@ -1,11 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- FIRE: crosshair — ring, four outer ticks, centre dot. Custom-drawn for Try Hards. -->
-  <circle cx="64" cy="64" r="34" fill="none" stroke="#ffffff" stroke-width="8"/>
-  <g fill="#ffffff">
-    <circle cx="64" cy="64" r="7"/>
-    <rect x="60" y="10" width="8" height="22" rx="2"/>
-    <rect x="60" y="96" width="8" height="22" rx="2"/>
-    <rect x="10" y="60" width="22" height="8" rx="2"/>
-    <rect x="96" y="60" width="22" height="8" rx="2"/>
-  </g>
+  <!-- FIRE: broken 4-arc ring, inward wedges, orange diamond core. Original cut-plate set, Try Hards 2026-12-22. -->
+  <path d="M102.8 73.7 A40 40 0 0 1 73.7 102.8" fill="none" stroke="#ffffff" stroke-width="11"/><path d="M54.3 102.8 A40 40 0 0 1 25.2 73.7" fill="none" stroke="#ffffff" stroke-width="11"/><path d="M25.2 54.3 A40 40 0 0 1 54.3 25.2" fill="none" stroke="#ffffff" stroke-width="11"/><path d="M73.7 25.2 A40 40 0 0 1 102.8 54.3" fill="none" stroke="#ffffff" stroke-width="11"/><polygon points="64.0,51.0 77.0,64.0 64.0,77.0 51.0,64.0" fill="#ff4d00" /><polygon points="64.0,6.0 72.0,24.0 56.0,24.0" fill="#ffffff" /><polygon points="64.0,122.0 72.0,104.0 56.0,104.0" fill="#ffffff" /><polygon points="6.0,64.0 24.0,56.0 24.0,72.0" fill="#ffffff" /><polygon points="122.0,64.0 104.0,56.0 104.0,72.0" fill="#ffffff" />
 </svg>

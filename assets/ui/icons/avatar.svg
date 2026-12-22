@@ -1,1 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="34" r="17" fill="#ffffff"/><path d="M14 92a36 30 0 0 1 72 0Z" fill="#ffffff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- OPERATOR bust: helmet + plate carrier, orange rank wedge. Original cut-plate set, Try Hards 2026-12-22. -->
+  <path d="M44 41 A20 20 0 0 1 84 41 L84 44 L44 44 Z" fill="#ffffff"/><rect x="46.0" y="46.0" width="36.0" height="6.0" rx="0" fill="#ff4d00" /><polygon points="49.0,55.0 79.0,55.0 76.0,63.0 52.0,63.0" fill="#ffffff" /><polygon points="28.0,118.0 36.0,78.0 52.0,66.0 76.0,66.0 92.0,78.0 100.0,118.0" fill="#ffffff" /><polygon points="64.0,81.0 77.0,107.0 51.0,107.0" fill="#ff4d00" /><rect x="36.0" y="104.0" width="56.0" height="6.0" rx="0" fill="#ff4d00" />
+</svg>
