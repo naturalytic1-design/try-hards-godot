@@ -33,10 +33,10 @@ uniform float pano_energy = 1.0;
 // alignment lives here, next to the glow it has to agree with.
 uniform float pano_yaw = 0.20944; // 12 deg, the old sky_rotation
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.42, 0.50, 0.60);
-uniform vec3 horizon_color : source_color = vec3(0.82, 0.76, 0.66);
-uniform vec3 ground_color : source_color = vec3(0.60, 0.54, 0.46);
-uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.72, 0.50);
+uniform vec3 zenith_color : source_color = vec3(0.45, 0.56, 0.68); // env-dec22 brighter steel blue, was storm slate
+uniform vec3 horizon_color : source_color = vec3(0.78, 0.78, 0.74); // env-dec22 cool pale haze, matches fog
+uniform vec3 ground_color : source_color = vec3(0.55, 0.56, 0.55);
+uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.82, 0.66); // env-dec22 less orange
 
 void sky() {
 	vec3 dir = normalize(EYEDIR);
@@ -61,25 +61,25 @@ void sky() {
 		photo = photo / (1.0 + max(photo - vec3(1.15), vec3(0.0)) * 0.55);
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-		photo = mix(photo, vec3(luma), 0.50); // grade-dec22
-		photo *= vec3(1.04, 0.97, 0.86);
+		photo = mix(photo, vec3(luma), 0.38); // env-dec22 keep some sky blue
+		photo *= vec3(1.0, 0.99, 0.95); // env-dec22 cooler photo grade
 		// Lift the photo's deep-blue shadows toward haze so the
 		// anti-sun zenith is steel blue, not dark slate.
-		photo += (vec3(0.30, 0.34, 0.40) - photo) * 0.16 * (1.0 - clamp(luma, 0.0, 1.0));
+		photo += (vec3(0.36, 0.42, 0.50) - photo) * 0.22 * (1.0 - clamp(luma, 0.0, 1.0)); // env-dec22 lift storm-dark zenith
 		col = mix(photo, grad, 0.16);
 		// Horizon: melt the photo into the haze gradient so
 		// low clouds and the beige band disappear into fog.
-		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.26, h)) * 0.88);
+		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.34, h)) * 0.88); // env-dec22 wider haze melt
 		// Zenith: part-blend to the gradient so overhead puffs
 		// stop reading as cartoon shapes against flat blue.
-		col = mix(col, grad, smoothstep(0.35, 0.92, h) * 0.55);
+		col = mix(col, grad, smoothstep(0.35, 0.92, h) * 0.42); // env-dec22 clouds stay readable
 	}
 
 	// Sun glow on the baked-shadow sun direction: tight warm
 	// core + wide peach halo, fading out below the horizon.
 	float s = max(dot(dir, normalize(sun_dir)), 0.0);
-	float glow = pow(s, 420.0) * 2.4 + pow(s, 28.0) * 0.30
-			+ pow(s, 4.0) * 0.09;
+	float glow = pow(s, 420.0) * 2.4 + pow(s, 18.0) * 0.34
+			+ pow(s, 4.0) * 0.11; // env-dec22 wider haze halo toward sun
 	col += sun_glow_color * glow * smoothstep(-0.06, 0.10, h);
 
 	COLOR = col;

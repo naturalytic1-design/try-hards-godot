@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Generate the warm-film colour LUT strip.
 
-aaa-orm-trim (2026-12-22). The Environment adjustment sliders
+aaa-orm-trim (2026-12-22); env-dec22 cooler retune. The Environment adjustment sliders
 (brightness/contrast/saturation) cannot split-tone; this LUT adds
 what they cannot, on top of the existing grade-dec22 values:
-warm highlights, cool-teal shadows, a gentle filmic S-curve and
+cool-teal shadows, only a whisper of warm highlight, a gentle filmic S-curve and
 soft highlight rolloff. Deliberately subtle — the grade already
 carries contrast 1.12 / saturation 0.84, the LUT must not double
 it into a filter look. No yellow cast: warmth is red-over-blue in
@@ -38,15 +38,15 @@ def film(rgb):
     # Split tone: teal shadows, warm highlights, neutral mids.
     shadow_w = np.clip(1.0 - lum * 2.2, 0.0, 1.0)[..., None]
     high_w = np.clip((lum - 0.55) * 2.2, 0.0, 1.0)[..., None]
-    out *= 1.0 + shadow_w * np.array([-0.045, 0.010, 0.055])
-    out *= 1.0 + high_w * np.array([0.050, 0.012, -0.045])
+    out *= 1.0 + shadow_w * np.array([-0.060, 0.005, 0.075])  # env-dec22 cooler shadows
+    out *= 1.0 + high_w * np.array([0.022, 0.006, -0.020])  # env-dec22 highlights near-neutral, was warm cast
     # Slight desaturation of the most saturated texels only
     # (filmic highlight desat), mids untouched.
     lum2 = (out @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
     sat_w = np.clip((lum - 0.6) * 1.8, 0.0, 0.35)[..., None]
     out = out * (1.0 - sat_w) + lum2 * sat_w
     # Warm-black lift + soft highlight rolloff.
-    out = out * 0.985 + np.array([0.012, 0.010, 0.008])
+    out = out * 0.985 + np.array([0.008, 0.010, 0.013])  # env-dec22 cool-black lift, was warm
     out = 1.0 - (1.0 - np.clip(out, 0.0, 1.0)) ** 1.04
     return np.clip(out, 0.0, 1.0)
 

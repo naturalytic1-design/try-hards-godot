@@ -316,8 +316,8 @@ func build() -> void:
 	# sky ambient gave shade val 0.32/sat 0.23. Ambient colour
 	# blend is real now (graphics_aaa), so fill steps down to
 	# 1.75 — directional bounce + flat warm ambient together.
-	fill.light_color = Color(0.82, 0.85, 0.88)
-	fill.light_energy = 1.75 # shadowless/near-free; shade-dec22 lift
+	fill.light_color = Color(0.80, 0.85, 0.90) # env-dec22 cooler sky bounce
+	fill.light_energy = 1.60 # env-dec22 sun/shade separation; ambient+fill still lift shade (was 1.75)
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	if int(map_def.get("id", 0)) == 1:
@@ -497,8 +497,8 @@ static func _shadow_mat() -> StandardMaterial3D:
 		_shadow = StandardMaterial3D.new()
 		_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_shadow.albedo_color = Color(0.030, 0.026, 0.022, 0.62)
-		_shadow.roughness = 0.38
-		_shadow.metallic_specular = 0.45
+		_shadow.roughness = 0.32 # env-dec22 matches wet paint family (shared tint-bake mat)
+		_shadow.metallic_specular = 0.52
 		_shadow.set_meta("tint_bake_group", "paint")
 	return _shadow
 
@@ -606,23 +606,23 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(0.94, 0.97, 1.07) # depth-dec22 cooler/darker: warm sun+ambient turned asphalt tan
+		_ground.albedo_color = Color(0.52, 0.58, 0.72) # env-dec22 dark wet asphalt (round1 0.80/0.86/1.00 rendered pale grey; was tan-bright)
 		_ground.albedo_texture = _tex(
 			"res://assets/textures/ground_asphalt_diff_1k.jpg") # ground-dec22 contrast derivative
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
-		_ground.normal_scale = 1.65 # ground-dec22: crack/patch relief at grazing angle
-		_ground.roughness = 0.86 # ground-dec22: rough-map sheen variation, not uniform matte
+		_ground.normal_scale = 1.85 # env-dec22 crack/patch relief at grazing angle
+		_ground.roughness = 0.80 # env-dec22 wet sheen variation via ORM green (0.60/0.72 blew out sun glint; was 0.86 matte)
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
 		# from one fetch; detail_mask below still reads the rough
 		# derivative separately (different job, UV2 detail blend).
 		GraphicsAAA.apply_orm(_ground, "road_damaged")
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.55
+		_ground.metallic_specular = 0.38 # env-dec22 wet sheen without white blowout (measured blowout frac)
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
-		_ground.uv1_scale = Vector3.ONE * 0.44 # depth-dec22 ~2.3 m tile: crack/patch features survive grazing mip blur
+		_ground.uv1_scale = Vector3.ONE * 0.34 # env-dec22 ~2.9 m tile: larger crack/patch features survive grazing mip blur
 		_ground.detail_enabled = true
 		# detail_albedo MUST be set: MIX with none mixes toward
 		# white. Self-mix at the ~1.1 m UV2 tile breaks base
@@ -637,7 +637,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		# detail_blend_mode defaults to MIX (0)
 		_ground.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 		# Grid UVs are world/56, so 52 repeats = ~1.1 m detail tile.
-		_ground.uv2_scale = Vector3(68.0, 68.0, 68.0) # depth-dec22 ~0.85 m aggregate detail tile
+		_ground.uv2_scale = Vector3(52.0, 52.0, 52.0) # env-dec22 ~1.1 m aggregate detail, reads at eye height
 		_ground.texture_filter = \
 			BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		GraphicsAAA.register_pbr_material(_ground)
@@ -670,15 +670,18 @@ static func _ground_variation(p: Vector2) -> Color:
 	# Traffic polish: lane centres darker/cooler, connectors too
 	# (the north-south routes read as worn paths, not fresh tar).
 	for lane_z in [0.0, -10.0, 10.0]:
-		n -= 0.11 * exp(-pow((p.y - lane_z) / 2.6, 2.0))
+		n -= 0.16 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # env-dec22 traffic-polished damp lanes
 	for lane_x in [-13.0, 0.0, 13.0]:
-		n -= 0.07 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
-	var v := clampf(1.0 + n, 0.50, 1.36)
+		n -= 0.10 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
+	var v := clampf(1.0 + n, 0.44, 1.30) # env-dec22 deeper damp lows, dusty highs capped
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
 	var warm := clampf(n * 1.6, -0.07, 0.07)
-	return Color(v * (1.0 + warm), v, v * (1.0 - warm * 1.2), 1.0)
+	# env-dec22: damp lows go cool blue-grey, not just dark warm.
+	var cool := clampf(-n * 0.55, 0.0, 0.10)
+	return Color(v * (1.0 + warm - cool), v * (1.0 - cool * 0.3),
+		v * (1.0 - warm * 1.2 + cool * 1.4), 1.0)
 
 ## Subdivided ground plane carrying _ground_variation in vertex
 ## colours (multiplied over the asphalt PBR by the tint-bake
@@ -750,10 +753,10 @@ static func _soft_stain_mesh(variant: int) -> ArrayMesh:
 		return _stain_meshes[variant]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7101 + variant * 131
-	# Tri diet (2026-12-22): 10 segs, not 18 — rim alpha is 0 and
-	# jitter breaks the outline, so the coarser disc is invisible
-	# at eye height (capture-verified).
-	var segs := 10
+	# Tri diet: 18 -> 10 -> 8 segs (env-dec22 pays for extra
+	# puddle spots and brings map1 back under 115k tris; rim
+	# alpha is 0 and jitter breaks the outline).
+	var segs := 8
 	var rings := [[0.42, 0.92], [0.72, 0.52], [1.0, 0.0]]
 	var jitter: Array[float] = []
 	for i in segs:
@@ -1282,17 +1285,17 @@ func _add_ground(root: Node3D) -> void:
 	# Low roughness on the whole paint family = cheap sun/sky sheen
 	# on the dark tar/puddle patches below, same tint-bake draw.
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.85, 0.83, 0.77, 0.62) # ground-dec22 markings read worn, not ghost
+	paint.albedo_color = Color(0.80, 0.81, 0.77, 0.54) # env-dec22 markings worn + cooler, not fresh white
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	paint.roughness = 0.38 # grade-dec22: tar/dirt sheen variation vs matte ground
-	paint.metallic_specular = 0.45
+	paint.roughness = 0.32 # env-dec22 paint family wet: tar/puddle sheen at grazing, markings glint only (0.18 blew white; tint-bake shared mat, zero extra draws)
+	paint.metallic_specular = 0.52 # env-dec22 wet sky reflection, tamed
 	paint.set_meta("tint_bake_group", "paint") # markings merge to 1 draw
 	var paint_faint := paint.duplicate() as StandardMaterial3D
-	paint_faint.albedo_color = Color(0.82, 0.80, 0.74, 0.32)
+	paint_faint.albedo_color = Color(0.78, 0.79, 0.75, 0.26) # env-dec22 worn-through
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.05, 0.05, 0.055, 0.52) # depth-dec22: tar blobs softened # tar repair / puddle-dark (vertex alpha softens rim)
+	tar.albedo_color = Color(0.04, 0.045, 0.055, 0.60) # env-dec22 tar = dark wet patch, sheens via paint roughness
 	var dirt := paint.duplicate() as StandardMaterial3D
-	dirt.albedo_color = Color(0.13, 0.11, 0.09, 0.62) # grade-dec22 stronger dirt # gravel/dirt wash
+	dirt.albedo_color = Color(0.11, 0.10, 0.09, 0.60) # env-dec22 cooler damp dirt
 	# visual3 soft stains (replace atlas oil speckle everywhere):
 	# near-black oil with a long falloff, and a weaker dirt wash
 	# for under-box grounding. Peak alphas are higher than the
@@ -1396,7 +1399,7 @@ func _add_ground(root: Node3D) -> void:
 	# 14-draw budget; dark slate tint bakes into vertex colour and
 	# the ground roughness map carries the damp sheen.
 	var puddle := StandardMaterial3D.new()
-	puddle.albedo_color = Color(0.10, 0.13, 0.16, 0.58)
+	puddle.albedo_color = Color(0.18, 0.24, 0.32, 0.58) # env-dec22 sky-mirror slate: puddles reflect sky, read lighter than wet asphalt (dark tint was invisible)
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	puddle.roughness = 0.07
 	puddle.metallic = 0.0
@@ -1408,6 +1411,8 @@ func _add_ground(root: Node3D) -> void:
 		[Vector3(3.5, 0.014, 12.2), Vector2(2.4, 1.4), 20.0],
 		[Vector3(-20.5, 0.014, -6.0), Vector2(2.8, 1.6), 4.0],
 		[Vector3(0.0, 0.014, -7.5), Vector2(2.2, 1.3), -14.0],
+		[Vector3(-10.5, 0.014, -4.8), Vector2(3.0, 1.7), 6.0],
+		[Vector3(-3.0, 0.014, 6.8), Vector2(2.5, 1.5), -18.0],
 	]
 	for i in puddle_spots.size():
 		var ps: Array = puddle_spots[i]
@@ -1415,7 +1420,7 @@ func _add_ground(root: Node3D) -> void:
 			var pp: Vector3 = ps[0]
 			var pmi := _mesh_instance(root, "Puddle", _soft_stain_mesh(i % 3),
 				puddle, Vector3(pp.x * sgn, pp.y, pp.z * sgn), float(ps[2]),
-				Vector3(ps[1].x * 0.5, 1.0, ps[1].y * 0.5))
+				Vector3(ps[1].x * 0.62, 1.0, ps[1].y * 0.62)) # env-dec22 puddles read at eye height
 			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# ground-dec22: concrete expansion joints — dark soft seams on
 	# a 7 m yard grid, broken/worn, same paint draw. Gives the
