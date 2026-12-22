@@ -341,6 +341,49 @@ static func strip_material() -> StandardMaterial3D:
 		_strip_mat = mat
 	return _strip_mat
 
+## Size-based visibility ranges (AAA perf, 2026-12-22): the old flat
+## 95 m (here) / 120 m (ArenaNeon) / infinite (ArenaPvP) culled
+## nothing inside a 56-85 m-diagonal map. Ranges now follow the
+## mesh's bounding-box diagonal: small dressing fades out by 40 m,
+## small SOLID cover by 50 m (top of the 30-50 m guidance — cover
+## must not vanish while its collision still blocks shots at
+## mid-map range), medium props/cover by 70 m, structures by 110 m
+## (never inside these maps). Fade margins make every cull a fade,
+## never a pop. NOTE: ArenaNeon's static merge folds victims into
+## ~10 map-spanning draws whose origin/AABB spans the map, so a
+## per-mesh range cannot cull there — merged draws stay infinite
+## on purpose (see ArenaNeon._merge_static); ranges bite on the
+## unmerged ArenaPvP map and any unmerged dressing.
+const VIS_SMALL_DRESSING_END := 40.0
+const VIS_SMALL_SOLID_END := 50.0
+const VIS_MEDIUM_END := 70.0
+const VIS_STRUCTURE_END := 110.0
+
+## (end, fade_margin) for a mesh of `size` metres (world AABB size).
+static func visibility_range_for_size(size: Vector3, solid: bool = false) -> Vector2:
+	var diag := size.length()
+	if diag < 3.0:
+		return Vector2(VIS_SMALL_SOLID_END if solid else VIS_SMALL_DRESSING_END, 6.0)
+	if diag < 7.0:
+		return Vector2(VIS_MEDIUM_END, 8.0)
+	return Vector2(VIS_STRUCTURE_END, 12.0)
+
+## Apply the size-based range to one geometry instance. `size` is
+## the world-space size; callers with a known build size pass it,
+## others get the mesh AABB scaled by the node scale.
+static func apply_visibility_range(gi: GeometryInstance3D, size: Vector3, solid: bool = false) -> void:
+	var r := visibility_range_for_size(size, solid)
+	gi.visibility_range_end = r.x
+	gi.visibility_range_end_margin = r.y
+	gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+
+static func apply_visibility_range_to_mesh_instance(mi: MeshInstance3D, solid: bool = false) -> void:
+	if mi.mesh == null:
+		return
+	var s := mi.get_aabb().size
+	var sc := mi.scale.abs()
+	apply_visibility_range(mi, Vector3(s.x * sc.x, s.y * sc.y, s.z * sc.z), solid)
+
 ## Restyle the loaded map visual: PBR ground/cover, tamed emissive,
 ## visibility-range LOD. Ground = largest flat mesh by AABB area.
 static func apply_arena_materials(scene: Node3D) -> void:
@@ -360,9 +403,7 @@ static func apply_arena_materials(scene: Node3D) -> void:
 	for mi in meshes:
 		if mi.mesh == null:
 			continue
-		mi.visibility_range_end = 95.0
-		mi.visibility_range_end_margin = 8.0
-		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		apply_visibility_range_to_mesh_instance(mi, true)
 		for surf in mi.mesh.get_surface_count():
 			var old := mi.mesh.surface_get_material(surf) as StandardMaterial3D
 			if old != null and old.emission_enabled:

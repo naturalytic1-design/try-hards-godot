@@ -29,9 +29,17 @@
 ## - Sightlines: no eye-height (1.7 m) line longer than 25 m between any
 ##   two spawns is open — the fort + 14 tall (2.2 m) walls break them.
 ##   Verified by test_arena_pvp.gd (raycasts every spawn pair).
-## - Performance: ~53 MeshInstance3Ds + 11 MultiMeshes (merged
-##   repeated boxes — trim, cap, towers, parapets, tall walls — one
-##   draw call per group instead of one per box), materials cached
+## - Performance: 34 MeshInstance3Ds + 30 MultiMeshes (77 instances;
+##   headless census tools/perf_lod_census.gd, draw proxy 87 -> 64,
+##   tris identical 17,521 — AAA perf 2026-12-22). Merged groups:
+##   trim, cap, towers, parapets, tall walls, barriers, crates,
+##   barrels, bunkers, fort blocks, road strips, clouds, and the
+##   repeated GLTF props (sandbag x4, jersey x2) — one draw call
+##   per group instead of one per prop. Unbatched meshes carry
+##   size-based visibility ranges (GraphicsAAA: medium 70 m,
+##   structure 110 m here; small solid cover is all batched, and
+##   MultiMesh groups take the structure range — see
+##   _queue_merged). Materials cached
 ##   by colour (one per colour), shared procedural textures (ground,
 ##   block, wood, metal, hazard, sandbag, plate — generated in code,
 ##   no assets to ship). No SSAO/glow, one sun, one shadow cascade
@@ -45,6 +53,7 @@
 ##   ramps; bunkers (1.2 m) are NOT on the navmesh (mantle-only access).
 class_name ArenaPvP
 extends Node3D
+const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 
 const BOUNDS_HALF := 30.0
 const PLATFORM_HALF := 8.0
@@ -505,6 +514,20 @@ func _record_footprint(pos: Vector3, size: Vector3, kind: String) -> void:
 ## visual and its collision can never drift apart.
 var _merged_groups: Dictionary = {}
 
+## Queue one instance into a MultiMesh group. `range_end` < 0 means
+## the MultiMesh default (structure range, see _flush_merged);
+## 0 means infinite (clouds). MultiMesh instances spread across
+## the map share one origin/AABB, so a small-prop range on the
+## group would fade near instances with far ones — batching trades
+## per-instance culling for one draw, which wins for box/cylinder
+## props (12-256 tris) on a CPU-bound 2019 phone. Per-instance
+## size ranges apply to the unbatched meshes (GLTF props, walls).
+func _queue_merged(group: String, mesh: Mesh, material: Material, shadow: bool, xf: Transform3D, range_end: float = -1.0) -> void:
+	if not _merged_groups.has(group):
+		_merged_groups[group] = {"mesh": mesh, "material": material,
+			"shadow": shadow, "transforms": [], "range_end": range_end}
+	(_merged_groups[group]["transforms"] as Array).append(xf)
+
 func _add_merged_box(root: Node3D, node_name: String, pos: Vector3, size: Vector3, material: Material, footprint_kind: String, shadow: bool, group: String) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = node_name
@@ -517,12 +540,37 @@ func _add_merged_box(root: Node3D, node_name: String, pos: Vector3, size: Vector
 	body.add_child(shape)
 	if footprint_kind != "":
 		_record_footprint(pos, size, footprint_kind)
-	if not _merged_groups.has(group):
-		var bm := BoxMesh.new()
-		bm.size = size
-		_merged_groups[group] = {"mesh": bm, "material": material, "shadow": shadow, "transforms": []}
-	(_merged_groups[group]["transforms"] as Array).append(Transform3D(Basis(), pos))
+	var bm := BoxMesh.new()
+	bm.size = size
+	_queue_merged(group, bm, material, shadow, Transform3D(Basis(), pos))
 	return body
+
+## Merged barrel: same contract as _add_cylinder (body, shape,
+## footprint) with the visual in a per-tint MultiMesh group.
+func _add_merged_cylinder(root: Node3D, node_name: String, pos: Vector3, radius: float, height: float, tint: Color, group: String) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = pos
+	root.add_child(body)
+	var shape := CollisionShape3D.new()
+	var cyl_shape := CylinderShape3D.new()
+	cyl_shape.radius = radius
+	cyl_shape.height = height
+	shape.shape = cyl_shape
+	body.add_child(shape)
+	_record_footprint(pos, Vector3(radius * 2.0, height, radius * 2.0), "solid")
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = height
+	_queue_merged(group, cyl,
+		_textured_material(Vector3(radius * 2.0, height, radius * 2.0), "metal", tint, 1.0),
+		false, Transform3D(Basis(), pos))
+	return body
+
+## Visual-only merged instance (roads, clouds): no body, no footprint.
+func _add_merged_visual(group: String, mesh: Mesh, material: Material, xf: Transform3D, range_end: float = -1.0) -> void:
+	_queue_merged(group, mesh, material, false, xf, range_end)
 
 func _flush_merged(root: Node3D) -> void:
 	for key in _merged_groups:
@@ -541,8 +589,15 @@ func _flush_merged(root: Node3D) -> void:
 		mi.multimesh = mm
 		mi.material_override = g["material"]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if g["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Structure range (never culls inside this map) unless the
+		# group asked for infinite (clouds): see _queue_merged.
+		var range_end := float(g.get("range_end", -1.0))
+		mi.visibility_range_end = GraphicsAAA.VIS_STRUCTURE_END if range_end < 0.0 else range_end
+		mi.visibility_range_end_margin = 12.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		root.add_child(mi)
 	_merged_groups.clear()
+	_flush_gltf_batches(root)
 
 func _add_box(root: Node3D, node_name: String, pos: Vector3, size: Vector3, color: Color, textured: bool = false, footprint_kind: String = "solid", tex_kind: String = "block", tint: Color = Color.WHITE, tile_m: float = 4.0, shadow: bool = true) -> StaticBody3D:
 	var body := StaticBody3D.new()
@@ -558,6 +613,7 @@ func _add_box(root: Node3D, node_name: String, pos: Vector3, size: Vector3, colo
 	# shadow pass costs ~2 draws per caster, and a 1 m crate's shadow
 	# is not worth 2 draw calls on a 2019 phone.
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	GraphicsAAA.apply_visibility_range(mesh, size, true)
 	body.add_child(mesh)
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
@@ -583,6 +639,7 @@ func _add_cylinder(root: Node3D, node_name: String, pos: Vector3, radius: float,
 	# (rust / slate) reinterpreted as the tint over the light base.
 	mesh.material_override = _textured_material(Vector3(radius * 2.0, height, radius * 2.0), "metal", tint, 1.0)
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	GraphicsAAA.apply_visibility_range(mesh, Vector3(radius * 2.0, height, radius * 2.0), true)
 	body.add_child(mesh)
 	var shape := CollisionShape3D.new()
 	var cyl_shape := CylinderShape3D.new()
@@ -671,6 +728,7 @@ func _add_fort(root: Node3D) -> void:
 	top_mat.roughness = 0.95
 	top_slab.material_override = top_mat
 	top_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	GraphicsAAA.apply_visibility_range(top_slab, top_box.size, true)
 	top_slab.position = Vector3(0.0, PLATFORM_HEIGHT + 0.005, 0.0)
 	root.add_child(top_slab)
 	# Parapet: broken segments (ruined look) on all four top edges,
@@ -690,10 +748,11 @@ func _add_fort(root: Node3D) -> void:
 		_add_merged_box(root, "ParapetE%d" % int(ex), Vector3(PLATFORM_HALF, PLATFORM_HEIGHT + 0.25, ex),
 			Vector3(0.4, 0.5, 2.5), parapet_mat_we, "parapet", false, "ParapetWE")
 	# Recorded as "block" footprints (top 3.6 m) for the grid test.
-	_add_box(root, "FortBlockW", Vector3(-4.5, PLATFORM_HEIGHT + 0.6, 0.0),
-		Vector3(2.0, 1.2, 2.0), Color(0.60, 0.52, 0.42), true, "block", "block", Color(0.85, 0.78, 0.66), 4.0, false)
-	_add_box(root, "FortBlockE", Vector3(4.5, PLATFORM_HEIGHT + 0.6, 0.0),
-		Vector3(2.0, 1.2, 2.0), Color(0.60, 0.52, 0.42), true, "block", "block", Color(0.85, 0.78, 0.66), 4.0, false)
+	var fort_block_mat := _textured_material(Vector3(2.0, 1.2, 2.0), "block", Color(0.85, 0.78, 0.66), 4.0)
+	_add_merged_box(root, "FortBlockW", Vector3(-4.5, PLATFORM_HEIGHT + 0.6, 0.0),
+		Vector3(2.0, 1.2, 2.0), fort_block_mat, "block", false, "FortBlock")
+	_add_merged_box(root, "FortBlockE", Vector3(4.5, PLATFORM_HEIGHT + 0.6, 0.0),
+		Vector3(2.0, 1.2, 2.0), fort_block_mat, "block", false, "FortBlock")
 	_add_ramp(root, "RampS", 1.0)
 	_add_ramp(root, "RampN", -1.0)
 
@@ -719,6 +778,7 @@ func _add_ramp(root: Node3D, node_name: String, south: float) -> void:
 	# Ramps do not cast: they are low slabs at the fort and their
 	# short shadows are hidden by the platform's own shadow.
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	GraphicsAAA.apply_visibility_range(mesh, Vector3(3.0, 0.4, 8.62), true)
 	body.add_child(mesh)
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
@@ -733,12 +793,8 @@ func _add_ramp(root: Node3D, node_name: String, south: float) -> void:
 	})
 
 func _add_cover(root: Node3D) -> void:
-	var hazard := Color(0.85, 0.65, 0.15) # low barriers: crouch cover
-	var olive := Color(0.35, 0.42, 0.22)
-	var wood := Color(0.55, 0.42, 0.25)
 	var rust := Color(0.55, 0.30, 0.15)
 	var slate := Color(0.25, 0.35, 0.45)
-	var steel := Color(0.30, 0.33, 0.38)
 
 	# Spur walls jutting 4 m out of the perimeter at the middle of each
 	# side — they close the wall-hugging lanes (a sightline down the
@@ -772,50 +828,67 @@ func _add_cover(root: Node3D) -> void:
 	_add_merged_box(root, "EdgeNW", Vector3(-16.0, 1.1, -20.0), Vector3(0.6, 2.2, 5.0), tall_mat_x, "solid", true, "TallX")
 	_add_merged_box(root, "EdgeSE", Vector3(16.0, 1.1, 20.0), Vector3(0.6, 2.2, 5.0), tall_mat_x, "solid", true, "TallX")
 
+	var barrier_mat_ns := _textured_material(Vector3(2.4, 1.2, 0.6), "hazard", Color.WHITE, 1.0)
+	var barrier_mat_we := _textured_material(Vector3(0.6, 1.2, 2.4), "hazard", Color.WHITE, 1.0)
 	# Low yellow barriers (1.2 m — crouch cover, not sightline cover).
+	# AAA perf: 6 barrier draws -> 2 MultiMesh groups (per orientation,
+	# hazard UV differs by size.x so the materials stay distinct).
 	# D-04: BarrierN/BarrierNE sit OFF the interior N-S lanes (x -10.5
 	# west, x 13 east stay clear end to end — a player must be able to
 	# walk the map north-south without a wall of props in the way).
 	# Hazard-stripe texture now, so they read as barriers, not yellow
 	# boxes; they do not cast shadows (small props, draw budget).
-	_add_box(root, "BarrierN", Vector3(-4.0, 0.6, -20.0), Vector3(2.4, 1.2, 0.6), hazard, true, "solid", "hazard", Color.WHITE, 1.0, false)
-	_add_box(root, "BarrierS", Vector3(10.0, 0.6, 20.0), Vector3(2.4, 1.2, 0.6), hazard, true, "solid", "hazard", Color.WHITE, 1.0, false)
-	_add_box(root, "BarrierW", Vector3(-20.0, 0.6, 10.0), Vector3(0.6, 1.2, 2.4), hazard, true, "solid", "hazard", Color.WHITE, 1.0, false)
-	_add_box(root, "BarrierE", Vector3(20.0, 0.6, -10.0), Vector3(0.6, 1.2, 2.4), hazard, true, "solid", "hazard", Color.WHITE, 1.0, false)
-	_add_box(root, "BarrierNE", Vector3(4.0, 0.6, -14.0), Vector3(2.4, 1.2, 0.6), hazard, true, "solid", "hazard", Color.WHITE, 1.0, false)
-	_add_box(root, "BarrierSW", Vector3(-14.0, 0.6, 14.0), Vector3(2.4, 1.2, 0.6), hazard, true, "solid", "hazard", Color.WHITE, 1.0, false)
+	_add_merged_box(root, "BarrierN", Vector3(-4.0, 0.6, -20.0), Vector3(2.4, 1.2, 0.6), barrier_mat_ns, "solid", false, "BarrierNS")
+	_add_merged_box(root, "BarrierS", Vector3(10.0, 0.6, 20.0), Vector3(2.4, 1.2, 0.6), barrier_mat_ns, "solid", false, "BarrierNS")
+	_add_merged_box(root, "BarrierW", Vector3(-20.0, 0.6, 10.0), Vector3(0.6, 1.2, 2.4), barrier_mat_we, "solid", false, "BarrierWE")
+	_add_merged_box(root, "BarrierE", Vector3(20.0, 0.6, -10.0), Vector3(0.6, 1.2, 2.4), barrier_mat_we, "solid", false, "BarrierWE")
+	_add_merged_box(root, "BarrierNE", Vector3(4.0, 0.6, -14.0), Vector3(2.4, 1.2, 0.6), barrier_mat_ns, "solid", false, "BarrierNS")
+	_add_merged_box(root, "BarrierSW", Vector3(-14.0, 0.6, 14.0), Vector3(2.4, 1.2, 0.6), barrier_mat_ns, "solid", false, "BarrierNS")
 
 	# Mantleable crates (1.1-1.5 m) + one stacked pair. Wood-plank
 	# texture, olive-drab or warm-wood tint; no shadow (small props).
 	var olive_tint := Color(0.55, 0.62, 0.35)
 	var wood_tint := Color(0.90, 0.75, 0.50)
-	_add_box(root, "CrateStackBase", Vector3(-16.0, 0.55, 8.0), Vector3(1.4, 1.1, 1.4), olive, true, "solid", "wood", olive_tint, 1.2, false)
-	_add_box(root, "CrateStackTop", Vector3(-16.0, 1.6, 8.0), Vector3(1.0, 1.0, 1.0), wood, true, "", "wood", wood_tint, 1.2, false)
-	_add_box(root, "CrateE", Vector3(16.0, 0.75, -8.0), Vector3(1.4, 1.5, 1.4), wood, true, "solid", "wood", wood_tint, 1.2, false)
-	_add_box(root, "CrateN", Vector3(11.0, 0.6, -16.0), Vector3(1.3, 1.2, 1.3), olive, true, "solid", "wood", olive_tint, 1.2, false)
-	_add_box(root, "CrateS", Vector3(-8.0, 0.6, 16.0), Vector3(1.3, 1.2, 1.3), wood, true, "solid", "wood", wood_tint, 1.2, false)
-	_add_box(root, "CrateSE", Vector3(23.0, 0.6, 23.0), Vector3(1.2, 1.2, 1.2), olive, true, "solid", "wood", olive_tint, 1.2, false)
-	_add_box(root, "CrateNW", Vector3(-23.0, 0.6, -23.0), Vector3(1.2, 1.2, 1.2), wood, true, "solid", "wood", wood_tint, 1.2, false)
-	_add_box(root, "CrateNE", Vector3(23.0, 0.75, -23.0), Vector3(1.4, 1.5, 1.4), olive, true, "solid", "wood", olive_tint, 1.2, false)
-	_add_box(root, "CrateSW", Vector3(-23.0, 0.75, 23.0), Vector3(1.4, 1.5, 1.4), wood, true, "solid", "wood", wood_tint, 1.2, false)
+	# AAA perf: crates batch per exact size+tint (wood UV is size-
+	# dependent, so no unit-box scaling): 9 draws -> 8 groups, the
+	# two 1.4x1.5 wood crates share one. Singleton groups cost the
+	# same one draw as before.
+	var crate_mat_olive_1411 := _textured_material(Vector3(1.4, 1.1, 1.4), "wood", olive_tint, 1.2)
+	var crate_mat_wood_111 := _textured_material(Vector3(1.0, 1.0, 1.0), "wood", wood_tint, 1.2)
+	var crate_mat_wood_145 := _textured_material(Vector3(1.4, 1.5, 1.4), "wood", wood_tint, 1.2)
+	var crate_mat_olive_145 := _textured_material(Vector3(1.4, 1.5, 1.4), "wood", olive_tint, 1.2)
+	var crate_mat_olive_1312 := _textured_material(Vector3(1.3, 1.2, 1.3), "wood", olive_tint, 1.2)
+	var crate_mat_wood_1312 := _textured_material(Vector3(1.3, 1.2, 1.3), "wood", wood_tint, 1.2)
+	var crate_mat_olive_1212 := _textured_material(Vector3(1.2, 1.2, 1.2), "wood", olive_tint, 1.2)
+	var crate_mat_wood_1212 := _textured_material(Vector3(1.2, 1.2, 1.2), "wood", wood_tint, 1.2)
+	_add_merged_box(root, "CrateStackBase", Vector3(-16.0, 0.55, 8.0), Vector3(1.4, 1.1, 1.4), crate_mat_olive_1411, "solid", false, "CrateOlive1411")
+	_add_merged_box(root, "CrateStackTop", Vector3(-16.0, 1.6, 8.0), Vector3(1.0, 1.0, 1.0), crate_mat_wood_111, "", false, "CrateWood111")
+	_add_merged_box(root, "CrateE", Vector3(16.0, 0.75, -8.0), Vector3(1.4, 1.5, 1.4), crate_mat_wood_145, "solid", false, "CrateWood145")
+	_add_merged_box(root, "CrateN", Vector3(11.0, 0.6, -16.0), Vector3(1.3, 1.2, 1.3), crate_mat_olive_1312, "solid", false, "CrateOlive1312")
+	_add_merged_box(root, "CrateS", Vector3(-8.0, 0.6, 16.0), Vector3(1.3, 1.2, 1.3), crate_mat_wood_1312, "solid", false, "CrateWood1312")
+	_add_merged_box(root, "CrateSE", Vector3(23.0, 0.6, 23.0), Vector3(1.2, 1.2, 1.2), crate_mat_olive_1212, "solid", false, "CrateOlive1212")
+	_add_merged_box(root, "CrateNW", Vector3(-23.0, 0.6, -23.0), Vector3(1.2, 1.2, 1.2), crate_mat_wood_1212, "solid", false, "CrateWood1212")
+	_add_merged_box(root, "CrateNE", Vector3(23.0, 0.75, -23.0), Vector3(1.4, 1.5, 1.4), crate_mat_olive_145, "solid", false, "CrateOlive145")
+	_add_merged_box(root, "CrateSW", Vector3(-23.0, 0.75, 23.0), Vector3(1.4, 1.5, 1.4), crate_mat_wood_145, "solid", false, "CrateWood145")
 
 	# Barrels (1.05 m). D-04: BarrelNE1/BarrelSW1 used to sit exactly on
 	# top of BarrierSW/BarrierNE (same x,z) — embedded in the barrier.
 	# They are moved 3 m off the barrier line; BarrelN moves off the
 	# west interior lane with BarrierN.
-	_add_cylinder(root, "BarrelNE1", Vector3(-17.0, 0.525, 14.0), 0.5, 1.05, rust)
-	_add_cylinder(root, "BarrelSW1", Vector3(17.0, 0.525, -14.0), 0.5, 1.05, slate)
-	_add_cylinder(root, "BarrelW", Vector3(-24.0, 0.525, 8.0), 0.5, 1.05, rust)
-	_add_cylinder(root, "BarrelE", Vector3(24.0, 0.525, -8.0), 0.5, 1.05, slate)
-	_add_cylinder(root, "BarrelS", Vector3(10.0, 0.525, 24.0), 0.5, 1.05, rust)
-	_add_cylinder(root, "BarrelN", Vector3(-4.0, 0.525, -24.0), 0.5, 1.05, slate)
+	_add_merged_cylinder(root, "BarrelNE1", Vector3(-17.0, 0.525, 14.0), 0.5, 1.05, rust, "BarrelRust")
+	_add_merged_cylinder(root, "BarrelSW1", Vector3(17.0, 0.525, -14.0), 0.5, 1.05, slate, "BarrelSlate")
+	_add_merged_cylinder(root, "BarrelW", Vector3(-24.0, 0.525, 8.0), 0.5, 1.05, rust, "BarrelRust")
+	_add_merged_cylinder(root, "BarrelE", Vector3(24.0, 0.525, -8.0), 0.5, 1.05, slate, "BarrelSlate")
+	_add_merged_cylinder(root, "BarrelS", Vector3(10.0, 0.525, 24.0), 0.5, 1.05, rust, "BarrelRust")
+	_add_merged_cylinder(root, "BarrelN", Vector3(-4.0, 0.525, -24.0), 0.5, 1.05, slate, "BarrelSlate")
 
 	# Bunkers: 1.2 m platforms — mantleable vantage points (mantle max
 	# is 1.4 m). Top is walkable; the test expects y = 1.2 over them.
 	# Riveted steel-plate texture; they DO cast (5 m slabs, the shadow
 	# is the contact cue for a platform this big).
-	_add_box(root, "BunkerW", Vector3(-24.0, 0.6, -12.0), Vector3(5.0, 1.2, 4.0), steel, true, "bunker", "plate", Color(0.78, 0.79, 0.82), 2.0, true)
-	_add_box(root, "BunkerE", Vector3(24.0, 0.6, 12.0), Vector3(5.0, 1.2, 4.0), steel, true, "bunker", "plate", Color(0.78, 0.79, 0.82), 2.0, true)
+	var bunker_mat := _textured_material(Vector3(5.0, 1.2, 4.0), "plate", Color(0.78, 0.79, 0.82), 2.0)
+	_add_merged_box(root, "BunkerW", Vector3(-24.0, 0.6, -12.0), Vector3(5.0, 1.2, 4.0), bunker_mat, "bunker", true, "Bunker")
+	_add_merged_box(root, "BunkerE", Vector3(24.0, 0.6, 12.0), Vector3(5.0, 1.2, 4.0), bunker_mat, "bunker", true, "Bunker")
 
 ## Stream D KayKit rework: GLTF models are loaded at RUNTIME via
 ## GLTFDocument, not the editor import — the editor import in this
@@ -922,6 +995,78 @@ static func _asphalt_texture() -> Texture2D:
 ## `rot_y` is 0/90/180/270 only — the footprint rect swaps x/z for
 ## 90/270 so the layout tests see the rotated shape. Shadows off
 ## unless `shadow` is set (only the biggest structures cast).
+## Deferred GLTF visuals (AAA perf): placements of the same model
+## batch into one MultiMesh per template mesh at _flush_merged
+## (sandbag wall x4, jersey barrier x2: 8 draws -> 3). Single
+## placements keep their own instance + size-based range. Bodies,
+## collision and footprints are created immediately either way.
+var _gltf_batches: Dictionary = {} # "path|shadow" -> Array[Dictionary]
+
+func _place_gltf_single(entry: Dictionary, body: Node3D, scale_f: float, size: Vector3, shadow: bool) -> void:
+	var inst := (entry["scene"] as Node3D).duplicate() as Node3D
+	var aabb: AABB = entry["aabb"]
+	# Centre the visual on the body: undo the model's AABB
+	# offset (x/z, scaled) and sit it on the ground (y). The
+	# duplicate is a child of the rotated body, so the offset is
+	# given in the body's local (unrotated) space.
+	inst.position = Vector3(-aabb.get_center().x * scale_f, -aabb.position.y * scale_f, -aabb.get_center().z * scale_f)
+	inst.scale = Vector3.ONE * scale_f
+	for g in inst.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		GraphicsAAA.apply_visibility_range(gi, size, true)
+	body.add_child(inst)
+
+func _flush_gltf_batches(root: Node3D) -> void:
+	for key in _gltf_batches:
+		var placements: Array = _gltf_batches[key]
+		var path := String(key).get_slice("|", 0)
+		var entry := _gltf_template(path)
+		if entry.is_empty():
+			continue
+		var scene := entry["scene"] as Node3D
+		var template_mis: Array = scene.find_children("*", "MeshInstance3D", true, false)
+		var batchable := placements.size() > 1
+		for m in template_mis:
+			if (m as MeshInstance3D).mesh == null or (m as MeshInstance3D).mesh.get_surface_count() != 1:
+				batchable = false
+		if not batchable:
+			for pl in placements:
+				_place_gltf_single(entry, pl["body"], pl["scale_f"], pl["size"], pl["shadow"])
+			continue
+		var aabb: AABB = entry["aabb"]
+		for idx in template_mis.size():
+			var tmi := template_mis[idx] as MeshInstance3D
+			var chain := Transform3D.IDENTITY
+			var n := tmi as Node3D
+			while n != null and n != scene:
+				chain = n.transform * chain
+				n = n.get_parent() as Node3D
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = tmi.mesh
+			mm.instance_count = placements.size()
+			for i in placements.size():
+				var pl: Dictionary = placements[i]
+				var scale_f := float(pl["scale_f"])
+				var body_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(float(pl["rot_y"]))), pl["pos"])
+				var inst_xf := Transform3D(Basis.from_scale(Vector3.ONE * scale_f),
+					Vector3(-aabb.get_center().x * scale_f, -aabb.position.y * scale_f, -aabb.get_center().z * scale_f))
+				mm.set_instance_transform(i, body_xf * inst_xf * chain)
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "MergedGltf_%s_%d" % [path.get_file().get_basename(), idx]
+			mmi.multimesh = mm
+			var mat := tmi.get_surface_override_material(0)
+			if mat == null:
+				mat = tmi.mesh.surface_get_material(0)
+			mmi.material_override = mat
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if placements[0]["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.visibility_range_end = GraphicsAAA.VIS_STRUCTURE_END
+			mmi.visibility_range_end_margin = 12.0
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			root.add_child(mmi)
+	_gltf_batches.clear()
+
 func _add_gltf_prop(root: Node3D, node_name: String, path: String, pos: Vector3, rot_y: float, scale_f: float, size: Vector3, shadow: bool = false) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = node_name
@@ -930,17 +1075,11 @@ func _add_gltf_prop(root: Node3D, node_name: String, path: String, pos: Vector3,
 	root.add_child(body)
 	var entry := _gltf_template(path)
 	if not entry.is_empty():
-		var inst := (entry["scene"] as Node3D).duplicate() as Node3D
-		var aabb: AABB = entry["aabb"]
-		# Centre the visual on the body: undo the model's AABB
-		# offset (x/z, scaled) and sit it on the ground (y). The
-		# duplicate is a child of the rotated body, so the offset is
-		# given in the body's local (unrotated) space.
-		inst.position = Vector3(-aabb.get_center().x * scale_f, -aabb.position.y * scale_f, -aabb.get_center().z * scale_f)
-		inst.scale = Vector3.ONE * scale_f
-		for g in inst.find_children("*", "GeometryInstance3D", true, false):
-			(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		body.add_child(inst)
+		var key := path + "|" + str(shadow)
+		if not _gltf_batches.has(key):
+			_gltf_batches[key] = []
+		(_gltf_batches[key] as Array).append({"body": body, "pos": pos,
+			"rot_y": rot_y, "scale_f": scale_f, "size": size, "shadow": shadow})
 	else:
 		# The model failed to load: a real textured box keeps the
 		# cover (collision + footprint) instead of a hole.
@@ -951,6 +1090,7 @@ func _add_gltf_prop(root: Node3D, node_name: String, path: String, pos: Vector3,
 		mesh.material_override = _textured_material(size, "wood", Color(0.90, 0.75, 0.50), 1.2)
 		mesh.position = Vector3(0.0, size.y / 2.0, 0.0)
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		GraphicsAAA.apply_visibility_range(mesh, size, true)
 		body.add_child(mesh)
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
@@ -977,7 +1117,9 @@ func _add_gltf_visual(root: Node3D, node_name: String, path: String, pos: Vector
 	inst.rotation.y = deg_to_rad(rot_y)
 	inst.scale = Vector3.ONE * scale_f
 	for g in inst.find_children("*", "GeometryInstance3D", true, false):
-		(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var gi := g as GeometryInstance3D
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		GraphicsAAA.apply_visibility_range(gi, aabb.size * scale_f)
 	inst.name = node_name
 	root.add_child(inst)
 
@@ -1093,18 +1235,15 @@ func _add_roads(root: Node3D) -> void:
 ## A visual-only asphalt strip (thin box, no collision, no
 ## footprint). `pos` is the box centre; the top sits at
 ## pos.y + size.y / 2.
-func _add_road_strip(root: Node3D, node_name: String, pos: Vector3, size: Vector3, mat: Material) -> void:
-	var mesh := MeshInstance3D.new()
-	mesh.name = node_name
+func _add_road_strip(_root: Node3D, node_name: String, pos: Vector3, size: Vector3, mat: Material) -> void:
+	# AAA perf: 4 road strips -> 2 MultiMesh groups (N-S / E-W share
+	# size+material). Visual only, as before: no body, no footprint.
 	var box := BoxMesh.new()
 	box.size = size
-	mesh.mesh = box
-	mesh.material_override = mat
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh.position = pos
-	root.add_child(mesh)
+	_add_merged_visual("StreetNS" if size.z > size.x else "StreetEW",
+		box, mat, Transform3D(Basis(), pos))
 
-func _add_clouds(root: Node3D) -> void:
+func _add_clouds(_root: Node3D) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.5)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1122,13 +1261,12 @@ func _add_clouds(root: Node3D) -> void:
 		[Vector3(0.0, 90.0, 30.0), Vector3(20.0, 2.5, 8.0)],
 		[Vector3(-8.0, 72.0, 32.0), Vector3(10.0, 1.6, 5.0)],
 	]
+	# AAA perf: 6 cloud draws -> 1 MultiMesh (unit box, per-instance
+	# scale). Range infinite: clouds sit 70-90 m up, a structure
+	# range would fade them from the far corner.
+	var unit := BoxMesh.new()
+	unit.size = Vector3.ONE
 	for i in range(spots.size()):
-		var mi := MeshInstance3D.new()
-		mi.name = "Cloud%d" % i
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var box := BoxMesh.new()
-		box.size = spots[i][1]
-		mi.mesh = box
-		mi.material_override = mat
-		mi.position = spots[i][0]
-		root.add_child(mi)
+		var s: Vector3 = spots[i][1]
+		_add_merged_visual("Cloud", unit, mat,
+			Transform3D(Basis.from_scale(s), spots[i][0]), 0.0)

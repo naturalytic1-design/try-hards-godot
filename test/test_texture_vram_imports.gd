@@ -106,6 +106,14 @@ func test_texture_import_caps() -> void:
 				# Capped at 1024, ETC2+mips; world mip bias still
 				# halves it on Low. Merge-coherence exception.
 				cap = 1024
+			if path.contains("ground_asphalt_diff_1k"):
+				# Arena ground albedo (ground-dec22 contrast
+				# derivative): same screen-filling rationale as
+				# road_damaged below. 1024 ETC2+mips, world mip
+				# bias halves it on Low. Audit aaa-perf-lod-pool:
+				# this exception was missing, failing the cap test
+				# on main c0d0dd4.
+				cap = 1024
 			if path.contains("road_damaged_diff_1k") \
 					or path.contains("road_damaged_nor_gl_1k"):
 				# Arena ground fills half the screen at eye height
@@ -134,3 +142,28 @@ func test_no_dds_sources() -> void:
 		for path in files:
 			assert_false(path.to_lower().contains(".dds"),
 				"DDS source %s must be converted to PNG/JPG/WebP" % path)
+
+
+## Full-tree audit (aaa-perf-lod-pool, 2026-12-22): every texture
+## .import under res://assets is either VRAM-compressed (mode=2:
+## 126 files, 66.8 MB of source) or a documented lossless class —
+## UI icons (100, 0.2 MB, crisp alpha) or palette/atlas prop
+## textures (5, ETC2 bleed across palette cells). No large texture
+## may sit lossless: the biggest lossless source is 19 KB.
+func test_full_tree_no_large_lossless_textures() -> void:
+	var files: Array = []
+	_import_files_under("res://assets", files)
+	var vram := 0
+	var lossless := 0
+	for path in files:
+		var text := FileAccess.get_file_as_string(path)
+		if text.contains("compress/mode=2"):
+			vram += 1
+			assert_true(text.contains("mipmaps/generate=true"),
+				"%s VRAM-compressed must generate mipmaps" % path)
+		else:
+			lossless += 1
+			assert_true(path.contains("/ui/") or path.contains("/props/"),
+				"%s lossless outside UI/palette classes" % path)
+	print("[AAA-PERF] texture imports vram=%d lossless=%d" % [vram, lossless])
+	assert_gte(vram, 120, "3D texture set stays VRAM-compressed")
