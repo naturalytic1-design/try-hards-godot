@@ -67,10 +67,12 @@ func test_cool_filmic_grade_and_haze() -> void:
 	assert_gt(e.fog_light_color.b, e.fog_light_color.r,
 		"haze is cool blue-grey, not warm beige")
 	assert_between(e.fog_depth_begin, 13.0, 18.0, "vibrancy-dec22 haze past centre stacks, inside map")
-	assert_gt(e.fog_sun_scatter, 0.4, "haze glows toward the sun")
+	assert_gt(e.fog_sun_scatter, 0.25, "yard-dec22 overcast haze still glows toward the sun, diffuse")
 	assert_eq(e.tonemap_mode, Environment.TONE_MAPPER_ACES, "ACES kept")
 	assert_between(e.adjustment_contrast, 1.00, 1.06, "vibrancy-dec22 punchy filmic contrast (Patrick: too dull)")
 	assert_not_null(e.adjustment_color_correction, "cool film LUT bound")
+	assert_true(GraphicsAAA.SKY_HDRI.contains("overcast"),
+		"yard-dec22 pale overcast sky, not partly-cloudy blue")
 
 func test_env_pass_within_budget() -> void:
 	var arena := ArenaNeon.new()
@@ -84,5 +86,5 @@ func test_env_pass_within_budget() -> void:
 		if mi.mesh != null:
 			tris += int(mi.mesh.get_faces().size() / 3.0)
 	print("[ENV] meshes=%d tris=%d" % [meshes.size(), tris])
-	assert_lte(meshes.size(), 14, "map1 draws %d <= 14" % meshes.size())
+	assert_lte(meshes.size(), 12, "map1 draws %d <= 12" % meshes.size())
 	assert_lt(tris, 115000, "map1 tris %d < 115k" % tris)

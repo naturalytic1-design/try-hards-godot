@@ -31,12 +31,12 @@ uniform float pano_energy = 1.0;
 // The equirect mapping below matches PanoramaSkyMaterial's
 // orientation; sky_rotation on the Environment stays 0 and all
 // alignment lives here, next to the glow it has to agree with.
-uniform float pano_yaw = 0.20944; // 12 deg, the old sky_rotation
+uniform float pano_yaw = 3.10; // yard-dec22: overcast photo sun patch (u~0.59) yawed onto the arena sun azimuth
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.42, 0.58, 0.78); // vibrancy-dec22 rich ref blue, was pale steel (r1 cartoon pulled back)
-uniform vec3 horizon_color : source_color = vec3(0.80, 0.82, 0.80); // vibrancy-dec22 warm-pale haze, matches fog, not blown
-uniform vec3 ground_color : source_color = vec3(0.62, 0.60, 0.55); // vibrancy-dec22 warm ground haze
-uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.82, 0.64); // vibrancy-dec22 warm sun glow like ref
+uniform vec3 zenith_color : source_color = vec3(0.54, 0.62, 0.72); // yard-dec22 pale overcast grey-blue (r1 rendered white) like the reference sky
+uniform vec3 horizon_color : source_color = vec3(0.70, 0.74, 0.77); // yard-dec22 pale haze, matches fog colour
+uniform vec3 ground_color : source_color = vec3(0.52, 0.53, 0.52); // yard-dec22 neutral ground haze
+uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.90, 0.78); // yard-dec22 diffuse overcast sun patch, barely warm
 
 void sky() {
 	vec3 dir = normalize(EYEDIR);
@@ -57,29 +57,29 @@ void sky() {
 		// Soften: gamma lift compresses the puffy white/grey
 		// cloud contrast; the roll keeps the photo's own sun
 		// disk from competing with the painted glow.
-		photo = pow(max(photo, vec3(0.0)), vec3(0.62)) * 0.93; // shadow-grade-dec22 photo sky down, was blown
+		photo = pow(max(photo, vec3(0.0)), vec3(0.72)) * 0.80; // yard-dec22 overcast deck bright/flat; r1 blew to white, pull value down so cloud modelling reads
 		photo = photo / (1.0 + max(photo - vec3(1.15), vec3(0.0)) * 0.55);
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-		photo = mix(photo, vec3(luma), 0.18); // vibrancy-dec22 keep the photo's blue (30% greyed it dull)
-		photo *= vec3(1.02, 0.99, 0.92); // vibrancy-dec22 warm photo grade
+		photo = mix(photo, vec3(luma), 0.16); // yard-dec22 overcast desat (r1 greyed the deck out); richness lives in liveries, not sky
+		photo *= vec3(1.0, 0.995, 0.99); // yard-dec22 no warm photo tint under overcast
 		// Lift the photo's deep-blue shadows toward haze so the
 		// anti-sun zenith is steel blue, not dark slate.
-		photo += (vec3(0.42, 0.55, 0.72) - photo) * 0.30 * (1.0 - clamp(luma, 0.0, 1.0)); // vibrancy-dec22 lift toward rich blue, not slate
-		col = mix(photo, grad, 0.30); // vibrancy-dec22 gradient blue carries more
+		photo += (vec3(0.54, 0.62, 0.72) - photo) * 0.20 * (1.0 - clamp(luma, 0.0, 1.0)); // yard-dec22 lift shadows to pale grey-blue
+		col = mix(photo, grad, 0.22); // yard-dec22 photographed cloud deck carries
 		// Horizon: melt the photo into the haze gradient so
 		// low clouds and the beige band disappear into fog.
 		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.34, h)) * 0.88); // env-dec22 wider haze melt
 		// Zenith: part-blend to the gradient so overhead puffs
 		// stop reading as cartoon shapes against flat blue.
-		col = mix(col, grad, smoothstep(0.35, 0.92, h) * 0.42); // env-dec22 clouds stay readable
+		col = mix(col, grad, smoothstep(0.35, 0.92, h) * 0.30); // yard-dec22 overcast deck stays readable overhead
 	}
 
 	// Sun glow on the baked-shadow sun direction: tight warm
 	// core + wide peach halo, fading out below the horizon.
 	float s = max(dot(dir, normalize(sun_dir)), 0.0);
-	float glow = pow(s, 420.0) * 1.3 + pow(s, 18.0) * 0.24
-			+ pow(s, 4.0) * 0.09; // shadow-grade-dec22 overcast sun: hazy patch, not a blown disk
+	float glow = pow(s, 420.0) * 0.55 + pow(s, 18.0) * 0.12
+			+ pow(s, 4.0) * 0.05; // yard-dec22 photo already has the sun patch; painted glow only anchors it (no double glow)
 	col += sun_glow_color * glow * smoothstep(-0.06, 0.10, h);
 
 	COLOR = col;

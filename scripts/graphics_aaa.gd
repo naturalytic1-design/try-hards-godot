@@ -85,12 +85,13 @@ static func register_pbr_material(mat: StandardMaterial3D) -> void:
 const TEX_DIR := "res://assets/textures/polyhaven/"
 ## Real photographed sky (Patrick 2026-12-17: procedural sky was
 ## "trash" — flat pale gradient, no clouds/sun). Poly Haven
-## "Kloofendal 48d Partly Cloudy (Pure Sky)", CC0, 1K (smallest
-## option, data-sensitive; converted HDR->EXR for Godot import,
-## VRAM HDR-compressed to ~683 KB in the pack). Pure-sky variant:
-## clouds + sun disk + horizon haze, no ground/trees to clash
-## with the map. Credit in CREDITS.md.
-const SKY_HDRI := "res://assets/sky/kloofendal_puresky_1k.exr"
+## "Kloofendal Overcast (Pure Sky)" by Greg Zaal, CC0, 1K
+## (yard-dec22: the reference yard is pale overcast; the partly-
+## cloudy predecessor graded rich blue and fought it. Colour
+## richness stays in the container liveries/grade, per Patrick's
+## too-dull call — only the sky goes pale). Converted HDR->EXR
+## for Godot import. Credit in CREDITS.md.
+const SKY_HDRI := "res://assets/sky/kloofendal_overcast_puresky_1k.exr"
 ## Sky grade shader (visual3-sky): softens/warms the panorama,
 ## melts it into fog-coloured horizon haze, paints the sun glow
 ## on the baked-shadow sun direction. See the shader header.
@@ -178,7 +179,7 @@ static func make_world_environment() -> WorldEnvironment:
 	# the directional SkyFill re-aim carries most of the lift.
 	e.ambient_light_color = Color(0.78, 0.76, 0.70) # vibrancy-dec22 warm ground-bounce, was neutral grey wash
 	e.ambient_light_sky_contribution = 0.55
-	e.ambient_light_energy = 1.22 # vibrancy-dec22: less flat ambient wash, sun key carries colour again (was 1.30 overcast)
+	e.ambient_light_energy = 1.16 # yard-dec22: overcast pano is brighter/flatter than partly-cloudy; shade lift without washing liveries
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# Film grade: ACES rolls highlights off like a camera instead of
 	# clipping to white/blue the way Linear did.
@@ -210,9 +211,9 @@ static func make_world_environment() -> WorldEnvironment:
 	# most of the reference's late-afternoon feel.
 	# Matched to the sky shader's horizon haze so distant
 	# geometry fades into the same colour the sky melts to.
-	e.fog_light_color = Color(0.70, 0.77, 0.83) # vibrancy-dec22 blue aerial haze like ref sky, was grey wash
+	e.fog_light_color = Color(0.72, 0.76, 0.80) # yard-dec22 pale grey-blue overcast haze, matches sky horizon melt
 	e.fog_light_energy = 1.05
-	e.fog_sun_scatter = 0.55 # env-dec22 haze glows toward sun like ref
+	e.fog_sun_scatter = 0.35 # yard-dec22 overcast: sun patch is diffuse, scatter glow pulled back
 	e.fog_density = 0.009 # vibrancy-dec22 less distance wash on mid stacks
 	e.fog_depth_begin = 16.0 # vibrancy-dec22: haze starts past centre stacks, liveries stay rich
 	e.fog_depth_end = 72.0
@@ -297,7 +298,7 @@ static func apply_level(level: int) -> void:
 		# gets a touch more ambient than High (no SSAO there).
 		_env.ambient_light_color = Color(0.78, 0.76, 0.70) # vibrancy-dec22 warm bounce
 		_env.ambient_light_sky_contribution = 0.55
-		_env.ambient_light_energy = 1.22 if l >= 2 else 1.32 # vibrancy-dec22 less wash; Medium keeps a touch more (no SSAO)
+		_env.ambient_light_energy = 1.16 if l >= 2 else 1.26 # yard-dec22 overcast pano; Medium keeps a touch more (no SSAO)
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 static func _tex(path: String) -> Texture2D:

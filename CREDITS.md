@@ -124,13 +124,33 @@ Audio credits are also listed in `audio/README.md`.
   original artwork generated in-repo by
   `tools/make_signage_atlas.py` with Barlow Condensed (OFL, see
   `fonts/BarlowCondensed-OFL.txt`). No external signage art.
-- **Sky HDRI**: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal
+- **Sky HDRI**: "Kloofendal Overcast (Pure Sky)" by Greg Zaal
   (Poly Haven), CC0 1.0 —
-  https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
-  (`assets/sky/kloofendal_puresky_1k.exr`).
+  https://polyhaven.com/a/kloofendal_overcast_puresky
+  (`assets/sky/kloofendal_overcast_puresky_1k.exr`; replaced the
+  partly-cloudy Kloofendal sky 2026-12-22).
+- **Yard props** (`assets/props/yard-dec22/`, decimated derivatives
+  built by `tools/build_yard_assets.py`, diffuse atlas
+  `assets/textures/yard_props_atlas_1k.jpg`): Barrel 03 by Serhii
+  Khromov, Barrel_01 by Jorge Camacho, Cement Bag by PierreB3D,
+  Old Tyre by MP and Trashbag by Benny Weimer (Poly Haven, CC0 1.0 —
+  https://polyhaven.com/license); slat crate from "Cc0 crates" by
+  Lucian Pavel (OpenGameArt, CC0 —
+  https://opengameart.org/content/cc0-crates-wooden-pallet);
+  **Pallets by James White, CC-BY 2.0**
+  (https://opengameart.org/content/pallets; the bundled licence
+  file states CC-BY 2.0, credited here accordingly).
+- **Yard structures** (`assets/props/yard-dec22/`): dock gantry
+  crane, yard floodlight mast, scaffold run and staging tower from
+  3DAssets.dev (Shipyard and Dry Dock pack), CC0 1.0 —
+  https://3dassets.dev (pack manifests state the models are
+  AI-generated; geometry only, retextured with this game's PBR
+  families in `scripts/arena_neon.gd`).
+
 - **Iron Rift: Onslaught** dressing props (sandbags and jersey barrier,
   `assets/iron-rift/models/`) — AI-generated (Tripo) assets from the
-  supplied Iron Rift package, used as outside-the-walls dressing only;
+  supplied Iron Rift package, formerly outside-the-walls dressing, retired from placement
+  2026-12-22 (assets banked, not shipped in the arena);
   environment textures in that package are Poly Haven CC0.
 - **KayKit City Builder Bits 1.0** by KayKit, CC0 1.0
   (`assets/props/kaykit-city-builder-bits/`, town buildings and road tile

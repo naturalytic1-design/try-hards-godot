@@ -1777,6 +1777,172 @@ const CC0_SANDBAG := CC0_DIR + "zombie-quarantine-streets-sandbag-wall-6c08585c.
 const CC0_PLATES := CC0_DIR + "zombie-quarantine-streets-stacked-road-plates-ff335a1c.glb"
 const CC0_BOOTH := CC0_DIR + "zombie-quarantine-streets-guard-booth-0f9d35d9.glb"
 const CC0_TOWER := CC0_DIR + "zombie-quarantine-streets-searchlight-tower-a4ecd9f5.glb"
+## Yard-dec22 sourced assets (tools/build_yard_assets.py; licence
+## record in CREDITS.md/SOURCES.md): Poly Haven CC0 props
+## (barrel_03, Barrel_01, cement_bag, old_tyre, trashbag),
+## Lucian Pavel CC0 slat crate and James White CC-BY 2.0 pallet,
+## all decimated to phone tris with UVs remapped into ONE atlas
+## (assets/textures/yard_props_atlas_1k.jpg) bound by _yard_mat —
+## the whole prop set merges to a single extra draw. Structures
+## are 3DAssets.dev CC0 (gantry crane, floodlight mast, scaffold
+## run, staging tower), flat colours remapped onto the existing
+## PBR tint-bake families (+0 draws). Budget: the Iron Rift
+## sandbag/jersey dressing outside the walls (5,412 tris, 2
+## draws, barely seen) was retired to fund this pass; map 1
+## stays under 115k tris / 12 meshes (test_prop_density.gd).
+const YARD_DIR := "res://assets/props/yard-dec22/"
+const YARD_CRATE := YARD_DIR + "slat-crate.glb"
+const YARD_PALLET := YARD_DIR + "pallet.glb"
+const YARD_BARREL_BLUE := YARD_DIR + "barrel-blue.glb"
+const YARD_BARREL_RED := YARD_DIR + "barrel-red.glb"
+const YARD_CEMENT := YARD_DIR + "cement-bag.glb"
+const YARD_TYRE := YARD_DIR + "old-tyre.glb"
+const YARD_TRASHBAG := YARD_DIR + "trashbag.glb"
+const YARD_GANTRY := YARD_DIR + "gantry-crane.glb"
+const YARD_FLOODLIGHT := YARD_DIR + "floodlight-mast.glb"
+const YARD_SCAFFOLD := YARD_DIR + "scaffold-run.glb"
+const YARD_STAGING := YARD_DIR + "staging-tower.glb"
+static var _yard_mat_cache: StandardMaterial3D
+
+static func _yard_mat() -> StandardMaterial3D:
+	if _yard_mat_cache == null:
+		_yard_mat_cache = StandardMaterial3D.new()
+		_yard_mat_cache.albedo_texture = _tex(
+			"res://assets/textures/yard_props_atlas_1k.jpg")
+		_yard_mat_cache.roughness = 0.82
+		_yard_mat_cache.metallic = 0.0
+		_yard_mat_cache.metallic_specular = 0.35
+		_yard_mat_cache.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_yard_mat_cache.set_meta("tint_bake_group", "yard_props")
+	return _yard_mat_cache
+
+## Place a yard GLB fitted to `size` (centred on pos, base at
+## pos.y - size.y/2, same contract as _cc0_prop). Atlas props
+## take the shared atlas material; structures remap each flat
+## source colour onto an existing tint-bake family by role.
+## Returns false if the GLB failed so callers keep a fallback.
+func _yard_prop(root: Node3D, node_name: String, path: String,
+		pos: Vector3, size: Vector3, rot_deg: float,
+		structure: bool = false) -> bool:
+	var entry := _cc0_template(path)
+	if entry.is_empty():
+		return false
+	var aabb: AABB = entry["aabb"]
+	var inst := (entry["scene"] as Node3D).duplicate() as Node3D
+	inst.name = node_name
+	var scl := Vector3(size.x / aabb.size.x, size.y / aabb.size.y,
+		size.z / aabb.size.z)
+	inst.scale = scl
+	inst.rotation.y = deg_to_rad(rot_deg)
+	var centre_off := Basis(Vector3.UP, deg_to_rad(rot_deg)) * Vector3(
+		aabb.get_center().x * scl.x, 0.0, aabb.get_center().z * scl.z)
+	inst.position = Vector3(pos.x - centre_off.x,
+		pos.y - size.y / 2.0 - aabb.position.y * scl.y,
+		pos.z - centre_off.z)
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			if structure else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		for surf in mi.mesh.get_surface_count():
+			if structure:
+				var mat := mi.mesh.surface_get_material(surf) as StandardMaterial3D
+				var col := mat.albedo_color if mat != null else Color.GRAY
+				mi.set_surface_override_material(surf,
+					_yard_structure_mat(col))
+			else:
+				mi.set_surface_override_material(surf, _yard_mat())
+	root.add_child(inst)
+	return true
+
+## Flat structure colour -> existing PBR family (retexture via
+## the yard's own steel/concrete, never the toy flat colour).
+func _yard_structure_mat(col: Color) -> Material:
+	if col.r > 0.8 and col.g > 0.55 and col.b < 0.25:
+		return _tint_mat(2) # safety yellow -> shipping orange
+	if col.r > 0.4 and col.g < 0.35 and col.b < 0.25:
+		return _tint_mat(0) # rust accent
+	if col.r < 0.25 and col.g < 0.25 and col.b < 0.25:
+		return _steel_mat(Color(0.22, 0.25, 0.30), true) # dark frame
+	if col.r > 0.85 and col.g > 0.85 and col.b > 0.8:
+		return _concrete_mat(Color(0.62, 0.62, 0.60)) # pale deck/cabin
+	return _steel_mat(Color(0.45, 0.50, 0.56), true) # galvanised frame
+
+## Backdrop structures (yard-dec22): real gantry crane over the
+## north rows (replaces the procedural NW crane; SE keeps the
+## procedural one for variety), floodlight masts on the NW/SE
+## corners (procedural masts stay NE/SW), staging towers outside
+## the NE/SW corners, scaffold runs against the west/east walls
+## and a procedural watchtower pair on the N/S skyline like the
+## reference. All outside the play space or hugging walls: no
+## collision, footprint, navmesh or sightline change; 180-degree
+## rotational pairs preserve symmetry.
+func _add_yard_structures(root: Node3D) -> void:
+	var bx := _bounds.x
+	var bz := _bounds.y
+	_bd_shadow(root, Vector3(-19, 0.015, -bz - 17.0), Vector2(25, 9))
+	# Portal axis toward the yard (rot 90): beam recedes over the
+	# north rows like the reference cranes; rot 0 read as a bridge.
+	if not _yard_prop(root, "YardGantry", YARD_GANTRY,
+			Vector3(-19, 7.2, -bz - 19.0), Vector3(23.1, 14.4, 6.1),
+			90.0, true):
+		_bd_crane(root, Vector3(-19, 0, -bz - 17.0), 1.0, 1.0, true)
+	for spec in [[-1.0, -1.0, 45.0], [1.0, 1.0, 225.0]]:
+		var at := Vector3(spec[0] * (bx + 7.0), 6.05, spec[1] * (bz + 7.0))
+		_bd_shadow(root, Vector3(at.x, 0.015, at.z), Vector2(3.2, 3.2))
+		if not _yard_prop(root, "YardFloodlight", YARD_FLOODLIGHT,
+				at, Vector3(2.6, 12.1, 1.35), spec[2], true):
+			_bd_mast(root, Vector3(at.x, 0, at.z))
+	for spec in [[1.0, -1.0, 20.0], [-1.0, 1.0, 200.0]]:
+		var at := Vector3(spec[0] * (bx + 6.0), 3.5, spec[1] * (bz + 6.0))
+		_bd_shadow(root, Vector3(at.x, 0.015, at.z), Vector2(3.4, 3.4))
+		_yard_prop(root, "YardStaging", YARD_STAGING, at,
+			Vector3(2.16, 7.0, 2.16), spec[2], true)
+	if int(map_def.get("id", 0)) == 0:
+		for spec in [[-1.0, -6.5, 90.0], [1.0, 6.5, 270.0]]:
+			var at := Vector3(spec[0] * (bx - 0.5), 1.58, spec[1])
+			_bd_shadow(root, Vector3(at.x, 0.02, at.z),
+				Vector2(4.6, 1.6), spec[2])
+			_yard_prop(root, "YardScaffold", YARD_SCAFFOLD, at,
+				Vector3(4.0, 3.16, 0.95), spec[2], true)
+	_bd_watchtower(root, Vector3(6.0, 0, -bz - 13.5), 0.0)
+	_bd_watchtower(root, Vector3(-6.0, 0, bz + 13.5), 180.0)
+
+## Procedural watchtower (hybrid verdict: the sourced guard
+## towers were 7.6k tris/flat or off-era; this is ~360 tris in
+## existing families): braced steel legs, glazed cabin band,
+## pale cabin, roof slab, ladder rails. Backdrop only.
+func _bd_watchtower(root: Node3D, pos: Vector3, rot_deg: float) -> void:
+	var steel := _steel_mat(Color(0.34, 0.38, 0.44), true)
+	var cabin := _concrete_mat(Color(0.60, 0.60, 0.57))
+	var glass := _steel_mat(Color(0.16, 0.22, 0.28), true)
+	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
+	var lp := func(lx: float, ly: float, lz: float) -> Vector3:
+		return pos + basis_y * Vector3(lx, ly, lz)
+	_bd_shadow(root, pos + Vector3(0, 0.015, 0), Vector2(5.2, 5.2), rot_deg)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_bd_beam(root, lp.call(sx * 1.7, 0.0, sz * 1.7),
+				lp.call(sx * 1.25, 6.4, sz * 1.25), 0.22, steel)
+		_bd_beam(root, lp.call(sx * 1.62, 0.4, -1.62),
+			lp.call(sx * 1.3, 6.0, 1.3), 0.12, steel)
+		_bd_beam(root, lp.call(sx * 1.62, 0.4, 1.62),
+			lp.call(sx * 1.3, 6.0, -1.3), 0.12, steel)
+	_bd_box(root, "WatchtowerDeck", lp.call(0, 6.55, 0),
+		Vector3(3.6, 0.3, 3.6), steel, rot_deg)
+	_bd_box(root, "WatchtowerCabin", lp.call(0, 7.85, 0),
+		Vector3(3.1, 2.3, 3.1), cabin, rot_deg)
+	_bd_box(root, "WatchtowerGlass", lp.call(0, 8.55, 0),
+		Vector3(3.18, 0.62, 3.18), glass, rot_deg)
+	_bd_box(root, "WatchtowerRoof", lp.call(0, 9.2, 0),
+		Vector3(3.9, 0.28, 3.9), steel, rot_deg)
+	for lx in [-0.35, 0.35]: # ladder rails on the yard face
+		_bd_beam(root, lp.call(lx, 0.0, 1.95), lp.call(lx, 6.55, 1.8),
+			0.07, steel)
+	for i in 9:
+		var ly := 0.7 + float(i) * 0.65
+		_bd_beam(root, lp.call(-0.35, ly, 1.95 - ly * 0.023),
+			lp.call(0.35, ly, 1.95 - ly * 0.023), 0.05, steel)
+
 static var _cc0_templates: Dictionary = {}
 
 static func _cc0_template(path: String) -> Dictionary:
@@ -1916,7 +2082,12 @@ func _tire_stack(root: Node3D, pos: Vector3) -> void:
 func _pallet_crate(root: Node3D, pos: Vector3, rot_deg: float) -> void:
 	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(2.3, 1.9),
 		rot_deg)
-	_prop_pallet(root, pos, rot_deg)
+	# yard-dec22: real James White pallet (CC-BY, atlas) on map 1;
+	# Dry Dock keeps procedural slats (no atlas draw there).
+	if int(map_def.get("id", 0)) != 0 or not _yard_prop(root,
+			"YardPallet", YARD_PALLET, pos + Vector3(0, 0.08, 0),
+			Vector3(1.35, 0.16, 1.1), rot_deg):
+		_prop_pallet(root, pos, rot_deg)
 	_cc0_prop(root, "EdgeProp", CC0_CRATE,
 		pos + Vector3(0, 0.18 + 0.4, 0), Vector3(0.95, 0.8, 0.8),
 		rot_deg + 4.0, _tint_mat(6))
@@ -2062,7 +2233,13 @@ func _add_layout(root: Node3D) -> void:
 						post.size = Vector3(0.22, size.y, 0.44)
 						_mesh_instance(root, "TunnelPost", post, dark, pos + Vector3(px, 0, 0), rot)
 			"crate":
-				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+				# yard-dec22: map 1 gets the Lucian slat crate on
+				# the shared atlas; Dry Dock keeps its CC0 crate.
+				if int(map_def.get("id", 0)) == 0 and _yard_prop(root,
+						String(b["name"]) + "Yard", YARD_CRATE, pos, size,
+						rot):
+					pass
+				elif int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
 						String(b["name"]) + "CC0", CC0_CRATE, pos, size,
 						rot, _tint_mat(6)):
 					pass
@@ -2076,7 +2253,9 @@ func _add_layout(root: Node3D) -> void:
 				else:
 					_barrier_visual(root, b)
 			"barrel":
-				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
+				# yard-dec22: CC0 ribbed drums on map 1 too (was
+				# Dry Dock only; cheaper than cylinder+rib detail).
+				if _cc0_prop(root,
 						String(b["name"]) + "CC0", CC0_DRUMS, pos, size,
 						rot, _tint_mat(0 if tint == 0 else 1)): # twin-dec22 drums
 					pass
@@ -2626,9 +2805,10 @@ func _add_perimeter(root: Node3D) -> void:
 ## replaced by _add_backdrop (visual redo C): aligned stack rows
 ## tight behind the walls, warehouses, gantry cranes, light masts.
 func _add_skyline(root: Node3D) -> void:
-	# Iron Rift cranes/props skyline dressing (outside walls, no
-	# collision). No procedural fallback if a GLB fails to load.
-	IronRiftDressing.add_skyline(root)
+	# yard-dec22: Iron Rift sandbag/jersey dressing retired —
+	# 5,412 tris + 2 draws outside the walls for a barely-seen
+	# corner; the budget funds the sourced yard structures/props
+	# instead. Assets stay banked in assets/iron-rift/.
 	var crane_mat := _steel_mat(Color(0.40, 0.45, 0.52))
 	# Yard light poles inside the walls (visual only).
 	var poles: Array = map_def.get("light_poles",
@@ -2869,12 +3049,9 @@ func _add_signage(root: Node3D) -> void:
 						brot + (0.0 if side > 0.0 else 180.0),
 						size.x * 0.94, 0.34)
 			"crate":
-				if int(map_def.get("id", 0)) != 1:
-					_side_decals(root, b, "crate", 1.0, pos.y + 0.05)
-					_crate_battens(root, b) # CC0 crate has its own lid/latches
+				pass # yard-dec22 atlas slats / CC0 lid carry the read
 			"barrel":
-				if int(map_def.get("id", 0)) != 1:
-					_barrel_detail(root, b) # CC0 drums are ribbed already
+				pass # CC0 drums are ribbed already (both maps)
 			"cladding":
 				# Smaller unit code, no hazard band (visual2).
 				var code: String = codes[abs(hash(String(b["name"]))) % 3]
@@ -3326,15 +3503,12 @@ func _add_backdrop(root: Node3D) -> void:
 			Vector3(spec[1].x + 0.4, 0.3, spec[1].z + 0.4),
 			_steel_mat(Color(0.42, 0.46, 0.52), true))
 	_add_far_layer(root)
-	# --- Gantry cranes: NW crane booms over the north rows with a
-	# container on the spreader; SE crane answers it. Silhouettes
-	# against the sky from every lane, like the reference.
-	_bd_crane(root, Vector3(-19, 0, -bz - 17.0), 1.0, 1.0, true)
+	# --- Cranes: SE procedural crane (loaded silhouette); the NW
+	# crane is the sourced gantry in _add_yard_structures.
 	_bd_crane(root, Vector3(21, 0, bz + 18.0), -1.0, 0.88, false)
-	# --- Light masts outside the corners.
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_bd_mast(root, Vector3(sx * (bx + 7.0), 0, sz * (bz + 7.0)))
+	# --- Corners: NW/SE sourced floodlight masts, NE/SW staging
+	# towers (both in _add_yard_structures; procedural masts retired).
+	_add_yard_structures(root)
 	if int(map_def.get("id", 0)) == 0:
 		_add_props(root)
 
@@ -3430,7 +3604,7 @@ func _add_far_layer(root: Node3D) -> void:
 func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 		size: Vector3) -> void:
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
-	var wall_mat := _concrete_mat(Color(0.42, 0.48, 0.62)) # depth-dec22: sheds rendered tan slabs; cooler+darker = layer behind stacks
+	var wall_mat := _steel_mat(Color(0.47, 0.51, 0.55), true) # yard-dec22 procedural corrugated cladding (container-side skin, pale grey) like the reference warehouse
 	var roof_mat := _steel_mat(Color(0.42, 0.46, 0.52), true)
 	var door_mat := _steel_mat(Color(0.40, 0.45, 0.52), true)
 	_bd_shadow(root, pos + Vector3(0, 0.015, 0),
@@ -3633,7 +3807,7 @@ func _add_props(root: Node3D) -> void:
 	# [kind, pos, rot_deg] — pos is the cluster centre on the ground.
 	var spots := [
 		["crates", Vector3(-18.5, 0, -17.35), 0.0], # north wall
-		["barrels", Vector3(-9.5, 0, -17.45), 0.0], # north wall
+		["phbarrels", Vector3(-9.5, 0, -17.45), 0.0], # north wall: PH blue/red drums
 		["sandbags", Vector3(3.5, 0, -17.4), 0.0], # north wall
 		["pallet", Vector3(14.5, 0, -17.35), 0.0], # north wall
 		["blocks", Vector3(21.0, 0, -17.5), 0.0], # north wall, east end
@@ -3644,11 +3818,11 @@ func _add_props(root: Node3D) -> void:
 		["crates", Vector3(-9.3, 0, -8.65), 0.0], # divider north face
 		["barrels", Vector3(-20.7, 0, -13.6), 90.0], # spawn screen inner face
 		["pallet", Vector3(-3.4, 0, -2.0), 0.0], # tunnel north wall, west end
-		["blocks", Vector3(-15.1, 0, -9.75), 0.0], # connector barrier corner
+		["cement", Vector3(-15.1, 0, -9.75), 0.0], # connector barrier corner: cement sacks
 		["sandbags", Vector3(-17.9, 0, -4.9), 90.0], # shoulder block west face
 		["pallet", Vector3(-3.5, 0, -17.35), 0.0], # north wall, centre-west
 		["barrels", Vector3(8.5, 0, -17.45), 0.0], # north wall, centre-east
-		["sandbags", Vector3(-27.4, 0, -3.0), 90.0], # west wall, between spawns
+		["debris", Vector3(-27.4, 0, -3.0), 90.0], # west wall, between spawns: tyre + trashbag
 	]
 	for spot in spots:
 		_prop_cluster(root, String(spot[0]), spot[1], float(spot[2]))
@@ -3661,6 +3835,28 @@ func _prop_cluster(root: Node3D, kind: String, pos: Vector3,
 	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(2.7, 2.0), rot_deg)
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
 	match kind:
+		"phbarrels":
+			# Poly Haven blue + red hazard drums (atlas, yard-dec22).
+			_yard_prop(root, "YardBarrel", YARD_BARREL_BLUE,
+				pos + basis_y * Vector3(-0.36, 0.47, -0.05),
+				Vector3(0.64, 0.93, 0.64), rot_deg + 20.0)
+			_yard_prop(root, "YardBarrel", YARD_BARREL_RED,
+				pos + basis_y * Vector3(0.34, 0.44, 0.12),
+				Vector3(0.56, 0.88, 0.56), rot_deg - 35.0)
+		"cement":
+			# Cement sacks: two flat, one across the top.
+			for spec in [[-0.42, 0.15, 0.0, 4.0], [0.42, 0.15, 0.05, -6.0],
+					[0.0, 0.44, 0.02, 88.0]]:
+				_yard_prop(root, "YardCement", YARD_CEMENT,
+					pos + basis_y * Vector3(spec[0], spec[1], spec[2]),
+					Vector3(0.74, 0.29, 1.12), rot_deg + spec[3])
+		"debris":
+			_yard_prop(root, "YardTyre", YARD_TYRE,
+				pos + basis_y * Vector3(-0.42, 0.11, 0.0),
+				Vector3(0.78, 0.22, 0.79), rot_deg + 15.0)
+			_yard_prop(root, "YardTrashbag", YARD_TRASHBAG,
+				pos + basis_y * Vector3(0.48, 0.34, 0.1),
+				Vector3(0.62, 0.68, 0.56), rot_deg - 25.0)
 		"crates":
 			_prop_crate(root, pos + basis_y * Vector3(-0.45, 0, 0), rot_deg, 0.95)
 			_prop_crate(root, pos + basis_y * Vector3(0.5, 0, 0.08), rot_deg + 6.0, 0.8)

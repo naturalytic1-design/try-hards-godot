@@ -1,11 +1,10 @@
-## Edge prop density (texprops-props, 2026-12-22): real CC0 props
-## (Zombie Quarantine Streets, CC0 1.0) + procedural pallet/tire
-## stacks hug walls on both maps. They must fold into the existing
-## merged draws (+0) and stay a small tri delta. Baselines measured
-## on main a93c147 before the pass: map 1 = 14 meshes (13 merged
-## draws + BakedLighting) / 122,628 tris; Dry Dock = 15 meshes
-## (14 draws + BakedLighting) / 71,257 tris. Ceilings below are
-## baseline draws exactly and baseline tris + 4,000.
+## Edge prop density + yard-dec22 sourced assets: wall-hugging
+## CC0/atlas props and backdrop structures must stay inside the
+## phone budget. Measured on main 87c7880 before yard-dec22:
+## map 1 = 12 meshes / 106,186 tris; Dry Dock = 14 / 72,744.
+## Yard-dec22 (atlas props +1 draw, Iron Rift dressing retired
+## -2 draws/-5,412 tris) must land map 1 at <=12 meshes and
+## <115k tris, Dry Dock no worse than 13 meshes / 76k tris.
 extends GutTest
 
 var _map1: Array = []
@@ -35,10 +34,10 @@ func _measure(map_id: int) -> Array:
 
 func test_edge_props_add_no_draws_map1() -> void:
 	print("[PROPS] map1 meshes=%d tris=%d" % [_map1[0], _map1[1]])
-	assert_lte(_map1[0], 14, "map1 meshes %d (baseline 14, +0 draws)" % _map1[0])
-	assert_lt(_map1[1], 126628, "map1 tris %d (baseline 122628 + <4000)" % _map1[1])
+	assert_lte(_map1[0], 12, "map1 meshes %d (budget 12 incl BakedLighting)" % _map1[0])
+	assert_lt(_map1[1], 115000, "map1 tris %d (budget <115k)" % _map1[1])
 
 func test_edge_props_add_no_draws_dry_dock() -> void:
 	print("[PROPS] drydock meshes=%d tris=%d" % [_dock[0], _dock[1]])
-	assert_lte(_dock[0], 15, "drydock meshes %d (baseline 15, +0 draws)" % _dock[0])
-	assert_lt(_dock[1], 75257, "drydock tris %d (baseline 71257 + <4000)" % _dock[1])
+	assert_lte(_dock[0], 13, "drydock meshes %d (budget 13)" % _dock[0])
+	assert_lt(_dock[1], 76000, "drydock tris %d (budget <76k)" % _dock[1])
