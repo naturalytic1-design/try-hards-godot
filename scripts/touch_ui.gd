@@ -57,8 +57,10 @@ signal hud_edit_finished # Fix-all 2026-12-15: DONE pressed; the settings panel 
 # matching TryHardsUiKit — the mono face read as a terminal.
 const DISPLAY_FONT: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
 const DISPLAY_FONT_MEDIUM: Font = preload("res://fonts/BarlowCondensed-SemiBold.ttf")
-const COL_CYAN := Color(0.0, 0.85, 1.0)
-const COL_ORANGE := Color(1.0, 0.36, 0.04)
+const COL_CYAN := Color(0.0, 0.85, 1.0) # legacy accents (objective/team only)
+const COL_ORANGE := Color(1.0, 0.42, 0.05) # twin accent (reference orange)
+const COL_INK := Color(0.97, 0.98, 0.99)
+const HEALTH_BAR_W := 230.0 # twin health/armour segment track, ref px
 const COL_PLATE := Color(0.015, 0.025, 0.035, 0.66)
 
 # BUILD 13 Stream I: the nine action buttons show a picture, not text —
@@ -98,48 +100,35 @@ class HudPlate:
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
-		var e := size
-		var c := minf(cut, minf(e.x, e.y) * 0.4)
-		var pts := PackedVector2Array([
-			Vector2(c, 0), Vector2(e.x, 0), Vector2(e.x, e.y - c),
-			Vector2(e.x - c, e.y), Vector2(0, e.y), Vector2(0, c)])
-		# no fill, no box outline
+		# Twin ammo cluster: no plate — one thin orange rule over the
+		# counter (right segment, reference) + short underline under
+		# AUTO. pips_frac still tracks mag fraction for diagnostics;
+		# low mag turns the rule red.
 		if pips_frac >= 0.0:
-			var n := 12
-			var pw := (e.x - 36.0) / float(n)
-			var lit := int(round(clampf(pips_frac, 0.0, 1.0) * float(n)))
-			for i in n:
-				var col := pip_color if i < lit else Color(1, 1, 1, 0.16)
-				draw_rect(Rect2(18.0 + i * pw, e.y - 16.0, pw - 4.0, 6.0), col)
+			var col := pip_color
+			draw_line(Vector2(size.x * 0.52, 2.0), Vector2(size.x - 4.0, 2.0), col, 3.0, true)
+			draw_line(Vector2(6.0, size.y - 4.0), Vector2(size.x * 0.24, size.y - 4.0), col, 3.0, true)
 
-## Rim-arc overlay for circular touch buttons: broken cyan/orange arcs,
-## cardinal ticks and an inner hairline ring over the button face.
+## Twin button ring: one thin white/translucent ring + whisper fill,
+## no arcs/ticks/plates (reference). FIRE ring reads brighter.
 class RingOverlay:
 	extends Control
-	var accent := Color(0.0, 0.85, 1.0)
-	var hot := false # FIRE: orange-dominant rim
+	var accent := Color(1, 1, 1)
+	var hot := false
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_preset(Control.PRESET_FULL_RECT)
 	func _draw() -> void:
 		var c := size / 2.0
-		var r := minf(size.x, size.y) / 2.0 - 3.0
+		var r := minf(size.x, size.y) / 2.0 - 2.0
 		if r <= 8.0:
 			return
-		var w := clampf(r * 0.055, 2.5, 6.0)
-		var a_col := Color(1.0, 0.36, 0.04, 0.95) if hot else Color(accent, 0.9)
-		var b_col := Color(0.0, 0.85, 1.0, 0.85) if hot else Color(1, 1, 1, 0.35)
-		draw_arc(c, r, -2.35, -0.55, 40, a_col, w, true)
-		draw_arc(c, r, 0.75, 2.45, 40, a_col, w, true)
-		draw_arc(c, r, -0.42, 0.62, 24, b_col, w * 0.8, true)
-		draw_arc(c, r, 2.58, 3.85, 24, b_col, w * 0.8, true)
-		draw_arc(c, r * 0.82, 0, TAU, 48, Color(1, 1, 1, 0.14), 1.5, true)
-		for i in 4:
-			var d := Vector2.from_angle(float(i) * PI / 2.0 + PI / 4.0)
-			draw_line(c + d * r * 0.90, c + d * r * 0.99, Color(1, 1, 1, 0.55), 2.0, true)
+		draw_circle(c, r, Color(0.02, 0.03, 0.04, 0.10 if hot else 0.07))
+		draw_arc(c, r, 0, TAU, 64, Color(1, 1, 1, 0.85 if hot else 0.55),
+			maxf(2.0, r * 0.022), true)
 
-## Joystick rings: segmented base ring with cardinal chevrons; knob is
-## a dark disc with an orange rim arc and centre chevron stack.
+## Twin joystick: big translucent disc, thin white rim, four small
+## direction ticks; knob is a soft white disc (reference).
 class StickRing:
 	extends Control
 	var knob := false
@@ -150,31 +139,21 @@ class StickRing:
 		var c := size / 2.0
 		var r := minf(size.x, size.y) / 2.0
 		if knob:
-			draw_circle(c, r * 0.96, Color(0, 0, 0, 0.18))
-			draw_arc(c, r * 0.92, -2.5, -0.65, 36, Color(0.0, 0.85, 1.0, 0.95), r * 0.07, true)
-			draw_arc(c, r * 0.92, 0.7, 2.5, 36, Color(1.0, 0.36, 0.04, 0.95), r * 0.07, true)
-			draw_arc(c, r * 0.70, 0, TAU, 40, Color(1, 1, 1, 0.20), 1.5, true)
-			for k in 2:
-				var y := c.y - r * 0.28 + k * r * 0.34
-				draw_polyline(PackedVector2Array([
-					Vector2(c.x - r * 0.34, y + r * 0.20), Vector2(c.x, y - r * 0.14),
-					Vector2(c.x + r * 0.34, y + r * 0.20)]),
-					Color(1, 1, 1, 0.92 - k * 0.35), r * 0.11, true)
+			draw_circle(c + Vector2(0, r * 0.05), r * 0.97, Color(0, 0, 0, 0.22))
+			draw_circle(c, r * 0.96, Color(0.96, 0.97, 0.98, 0.80))
+			draw_circle(c, r * 0.72, Color(1, 1, 1, 0.20))
+			draw_arc(c, r * 0.96, 0, TAU, 48, Color(1, 1, 1, 0.55), 1.5, true)
 			return
-		draw_circle(c, r * 0.98, Color(0, 0, 0, 0.10))
-		for i in 24:
-			var a0 := TAU * float(i) / 24.0
-			var col := Color(0.0, 0.85, 1.0, 0.75) if i % 6 != 3 else Color(1.0, 0.36, 0.04, 0.85)
-			draw_arc(c, r * 0.94, a0 + 0.035, a0 + TAU / 24.0 - 0.035, 6, col, r * 0.035, true)
-		draw_arc(c, r * 0.78, 0, TAU, 56, Color(1, 1, 1, 0.16), 1.5, true)
+		draw_circle(c, r * 0.99, Color(0.02, 0.03, 0.04, 0.10))
+		draw_arc(c, r * 0.99, 0, TAU, 72, Color(1, 1, 1, 0.50), 2.0, true)
 		for i in 4:
 			var d := Vector2.from_angle(float(i) * PI / 2.0 - PI / 2.0)
 			var side := Vector2(-d.y, d.x)
-			var tip := c + d * r * 0.86
-			draw_polyline(PackedVector2Array([
-				tip - d * r * 0.10 - side * r * 0.09, tip,
-				tip - d * r * 0.10 + side * r * 0.09]),
-				Color(1, 1, 1, 0.65), 2.5, true)
+			var tip := c + d * r * 0.88
+			draw_colored_polygon(PackedVector2Array([
+				tip, tip - d * r * 0.09 - side * r * 0.055,
+				tip - d * r * 0.09 + side * r * 0.055]),
+				Color(1, 1, 1, 0.55))
 
 ## Segment ticks over a bar fill (health/stamina read as cells).
 class SegmentTicks:
@@ -186,6 +165,294 @@ class SegmentTicks:
 		for i in range(1, cells):
 			var x := size.x * float(i) / float(cells)
 			draw_line(Vector2(x, 1), Vector2(x, size.y - 1), Color(0.01, 0.02, 0.03, 0.85), 2.5)
+
+
+## Twin icon: thin white line/fill pictogram drawn in code to match
+## the reference HUD glyphs (soft, no plate, no chunky cut-plate
+## SVG). kind names: fire jump ads crouch reload nades knife swap
+## sprint lean_l lean_r prone use ping gear menu eye skull person
+## shield shield_plus backpack bullets plus_circle speaker.
+class TwinIcon:
+	extends Control
+	var kind := "fire"
+	var ink := Color(0.97, 0.98, 0.99, 0.95)
+	func _init(p_kind: String = "fire") -> void:
+		kind = p_kind
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# No anchors here: static icons are positioned by rect;
+		# button glyphs set FULL_RECT anchors explicitly.
+	func _draw() -> void:
+		var c := size / 2.0
+		var u := minf(size.x, size.y) / 2.0
+		if u <= 4.0:
+			return
+		# soft dark shadow pass, then ink pass
+		_glyph(c + Vector2(0, u * 0.045), u, Color(0, 0, 0, 0.45))
+		_glyph(c, u, ink)
+	func _poly(c: Vector2, u: float, pts: Array, col: Color) -> void:
+		var out := PackedVector2Array()
+		for p in pts:
+			out.append(c + (p as Vector2) * u)
+		draw_colored_polygon(out, col)
+	func _line(c: Vector2, u: float, a: Vector2, b: Vector2, col: Color, w: float = 0.09) -> void:
+		draw_line(c + a * u, c + b * u, col, maxf(1.6, u * w), true)
+	func _ring(c: Vector2, u: float, r: float, col: Color, w: float = 0.08) -> void:
+		draw_arc(c, r * u, 0, TAU, 48, col, maxf(1.6, u * w), true)
+	func _glyph(c: Vector2, u: float, col: Color) -> void:
+		match kind:
+			"fire":
+				_ring(c, u, 0.58, col, 0.075)
+				for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+					_line(c, u, d * 0.38, d * 0.90, col, 0.075)
+				draw_circle(c, u * 0.09, col)
+			"jump":
+				_poly(c, u, [Vector2(0, -0.72), Vector2(0.52, -0.08),
+					Vector2(0.20, -0.08), Vector2(0.20, 0.52),
+					Vector2(-0.20, 0.52), Vector2(-0.20, -0.08),
+					Vector2(-0.52, -0.08)], col)
+				_line(c, u, Vector2(-0.20, 0.68), Vector2(0.20, 0.68), col, 0.10)
+				_line(c, u, Vector2(-0.20, 0.84), Vector2(0.20, 0.84), col, 0.10)
+			"ads":
+				_ring(c, u, 0.56, col, 0.07)
+				_ring(c, u, 0.34, col, 0.055)
+				_line(c, u, Vector2(-0.88, 0), Vector2(0.88, 0), col, 0.06)
+				_line(c, u, Vector2(0, -0.88), Vector2(0, 0.88), col, 0.06)
+				draw_rect(Rect2(c + Vector2(-0.92, -0.16) * u, Vector2(0.18, 0.32) * u), col, false, maxf(1.6, u * 0.06))
+				draw_rect(Rect2(c + Vector2(0.74, -0.16) * u, Vector2(0.18, 0.32) * u), col, false, maxf(1.6, u * 0.06))
+				draw_circle(c, u * 0.10, col)
+			"crouch": # SLIDE: crouching operator, rifle levelled left
+				draw_circle(c + Vector2(0.28, -0.52) * u, u * 0.20, col)
+				_poly(c, u, [Vector2(0.10, -0.34), Vector2(0.48, -0.30),
+					Vector2(0.58, 0.28), Vector2(0.34, 0.62),
+					Vector2(0.06, 0.30), Vector2(-0.06, -0.10)], col)
+				_poly(c, u, [Vector2(0.06, 0.28), Vector2(0.34, 0.30),
+					Vector2(0.30, 0.78), Vector2(0.02, 0.78),
+					Vector2(-0.10, 0.44)], col)
+				_poly(c, u, [Vector2(0.34, 0.52), Vector2(0.62, 0.52),
+					Vector2(0.66, 0.80), Vector2(0.38, 0.80)], col)
+				_line(c, u, Vector2(-0.88, -0.18), Vector2(0.16, -0.10), col, 0.11)
+				_line(c, u, Vector2(-0.88, -0.02), Vector2(-0.30, 0.02), col, 0.07)
+				_line(c, u, Vector2(-0.06, -0.06), Vector2(0.22, 0.22), col, 0.16)
+			"reload": # tilted magazine
+				var pts: Array = []
+				for p in [Vector2(-0.36, -0.72), Vector2(0.22, -0.72),
+						Vector2(0.40, 0.60), Vector2(-0.18, 0.76)]:
+					pts.append((p as Vector2).rotated(0.32))
+				_poly(c, u, pts, col)
+				for i in 3:
+					var y := -0.34 + float(i) * 0.34
+					_line(c, u, Vector2(-0.24, y).rotated(0.32),
+						Vector2(0.20, y).rotated(0.32),
+						Color(0.05, 0.06, 0.07, col.a * 0.55), 0.06)
+			"nades":
+				var body := c + Vector2(-0.06, 0.14) * u
+				draw_circle(body, u * 0.60, col)
+				var dark := Color(0.05, 0.06, 0.07, col.a * 0.5)
+				for i in range(-1, 2):
+					draw_arc(body + Vector2(float(i) * 0.30, 0) * u, u * 0.52,
+						-1.15, 1.15, 20, dark, maxf(1.2, u * 0.045), true)
+					draw_arc(body + Vector2(0, float(i) * 0.30) * u, u * 0.52,
+						0.45, PI - 0.45, 20, dark, maxf(1.2, u * 0.045), true)
+				draw_rect(Rect2(c + Vector2(-0.24, -0.66) * u, Vector2(0.36, 0.30) * u), col)
+				draw_arc(c + Vector2(0.34, -0.52) * u, u * 0.24, -1.4, 1.8, 20, col, maxf(1.6, u * 0.07), true)
+			"knife":
+				_poly(c, u, [Vector2(0.10, -0.80), Vector2(0.34, -0.30),
+					Vector2(-0.06, 0.34), Vector2(-0.30, 0.10)], col)
+				_line(c, u, Vector2(-0.14, 0.30), Vector2(-0.44, 0.72), col, 0.17)
+			"swap":
+				_line(c, u, Vector2(-0.62, -0.30), Vector2(0.44, -0.30), col, 0.11)
+				_poly(c, u, [Vector2(0.44, -0.52), Vector2(0.78, -0.30), Vector2(0.44, -0.08)], col)
+				_line(c, u, Vector2(0.62, 0.30), Vector2(-0.44, 0.30), col, 0.11)
+				_poly(c, u, [Vector2(-0.44, 0.08), Vector2(-0.78, 0.30), Vector2(-0.44, 0.52)], col)
+			"sprint":
+				for k in 2:
+					var y := -0.42 + float(k) * 0.52
+					var pts := PackedVector2Array([
+						c + Vector2(-0.55, y + 0.34) * u, c + Vector2(0, y) * u,
+						c + Vector2(0.55, y + 0.34) * u])
+					draw_polyline(pts, col, maxf(2.0, u * 0.13), true)
+			"lean_l", "lean_r":
+				var sgn := -1.0 if kind == "lean_l" else 1.0
+				_line(c, u, Vector2(-sgn * 0.42, -0.66), Vector2(-sgn * 0.42, 0.66), col, 0.11)
+				var pts := PackedVector2Array([
+					c + Vector2(-sgn * 0.05, -0.42) * u, c + Vector2(sgn * 0.48, 0) * u,
+					c + Vector2(-sgn * 0.05, 0.42) * u])
+				draw_polyline(pts, col, maxf(2.0, u * 0.13), true)
+			"prone":
+				draw_circle(c + Vector2(0, -0.46) * u, u * 0.20, col)
+				_poly(c, u, [Vector2(-0.95, 0.30), Vector2(-0.30, -0.16),
+					Vector2(0.30, -0.16), Vector2(0.95, 0.30),
+					Vector2(0.30, 0.16), Vector2(-0.30, 0.16)], col)
+			"use", "backpack":
+				var bx := -0.18 if kind == "use" else 0.0
+				draw_rect(Rect2(c + Vector2(bx - 0.42, -0.58) * u,
+					Vector2(0.84, 1.24) * u), col, false, maxf(1.8, u * 0.09))
+				draw_arc(c + Vector2(bx, -0.58) * u, u * 0.26, PI, TAU, 20, col, maxf(1.8, u * 0.09), true)
+				draw_rect(Rect2(c + Vector2(bx - 0.42, -0.58) * u,
+					Vector2(0.84, 0.42) * u), col)
+				draw_rect(Rect2(c + Vector2(bx - 0.26, 0.10) * u,
+					Vector2(0.52, 0.42) * u), col, false, maxf(1.5, u * 0.07))
+				if kind == "use":
+					_line(c, u, Vector2(0.62, 0.42), Vector2(0.62, -0.34), col, 0.11)
+					_poly(c, u, [Vector2(0.38, -0.30), Vector2(0.62, -0.62), Vector2(0.86, -0.30)], col)
+			"ping", "speaker":
+				_poly(c, u, [Vector2(-0.66, -0.20), Vector2(-0.34, -0.20),
+					Vector2(0.06, -0.56), Vector2(0.06, 0.56),
+					Vector2(-0.34, 0.20), Vector2(-0.66, 0.20)], col)
+				for i in 2:
+					draw_arc(c + Vector2(0.10, 0) * u, u * (0.34 + float(i) * 0.28),
+						-0.95, 0.95, 20, col, maxf(1.8, u * 0.09), true)
+			"gear":
+				for i in 8:
+					var d := Vector2.from_angle(float(i) * TAU / 8.0)
+					_line(c, u, d * 0.52, d * 0.82, col, 0.26)
+				draw_circle(c, u * 0.58, col)
+				draw_circle(c, u * 0.26, Color(0.05, 0.06, 0.07, col.a * 0.85))
+			"menu":
+				for i in 3:
+					var y := -0.42 + float(i) * 0.42
+					draw_circle(c + Vector2(-0.62, y) * u, u * 0.09, col)
+					_line(c, u, Vector2(-0.38, y), Vector2(0.68, y), col, 0.13)
+			"eye":
+				var pts := PackedVector2Array()
+				for i in 25:
+					var t := float(i) / 24.0
+					pts.append(c + Vector2(lerpf(-0.85, 0.85, t),
+						-sin(t * PI) * 0.48) * u)
+				for i in range(24, -1, -1):
+					var t := float(i) / 24.0
+					pts.append(c + Vector2(lerpf(-0.85, 0.85, t),
+						sin(t * PI) * 0.48) * u)
+				pts.append(pts[0])
+				draw_polyline(pts, col, maxf(1.8, u * 0.08), true)
+				_ring(c, u, 0.26, col, 0.08)
+				draw_circle(c, u * 0.10, col)
+			"skull":
+				draw_circle(c + Vector2(0, -0.16) * u, u * 0.52, col)
+				draw_rect(Rect2(c + Vector2(-0.30, 0.18) * u, Vector2(0.60, 0.44) * u), col)
+				var dark := Color(0.04, 0.05, 0.06, col.a * 0.9)
+				draw_circle(c + Vector2(-0.22, -0.10) * u, u * 0.14, dark)
+				draw_circle(c + Vector2(0.22, -0.10) * u, u * 0.14, dark)
+				_poly(c, u, [Vector2(0, 0.06), Vector2(0.10, 0.28), Vector2(-0.10, 0.28)], dark)
+				for i in range(-1, 2):
+					_line(c, u, Vector2(float(i) * 0.18, 0.38),
+						Vector2(float(i) * 0.18, 0.60), dark, 0.06)
+			"person":
+				draw_circle(c + Vector2(0, -0.42) * u, u * 0.30, col)
+				var pts := PackedVector2Array()
+				for i in 17:
+					var a := PI + PI * float(i) / 16.0
+					pts.append(c + Vector2(cos(a) * 0.58, 0.72 + sin(a) * 0.62) * u)
+				draw_colored_polygon(pts, col)
+			"shield", "shield_plus":
+				var pts := PackedVector2Array([
+					c + Vector2(-0.52, -0.62) * u, c + Vector2(0.52, -0.62) * u,
+					c + Vector2(0.52, 0.05) * u, c + Vector2(0, 0.72) * u,
+					c + Vector2(-0.52, 0.05) * u, c + Vector2(-0.52, -0.62) * u])
+				draw_polyline(pts, col, maxf(1.8, u * 0.09), true)
+				if kind == "shield_plus":
+					_line(c, u, Vector2(-0.26, -0.08), Vector2(0.26, -0.08), col, 0.15)
+					_line(c, u, Vector2(0, -0.34), Vector2(0, 0.18), col, 0.15)
+			"bullets":
+				for i in 4:
+					var x := -0.54 + float(i) * 0.36
+					_poly(c, u, [Vector2(x - 0.11, -0.28), Vector2(x, -0.66),
+						Vector2(x + 0.11, -0.28), Vector2(x + 0.11, 0.52),
+						Vector2(x - 0.11, 0.52)], col)
+					_line(c, u, Vector2(x - 0.13, 0.62), Vector2(x + 0.13, 0.62), col, 0.09)
+			"plus_circle":
+				_ring(c, u, 0.62, col, 0.09)
+				_line(c, u, Vector2(-0.34, 0), Vector2(0.34, 0), col, 0.14)
+				_line(c, u, Vector2(0, -0.34), Vector2(0, 0.34), col, 0.14)
+			_:
+				_ring(c, u, 0.5, col)
+
+## Twin compass strip: translucent band, degree/cardinal labels every
+## 15 degrees, centre heading in orange with a white caret above,
+## orange diamond marker at a set bearing (ping/objective).
+class CompassStrip:
+	extends Control
+	var heading_deg := 270.0
+	var marker_deg := -1.0
+	var font: Font = null
+	var ui_scale := 1.0
+	const PX_PER_DEG := 3.55
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func set_heading(deg: float) -> void:
+		var d := fmod(deg + 360.0, 360.0)
+		if absf(d - heading_deg) > 0.05:
+			heading_deg = d
+			queue_redraw()
+	func _label_for(deg: int) -> String:
+		match deg:
+			0: return "N"
+			45: return "NE"
+			90: return "E"
+			135: return "SE"
+			180: return "S"
+			225: return "SW"
+			270: return "W"
+			315: return "NW"
+		return str(deg)
+	func _draw() -> void:
+		if font == null:
+			return
+		var sc := ui_scale
+		var band := Rect2(0, 14.0 * sc, size.x, size.y - 14.0 * sc)
+		for i in 24:
+			var fx := float(i) / 24.0
+			draw_rect(Rect2(fx * band.size.x, band.position.y,
+				band.size.x / 24.0 + 1.0, band.size.y),
+				Color(0.32, 0.36, 0.40, 0.30 * sin(fx * PI)))
+		var cx := size.x / 2.0
+		var base := int(round(heading_deg / 15.0)) * 15
+		for k in range(-8, 9):
+			var deg := base + k * 15
+			var rel := wrapf(float(deg) - heading_deg, -180.0, 180.0)
+			var x := cx + rel * PX_PER_DEG * sc
+			if x < 8.0 * sc or x > size.x - 8.0 * sc:
+				continue
+			var edge := clampf(1.0 - absf(rel) / 115.0, 0.0, 1.0)
+			var a := 0.25 + 0.75 * edge
+			draw_line(Vector2(x, band.position.y + 2.0 * sc),
+				Vector2(x, band.position.y + 13.0 * sc),
+				Color(1, 1, 1, 0.75 * a), maxf(1.5, 2.0 * sc), true)
+			var norm := ((deg % 360) + 360) % 360
+			var txt := _label_for(norm)
+			var cardinal := norm % 45 == 0
+			var px := int((28.0 if cardinal else 25.0) * sc)
+			var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			var col := Color(1, 1, 1, a)
+			draw_string(font, Vector2(x - w / 2.0 + 1.5 * sc,
+				band.position.y + 38.0 * sc + 1.5 * sc), txt,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, 0.55 * a))
+			draw_string(font, Vector2(x - w / 2.0,
+				band.position.y + 38.0 * sc), txt,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+		# Centre heading: orange degrees + white caret above the band.
+		var htxt := str(int(round(heading_deg)) % 360)
+		var hpx := int(27.0 * sc)
+		var hw := font.get_string_size(htxt, HORIZONTAL_ALIGNMENT_LEFT, -1, hpx).x
+		draw_rect(Rect2(cx - hw / 2.0 - 7.0 * sc, band.position.y + 12.0 * sc,
+			hw + 14.0 * sc, 30.0 * sc), Color(0.05, 0.06, 0.07, 0.28))
+		draw_string(font, Vector2(cx - hw / 2.0, band.position.y + 38.0 * sc),
+			htxt, HORIZONTAL_ALIGNMENT_LEFT, -1, hpx, Color(1.0, 0.48, 0.08, 1.0))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(cx - 9.0 * sc, 2.0 * sc), Vector2(cx + 9.0 * sc, 2.0 * sc),
+			Vector2(cx, 13.0 * sc)]), Color(1, 1, 1, 0.95))
+		if marker_deg >= 0.0:
+			var rel := wrapf(marker_deg - heading_deg, -180.0, 180.0)
+			var x := cx + clampf(rel, -108.0, 108.0) * PX_PER_DEG * sc
+			var y := 7.0 * sc
+			var r := 9.5 * sc
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(x, y - r), Vector2(x + r * 0.72, y),
+				Vector2(x, y + r), Vector2(x - r * 0.72, y)]),
+				Color(1.0, 0.48, 0.08, 1.0))
+			draw_arc(Vector2(x, y), r * 0.45, 0, TAU, 4,
+				Color(0.05, 0.05, 0.05, 0.8), maxf(1.2, 1.6 * sc), true)
+
 
 # Stick calibration (2026-12-15, after the multi-touch fix; all
 # distances in 1920x1080 reference px, scaled by _scale on device):
@@ -213,34 +480,23 @@ const ADS_SENS_FALLBACK := 0.75 # COBRA ads_sensitivity_multiplier
 
 # HudBuilder.cs button layout (centre-relative, 1920x1080).
 const BTN_LAYOUT := {
-	"FIRE": [Vector2(770.0, -360.0), Vector2(200.0, 200.0), true],
-	"JUMP": [Vector2(540.0, -360.0), Vector2(150.0, 150.0), true],
-	"ADS": [Vector2(770.0, -140.0), Vector2(150.0, 150.0), true],
-	"CROUCH": [Vector2(540.0, -140.0), Vector2(150.0, 150.0), true],
-	"KNIFE": [Vector2(330.0, -140.0), Vector2(150.0, 150.0), false],
-	"RLD": [Vector2(860.0, 80.0), Vector2(130.0, 130.0), false],
-	"SWAP": [Vector2(860.0, 250.0), Vector2(130.0, 130.0), false],
-	"NADES": [Vector2(860.0, 420.0), Vector2(130.0, 130.0), true],
-	"SPRINT": [Vector2(330.0, 80.0), Vector2(150.0, 150.0), true],
-	# Lean/peek pair (Patrick 2026-12-20 Phase 1): the free slot in
-	# the right cluster's top row, left of JUMP, clear of INSP/pause
-	# above and KNIFE below. Existing buttons keep their exact
-	# positions (muscle memory + saved layouts); lean is 120 px so
-	# the pair fits without crowding JUMP/FIRE. HUD-editor movable.
-	"LEAN_L": [Vector2(205.0, -360.0), Vector2(120.0, 120.0), true],
-	"LEAN_R": [Vector2(345.0, -360.0), Vector2(120.0, 120.0), true],
-	# Phase 2 conditional buttons (hidden unless enabled in CTRL
-	# settings; shown in HUD edit mode so they can be placed).
-	# FIRE_L mirrors FIRE on the left, clear of minimap/ping/health.
-	"FIRE_L": [Vector2(-330.0, -360.0), Vector2(150.0, 150.0), true],
-	# PRONE takes the free middle slot of the bottom action row.
-	"PRONE": [Vector2(540.0, 80.0), Vector2(150.0, 150.0), true],
-	# THROW (split quick-throw) sits left of RLD, clear of PRONE.
-	"THROW": [Vector2(700.0, 80.0), Vector2(120.0, 120.0), false],
-	# USE (Phase 4): context hold - revive a downed teammate /
-	# plate up. Conditional: shown in plates modes or near a
-	# downed revivable combatant. Free middle slot left of SPRINT.
-	"USE": [Vector2(120.0, 80.0), Vector2(130.0, 130.0), true],
+	# Twin layout (Patrick 2026-12-22): positions/sizes measured off
+	# the generated reference (2048x1152 -> 1920x1080 ref space).
+	"FIRE": [Vector2(812.0, 163.0), Vector2(170.0, 170.0), true],
+	"JUMP": [Vector2(620.0, 149.0), Vector2(128.0, 128.0), true],
+	"ADS": [Vector2(690.0, 8.0), Vector2(132.0, 132.0), true],
+	"CROUCH": [Vector2(629.0, 252.0), Vector2(110.0, 110.0), true],
+	"KNIFE": [Vector2(-276.0, 468.0), Vector2(64.0, 64.0), false],
+	"RLD": [Vector2(460.0, 149.0), Vector2(128.0, 128.0), false],
+	"SWAP": [Vector2(872.0, -165.0), Vector2(66.0, 66.0), false],
+	"NADES": [Vector2(826.0, -34.0), Vector2(128.0, 128.0), true],
+	"SPRINT": [Vector2(854.0, -113.0), Vector2(64.0, 64.0), true],
+	"LEAN_L": [Vector2(-648.0, -205.0), Vector2(62.0, 62.0), true],
+	"LEAN_R": [Vector2(-574.0, -205.0), Vector2(62.0, 62.0), true],
+	"FIRE_L": [Vector2(-620.0, 40.0), Vector2(130.0, 130.0), true],
+	"PRONE": [Vector2(-712.0, 32.0), Vector2(150.0, 62.0), true],
+	"THROW": [Vector2(688.0, -150.0), Vector2(84.0, 84.0), false],
+	"USE": [Vector2(779.0, -160.0), Vector2(76.0, 76.0), true],
 }
 
 var movement: PlayerMovement
@@ -351,7 +607,7 @@ var _aim_last := Vector2.ZERO
 var _prev_r := false
 var _prev_i := false # inspect key edge (Step 2)
 var _prev_q := false
-var _stick_base_pos := Vector2(-780.0, 360.0) # centre-relative, reference space — BOTTOM-left (Review F1: -360 was the TOP row, under the KILLS label).
+var _stick_base_pos := Vector2(-712.0, 185.0) # centre-relative, reference space — BOTTOM-left (Review F1: -360 was the TOP row, under the KILLS label).
 var _scale := 1.0
 
 var _aim_area: Control
@@ -399,6 +655,14 @@ var _cook_track: ColorRect # Phase 6 fuse bar track
 var _cook_fill: ColorRect
 var _cook_label: Label
 var _equipment_label: Label
+var _reserve_label: Label # twin "/120" reserve count
+var _location_label: Label # twin map name right of minimap (2 lines)
+var _location_under_label: Label # twin map name under minimap
+var _ping_label: Label # twin "Ping 28" bottom-left corner
+var _compass: CompassStrip
+var _alive_count := -1 # person count (main feeds); -1 = deaths fallback
+var _map_name := "Container Yard"
+var _ping_ms := -1
 var _pickup_label: Label # weapon pickup prompt (Patrick 2026-12-21)
 var _pickup_list: PickupList # WZ nearby-loot menu (Patrick 2026-12-21)
 var _heartbeat_left := 0.0
@@ -561,6 +825,8 @@ func _process(delta: float) -> void:
 	# ADS hides the crosshair, so this only matters at hip.
 	if _crosshair != null and combat != null and not combat.is_ads:
 		_crosshair.set_bloom_px(combat.current_spread_deg() * 9.4 * _scale)
+	if _compass != null and movement != null:
+		_compass.set_heading(-rad_to_deg(movement.camera_yaw()))
 	# Tac-sprint stamina bar (BUILD 11, Stream A): the fill tracks
 	# movement.stamina 0..1. # Ice-white while tac sprint is available (no amber/yellow),
 	# red below the 0.5 lockout-release line — the pool must refill
@@ -572,7 +838,7 @@ func _process(delta: float) -> void:
 		var frac: float = clampf(movement.stamina, 0.0, 1.0)
 		# B2: only touch the Control when the bar visibly changes
 		# (size/color writes queue a canvas redraw every frame).
-		var bar_w := 248.0 * _scale * frac
+		var bar_w := HEALTH_BAR_W * _scale * frac
 		if absf(bar_w - _stamina_bar.size.x) > 0.5:
 			_stamina_bar.size.x = bar_w
 		var bar_col := Color(0.72, 0.94, 1.0) if frac >= GameConfig.TAC_STAMINA_LOCKOUT_RELEASE else Color(0.95, 0.22, 0.16)
@@ -589,15 +855,11 @@ func _tick_low_hp(delta: float) -> void:
 		return
 	# Armour + plates HUD.
 	if _armor_bar != null:
-		var plates_on := combat.plates_enabled()
-		_armor_bar.visible = plates_on
-		if plates_on:
-			_armor_bar.size.x = 248.0 * _scale * clampf(combat.armor / PlayerCombat.MAX_ARMOR, 0.0, 1.0)
+		_armor_bar.visible = true # twin armour segments always read
+		_armor_bar.size.x = HEALTH_BAR_W * _scale * clampf(combat.armor / PlayerCombat.MAX_ARMOR, 0.0, 1.0)
 	if _armor_label != null:
-		_armor_label.visible = combat.plates_enabled()
-		if combat.plates_enabled():
-			_armor_label.text = "PLATES x%d" % combat.plates_carried \
-				+ ("  PLATING %d%%" % int(combat.plate_channel_frac() * 100.0) if combat.plate_channel_frac() > 0.0 else "")
+		_armor_label.visible = true
+		_armor_label.text = "%d" % combat.plates_carried
 	# Downed banner + revive prompt.
 	if _downed_label != null:
 		if combat.is_downed:
@@ -671,7 +933,7 @@ func _tick_equipment_overlay() -> void:
 		_stun_vignette.modulate = Color(0.20, 0.28, 0.45,
 			combat.stun_strength() * 0.8)
 	if _equipment_label != null:
-		_equipment_label.text = "%s x%d" % [combat.equipment_name(), combat.grenades]
+		_equipment_label.text = combat.equipment_name().capitalize()
 	var cooking := combat.cooking
 	if _cook_track != null:
 		_cook_track.visible = cooking
@@ -707,7 +969,7 @@ func _apply_stick_layout(joy_size: Vector2, opacity: float) -> void:
 	_stick_base.size = joy_size * _scale
 	_stick_base.position = _to_screen(_stick_base_pos) - _stick_base.size / 2.0
 	_stick_base.modulate = Color(1, 1, 1, opacity)
-	_stick_knob.size = Vector2(120.0, 120.0) * _scale * (joy_size.x / 280.0)
+	_stick_knob.size = Vector2(118.0, 118.0) # twin white knob ~120 ref px at default base * _scale * (joy_size.x / 280.0)
 	_stick_knob.position = (_stick_base.size - _stick_knob.size) / 2.0
 
 ## Tac-sprint latch with hysteresis (pure, testable): engage past
@@ -911,20 +1173,17 @@ func _build_hud() -> void:
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hud_root)
 
-	# Aim area FIRST (bottom of the draw order): a transparent full-screen
-	# catcher. Joystick + buttons sit above it, so a touch on them hits the
-	# control and anywhere else aims.
+	# Aim area FIRST (bottom of the draw order).
 	_aim_area = Control.new()
 	_aim_area.name = "AimArea"
 	_aim_area.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_aim_area.gui_input.connect(_on_aim_gui_input)
 	_hud_root.add_child(_aim_area)
 
-	# Crosshair + hitmarker are ONE drawn control (Patrick
-	# 2026-12-17, Warzone-style mechanism, clean-room): idle "+",
-	# on a bullet hit it morphs to an X/star and pulses, coloured
-	# by variant, then settles back to "+". No yellow/gold glyph.
-	# Named "Crosshair" so the ADS hide (cod_vm_variant) still works.
+	# Crosshair + hit star are ONE centre element (Patrick
+	# 2026-12-22): idle "+" ticks, on hit four diagonal star ticks
+	# radiate around the same centre. Named "Crosshair" so the ADS
+	# hide (cod_vm_variant) still works.
 	_crosshair = Hitmarker.new()
 	_crosshair.name = "Crosshair"
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
@@ -932,26 +1191,17 @@ func _build_hud() -> void:
 	_hud_root.add_child(_crosshair)
 	_hitmarker = _crosshair
 
-	# Damage direction indicator: red arc(s) around the crosshair
-	# pointing at attackers, up to 4 at once, fading (Patrick
-	# 2026-12-20; was a single "^" label that overwrote itself).
 	_damage_dir = DamageDirectionIndicator.new()
 	_damage_dir.name = "DamageDirection"
 	_damage_dir.ui_scale = _scale
 	_hud_root.add_child(_damage_dir)
 
-	# Damage flash (Pass 3, moment): a full-screen red vignette that
-	# fires when the player takes damage — bot fire must FEEL like
-	# something, not just move the health number. Alpha 0 normally;
-	# _on_health_changed sets it to 0.28 and _process fades it out.
 	_damage_flash = ColorRect.new()
 	_damage_flash.name = "DamageFlash"
 	_damage_flash.color = Color(0.8, 0.05, 0.05, 0.0)
 	_damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_damage_flash)
-	# Low-HP vignette (Phase 4): dark-red edges, transparent
-	# centre, alpha pulses with the heartbeat in _process.
 	_lowhp_vignette = TextureRect.new()
 	_lowhp_vignette.name = "LowHpVignette"
 	_lowhp_vignette.texture = _make_vignette_texture()
@@ -960,11 +1210,6 @@ func _build_hud() -> void:
 	_lowhp_vignette.modulate = Color(1, 1, 1, 0)
 	_lowhp_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_lowhp_vignette)
-	# Suppression overlay (Phase 5): grey vignette edges + a faint
-	# full-screen wash (blur-lite - a real screen blur is too
-	# expensive on the target phone; the wash + vignette + crack +
-	# shake reads as suppression without a shader pass). Alpha
-	# follows combat.suppression in _tick_suppression_overlay.
 	_suppression_wash = ColorRect.new()
 	_suppression_wash.name = "SuppressionWash"
 	_suppression_wash.color = Color(0.45, 0.48, 0.52, 0.0)
@@ -979,7 +1224,6 @@ func _build_hud() -> void:
 	_suppression_vignette.modulate = Color(0.30, 0.33, 0.38, 0.0)
 	_suppression_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_suppression_vignette)
-	# Stun vignette (Phase 6): slate edges while concussed.
 	_stun_vignette = TextureRect.new()
 	_stun_vignette.name = "StunVignette"
 	_stun_vignette.texture = _make_vignette_texture()
@@ -988,7 +1232,6 @@ func _build_hud() -> void:
 	_stun_vignette.modulate = Color(0.20, 0.28, 0.45, 0.0)
 	_stun_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_stun_vignette)
-	# Flash whiteout (Phase 6): full white, fades with flash time.
 	_flash_whiteout = ColorRect.new()
 	_flash_whiteout.name = "FlashWhiteout"
 	_flash_whiteout.color = Color(1, 1, 1, 0)
@@ -996,39 +1239,11 @@ func _build_hud() -> void:
 	_flash_whiteout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_flash_whiteout)
 
-	# Match-start hint (round-3 F3): the opening was a shooting gallery
-	# — all four bots 5-12 m ahead, so nothing asked the player to move
-	# and the demo proved it by ending KILLS 15 standing still. The
-	# hint names the move the opening wants (push the stick, sprint to
-	# the bots) and fades out after 4 s, so it never nags mid-match.
-	# Dive has no button (Patrick 2026-12-15 could not find it):
-	# it is a gesture on the crouch button, so the hint names it.
 	_match_hint = _make_label("PUSH THE LEFT STICK TO MOVE  •  TAP SPRINT: SPRINT ON/OFF\nSTICK TO EDGE = SPRINT  •  PAST EDGE = TAC SPRINT\nSLIDE: TAP CROUCH WHILE RUNNING  •  DIVE: TRIPLE-TAP JUMP", Vector2(-700.0, 100.0), Vector2(1400.0, 130.0), 28)
 	_match_hint.name = "MatchHint"
 	_match_hint.visible = false
 
-	# Score (top-left — the joystick owns the bottom-left, health the top-centre).
-	# UI stream: kills AND deaths ("KILLS 3  •  DEATHS 1") — deaths update
-	# on combat.died, kills on score_changed.
-	_add_plate(Vector2(-838.0, -530.0), Vector2(388.0, 68.0), COL_ORANGE, -1)
-	_score_label = _make_label("KILLS 0  •  DEATHS 0", Vector2(-820.0, -524.0), Vector2(356.0, 56.0), 40)
-	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_score_label.name = "ScoreLabel"
-
-	# Kill feed (UI stream): top-left, directly under the score. The
-	# left column below the score is free — the joystick owns the
-	# bottom-left, and the top-right is taken by the timer + pause
-	# button + FIRE. Newest kill on top, fades after 4 s.
-	kill_feed = KillFeed.new()
-	kill_feed.name = "KillFeed"
-	kill_feed.position = _to_screen(Vector2(-820.0, -205.0)) # below minimap
-	kill_feed.size = Vector2(560.0, 260.0) * _scale
-	kill_feed.setup(_scale)
-	_hud_root.add_child(kill_feed)
-
-	# Minimap/radar (Patrick 2026-12-17 #2): top-left under score,
-	# HUD-editor movable/resizable (MINIMAP layout key). Main feeds
-	# actors; enemies show only while revealed by firing.
+	# --- Twin top-left: circular minimap + location text ---
 	var mm_rect: Dictionary = hud_layout.button_rect("MINIMAP")
 	minimap = Minimap.new()
 	minimap.name = "Minimap"
@@ -1038,17 +1253,73 @@ func _build_hud() -> void:
 	if settings != null:
 		minimap.rotate_with_player = settings.minimap_rotate
 	_hud_root.add_child(minimap)
-	# Ping button beside minimap, also HUD-editor movable (PING key).
+	_location_label = _make_label("Try Hards\n" + _map_name,
+		Vector2(-632.0, -502.0), Vector2(320.0, 68.0), 26)
+	_location_label.name = "LocationLabel"
+	_location_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_location_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	# Speaker/ping button under the minimap + location name beside it.
 	var ping_rect: Dictionary = hud_layout.button_rect("PING")
-	var ping_btn := _make_button("PING", ping_rect["pos"], ping_rect["size"], Color(0.0, 0.0, 0.0, 0.45), false)
+	var ping_btn := _make_button("PING", ping_rect["pos"], ping_rect["size"], Color(0, 0, 0, 0), false)
 	ping_btn.modulate = Color(1, 1, 1, float(ping_rect["opacity"]))
 	_hud_buttons["PING"] = ping_btn
 	ping_btn.button_down.connect(func() -> void:
 		if not hud_edit_mode and not get_tree().paused:
 			ping_pressed.emit())
+	_location_under_label = _make_label(_map_name,
+		Vector2(-818.0, -222.0), Vector2(320.0, 36.0), 26)
+	_location_under_label.name = "LocationUnderLabel"
+	_location_under_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	# Reward layer HUD (Wave 3): medals/announcer/popups/streak pill.
-	# Full-rect glass; only the streak pill catches touch.
+	# --- Twin top-centre compass ---
+	_compass = CompassStrip.new()
+	_compass.name = "Compass"
+	_compass.font = DISPLAY_FONT_MEDIUM
+	_compass.ui_scale = _scale
+	_compass.position = _to_screen(Vector2(-390.0, -522.0))
+	_compass.size = Vector2(780.0, 58.0) * _scale
+	_hud_root.add_child(_compass)
+
+	# Objective line (team modes): plain text under the compass.
+	_objective_plate = _add_plate(Vector2(-466.0, -452.0), Vector2(820.0, 40.0), COL_ORANGE, 0)
+	_objective_plate.visible = false
+	_objective_label = _make_label("", Vector2(-406.0, -452.0), Vector2(700.0, 40.0), 28)
+	_objective_label.name = "ObjectiveLabel"
+	_objective_label.visible = false
+
+	# --- Twin top-right: gear (pause) + menu (scoreboard) + eye ---
+	_pause_button = _make_button("II", Vector2(826.0, -488.0), Vector2(58.0, 58.0), Color(0, 0, 0, 0), false)
+	_pause_button.pressed.connect(func() -> void:
+		pause_pressed.emit())
+	_scoreboard_button = _make_button("SCORE", Vector2(886.0, -488.0), Vector2(58.0, 58.0), Color(0, 0, 0, 0), false)
+	_scoreboard_button.button_down.connect(func() -> void:
+		if not hud_edit_mode and not get_tree().paused:
+			scoreboard_pressed.emit())
+	var insp_button := _make_button("INSP", Vector2(886.0, -436.0), Vector2(58.0, 44.0), Color(0, 0, 0, 0), false)
+	insp_button.pressed.connect(func() -> void:
+		_pending_pressed |= InputFrame.Btn.INSPECT)
+
+	# Kill feed: plain right-aligned text under the icons.
+	kill_feed = KillFeed.new()
+	kill_feed.name = "KillFeed"
+	kill_feed.position = _to_screen(Vector2(300.0, -432.0))
+	kill_feed.size = Vector2(592.0, 170.0) * _scale
+	kill_feed.setup(_scale)
+	_hud_root.add_child(kill_feed)
+
+	# Counts row: person icon + alive, skull icon + kills; timer
+	# small underneath (reference has no timer; kept functional).
+	_add_icon("person", Vector2(760.0, -308.0), Vector2(38.0, 38.0))
+	_add_icon("skull", Vector2(840.0, -308.0), Vector2(38.0, 38.0))
+	_score_label = _make_label("0        0", Vector2(686.0, -328.0), Vector2(196.0, 40.0), 32)
+	_score_label.name = "ScoreLabel"
+	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_timer_label = _make_label("5:00", Vector2(762.0, -288.0), Vector2(120.0, 30.0), 24)
+	_timer_label.name = "TimerLabel"
+	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_timer_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+
+	# Reward layer HUD (medal/announcer/popups/streak pill).
 	reward_hud = RewardHud.new()
 	reward_hud.name = "RewardHud"
 	reward_hud.setup(_scale)
@@ -1056,131 +1327,111 @@ func _build_hud() -> void:
 		if not hud_edit_mode and not get_tree().paused:
 			streak_pill_pressed.emit())
 	_hud_root.add_child(reward_hud)
-	# In-match scoreboard overlay + its SCORE button under the timer.
 	scoreboard = Scoreboard.new()
 	scoreboard.name = "Scoreboard"
 	scoreboard.setup(_scale)
 	_hud_root.add_child(scoreboard)
-	_scoreboard_button = _make_button("SCORE", Vector2(-318.0, -496.0),
-		Vector2(196.0, 62.0), Color(0.0, 0.0, 0.0, 0.45), false)
-	_scoreboard_button.button_down.connect(func() -> void:
-		if not hud_edit_mode and not get_tree().paused:
-			scoreboard_pressed.emit())
 
-	# Match timer (top-right, M:SS — the menu owns the countdown).
-	# Ref x=700, not 820: at 820 the 220-wide label ran off the right
-	# edge (run13: "4:58" clipped). At 700 it spans 1660..1880 on a
-	# 1920-wide screen, fully visible.
-	_add_plate(Vector2(640.0, -530.0), Vector2(252.0, 68.0), COL_CYAN, 1)
-	_timer_label = _make_label("5:00", Vector2(660.0, -524.0), Vector2(220.0, 56.0), 44) # Pass 2 answer (minor 2): was (700,-500) — the timer sat on the FIRE button's top edge. Moved up + left for clearance.
-	_timer_label.name = "TimerLabel"
-	# Hardpoint objective bar: top-centre under health/stamina.
-	# Hidden in FFA; main feeds MatchController.get_objective_state().
-	_objective_plate = _add_plate(Vector2(-466.0, -420.0), Vector2(820.0, 56.0), COL_CYAN, 0)
-	_objective_plate.visible = false
-	_objective_label = _make_label("", Vector2(-406.0, -414.0), Vector2(700.0, 44.0), 34)
-	_objective_label.name = "ObjectiveLabel"
-	_objective_label.visible = false
-
-	# Health (top-centre — the top-left corner belongs to the joystick)
-	# + weapon name + ammo (bottom-centre). Round-3 F11: the ammo label
-	# is just the mag count ("30") — there is no reserve-ammo system,
-	# so "30 / 30" displayed a second number that could never change.
-	# Round-3 F6: the weapon name sits above it ("AK • AUTO"), so a
-	# SWAP is readable at a glance.
-	_add_plate(Vector2(-156.0, -532.0), Vector2(312.0, 126.0), COL_CYAN, -1)
-	_health_label = _make_label("HEALTH 100", Vector2(-110.0, -526.0), Vector2(220.0, 50.0), 42) # Round-5 F11: uppercase like every other HUD label ("Health 100" was the only title-case one).
-	# Round-1 judge nit: the bare green bar had no track, so its length
-	# was unreadable without reading the number. The track is a static
-	# dark bar 4 px larger on every side; the green bar shrinks inside
-	# it as health falls (_on_health_changed only resizes the bar).
-	var _health_track := ColorRect.new()
-	_health_track.name = "HealthTrack"
-	_health_track.color = Color(1, 1, 1, 0.14)
-	_health_track.position = _to_screen(Vector2(-128.0, -453.0))
-	_health_track.size = Vector2(256.0, 20.0) * _scale
-	_health_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(_health_track)
+	# --- Twin bottom-left vitals ---
+	# person icon + orange segmented health + "100"
+	_add_icon("person", Vector2(-883.0, 410.0), Vector2(36.0, 36.0))
+	_add_icon("shield", Vector2(-883.0, 437.0), Vector2(34.0, 34.0))
+	var health_track := ColorRect.new()
+	health_track.name = "HealthTrack"
+	health_track.color = Color(0.02, 0.03, 0.04, 0.45)
+	health_track.position = _to_screen(Vector2(-857.0, 398.0))
+	health_track.size = Vector2(HEALTH_BAR_W, 23.0) * _scale
+	health_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(health_track)
 	_health_bar = ColorRect.new()
 	_health_bar.name = "HealthBar"
-	_health_bar.color = COL_CYAN # cyan at full, orange/red as it falls
-	_health_bar.position = _to_screen(Vector2(-124.0, -450.0))
-	_health_bar.size = Vector2(248.0, 14.0) * _scale
+	_health_bar.color = COL_ORANGE
+	_health_bar.position = _to_screen(Vector2(-857.0, 398.0))
+	_health_bar.size = Vector2(HEALTH_BAR_W, 23.0) * _scale
 	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bar)
-	_add_segment_ticks(Vector2(-124.0, -450.0), Vector2(248.0, 14.0), 10)
-	# Armour bar (Phase 4, plates modes): steel-blue fill above
-	# health, plates-carried count beside it. Hidden in REGEN/OFF.
+	_add_segment_ticks(Vector2(-857.0, 398.0), Vector2(HEALTH_BAR_W, 23.0), 12)
+	_health_label = _make_label("100", Vector2(-618.0, 392.0), Vector2(84.0, 40.0), 34)
+	_health_label.name = "HealthLabel"
+	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# shield icon + white segmented armour bar
+	var armor_track := ColorRect.new()
+	armor_track.name = "ArmorTrack"
+	armor_track.color = Color(0.02, 0.03, 0.04, 0.45)
+	armor_track.position = _to_screen(Vector2(-857.0, 428.0))
+	armor_track.size = Vector2(HEALTH_BAR_W, 19.0) * _scale
+	armor_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(armor_track)
 	_armor_bar = ColorRect.new()
 	_armor_bar.name = "ArmorBar"
-	_armor_bar.color = COL_ORANGE
-	_armor_bar.position = _to_screen(Vector2(-124.0, -468.0))
-	_armor_bar.size = Vector2(0.0, 10.0) * _scale
+	_armor_bar.color = Color(0.97, 0.98, 0.99)
+	_armor_bar.position = _to_screen(Vector2(-857.0, 428.0))
+	_armor_bar.size = Vector2(0.0, 19.0) * _scale
 	_armor_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_armor_bar)
-	_armor_label = _make_label("", Vector2(120.0, -472.0), Vector2(220.0, 24.0), 24)
+	_add_segment_ticks(Vector2(-857.0, 428.0), Vector2(HEALTH_BAR_W, 19.0), 10)
+	# Tac stamina: slim ice line under the armour track.
+	var stamina_track := ColorRect.new()
+	stamina_track.name = "StaminaTrack"
+	stamina_track.color = Color(1, 1, 1, 0.14)
+	stamina_track.position = _to_screen(Vector2(-857.0, 450.0))
+	stamina_track.size = Vector2(HEALTH_BAR_W, 4.0) * _scale
+	stamina_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(stamina_track)
+	_stamina_bar = ColorRect.new()
+	_stamina_bar.name = "StaminaBar"
+	_stamina_bar.color = Color(0.72, 0.94, 1.0)
+	_stamina_bar.position = _to_screen(Vector2(-857.0, 450.0))
+	_stamina_bar.size = Vector2(HEALTH_BAR_W, 4.0) * _scale
+	_stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_stamina_bar)
+	# backpack row: icon, plates count, plus-in-circle, tactical name
+	_add_icon("backpack", Vector2(-883.0, 473.0), Vector2(36.0, 36.0))
+	_armor_label = _make_label("0", Vector2(-852.0, 456.0), Vector2(44.0, 36.0), 30)
 	_armor_label.name = "ArmorLabel"
 	_armor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	# Downed banner (Phase 4): bleed timer / revive prompt.
+	_add_icon("plus_circle", Vector2(-786.0, 473.0), Vector2(38.0, 38.0))
+	_equipment_label = _make_label("Tactical", Vector2(-758.0, 456.0), Vector2(220.0, 36.0), 27)
+	_equipment_label.name = "EquipmentLabel"
+	_equipment_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ping_label = _make_label("", Vector2(-948.0, 504.0), Vector2(160.0, 30.0), 22)
+	_ping_label.name = "PingLabel"
+	_ping_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ping_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	_refresh_ping_label()
+
 	_downed_label = _make_label("", Vector2(-500.0, -215.0), Vector2(1000.0, 60.0), 44)
 	_downed_label.name = "DownedLabel"
 	_downed_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.25))
 	_downed_label.visible = false
 	_pickup_label = _make_label("", Vector2(-500.0, 170.0), Vector2(1000.0, 50.0), 36)
 	_pickup_label.name = "PickupLabel"
-	_pickup_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.15)) # orange, never yellow
+	_pickup_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.15))
 	_pickup_label.visible = false
-	# WZ pickup list: anchored to the right edge (WZ/CODM), tap row
-	# to take. Rebuilt with the HUD, so the anchor tracks resize.
 	_pickup_list = PickupList.new()
 	_pickup_list.ui_scale = _scale
-	# Left information column under the kill feed (flagship pass):
-	# the old right-edge anchor buried the rows under SCORE/FIRE.
 	_pickup_list.position = Vector2(36.0 * _scale,
 		_to_screen(Vector2(0.0, -66.0)).y)
 	_hud_root.add_child(_pickup_list)
-	# Tac-sprint stamina (BUILD 11, Stream A): the shared tac+slide
-	# pool (GameConfig.TAC_STAMINA_SECS = 3 s) as a bar under the
-	# health bar, same track/fill pattern as health. The COD
-	# reference shows its stamina the same way (TacSprintStaminaBar);
-	# ours is a thin amber bar with a STAMINA label, resized every
-	# frame in _process from movement.stamina. It rebuilds with the
-	# HUD (rebuild_hud), like the health bar.
-	var _stamina_track := ColorRect.new()
-	_stamina_track.name = "StaminaTrack"
-	_stamina_track.color = Color(1, 1, 1, 0.14)
-	_stamina_track.position = _to_screen(Vector2(-128.0, -428.0))
-	_stamina_track.size = Vector2(256.0, 16.0) * _scale
-	_stamina_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(_stamina_track)
-	_stamina_bar = ColorRect.new()
-	_stamina_bar.name = "StaminaBar"
-	_stamina_bar.color = Color(0.72, 0.94, 1.0) # ice-white, red when locked out
-	_stamina_bar.position = _to_screen(Vector2(-124.0, -425.0))
-	_stamina_bar.size = Vector2(248.0, 10.0) * _scale
-	_stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(_stamina_bar)
-	_add_segment_ticks(Vector2(-124.0, -425.0), Vector2(248.0, 10.0), 10)
-	var _stamina_label := _make_label("TAC", Vector2(96.0, -526.0), Vector2(52.0, 30.0), 22)
-	_stamina_label.add_theme_color_override("font_color", Color(0.72, 0.94, 1.0))
-	_stamina_label.name = "StaminaLabel"
-	# Round-1 judge minor: the weapon/ammo labels sat bare on the world,
-	# so a bot walking behind them put white text on moving mid-grey
-	# legs. One dark translucent panel behind both labels (added before
-	# them, so they draw on top).
-	_ammo_plate = _add_plate(Vector2(-158.0, 346.0), Vector2(316.0, 178.0), COL_ORANGE, -1)
+
+	# --- Twin bottom-right ammo cluster ---
+	_ammo_plate = _add_plate(Vector2(548.0, 392.0), Vector2(368.0, 104.0), COL_ORANGE, -1)
 	_ammo_plate.name = "AmmoPanel"
 	_ammo_plate.pips_frac = 1.0
-	_weapon_label = _make_label("AK • AUTO", Vector2(-110.0, 356.0), Vector2(220.0, 40.0), 32)
-	_weapon_label.name = "WeaponLabel"
-	_weapon_label.add_theme_color_override("font_color", Color(0.72, 0.94, 1.0))
-	_ammo_label = _make_label("30", Vector2(-110.0, 392.0), Vector2(220.0, 72.0), 72)
+	_ammo_label = _make_label("30", Vector2(548.0, 396.0), Vector2(118.0, 64.0), 64)
 	_ammo_label.name = "AmmoLabel"
-	# Equipment readout (Phase 6) under the ammo panel.
-	_equipment_label = _make_label("FRAG x1", Vector2(-110.0, 468.0), Vector2(220.0, 34.0), 28)
-	_equipment_label.name = "EquipmentLabel"
-	# Cook fuse bar (Phase 6): below the crosshair while the pin
-	# is pulled; fill drains orange -> red as the fuse burns.
+	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_reserve_label = _make_label("/ --", Vector2(672.0, 420.0), Vector2(110.0, 40.0), 32)
+	_reserve_label.name = "ReserveLabel"
+	_reserve_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_reserve_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.72))
+	_weapon_label = _make_label("AUTO", Vector2(548.0, 458.0), Vector2(320.0, 36.0), 27)
+	_weapon_label.name = "WeaponLabel"
+	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_add_icon("bullets", Vector2(807.0, 444.0), Vector2(58.0, 66.0))
+	_add_icon("shield_plus", Vector2(873.0, 444.0), Vector2(56.0, 62.0))
+
+	# Cook fuse bar below the crosshair while the pin is pulled.
 	_cook_track = ColorRect.new()
 	_cook_track.name = "CookTrack"
 	_cook_track.color = Color(0.0, 0.0, 0.0, 0.5)
@@ -1201,13 +1452,11 @@ func _build_hud() -> void:
 	_cook_label.name = "CookLabel"
 	_cook_label.visible = false
 
-	# Joystick, bottom-left: OUR custom follow-thumb stick (old one
-	# back, Patrick 2026-12-15). Base recentres on first touch.
-	# Soft round sprites: a square Image looks unfinished, and the
-	# joystick must read as a thumb control. Home position/size/
-	# opacity from the saved HUD layout (JOYSTICK rect); the
-	# edit-HUD editor moves/resizes this same base and the layout
-	# persists in settings.cfg.
+	# Prone glyph above the joystick (reference); the PRONE button,
+	# when enabled, sits on the same spot and takes the touch.
+	_add_icon("prone", Vector2(-712.0, 24.0), Vector2(172.0, 72.0))
+
+	# Joystick, bottom-left: follow-thumb stick, layout-editable.
 	var joy_rect: Dictionary = hud_layout.button_rect("JOYSTICK")
 	_stick_base_pos = joy_rect["pos"]
 	var joy_size: Vector2 = joy_rect["size"]
@@ -1226,20 +1475,12 @@ func _build_hud() -> void:
 	_hud_root.add_child(_stick_base)
 	_apply_stick_layout(joy_size, float(joy_rect["opacity"]))
 
-	# Buttons (HudBuilder.cs positions; FIRE stays blood red).
-	# Feel stream: a saved layout override replaces the default
-	# position/size/opacity for that button (see FeelHudLayout).
+	# Action buttons (twin cluster + kept extras, layout-editable).
 	for label in BTN_LAYOUT:
 		var spec: Array = BTN_LAYOUT[label]
 		var hold: bool = spec[2]
-		var bg := Color(0.0, 0.0, 0.0, 0.45)
-		if label in ["FIRE", "FIRE_L"]:
-			bg = Color(0.55, 0.08, 0.08, 0.6)
-		# The reload button reads RELOAD on screen; its layout key
-		# stays "RLD" (feel_hud_layout + saved layouts reference it).
-		var display: String = "RELOAD" if label == "RLD" else label
 		var rect: Dictionary = hud_layout.button_rect(label)
-		var btn := _make_button(label, rect["pos"], rect["size"], bg, hold, display)
+		var btn := _make_button(label, rect["pos"], rect["size"], Color(0, 0, 0, 0), hold, label)
 		btn.modulate = Color(1, 1, 1, float(rect["opacity"]))
 		_hud_buttons[label] = btn
 		if label == "NADES":
@@ -1248,12 +1489,11 @@ func _build_hud() -> void:
 			_update_nades_button()
 
 	_refresh_conditional_buttons()
-	# Quick weapon switch (Phase 2): transparent tap target over
-	# the weapon/ammo panel; only live when quick_switch is on.
+	# Quick weapon switch tap target over the ammo cluster.
 	var weapon_tap := Button.new()
 	weapon_tap.name = "WeaponTap"
-	weapon_tap.position = _to_screen(Vector2(-158.0, 346.0))
-	weapon_tap.size = Vector2(316.0, 178.0) * _scale
+	weapon_tap.position = _to_screen(Vector2(548.0, 392.0))
+	weapon_tap.size = Vector2(368.0, 104.0) * _scale
 	weapon_tap.modulate = Color(1, 1, 1, 0)
 	weapon_tap.visible = settings != null and settings.quick_switch
 	weapon_tap.button_down.connect(func() -> void:
@@ -1261,28 +1501,47 @@ func _build_hud() -> void:
 			_pending_pressed |= InputFrame.Btn.SWAP)
 	_hud_root.add_child(weapon_tap)
 
-	# Pause button (round-3 F2): a small "II" top-right, clear of the
-	# timer (660..880) and the health bar (-110..110). The HUD had 9
-	# buttons and no way out of a match — no pause, no quit, no
-	# settings mid-match. Tapping it emits pause_pressed; main.gd
-	# connects that to the menu controller's pause_game().
-	_pause_button = _make_button("II", Vector2(470.0, -495.0), Vector2(90.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
-	# Inspect button (Step 2, §5): small text button left of pause —
-	# the action cluster is full; this slot is clear of the timer and
-	# health bar. Tap = INSPECT frame edge (fire cancels, §4).
-	var insp_button := _make_button("INSP", Vector2(330.0, -495.0), Vector2(150.0, 60.0), Color(0.0, 0.0, 0.0, 0.45), false)
-	insp_button.pressed.connect(func() -> void:
-		_pending_pressed |= InputFrame.Btn.INSPECT)
-	_pause_button.pressed.connect(func() -> void:
-		# BUILD 13 Stream I: Patrick does not want click sounds on HUD
-		# buttons — no click here (or on any HUD button).
-		pause_pressed.emit())
-
-	# HUD edit mode: the DONE button (top-centre) exits edit mode and
-	# saves the layout. It is rebuilt with the HUD so a viewport
-	# change mid-edit does not strand it.
 	if hud_edit_mode:
 		_show_edit_done_button()
+
+## Static twin glyph at a centre-relative ref position.
+func _add_icon(kind: String, ref_centre: Vector2, ref_size: Vector2) -> TwinIcon:
+	var icon := TwinIcon.new(kind)
+	icon.name = "Icon_" + kind
+	icon.position = _to_screen(ref_centre) - ref_size * _scale / 2.0
+	icon.size = ref_size * _scale
+	_hud_root.add_child(icon)
+	return icon
+
+## Map/location name feed (main, on map apply): twin location text.
+func set_map_name(map_name: String) -> void:
+	_map_name = map_name
+	if _location_label != null:
+		_location_label.text = "Try Hards\n" + map_name
+	if _location_under_label != null:
+		_location_under_label.text = map_name
+
+## Alive count for the person tally (main feeds; kills come from
+## combat score). -1 keeps the deaths fallback.
+func set_alive_count(n: int) -> void:
+	_alive_count = n
+	_refresh_score_label()
+
+## Network ping for the corner readout; -1 hides it (offline).
+func set_ping_ms(ms: int) -> void:
+	_ping_ms = ms
+	_refresh_ping_label()
+
+func _refresh_ping_label() -> void:
+	if _ping_label != null:
+		_ping_label.text = "Ping %d" % _ping_ms if _ping_ms >= 0 else ""
+		_ping_label.visible = _ping_ms >= 0
+
+## Compass diamond marker bearing (ping/objective); -1 clears.
+func set_compass_marker(bearing_deg: float) -> void:
+	if _compass != null:
+		_compass.marker_deg = bearing_deg
+		_compass.queue_redraw()
 
 func _show_edit_done_button() -> void:
 	if _hud_root == null:
@@ -1458,9 +1717,9 @@ func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: i
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", int(font_size * _scale))
-	label.add_theme_font_override("font", DISPLAY_FONT)
+	label.add_theme_font_override("font", DISPLAY_FONT_MEDIUM)
 	label.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
-	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
 	label.add_theme_constant_override("shadow_offset_x", maxi(1, int(2 * _scale)))
 	label.add_theme_constant_override("shadow_offset_y", maxi(1, int(2 * _scale)))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1474,61 +1733,80 @@ func _make_label(text: String, ref_pos: Vector2, ref_size: Vector2, font_size: i
 func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color, hold: bool, display_text: String = "") -> Button:
 	var btn := Button.new()
 	btn.name = "Btn_" + label
-	# display_text is the on-screen label; it defaults to the layout
-	# key. The font size is chosen from the DISPLAYED text length, so
-	# a long display label (RELOAD) still fits its button.
-	# BUILD 13 Stream I: the nine action buttons show an SVG icon
-	# instead of text (BUTTON_ICONS); expand_icon scales the 128 px
-	# icon to the button. Pause "II" / DONE keep their text labels.
+	# Twin faces: thin ring + white line glyph + caption under the
+	# ring where the reference labels it (RELOAD/SLIDE/ADS). Gear =
+	# pause, menu = scoreboard, eye = inspect, speaker = ping.
+	const GLYPHS := {
+		"FIRE": "fire", "FIRE_L": "fire", "JUMP": "jump", "ADS": "ads",
+		"CROUCH": "crouch", "KNIFE": "knife", "RLD": "reload",
+		"SWAP": "swap", "NADES": "nades", "SPRINT": "sprint",
+		"LEAN_L": "lean_l", "LEAN_R": "lean_r", "PRONE": "prone",
+		"THROW": "nades", "USE": "use", "PING": "speaker",
+		"II": "gear", "SCORE": "menu", "INSP": "eye",
+	}
+	const RINGED := ["FIRE", "FIRE_L", "JUMP", "ADS", "CROUCH", "RLD",
+		"NADES", "THROW", "LEAN_L", "LEAN_R"]
+	const CAPTIONS := {"RLD": "RELOAD", "CROUCH": "SLIDE", "ADS": "ADS"}
 	var shown := display_text if display_text != "" else label
-	var is_icon := label in BUTTON_ICONS
+	var is_icon := label in GLYPHS
 	if is_icon:
-		btn.icon = BUTTON_ICONS[label]
-		btn.expand_icon = true
 		btn.text = ""
-		# Icon sits inside the rim arcs, not edge-to-edge.
-		btn.add_theme_constant_override("icon_max_width",
-			int(minf(ref_size.x, ref_size.y) * 0.72 * _scale))
 	else:
 		btn.text = shown
-		btn.add_theme_font_size_override("font_size", int(42 * _scale) if shown.length() <= 4 else int(34 * _scale))
-	btn.add_theme_font_override("font", DISPLAY_FONT)
+		btn.add_theme_font_size_override("font_size", int(34 * _scale) if shown.length() <= 6 else int(28 * _scale))
+	btn.add_theme_font_override("font", DISPLAY_FONT_MEDIUM)
 	btn.position = _to_screen(ref_pos) - ref_size * _scale / 2.0
 	btn.size = ref_size * _scale
-	# Flagship faces: icon buttons are circular discs with rim arcs;
-	# text buttons are sharp skewed plates. FIRE burns orange.
 	var hot := label in ["FIRE", "FIRE_L"]
-	var accent := COL_ORANGE if hot else COL_CYAN
-	var radius := int(minf(ref_size.x, ref_size.y) * 0.5 * _scale) if is_icon else 3
+	var radius := int(minf(ref_size.x, ref_size.y) * 0.5 * _scale)
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0, 0, 0, 0) # shape/icon only, no button bg
+	normal.bg_color = Color(0, 0, 0, 0) # no button bg, ring only
 	normal.set_corner_radius_all(radius)
-	normal.set_border_width_all(maxi(2, int(2.5 * _scale)))
-	normal.border_color = Color(accent, 0.0) # ring overlay is the shape
-	if not is_icon:
-		normal.skew = Vector2(-0.06, 0.0)
-		normal.border_color = Color(0, 0, 0, 0)
 	btn.add_theme_stylebox_override("normal", normal)
 	var pressed := StyleBoxFlat.new()
-	pressed.bg_color = Color(accent, 0.20)
+	pressed.bg_color = Color(1, 1, 1, 0.16)
 	pressed.set_corner_radius_all(radius)
-	pressed.set_border_width_all(maxi(2, int(3.0 * _scale)))
-	pressed.border_color = Color(accent, 1.0)
-	if not is_icon:
-		pressed.skew = Vector2(-0.06, 0.0)
+	pressed.set_border_width_all(maxi(2, int(2.5 * _scale)))
+	pressed.border_color = Color(1, 1, 1, 0.85)
 	btn.add_theme_stylebox_override("pressed", pressed)
 	btn.add_theme_stylebox_override("hover", normal)
 	btn.add_theme_stylebox_override("focus", normal)
 	btn.add_theme_stylebox_override("disabled", normal)
 	btn.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
-	btn.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	btn.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
 	btn.add_theme_constant_override("shadow_offset_x", 2)
 	btn.add_theme_constant_override("shadow_offset_y", 2)
-	if is_icon:
+	if label in RINGED:
 		var ring := RingOverlay.new()
-		ring.accent = accent
 		ring.hot = hot
 		btn.add_child(ring)
+	if is_icon:
+		var glyph := TwinIcon.new(GLYPHS[label])
+		glyph.name = "Glyph"
+		var inset := 0.10 if label in RINGED else 0.04
+		glyph.set_anchors_preset(Control.PRESET_FULL_RECT)
+		glyph.offset_left = ref_size.x * inset * _scale
+		glyph.offset_top = ref_size.y * inset * _scale
+		glyph.offset_right = -ref_size.x * inset * _scale
+		glyph.offset_bottom = -ref_size.y * inset * _scale
+		if label in ["LEAN_L", "LEAN_R", "KNIFE", "SWAP", "USE", "SPRINT"]:
+			glyph.ink = Color(0.97, 0.98, 0.99, 0.72)
+		btn.add_child(glyph)
+	if label in CAPTIONS:
+		var cap := Label.new()
+		cap.name = "Caption"
+		cap.text = CAPTIONS[label]
+		cap.add_theme_font_override("font", DISPLAY_FONT_MEDIUM)
+		cap.add_theme_font_size_override("font_size", int(24 * _scale))
+		cap.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99, 0.95))
+		cap.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
+		cap.add_theme_constant_override("shadow_offset_x", 1)
+		cap.add_theme_constant_override("shadow_offset_y", 1)
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cap.position = Vector2(-40.0 * _scale, ref_size.y * _scale + 2.0 * _scale)
+		cap.size = Vector2((ref_size.x + 80.0) * _scale, 30.0 * _scale)
+		btn.add_child(cap)
 	_hud_root.add_child(btn)
 	match label:
 		"FIRE":
@@ -1759,6 +2037,9 @@ func _on_ammo_changed(ammo_in_mag: int, mag_size: int) -> void:
 	# readable at a glance ("AK • AUTO" / "MP5 • AUTO" / "Glock • SEMI").
 	if _ammo_label != null:
 		_ammo_label.text = "%d" % ammo_in_mag
+	if _reserve_label != null:
+		var reserve: int = combat.reserve_ammo if combat != null else -1
+		_reserve_label.text = "/ %d" % reserve if reserve >= 0 else "/ \u221e"
 		var frac := float(ammo_in_mag) / maxf(1.0, float(mag_size))
 		_ammo_label.add_theme_color_override("font_color",
 			COL_ORANGE if frac <= 0.25 else Color(0.97, 0.98, 0.99))
@@ -1774,8 +2055,14 @@ func _on_weapon_changed(_weapon_kind: int) -> void:
 
 func _update_weapon_label() -> void:
 	if _weapon_label != null and combat != null:
-		var def: Dictionary = WeaponDefs.for_kind(combat.current_weapon)
-		_weapon_label.text = "%s • %s" % [str(def.get("name", "?")), "AUTO" if bool(def.get("automatic", true)) else "SEMI"]
+		var gun := combat.current_gun()
+		var mode: String = "AUTO"
+		if gun != null:
+			mode = ["AUTO", "BURST", "SEMI"][clampi(int(combat.fire_mode), 0, 2)]
+			var cat: String = ["AR", "SMG", "LMG", "SNIPER", "SHOTGUN", "PISTOL"][clampi(int(gun.category), 0, 5)]
+			_weapon_label.text = "%s    %s    [%s]" % [mode, gun.display_name.to_upper(), cat]
+		else:
+			_weapon_label.text = mode
 
 ## Team-mode HUD (top-centre): team scores + the mode state from
 ## the LOCAL team's perspective. Colours match the zone visuals
@@ -1903,12 +2190,12 @@ func _make_nades_badge(btn: Button) -> Label:
 	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	badge.anchor_left = 1.0
 	badge.anchor_right = 1.0
-	badge.anchor_top = 1.0
-	badge.anchor_bottom = 1.0
-	badge.offset_left = -56.0 * _scale
-	badge.offset_top = -36.0 * _scale
-	badge.offset_right = -6.0 * _scale
-	badge.offset_bottom = -4.0 * _scale
+	badge.anchor_top = 0.5
+	badge.anchor_bottom = 0.5
+	badge.offset_left = -44.0 * _scale
+	badge.offset_top = -18.0 * _scale
+	badge.offset_right = -2.0 * _scale
+	badge.offset_bottom = 18.0 * _scale
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(badge)
 	return badge
@@ -1925,17 +2212,15 @@ func _update_nades_button(_grenades: int = -1) -> void:
 		return
 	var n: int = _grenades if _grenades >= 0 else (combat.grenades if combat != null else 1)
 	if _nades_count_label != null:
-		var kind_letter := combat.equipment_name().substr(0, 2) if combat != null else ""
-		_nades_count_label.text = ("%s x%d" % [kind_letter, n]) if kind_letter != "" else ("x%d" % n)
+		_nades_count_label.text = "x%d" % n
 	_nades_button.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.4)
 
 func _on_health_changed(health: float) -> void:
 	if _health_label != null:
-		_health_label.text = "HEALTH %d" % int(health)
+		_health_label.text = "%d" % int(health)
 	if _health_bar != null:
-		_health_bar.size.x = 248.0 * _scale * clampf(health / GameConfig.MAX_HEALTH, 0.0, 1.0)
-		_health_bar.color = COL_CYAN if health > 35.0 else \
-			(COL_ORANGE if health > 15.0 else Color(0.95, 0.22, 0.16))
+		_health_bar.size.x = HEALTH_BAR_W * _scale * clampf(health / GameConfig.MAX_HEALTH, 0.0, 1.0)
+		_health_bar.color = COL_ORANGE if health > 15.0 else Color(0.95, 0.22, 0.16)
 	# Damage flash (Pass 3): fire only on a DECREASE (a respawn refills
 	# to 100, which is an increase and must not flash).
 	if _last_health >= 0.0 and health < _last_health and _damage_flash != null:
@@ -2045,14 +2330,15 @@ func _on_died() -> void:
 
 func _refresh_score_label() -> void:
 	if _score_label != null and combat != null:
-		_score_label.text = "KILLS %d  •  DEATHS %d" % [combat.kills, combat.deaths]
+		var alive := _alive_count if _alive_count >= 0 else combat.deaths
+		_score_label.text = "%d        %d" % [alive, combat.kills]
 
 ## Kill-feed entry point (UI stream): the Play stream calls this with
 ## the real killer/victim names for every kill in the match (gun, knife
 ## and grenade). Solo mode feeds "YOU > BOT" / "BOT > YOU" from combat.
-func kill_feed_add(killer: String, victim: String, headshot: bool = false) -> void:
+func kill_feed_add(killer: String, victim: String, headshot: bool = false, weapon: String = "") -> void:
 	if kill_feed != null:
-		kill_feed.add_kill(killer, victim, headshot)
+		kill_feed.add_kill(killer, victim, headshot, weapon)
 
 # --- Reward layer pass-throughs (Wave 3; main forwards RewardLayer) --
 func reward_medal(medal_id: String, title: String, subtitle: String, points: int, tier: int) -> void:
@@ -2167,6 +2453,7 @@ func prone_bit() -> bool:
 ## USE shows when it can do something: plates modes (plate up)
 ## or a downed revivable combatant in range.
 func _use_button_wanted() -> bool:
+	return true # twin backpack/plate button always reads (reference)
 	if settings != null and settings.health_mode in [TryHardsSettings.HEALTH_PLATES, TryHardsSettings.HEALTH_BOTH]:
 		return true
 	if combat != null and combat.revive_candidate() != null:

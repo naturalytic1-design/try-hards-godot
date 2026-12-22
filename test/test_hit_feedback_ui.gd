@@ -81,7 +81,7 @@ func test_weaker_hit_never_restarts_kill_pop_weaker() -> void:
 	hm.hit_pulse()
 	assert_eq(hm.color, Hitmarker.COL_KILL, "kill red not downgraded mid-pop")
 	assert_true(hm.show_dot, "kill dot stays mid-pop")
-	assert_almost_eq(hm.tick_len, 11.0, 0.0001, "kill size not shrunk to body")
+	assert_almost_eq(hm.tick_len, 86.0, 0.0001, "kill star size not shrunk to body")
 	assert_gt(hm.pop_intensity(), before, "body hit stacks onto the kill pop")
 	# Once the pop is over, the next body hit is a normal body hit.
 	hm._process(1.0)

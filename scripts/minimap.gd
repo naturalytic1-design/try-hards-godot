@@ -22,7 +22,7 @@ class_name Minimap
 extends Control
 
 const REVEAL_SECS := 2.5 # firing reveals you this long (CODM-style)
-const PING_COLOR := Color(0.1, 0.9, 1.0, 1.0) # cyan, never yellow
+const PING_COLOR := Color(1.0, 0.48, 0.08, 1.0) # twin orange diamond
 const TALL_COVER_COLOR := Color(0.92, 0.60, 0.30, 0.85) # full cover
 const LOW_COVER_COLOR := Color(0.10, 0.62, 0.80, 0.42) # crouch cover, cyan family
 const HIGH_GROUND_COLOR := Color(0.55, 0.85, 1.0, 0.9) # overhead outline
@@ -54,7 +54,7 @@ var _sweep_angle := 0.0 # radians, 0 = north, clockwise
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true # UAV sweep wedge must not spill past the map
-	custom_minimum_size = Vector2(340, 219)
+	custom_minimum_size = Vector2(274, 274)
 
 ## Register/update an actor. node is any Node3D (player/bot/remote);
 ## yaw comes from node rotation (view rig for self via set_self_yaw).
@@ -212,146 +212,127 @@ func _draw_map_rect(rect: Rect2, col: Color) -> void:
 	draw_colored_polygon(pts, col)
 
 func _draw() -> void:
-	var rect := Rect2(Vector2.ZERO, size)
-	# Cut-corner plate (flagship frame): bottom-right corner sliced.
-	var cut := minf(26.0, size.y * 0.16)
-	var plate := PackedVector2Array([
-		Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, size.y - cut),
-		Vector2(size.x - cut, size.y), Vector2(0, size.y)])
-	draw_colored_polygon(plate, Color(0.012, 0.03, 0.05, 0.82))
-	# Faint survey grid under the cover blocks.
-	var grid_col := Color(0.35, 0.75, 0.95, 0.10)
+	# Twin circular minimap (reference): dark translucent disc,
+	# grey-blue building footprints, thin white rim, white player
+	# arrow, orange enemy dot, white teammate chevrons.
+	var centre := size / 2.0
+	var radius := minf(size.x, size.y) / 2.0 - 2.0
+	var disc := PackedVector2Array()
+	for i in 64:
+		var a := TAU * float(i) / 64.0
+		disc.append(centre + Vector2(cos(a), sin(a)) * radius)
+	draw_colored_polygon(disc, Color(0.03, 0.04, 0.05, 0.78))
+	# Faint survey grid, chord-clipped to the disc.
+	var grid_col := Color(1, 1, 1, 0.05)
 	for i in range(1, 6):
 		var gx := size.x * float(i) / 6.0
-		draw_line(Vector2(gx, 4), Vector2(gx, size.y - 4), grid_col, 1.0)
+		var dx := gx - centre.x
+		if absf(dx) < radius:
+			var dy := sqrt(radius * radius - dx * dx)
+			draw_line(Vector2(gx, centre.y - dy), Vector2(gx, centre.y + dy), grid_col, 1.0)
 	for i in range(1, 4):
 		var gy := size.y * float(i) / 4.0
-		draw_line(Vector2(4, gy), Vector2(size.x - 4, gy), grid_col, 1.0)
-	# Base identity tints (match the yard ground paint).
-	var base_w := 6.4 / (2.0 * _bounds.x) * size.x
-	_draw_map_rect(Rect2(0, 0, base_w, size.y), Color(0.80, 0.32, 0.20, 0.20))
-	_draw_map_rect(Rect2(size.x - base_w, 0, base_w, size.y), Color(0.20, 0.42, 0.85, 0.20))
-	# Cover footprints by height (BO6 pass): tall = solid, low =
-	# dim (crouch cover), overhead = outlined high ground. The old
-	# single orange made a 1.0 m barrier read like a container.
+		var dy := gy - centre.y
+		if absf(dy) < radius:
+			var dx := sqrt(radius * radius - dy * dy)
+			draw_line(Vector2(centre.x - dx, gy), Vector2(centre.x + dx, gy), grid_col, 1.0)
+	# Cover footprints as pale building shapes, clipped to the disc.
 	for b in _layout:
 		if not bool(b.get("minimap", true)):
-			continue # roof furniture / crane beams: clutter, not cover
+			continue
 		var c: Vector3 = b["pos"]
 		var s: Vector3 = b["size"]
-		var centre := world_to_map(Vector3(c.x, 0.0, c.z))
+		var at := world_to_map(Vector3(c.x, 0.0, c.z))
 		var w := s.x / (2.0 * _bounds.x) * size.x
 		var h := s.z / (2.0 * _bounds.y) * size.y
 		var rot := deg_to_rad(float(b.get("rot", 0.0)))
 		var top := c.y + s.y * 0.5
 		var overhead := String(b.get("kind", "solid")) != "solid"
-		var col := HIGH_GROUND_COLOR if overhead else \
-			(TALL_COVER_COLOR if top >= 1.7 else LOW_COVER_COLOR)
+		var col := Color(0.50, 0.58, 0.66, 0.45) if overhead else \
+			(Color(0.46, 0.55, 0.64, 0.62) if top >= 1.7 else Color(0.38, 0.47, 0.56, 0.38))
 		var pts := PackedVector2Array()
 		for corner in [Vector2(-w, -h), Vector2(w, -h), Vector2(w, h), Vector2(-w, h)]:
-			# Map y is +z (south), so a Godot +Y rotation reads
-			# mirrored on the map: rotate by -rot. Display rotation
-			# (rotate-with-player) turns the whole footprint.
-			pts.append(centre + (corner / 2.0).rotated(-rot + map_rotation()))
-		if overhead:
-			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), col, 2.0)
-		else:
-			draw_colored_polygon(pts, col)
-	# UAV sweep wedge under the blips.
+			pts.append(at + (corner / 2.0).rotated(-rot + map_rotation()))
+		for clipped in Geometry2D.intersect_polygons(pts, disc):
+			if overhead:
+				var loop := (clipped as PackedVector2Array).duplicate()
+				if loop.size() > 0:
+					loop.append(loop[0])
+					draw_polyline(loop, col, 1.5, true)
+			else:
+				draw_colored_polygon(clipped, col)
+				var loop := (clipped as PackedVector2Array).duplicate()
+				if loop.size() > 0:
+					loop.append(loop[0])
+					draw_polyline(loop, Color(1, 1, 1, 0.28), 1.0, true)
+	# UAV sweep wedge under the blips, inside the disc.
 	if _uav_active and not _uav_advanced:
-		var centre := size / 2.0
-		var radius := size.length() / 2.0
 		var wedge := PackedVector2Array([centre])
 		for i in 13:
 			var ang := _sweep_angle + map_rotation() - 0.55 + 0.55 * float(i) / 12.0
 			wedge.append(centre + Vector2(sin(ang), -cos(ang)) * radius)
-		draw_colored_polygon(wedge, Color(0.0, 0.90, 1.0, 0.10))
+		draw_colored_polygon(wedge, Color(1.0, 0.48, 0.08, 0.12))
 		draw_line(centre, centre + Vector2(sin(_sweep_angle + map_rotation()), -cos(_sweep_angle + map_rotation())) * radius,
-			Color(0.0, 0.90, 1.0, 0.75), 2.0)
-	# Frame: hairline loop + bright corner brackets + bottom ruler ticks.
-	var frame_col := Color(0.0, 0.90, 1.0, 1.0) if _uav_active else Color(0.35, 0.80, 1.0, 0.85)
-	var loop := plate.duplicate()
-	loop.append(plate[0])
-	draw_polyline(loop, Color(frame_col, 0.45), 1.5, true)
-	var bl := 30.0
-	draw_polyline(PackedVector2Array([Vector2(1, bl), Vector2(1, 1), Vector2(bl, 1)]), frame_col, 3.5, true)
-	draw_polyline(PackedVector2Array([Vector2(size.x - bl, 1), Vector2(size.x - 1, 1),
-		Vector2(size.x - 1, bl)]), frame_col, 3.5, true)
-	draw_polyline(PackedVector2Array([Vector2(1, size.y - bl), Vector2(1, size.y - 1),
-		Vector2(bl, size.y - 1)]), frame_col, 3.5, true)
-	for i in range(1, 12):
-		var tx := size.x * float(i) / 12.0
-		var th := 9.0 if i % 3 == 0 else 5.0
-		draw_line(Vector2(tx, size.y - 2), Vector2(tx, size.y - 2 - th),
-			Color(0.45, 0.85, 1.0, 0.55), 1.5)
+			Color(1.0, 0.48, 0.08, 0.8), 2.0)
+	# Rim: thin white ring + faint outer arc (reference double rim).
+	draw_arc(centre, radius, 0, TAU, 72, Color(1, 1, 1, 0.75), 2.0, true)
+	draw_arc(centre, radius + 5.0, -2.4, -0.4, 40, Color(1, 1, 1, 0.35), 1.5, true)
 	if _uav_active:
 		var uav_text := "ADV UAV" if _uav_advanced else "UAV"
-		draw_rect(Rect2(6, 6, 12 + uav_text.length() * 11, 24), Color(0.0, 0.10, 0.14, 0.85))
-		draw_rect(Rect2(6, 6, 4, 24), Color(1.0, 0.36, 0.04, 1.0))
-		draw_string(TryHardsUiKit.DISPLAY_FONT_BOLD, Vector2(16.0, 24.0),
-			uav_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(0.0, 0.90, 1.0, 1.0))
-	# North marker (rides the map rotation in rotate mode).
-	var north_at := _rotated(Vector2(size.x / 2.0, 12.0))
-	north_at.x = clampf(north_at.x, 8.0, size.x - 14.0)
-	north_at.y = clampf(north_at.y, 14.0, size.y - 6.0)
-	draw_colored_polygon(PackedVector2Array([
-		north_at + Vector2(-11, -11), north_at + Vector2(11, -11),
-		north_at + Vector2(11, 7), north_at + Vector2(4, 13),
-		north_at + Vector2(-11, 13)]), Color(0.01, 0.03, 0.05, 0.88))
-	draw_string(TryHardsUiKit.DISPLAY_FONT_BOLD, north_at + Vector2(-5.0, 6.0), "N",
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1.0, 0.45, 0.10, 1.0))
-	# Pings: pulsing cyan diamonds.
+		draw_string(TryHardsUiKit.DISPLAY_FONT_BOLD,
+			centre + Vector2(-radius * 0.62, -radius * 0.72),
+			uav_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1.0, 0.48, 0.08, 1.0))
+	# Pings: orange diamond marker (compass twin language).
 	for p in _pings:
-		var at := world_to_map(p["pos"])
-		var pulse := 1.0 + 0.35 * sin(_time * 6.0)
-		var r := maxf(7.0, size.x * 0.026) * pulse
-		var pts := PackedVector2Array([at + Vector2(0, -r), at + Vector2(r, 0),
-			at + Vector2(0, r), at + Vector2(-r, 0), at + Vector2(0, -r)])
-		draw_polyline(pts, PING_COLOR, 3.0)
-		draw_circle(at, 3.0, PING_COLOR)
+		var at := _clamp_to_disc(world_to_map(p["pos"]), centre, radius)
+		var pulse := 1.0 + 0.3 * sin(_time * 6.0)
+		var r := maxf(7.0, size.x * 0.03) * pulse
+		draw_colored_polygon(PackedVector2Array([
+			at + Vector2(0, -r), at + Vector2(r * 0.72, 0),
+			at + Vector2(0, r), at + Vector2(-r * 0.72, 0)]),
+			Color(1.0, 0.48, 0.08, 1.0))
 	# Actors.
 	for id in _actors:
 		if not actor_visible(String(id)):
 			continue
 		var a: Dictionary = _actors[id]
 		var node: Node3D = a["node"]
-		var at := world_to_map(node.global_position)
+		var at := _clamp_to_disc(world_to_map(node.global_position), centre, radius)
 		match int(a["kind"]):
 			Kind.SELF:
-				# Facing arrow: yaw 0 = facing -z (north/up).
-				var dir := Vector2(sin(_self_yaw), -cos(_self_yaw))
-				# Godot forward for yaw: (-sin(yaw), -cos(yaw)) in xz;
-				# map x=east, y=south, so screen dir = (-sin, -cos)... 
-				dir = Vector2(-sin(_self_yaw), -cos(_self_yaw)).rotated(map_rotation())
+				var dir := Vector2(-sin(_self_yaw), -cos(_self_yaw)).rotated(map_rotation())
 				var side := Vector2(-dir.y, dir.x)
+				var bl := _blip()
 				var pts := PackedVector2Array([
-					at + dir * _blip() * 1.8, at - dir * _blip() * 1.1 + side * _blip(),
-					at - dir * _blip() * 1.1 - side * _blip()])
-				draw_arc(at, _blip() * 2.3, 0, TAU, 28, Color(0.0, 0.85, 1.0, 0.55), 1.5, true)
+					at + dir * bl * 3.4, at - dir * bl * 1.9 + side * bl * 1.7,
+					at - dir * bl * 1.1, at - dir * bl * 1.9 - side * bl * 1.7])
 				draw_colored_polygon(pts, Color.WHITE)
-				draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]),
-					Color(0, 0, 0, 0.8), 1.5)
+				var loop := pts.duplicate()
+				loop.append(pts[0])
+				draw_polyline(loop, Color(0, 0, 0, 0.55), 1.5, true)
 			Kind.TEAMMATE:
-				# Chevron blip: teammates read as direction, not dots.
-				var tr := _blip() * 1.35
-				draw_colored_polygon(PackedVector2Array([
-					at + Vector2(0, -tr), at + Vector2(tr * 0.85, tr * 0.8),
-					at + Vector2(0, tr * 0.25), at + Vector2(-tr * 0.85, tr * 0.8)]),
-					Color(0.15, 0.75, 1.0, 1.0))
+				var tr := _blip() * 1.5
+				for k in 2:
+					var y := -tr * 0.7 + float(k) * tr * 0.85
+					draw_polyline(PackedVector2Array([
+						at + Vector2(-tr, y + tr * 0.7), at + Vector2(0, y),
+						at + Vector2(tr, y + tr * 0.7)]),
+						Color(1, 1, 1, 0.95), maxf(2.0, tr * 0.32), true)
 			Kind.ENEMY:
 				var left := clampf((float(a["reveal_until"]) - _time) / REVEAL_SECS, 0.0, 1.0)
 				if _uav_active and _uav_advanced:
 					left = 1.0
-				# Diamond blip with a fading halo ring as the reveal dies.
-				var er := _blip() * 1.3
-				draw_arc(at, er * (1.7 - 0.7 * left), 0, TAU, 24,
-					Color(1.0, 0.25, 0.15, 0.45 * left), 1.5, true)
-				draw_colored_polygon(PackedVector2Array([
-					at + Vector2(0, -er), at + Vector2(er, 0),
-					at + Vector2(0, er), at + Vector2(-er, 0)]),
-					Color(1.0, 0.22, 0.14, 0.45 + 0.55 * left))
+				var er := _blip() * 1.15
+				draw_arc(at, er * 1.9, 0, TAU, 28,
+					Color(1.0, 0.42, 0.05, 0.75 * left + 0.2), 2.0, true)
+				draw_circle(at, er, Color(1.0, 0.42, 0.05, 0.55 + 0.45 * left))
 				if _uav_active and _uav_advanced:
-					# facing tick: advanced UAV shows where they look
 					var yaw := (node as Node3D).global_rotation.y
 					var dir := Vector2(-sin(yaw), -cos(yaw)).rotated(map_rotation())
-					draw_line(at, at + dir * _blip() * 2.2, Color(1.0, 0.2, 0.15, 1.0), 2.5)
+					draw_line(at, at + dir * _blip() * 2.4, Color(1.0, 0.42, 0.05, 1.0), 2.5)
+
+func _clamp_to_disc(pt: Vector2, centre: Vector2, radius: float) -> Vector2:
+	var rel := pt - centre
+	if rel.length() > radius - 10.0:
+		rel = rel.normalized() * (radius - 10.0)
+	return centre + rel

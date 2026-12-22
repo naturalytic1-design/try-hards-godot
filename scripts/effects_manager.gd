@@ -109,12 +109,12 @@ const FLASH_QUAD_SIZE := 0.10 # was 0.30 — blocked the screen
 const FLASH_CORE_RADIUS := 0.02 # was 0.06
 const TRACER_LIFETIME := 0.14 # matches TracerPool fade life
 const TRACER_THICKNESS := 0.004 # as thin as possible, still visible
-const KILL_CONFIRM_SECS := 1.0
+const KILL_CONFIRM_SECS := 1.6
 ## Multi-kill medals (BO6 feel, 2026-12-21): kills chained inside
 ## the window escalate the banner's second line. Window is BO6's
 ## ~4 s multi-kill chain. Cyan accent (Patrick), never yellow.
 const KILL_STREAK_WINDOW_SECS := 4.0
-const KILL_MEDAL_COLOR := Color(0.0, 0.9, 1.0, 1.0)
+const KILL_MEDAL_COLOR := Color(1.0, 0.48, 0.08, 1.0)
 const KILL_HEADSHOT_COLOR := Color(1.0, 0.35, 0.15, 1.0)
 
 ## Medal line for a chained-kill count ("" below a double).
@@ -805,16 +805,17 @@ func kill_confirm(victim_name: String = "", headshot: bool = false) -> void:
 	_kill_streak = streak_next(_kill_streak,
 		float(now - _last_kill_msec) / 1000.0)
 	_last_kill_msec = now
-	_kill_label.text = "ELIMINATED"
+	_kill_label.text = "ELIMINATED  +100"
 	_kill_victim.text = victim_name.to_upper()
-	_kill_victim.visible = victim_name != ""
+	_kill_victim.visible = false # twin: victim rides the sub-line
 	# Second line: medal wins over HEADSHOT (rarer); a lone
 	# headshot kill still calls itself out. Medal names come from
 	# RewardLayer (single source — see medal_for_streak).
 	var medal := medal_for_streak(_kill_streak)
 	if _kill_sub_label != null:
-		_kill_sub_label.text = medal if medal != "" \
-			else ("HEADSHOT" if headshot else "")
+		# Medal name rides the RewardHud medal banner; sub-line is
+		# HEADSHOT or the victim only (no duplicate medal text).
+		_kill_sub_label.text = "HEADSHOT" if headshot else victim_name.to_upper()
 		_kill_sub_label.add_theme_color_override("font_color",
 			KILL_MEDAL_COLOR if medal != "" else KILL_HEADSHOT_COLOR)
 		_kill_sub_label.visible = _kill_sub_label.text != ""
@@ -824,7 +825,7 @@ func kill_confirm(victim_name: String = "", headshot: bool = false) -> void:
 	_kill_root.visible = true
 	_kill_label.visible = true
 	_wake()
-	_kill_root.scale = Vector2(1.18, 1.18)
+	_kill_root.scale = Vector2(1.06, 1.06)
 	_kill_root.modulate = Color(1, 1, 1, 1)
 
 
@@ -1846,30 +1847,36 @@ func _layout_kill_confirm() -> void:
 		return
 	var vp := get_viewport().get_visible_rect().size
 	var sc := maxf(vp.y / 1080.0, 0.25)
-	var w := 600.0 * sc
-	var h := 68.0 * sc
+	# Twin kill notification (reference): skull + "ELIMINATED +100"
+	# centre-top, thin line under with orange segment, no plate.
+	var w := 560.0 * sc
+	var h := 92.0 * sc
 	_kill_root.size = Vector2(w, h)
-	_kill_root.position = Vector2(vp.x / 2.0 - w / 2.0, vp.y / 2.0 + 96.0 * sc)
+	_kill_root.position = Vector2(vp.x / 2.0 - w / 2.0, vp.y / 2.0 - 352.0 * sc)
 	_kill_root.pivot_offset = Vector2(w, h) / 2.0
-	var bold: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
+	var medium: Font = preload("res://fonts/BarlowCondensed-Medium.ttf")
 	var tracked := FontVariation.new()
-	tracked.base_font = bold
-	tracked.spacing_glyph = 3
-	tracked.variation_transform = Transform2D(Vector2(1, 0), Vector2(-0.10, 1), Vector2.ZERO)
+	tracked.base_font = medium
+	tracked.spacing_glyph = 4
 	_kill_label.add_theme_font_override("font", tracked)
-	_kill_label.add_theme_font_size_override("font_size", int(46 * sc))
+	_kill_label.add_theme_font_size_override("font_size", int(42 * sc))
 	_kill_label.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
-	var semi: Font = preload("res://fonts/BarlowCondensed-SemiBold.ttf")
-	_kill_victim.add_theme_font_override("font", semi)
-	_kill_victim.add_theme_font_size_override("font_size", int(34 * sc))
-	_kill_victim.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	_kill_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
+	_kill_label.add_theme_constant_override("shadow_offset_x", 1)
+	_kill_label.add_theme_constant_override("shadow_offset_y", 1)
+	_kill_victim.add_theme_font_override("font", medium)
+	_kill_victim.add_theme_font_size_override("font_size", int(24 * sc))
+	_kill_victim.add_theme_color_override("font_color", Color(1.0, 0.55, 0.20))
+	_kill_victim.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
 	var row := _kill_root.get_node("KillRow") as HBoxContainer
-	row.add_theme_constant_override("separation", int(18 * sc))
+	row.add_theme_constant_override("separation", int(14 * sc))
+	row.offset_left = 52.0 * sc # skull glyph gutter
+	row.offset_bottom = -34.0 * sc # line + sub-line below the text
 	if _kill_sub_label != null:
-		_kill_sub_label.add_theme_font_override("font", semi)
-		_kill_sub_label.add_theme_font_size_override("font_size", int(30 * sc))
-		_kill_sub_label.position = Vector2(0, h + 2.0 * sc)
-		_kill_sub_label.size = Vector2(w, 36.0 * sc)
+		_kill_sub_label.add_theme_font_override("font", medium)
+		_kill_sub_label.add_theme_font_size_override("font_size", int(24 * sc))
+		_kill_sub_label.position = Vector2(0, h - 30.0 * sc)
+		_kill_sub_label.size = Vector2(w, 30.0 * sc)
 
 func _update_kill_confirm(_delta: float) -> void:
 	if _kill_label == null:
@@ -1885,30 +1892,42 @@ func _update_kill_confirm(_delta: float) -> void:
 	# Pop in fast, hold, fade out over the last 0.3 s.
 	var age: float = KILL_CONFIRM_SECS - _kill_t
 	var pop: float = minf(age / 0.08, 1.0)
-	_kill_root.scale = Vector2.ONE * lerpf(1.18, 1.0, pop)
+	_kill_root.scale = Vector2.ONE * lerpf(1.06, 1.0, pop)
 	var a: float = clampf(_kill_t / 0.3, 0.0, 1.0)
 	var m: Color = _kill_root.modulate
 	m.a = a
 	_kill_root.modulate = m
 
-## Slanted plate: parallelogram, black translucent, orange leading
-## edge, hairline top. Drawn, not a rounded StyleBox.
+## Twin kill-notification drawing: white skull glyph left of the
+## text, thin white line under it with an orange centre segment.
+## No plate/background (reference).
 class KillPlate:
 	extends Control
 	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		var slant := h * 0.42
-		var pts := PackedVector2Array([
-			Vector2(slant, 0), Vector2(w, 0),
-			Vector2(w - slant, h), Vector2(0, h)])
-		draw_colored_polygon(pts, Color(0.02, 0.025, 0.03, 0.80))
-		draw_line(pts[0], pts[1], Color(1, 1, 1, 0.28), 1.5, true)
-		draw_line(pts[3], pts[2], Color(1, 1, 1, 0.10), 1.5, true)
-		var edge := PackedVector2Array([
-			Vector2(slant, 0), Vector2(slant + h * 0.14, 0),
-			Vector2(h * 0.14, h), Vector2(0, h)])
-		draw_colored_polygon(edge, Color(1.0, 0.42, 0.04, 0.95))
+		var sc := size.y / 92.0
+		# skull
+		var c := Vector2(size.x / 2.0 - 168.0 * sc, 26.0 * sc)
+		var u := 21.0 * sc
+		draw_circle(c + Vector2(0, -0.16) * u + Vector2(0, 1.5 * sc), u * 0.52, Color(0, 0, 0, 0.45))
+		draw_circle(c + Vector2(0, -0.16) * u, u * 0.52, Color(0.97, 0.98, 0.99))
+		draw_rect(Rect2(c + Vector2(-0.30, 0.18) * u, Vector2(0.60, 0.44) * u), Color(0.97, 0.98, 0.99))
+		var dark := Color(0.04, 0.05, 0.06, 0.9)
+		draw_circle(c + Vector2(-0.22, -0.10) * u, u * 0.14, dark)
+		draw_circle(c + Vector2(0.22, -0.10) * u, u * 0.14, dark)
+		draw_colored_polygon(PackedVector2Array([
+			c + Vector2(0, 0.06) * u, c + Vector2(0.10, 0.28) * u,
+			c + Vector2(-0.10, 0.28) * u]), dark)
+		for i in range(-1, 2):
+			draw_line(c + Vector2(float(i) * 0.18, 0.38) * u,
+				c + Vector2(float(i) * 0.18, 0.60) * u, dark, maxf(1.2, u * 0.06), true)
+		# line with orange segment
+		var y := 58.0 * sc
+		var x0 := size.x / 2.0 - 210.0 * sc
+		var x1 := size.x / 2.0 + 210.0 * sc
+		draw_line(Vector2(x0, y + 1.5 * sc), Vector2(x1, y + 1.5 * sc), Color(0, 0, 0, 0.4), 3.0 * sc, true)
+		draw_line(Vector2(x0, y), Vector2(x1, y), Color(1, 1, 1, 0.75), 2.5 * sc, true)
+		draw_line(Vector2(size.x / 2.0 - 58.0 * sc, y), Vector2(size.x / 2.0 + 58.0 * sc, y),
+			Color(1.0, 0.48, 0.08, 0.95), 3.5 * sc, true)
 
 func _build_decal_pool() -> void:
 	# Procedural scorch texture: dark radial blotch, alpha falloff.

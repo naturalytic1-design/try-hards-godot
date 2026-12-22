@@ -8,12 +8,12 @@ extends GutTest
 func test_defaults_match_touch_ui() -> void:
 	var layout := FeelHudLayout.new()
 	var fire: Dictionary = layout.button_rect("FIRE")
-	assert_eq(fire["pos"], Vector2(770.0, -360.0), "FIRE default pos is TouchUI's")
-	assert_eq(fire["size"], Vector2(200.0, 200.0), "FIRE default size is TouchUI's")
+	assert_eq(fire["pos"], Vector2(812.0, 163.0), "FIRE default pos is TouchUI's twin spot")
+	assert_eq(fire["size"], Vector2(170.0, 170.0), "FIRE default size is TouchUI's")
 	assert_eq(fire["opacity"], 1.0)
 	var stick: Dictionary = layout.button_rect("JOYSTICK")
 	assert_eq(stick["pos"], FeelHudLayout.DEFAULT_JOYSTICK_POS)
-	assert_eq(stick["size"], Vector2(280, 280))
+	assert_eq(stick["size"], Vector2(248, 248))
 	for name in FeelHudLayout.KNOWN_BUTTONS:
 		assert_true((layout.button_rect(name)["size"] as Vector2).length() > 0.0, "%s has a default size" % name)
 
@@ -23,7 +23,7 @@ func test_set_button_override_wins() -> void:
 	assert_true(layout.set_button("FIRE", Vector2(100, -100), 1.5, 0.8))
 	var fire: Dictionary = layout.button_rect("FIRE")
 	assert_eq(fire["pos"], Vector2(100, -100))
-	assert_eq(fire["size"], Vector2(300, 300), "1.5x scales the 200 px button")
+	assert_eq(fire["size"], Vector2(255, 255), "1.5x scales the 170 px twin FIRE button")
 	assert_eq(fire["opacity"], 0.8)
 	assert_true(layout.has_override("FIRE"))
 	assert_false(layout.has_override("JUMP"), "untouched buttons have no override")
@@ -34,7 +34,7 @@ func test_set_button_clamps() -> void:
 	layout.set_button("ADS", Vector2(5000, -5000), 9.0, 0.0)
 	var ads: Dictionary = layout.button_rect("ADS")
 	assert_eq(ads["pos"], Vector2(960, -540), "position clamps to the reference screen")
-	assert_eq(ads["size"], Vector2(300, 300), "scale clamps to 2.0x")
+	assert_eq(ads["size"], Vector2(264, 264), "scale clamps to 2.0x of the 132 px twin ADS button")
 	assert_eq(ads["opacity"], 0.2, "opacity clamps to the 0.2 floor")
 
 
@@ -52,7 +52,7 @@ func test_reset_button_and_reset_all() -> void:
 	layout.reset_button("FIRE")
 	assert_false(layout.has_override("FIRE"), "reset_button clears one")
 	assert_true(layout.has_override("JUMP"), "reset_button leaves the others")
-	assert_eq((layout.button_rect("FIRE")["pos"] as Vector2), Vector2(770.0, -360.0), "FIRE is back to default")
+	assert_eq((layout.button_rect("FIRE")["pos"] as Vector2), Vector2(812.0, 163.0), "FIRE is back to default")
 	layout.reset_all()
 	assert_false(layout.has_override("JUMP"), "reset_all clears everything")
 
@@ -63,7 +63,7 @@ func test_to_dict_from_dict_round_trip() -> void:
 	layout.set_button("JOYSTICK", Vector2(-600, 300), 1.2)
 	var back := FeelHudLayout.from_dict(layout.to_dict())
 	assert_eq((back.button_rect("FIRE")["pos"] as Vector2), Vector2(100, -100))
-	assert_eq((back.button_rect("FIRE")["size"] as Vector2), Vector2(300, 300))
+	assert_eq((back.button_rect("FIRE")["size"] as Vector2), Vector2(255, 255))
 	assert_eq(back.button_rect("FIRE")["opacity"], 0.8)
 	assert_eq((back.button_rect("JOYSTICK")["pos"] as Vector2), Vector2(-600, 300))
 	assert_false(back.has_override("JUMP"), "round-trip keeps only the overrides")
@@ -86,4 +86,4 @@ func test_from_dict_drops_garbage() -> void:
 func test_from_dict_empty_is_defaults() -> void:
 	var back := FeelHudLayout.from_dict({})
 	assert_true(back.overrides.is_empty())
-	assert_eq((back.button_rect("FIRE")["pos"] as Vector2), Vector2(770.0, -360.0))
+	assert_eq((back.button_rect("FIRE")["pos"] as Vector2), Vector2(812.0, 163.0))

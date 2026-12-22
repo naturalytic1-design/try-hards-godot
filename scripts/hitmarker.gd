@@ -18,8 +18,8 @@ class_name Hitmarker
 extends Control
 
 const COL_BODY := Color(1, 1, 1, 0.95)
-const COL_HEADSHOT := Color(1.0, 0.42, 0.16, 0.98) # orange-red, not gold
-const COL_KILL := Color(1.0, 0.16, 0.16, 0.98)
+const COL_HEADSHOT := Color(1.0, 0.48, 0.08, 0.98) # twin orange
+const COL_KILL := Color(1, 1, 1, 0.98) # twin: kill star stays soft white
 const MORPH_SECS := 0.025 # + -> X snap (~2 frames at 60 fps)
 # Pop envelope per variant [body, headshot, kill]: total expand ->
 # shrink/fade feel stays inside 80-150 ms, bigger + longer the
@@ -34,9 +34,9 @@ const PULSE_SECS := 0.15
 const HOLD_SECS := 0.34 # X stays readable ~5 frames even at 15 fps (Patrick phone)
 
 var color: Color = COL_BODY
-var tick_len := 9.0 # X tick length at morph 1 (still small, readable at low fps)
-var gap := 4.0 # X centre gap half-extent at morph 1
-var width := 2.6
+var tick_len := 72.0 # diagonal star tick length at morph 1 (reference scale)
+var gap := 46.0 # diagonal star centre gap at morph 1
+var width := 3.4
 var show_dot := false # kill variant centre dot
 # Customisation (Patrick 2026-12-20 Phase 8). Defaults are the
 # exact pre-Phase-8 mark. Style: 0 classic (+ -> X/star morph),
@@ -82,8 +82,8 @@ var _pop_decay := 0.0 # intensity per second (amp / pop secs)
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(40, 40)
-	size = Vector2(40, 40)
+	custom_minimum_size = Vector2(300, 300)
+	size = Vector2(300, 300)
 	pivot_offset = size / 2.0
 	set_process(false)
 
@@ -100,18 +100,18 @@ func set_variant(headshot: bool, killed: bool) -> void:
 	_variant_rank = rank
 	if killed:
 		color = COL_KILL
-		tick_len = 11.0
-		gap = 4.4
+		tick_len = 86.0
+		gap = 50.0
 		show_dot = true
 	elif headshot:
 		color = COL_HEADSHOT
-		tick_len = 10.0
-		gap = 4.2
+		tick_len = 82.0
+		gap = 49.0
 		show_dot = false
 	else:
 		color = COL_BODY
-		tick_len = 9.0
-		gap = 3.8
+		tick_len = 78.0
+		gap = 48.0
 		show_dot = false
 	queue_redraw()
 
@@ -203,54 +203,43 @@ func _process(delta: float) -> void:
 		set_process(false) # idle "+": zero callbacks
 
 func _draw() -> void:
+	# Twin centre element (Patrick 2026-12-22): the "+" crosshair
+	# stays put; on a hit four long diagonal star ticks radiate
+	# AROUND it (reference centre), soft white, headshot orange.
+	# No separate hit icon anywhere else.
 	var c := size / 2.0
-	# Pop: full amplitude on the hit frame, then shrink/fade over
-	# 80-150 ms (see POP_SECS). It scales gap, length, width and
-	# dot together so the whole mark breathes as one piece.
-	# Bloom and the player's gap_extra stay unscaled: bloom is a
-	# spread readout, not part of the mark, and at rest (pop 1.0)
-	# the geometry is exactly the pre-pop mark.
 	var pop := pop_scale()
 	var pop_fade := clampf(_pop_intensity / POP_AMP[_variant_rank], 0.0, 1.0)
-	# Morph interpolates angle (+ cardinal -> X diagonal), gap and
-	# length; colour blends white -> variant as it morphs.
-	var ang := lerpf(0.0, PI / 4.0, morph)
-	var g := lerpf(3.2, gap, morph) * pop + bloom_px * (1.0 - morph) + gap_extra
-	var len := lerpf(6.0, tick_len, morph) * pop * size_scale
-	var w := width * thickness_scale * (1.0 + _pop_intensity * 0.7)
-	# Idle colour is the player's pick; a hit blends to the variant
-	# colour (plus style flashes colour without morphing, fading
-	# with the pop instead of lingering for the whole hold).
 	var flash := morph
 	if style == 2:
 		flash = pop_fade
 	var col := idle_color.lerp(color, flash)
 	col.a *= opacity
+	# Cardinal "+" ticks (always, bloom spreads the gap).
+	var g := (36.0 + bloom_px + gap_extra) * size_scale
+	var len := 22.0 * size_scale
+	var w := width * thickness_scale
 	if outline_enabled:
-		_draw_ticks(c + Vector2(0.7, 0.7), Color(0, 0, 0, 0.75 * opacity), w + 1.0, ang, g, len)
-	_draw_ticks(c, col, w, ang, g, len)
-	# Star ticks: shorter, between the X arms — the "*" read at the
-	# pop peak, fading out as the pop shrinks. Classic style only.
-	if morph > 0.05 and style == 0 and pop_fade > 0.01:
-		var star_col := col
-		star_col.a *= morph * 0.55 * pop_fade
-		var shadow := Color(0, 0, 0, 0.4 * morph * pop_fade)
-		_draw_ticks(c + Vector2(0.7, 0.7), shadow, 1.1, ang + PI / 4.0, g + 2.0, len * 0.45, true)
-		_draw_ticks(c, star_col, 0.9, ang + PI / 4.0, g + 2.0, len * 0.45, true)
-	# Centre dot: idle crosshair dot (player toggle); the kill
-	# variant dot always shows in variant red.
-	# Kill confirm: broken orange ring snaps around the X.
-	if show_dot and morph > 0.05:
-		var rr := (gap + tick_len + 5.0) * pop
-		var rc := Color(COL_KILL, 0.85 * morph * opacity)
-		draw_arc(c, rr, -2.6, -1.15, 20, rc, 2.0, true)
-		draw_arc(c, rr, 0.55, 2.0, 20, rc, 2.0, true)
-	if dot_enabled or show_dot:
-		var dot_col := idle_color.lerp(color, flash) if show_dot else idle_color
-		dot_col.a *= opacity
+		_draw_ticks(c + Vector2(0, 1.2), Color(0, 0, 0, 0.55 * opacity), w + 1.2, 0.0, g, len)
+	_draw_ticks(c, col, w, 0.0, g, len)
+	# Diagonal star ticks around the cross on hit.
+	if morph > 0.02 and style != 2:
+		var sg := lerpf(30.0, gap, morph) * pop * size_scale
+		var sl := lerpf(10.0, tick_len, morph) * pop * size_scale
+		var scol := col
+		scol.a *= morph
 		if outline_enabled:
-			draw_circle(c + Vector2(0.7, 0.7), 1.5 * pop, Color(0, 0, 0, 0.75 * opacity))
-		draw_circle(c, (1.1 if not show_dot else 1.6) * pop, dot_col)
+			_draw_ticks(c + Vector2(0, 1.2), Color(0, 0, 0, 0.5 * morph * opacity),
+				w + 1.2, PI / 4.0, sg, sl)
+		_draw_ticks(c, scol, w, PI / 4.0, sg, sl)
+		# Short inner diagonal ticks between cross and star (reference).
+		var icol := col
+		icol.a *= morph * (0.35 + 0.65 * pop_fade)
+		_draw_ticks(c, icol, w * 0.8, PI / 4.0, 30.0 * size_scale, 13.0 * size_scale)
+	if dot_enabled or show_dot:
+		if outline_enabled:
+			draw_circle(c + Vector2(0, 1.0), 2.6 * pop, Color(0, 0, 0, 0.55 * opacity))
+		draw_circle(c, 2.2 * pop, col)
 
 func _draw_ticks(c: Vector2, col: Color, w: float, base_ang: float,
 		g: float, len: float, bob := false) -> void:

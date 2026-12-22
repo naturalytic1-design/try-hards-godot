@@ -27,14 +27,14 @@ func test_kill_banner_plate_and_victim() -> void:
 	assert_true(fx.is_kill_confirm_visible())
 	var label: Label = fx.get_node(
 		"KillConfirmLayer/KillConfirmRoot/KillRow/KillConfirm") as Label
-	assert_eq(label.text, "ELIMINATED")
+	assert_eq(label.text, "ELIMINATED  +100")
 	var victim: Label = fx.get_node(
 		"KillConfirmLayer/KillConfirmRoot/KillRow/KillVictim") as Label
 	assert_eq(victim.text, "BOT-3")
-	assert_true(victim.get_theme_color("font_color").b > 0.8,
-		"victim reads cyan, palette-locked")
+	assert_true(victim.get_theme_color("font_color").r > 0.9,
+		"victim reads twin orange")
 	assert_not_null(fx.get_node_or_null("KillConfirmLayer/KillConfirmRoot/KillPlate"),
-		"slanted backing plate exists")
+		"skull + line drawing exists (no plate)")
 
 func test_killfeed_relation_edge_colours() -> void:
 	var feed := KillFeed.new()
@@ -45,8 +45,8 @@ func test_killfeed_relation_edge_colours() -> void:
 	assert_eq(feed.entry_count(), 2)
 	assert_eq(feed.entry_texts()[0], "BOT-2  >  YOU")
 	var plates := feed.get_children()
-	assert_eq(plates.size(), 2, "one backed plate per entry")
+	assert_eq(plates.size(), 2, "one plain row per entry")
 	for p in plates:
 		assert_gt((p as Control).custom_minimum_size.x, 50.0,
-			"plate hugs its text, never zero-width")
+			"row is sized, never zero-width")
 		assert_gt((p as Control).custom_minimum_size.y, 20.0)
