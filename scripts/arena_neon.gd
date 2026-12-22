@@ -650,7 +650,10 @@ static func _soft_stain_mesh(variant: int) -> ArrayMesh:
 		return _stain_meshes[variant]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7101 + variant * 131
-	var segs := 18
+	# Tri diet (2026-12-22): 12 segs, not 18 — 139 stains x 30 tris
+	# saved. Rim alpha is 0 and jitter breaks the outline, so the
+	# coarser disc is invisible at eye height (capture-verified).
+	var segs := 12
 	var rings := [[0.42, 0.92], [0.72, 0.52], [1.0, 0.0]]
 	var jitter: Array[float] = []
 	for i in segs:
@@ -707,8 +710,11 @@ static func _soft_strip_mesh(end_fade: float) -> ArrayMesh:
 	var key := int(end_fade * 100.0)
 	if _strip_meshes.has(key):
 		return _strip_meshes[key]
-	var xs := [-0.5, -0.38, 0.0, 0.38, 0.5]
-	var xa := [1.0 - end_fade, 1.0, 1.0, 1.0, 1.0 - end_fade]
+	# No centre column: alpha is 1.0 at both inner stations, so
+	# interpolation across the span is identical without it
+	# (32 -> 24 tris/strip, tri diet 2026-12-22).
+	var xs := [-0.5, -0.38, 0.38, 0.5]
+	var xa := [1.0 - end_fade, 1.0, 1.0, 1.0 - end_fade]
 	var zs := [-0.5, -0.28, 0.0, 0.28, 0.5]
 	var za := [0.0, 0.72, 1.0, 0.72, 0.0]
 	var verts := PackedVector3Array()
@@ -752,8 +758,10 @@ static var _wash_mesh: ArrayMesh
 static func _soft_wash_mesh() -> ArrayMesh:
 	if _wash_mesh != null:
 		return _wash_mesh
-	var xs := [-0.5, -0.42, 0.0, 0.42, 0.5]
-	var xa := [0.0, 1.0, 1.0, 1.0, 0.0]
+	# No centre column (alpha 1.0 at both inner stations, span
+	# interpolation identical): 24 -> 18 tris/wash (tri diet).
+	var xs := [-0.5, -0.42, 0.42, 0.5]
+	var xa := [0.0, 1.0, 1.0, 0.0]
 	var ys := [-0.5, -0.18, 0.18, 0.5]
 	var ya := [1.0, 0.62, 0.24, 0.0]
 	var verts := PackedVector3Array()
@@ -968,8 +976,15 @@ static func _hardware_material() -> StandardMaterial3D:
 	return _hardware_mat
 
 ## [{mesh, hardware}] for the LOD, or [] if the GLB is unavailable.
-static func container_model_parts(detailed: bool) -> Array:
-	var key := "near" if detailed else "far"
+## Tri diet (2026-12-22): the far LOD strips downward-facing tris
+## (panel floor corrugation + hardware undersides, 181 of 587).
+## Backdrop row-A stacks sit on the ground or flush on the roof
+## below, so no underside is ever visible from inside or the
+## overview; corrugation, frame and roof all stay. The suspended
+## crane load passes strip_floor=false (its underside IS seen).
+static func container_model_parts(detailed: bool,
+		strip_floor: bool = true) -> Array:
+	var key := "near" if detailed else ("far" if strip_floor else "far_full")
 	if _container_parts.has(key):
 		return _container_parts[key]
 	var parts: Array = []
@@ -1006,18 +1021,52 @@ static func container_model_parts(detailed: bool) -> Array:
 				if committed != null and committed.get_surface_count() > 0:
 					baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
 						committed.surface_get_arrays(0))
+			if not detailed and strip_floor:
+				baked = _strip_down_faces(baked)
 			parts.append({"mesh": baked,
 				"hardware": String(mi.name).begins_with("hardware")})
 		inst.free()
 	_container_parts[key] = parts
 	return parts
 
+## Drop tris whose geometric normal points down (ny < -0.7) by
+## filtering the index (verts/attrs untouched). Indexed output is
+## load-bearing: the static merge's SurfaceTool path only draws
+## indexed faces, so a de-indexed part would silently vanish.
+## Build-time only, far LOD only (see container_model_parts).
+static func _strip_down_faces(mesh: ArrayMesh) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for surf in mesh.get_surface_count():
+		var src := mesh.surface_get_arrays(surf)
+		var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+		var index = src[Mesh.ARRAY_INDEX]
+		var tri_count: int = (index.size() if index != null \
+			else verts.size()) / 3
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		for attr in Mesh.ARRAY_MAX:
+			if attr != Mesh.ARRAY_INDEX and src[attr] != null:
+				arrays[attr] = src[attr]
+		var kept := PackedInt32Array()
+		for t in tri_count:
+			var ids: Array[int] = []
+			for k in 3:
+				ids.append(index[t * 3 + k] if index != null else t * 3 + k)
+			var n := (verts[ids[1]] - verts[ids[0]]).cross(
+				verts[ids[2]] - verts[ids[0]])
+			if n.length() < 0.000000001 or n.normalized().y < -0.7:
+				continue
+			kept.append_array(PackedInt32Array(ids))
+		arrays[Mesh.ARRAY_INDEX] = kept
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return out
+
 ## Place one real-model container (panel tinted, hardware shared).
 ## Falls back to the procedural mesh if the model failed to load.
 func _add_container(root: Node3D, node_name: String, pos: Vector3,
 		rot_deg: float, scl: Vector3, tint: int, detailed: bool,
-		shadow: bool = true) -> void:
-	var parts := container_model_parts(detailed)
+		shadow: bool = true, strip_floor: bool = true) -> void:
+	var parts := container_model_parts(detailed, strip_floor)
 	if parts.is_empty():
 		var mi := _mesh_instance(root, node_name, container_mesh(detailed),
 			_tint_mat(tint), pos, rot_deg, scl)
@@ -1084,13 +1133,10 @@ func _add_ground(root: Node3D) -> void:
 		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 2.0),
 		_ground_mat(), Vector3.ZERO, 0.0)
 	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Apron shares the asphalt ground material (same merged
-	# draw): the yard surface continues past the walls instead
-	# of ending at a flat concrete slab in overview.
-	var apron_mi := _mesh_instance(root, "Apron",
-		_ground_grid_mesh(Vector2(220, 160), 8.0),
-		_ground_mat(), Vector3(0, -0.05, 0), 0.0)
-	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Tri diet (2026-12-22): the old 220x160 apron grid at y=-0.05
+	# (1,120 tris) sat entirely under the backdrop apron plane
+	# (280x210 at y=-0.02, _add_backdrop, both maps) — never a
+	# visible pixel. Removed; overview capture-verified identical.
 	# visual2: worn OFF-WHITE painted lines only. Cyan connector
 	# guides and the pink/blue base slabs are GONE (Patrick render).
 	# Low roughness on the whole paint family = cheap sun/sky sheen
@@ -2429,15 +2475,63 @@ func _crate_battens(root: Node3D, b: Dictionary) -> void:
 
 ## Barrel ribs (two rolled rings per drum) + a FUEL label facing the
 ## arena centre. Ribs share the barrel's steel tint material.
+## Tri diet (2026-12-22): rolled band mesh, not torus rings —
+## 56 tris vs the torus's 216 (24 ribs = 3,840 tris saved,
+## capture-verified). CylinderMesh was measured at 144 tris for
+## 12 segments (cap fans), hence the hand-built band below.
+static var _barrel_band: ArrayMesh
+static func _barrel_band_mesh() -> ArrayMesh:
+	if _barrel_band != null:
+		return _barrel_band
+	# Side wall (14 segs, matching the drum cylinder) + top
+	# annulus back to the drum wall; underside slit faces the
+	# drum surface, never open air.
+	var segs := 14
+	var r_out := 0.318
+	var r_in := 0.298
+	var hh := 0.035
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	for i in segs + 1:
+		var ang := TAU * float(i) / float(segs)
+		var dir := Vector3(sin(ang), 0.0, cos(ang))
+		var tan := Vector3(cos(ang), 0.0, -sin(ang))
+		# 0: bottom outer, 1: top outer, 2: top inner
+		verts.append(dir * r_out + Vector3(0, -hh, 0))
+		verts.append(dir * r_out + Vector3(0, hh, 0))
+		verts.append(dir * r_in + Vector3(0, hh, 0))
+		normals.append(dir)
+		normals.append(dir)
+		normals.append(Vector3.UP)
+		for k in 3:
+			tangents.append_array(PackedFloat32Array(
+				[tan.x, tan.y, tan.z, 1.0]))
+			uvs.append(Vector2(float(i) / float(segs), float(k) * 0.5))
+	for i in segs:
+		var a := i * 3
+		var b := a + 3
+		index.append_array(PackedInt32Array(
+			[a, b, b + 1, a, b + 1, a + 1,
+			a + 1, b + 1, b + 2, a + 1, b + 2, a + 2]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	_barrel_band = ArrayMesh.new()
+	_barrel_band.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return _barrel_band
+
 func _barrel_detail(root: Node3D, b: Dictionary) -> void:
 	var pos: Vector3 = b["pos"]
 	var tint := int(b.get("tint", 0))
 	tint = 3 if tint == 0 else 5 # visual3 drum palette (see layout)
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.285
-	ring.outer_radius = 0.325
-	ring.rings = 18
-	ring.ring_segments = 6
+	var ring := _barrel_band_mesh()
 	for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15),
 			Vector3(0.0, 0, 0.35)]:
 		for ry in [0.26, 0.64]:
@@ -2510,6 +2604,16 @@ func _bd_beam(root: Node3D, a: Vector3, b: Vector3, thick: float,
 	mi.transform = Transform3D(Basis(x_axis, y_axis, z_axis), mid)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+## Flat ground quad at the old box top height (tri diet
+## 2026-12-22): apron dashes/joints were 0.02 m boxes whose side
+## faces no camera ever sees — 12 tris -> 2, same triplanar top.
+func _bd_flat(root: Node3D, node_name: String, pos: Vector3,
+		size: Vector2, mat: Material) -> void:
+	var quad := PlaneMesh.new()
+	quad.size = size
+	var mi := _mesh_instance(root, node_name, quad, mat, pos, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 ## Baked contact shadow quad (no dynamic shadow map): grounds
 ## stacks, warehouses, cranes and prop clusters.
 func _bd_shadow(root: Node3D, pos: Vector3, size: Vector2,
@@ -2569,18 +2673,18 @@ func _add_backdrop(root: Node3D) -> void:
 	var dx := -42.0
 	while dx <= 42.0:
 		for side in [-1.0, 1.0]:
-			_bd_box(root, "ApronDash", Vector3(dx, 0.005, side * (bz + 8.2)),
-				Vector3(3.0, 0.02, 0.2), dash_mat)
-			_bd_box(root, "ApronJoint", Vector3(dx + 3.0, 0.0, side * (bz + 8.2)),
-				Vector3(0.18, 0.02, 13.0), joint_mat)
+			_bd_flat(root, "ApronDash", Vector3(dx, 0.015, side * (bz + 8.2)),
+				Vector2(3.0, 0.2), dash_mat)
+			_bd_flat(root, "ApronJoint", Vector3(dx + 3.0, 0.01, side * (bz + 8.2)),
+				Vector2(0.18, 13.0), joint_mat)
 		dx += 6.0
 	var dz := -30.0
 	while dz <= 30.0:
 		for side in [-1.0, 1.0]:
-			_bd_box(root, "ApronDash", Vector3(side * (bx + 12.2), 0.005, dz),
-				Vector3(0.2, 0.02, 3.0), dash_mat)
-			_bd_box(root, "ApronJoint", Vector3(side * (bx + 12.2), 0.0, dz + 3.0),
-				Vector3(13.0, 0.02, 0.18), joint_mat)
+			_bd_flat(root, "ApronDash", Vector3(side * (bx + 12.2), 0.015, dz),
+				Vector2(0.2, 3.0), dash_mat)
+			_bd_flat(root, "ApronJoint", Vector3(side * (bx + 12.2), 0.01, dz + 3.0),
+				Vector2(13.0, 0.18), joint_mat)
 		dz += 6.0
 	# --- Container rows tight behind the walls. Row A face sits
 	# ~0.9 m off the wall outer face: from inside, 2-3 high stacks
@@ -2816,9 +2920,11 @@ func _bd_crane(root: Node3D, centre: Vector3, toward: float, s: float,
 		centre + Vector3(0, spreader_y, trolley_z),
 		Vector3(6.2 * s, 0.45, 2.4 * s), accent)
 	if loaded:
+		# Tri diet: far LOD (door detail is invisible 9 m up / 35 m
+		# out) but floor kept — the underside is seen from the yard.
 		_add_container(root, "CraneLoad",
 			centre + Vector3(0, spreader_y - 1.55, trolley_z), 0.0,
-			Vector3.ONE, 2, true, false)
+			Vector3.ONE, 2, false, false, false)
 
 ## Tall yard light mast outside the walls: tapered pole, head frame
 ## with four lamp housings. Steel family, shadow OFF.
@@ -2963,6 +3069,24 @@ func _prop_pallet(root: Node3D, pos: Vector3, rot_deg: float) -> void:
 		_bd_box(root, "PalletBearer", pos + basis_y * Vector3(lx, 0.07, 0),
 			Vector3(0.14, 0.14, 1.1), wood, rot_deg, false)
 
+## Fence wire as two crossed quads (4 tris): at 2.5 cm wide above
+## the wall cap, one quad always presents the wire's silhouette.
+static var _fence_wire: ArrayMesh
+static func _fence_wire_mesh() -> ArrayMesh:
+	if _fence_wire != null:
+		return _fence_wire
+	var hw := 0.0125
+	var hh := 0.59
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_quad(st, Vector3(-hw, -hh, 0), Vector3(hw, -hh, 0),
+		Vector3(hw, hh, 0), Vector3(-hw, hh, 0), Vector3.BACK)
+	_quad(st, Vector3(0, -hh, hw), Vector3(0, -hh, -hw),
+		Vector3(0, hh, -hw), Vector3(0, hh, hw), Vector3.RIGHT)
+	st.generate_tangents()
+	_fence_wire = st.commit()
+	return _fence_wire
+
 ## Perimeter finish (visual redo C): weathered grey concrete read —
 ## light cap + dark coping, panel pilasters and a horizontal seam on
 ## BOTH faces (overview sees the outer face), dark grime plinth at
@@ -3047,8 +3171,11 @@ func _perimeter_detail(root: Node3D) -> void:
 	# wires every 1.4 m — at yard distance this reads as the
 	# reference chain-link without a transparent texture or a new
 	# material. ~190 thin boxes, ~2.3k tris, one merged steel draw.
+	# Tri diet (2026-12-22): wires are cross-quads (4 tris, not a
+	# 12-tri box) — 2.5 cm wire above a 3.2 m wall, silhouette
+	# identical from every yard angle; posts/rails stay boxes.
 	var post := Vector3(0.09, 1.3, 0.09)
-	var wire := Vector3(0.025, 1.18, 0.025)
+	var wire_mesh := _fence_wire_mesh()
 	var fx := -bx - 0.3
 	while fx <= bx + 0.31:
 		for side in [-1.0, 1.0]:
@@ -3062,12 +3189,16 @@ func _perimeter_detail(root: Node3D) -> void:
 	fx = -bx + 0.4
 	while fx < bx:
 		for side in [-1.0, 1.0]:
-			_bd_box(root, "FenceWire", Vector3(fx, h + 0.68, side * (bz + 0.3)), wire, steel)
+			var wmi := _mesh_instance(root, "FenceWire", wire_mesh, steel,
+				Vector3(fx, h + 0.68, side * (bz + 0.3)), 0.0)
+			wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		fx += 1.4
 	fz = -bz + 0.4
 	while fz < bz:
 		for side in [-1.0, 1.0]:
-			_bd_box(root, "FenceWire", Vector3(side * (bx + 0.3), h + 0.68, fz), wire, steel)
+			var wmi := _mesh_instance(root, "FenceWire", wire_mesh, steel,
+				Vector3(side * (bx + 0.3), h + 0.68, fz), 0.0)
+			wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		fz += 1.4
 	for ry in [h + 0.38, h + 0.8, h + 1.22]:
 		_bd_box(root, "FenceRail", Vector3(0, ry, -bz - 0.3), Vector3(bx * 2 + 0.6, 0.045, 0.045), steel)
