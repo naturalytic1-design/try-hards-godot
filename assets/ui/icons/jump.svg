@@ -1,12 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- JUMP: person jumping — head, leaning torso, both arms raised,
-       both legs tucked inward. Custom-drawn for Try Hards. -->
+  <!-- JUMP: double chevron over launch bar. Flagship HUD set 2026-12-22, custom-drawn for Try Hards. -->
   <g fill="#ffffff">
-    <circle cx="64" cy="22" r="11"/>
-    <rect x="58" y="34" width="12" height="34" rx="6" transform="rotate(-12 64 51)"/>
-    <rect x="40" y="12" width="9" height="32" rx="4.5" transform="rotate(28 44 28)"/>
-    <rect x="79" y="12" width="9" height="32" rx="4.5" transform="rotate(-28 84 28)"/>
-    <rect x="50" y="66" width="11" height="30" rx="5.5" transform="rotate(35 55 81)"/>
-    <rect x="68" y="68" width="11" height="28" rx="5.5" transform="rotate(-30 73 82)"/>
+    <polygon points="64,14 104,52 88,52 64,30 40,52 24,52"/>
+    <polygon points="64,48 104,86 88,86 64,64 40,86 24,86"/>
+    <polygon points="30,104 98,104 90,114 38,114"/>
   </g>
 </svg>

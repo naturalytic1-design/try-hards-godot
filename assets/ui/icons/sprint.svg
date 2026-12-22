@@ -1,14 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- SPRINT: runner leaning forward with speed lines. Custom-drawn for Try Hards. -->
-  <g fill="#ffffff">
-    <rect x="6" y="38" width="30" height="7" rx="3.5"/>
-    <rect x="2" y="56" width="36" height="7" rx="3.5"/>
-    <rect x="8" y="74" width="28" height="7" rx="3.5"/>
-    <circle cx="86" cy="24" r="11"/>
-    <rect x="70" y="34" width="13" height="38" rx="6.5" transform="rotate(24 76 53)"/>
-    <rect x="52" y="42" width="10" height="34" rx="5" transform="rotate(52 57 59)"/>
-    <rect x="84" y="40" width="10" height="34" rx="5" transform="rotate(-38 89 57)"/>
-    <rect x="58" y="68" width="12" height="38" rx="6" transform="rotate(48 64 87)"/>
-    <rect x="76" y="70" width="12" height="38" rx="6" transform="rotate(-42 82 89)"/>
+  <!-- SPRINT: angular runner, speed slashes. Flagship HUD set 2026-12-22, custom-drawn for Try Hards. -->
+  <g fill="#ffffff" transform="translate(12 8) scale(0.84)">
+    <polygon points="4,34 34,34 28,42 4,42"/><polygon points="0,54 38,54 32,62 0,62"/>
+    <polygon points="6,74 32,74 27,81 6,81"/>
+    <circle cx="88" cy="22" r="11"/>
+    <polygon points="78,32 92,38 78,72 64,66"/>
+    <polygon points="76,44 52,66 60,74 84,54"/>
+    <polygon points="84,46 104,62 98,72 78,56"/>
+    <polygon points="72,68 48,96 58,104 82,78"/>
+    <polygon points="78,70 96,98 106,92 88,64"/>
   </g>
 </svg>

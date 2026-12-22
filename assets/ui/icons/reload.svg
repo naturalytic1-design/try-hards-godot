@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- RELOAD: magazine with a circular arrow around it.
-       Custom-drawn for Try Hards. -->
-  <path d="M64 18 A46 46 0 1 1 22 44" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
-  <polygon points="29,32 28,51 14,44" fill="#ffffff"/>
-  <g fill="#ffffff" transform="rotate(18 64 72)">
-    <rect x="54" y="48" width="20" height="48" rx="4"/>
-    <rect x="50" y="40" width="28" height="12" rx="3"/>
+  <!-- RELOAD: curved magazine, return arc arrow. Flagship HUD set 2026-12-22, custom-drawn for Try Hards. -->
+  <path d="M100 30 A46 46 0 1 0 110 74" fill="none" stroke="#ffffff" stroke-width="8"/>
+  <polygon points="112,14 116,40 92,32" fill="#ffffff"/>
+  <g fill="#ffffff">
+    <polygon points="50,42 78,42 72,104 46,104"/>
+    <rect x="44" y="32" width="40" height="12"/>
+  </g>
+  <g fill="#0a0c0e">
+    <polygon points="52,58 74,58 73,66 51,66"/><polygon points="50,74 72,74 71,82 49,82"/>
   </g>
 </svg>

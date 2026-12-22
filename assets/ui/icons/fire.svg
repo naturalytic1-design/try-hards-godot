@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- FIRE: crosshair — ring, four outer ticks, centre dot. Custom-drawn for Try Hards. -->
-  <circle cx="64" cy="64" r="34" fill="none" stroke="#ffffff" stroke-width="8"/>
-  <g fill="#ffffff">
-    <circle cx="64" cy="64" r="7"/>
-    <rect x="60" y="10" width="8" height="22" rx="2"/>
-    <rect x="60" y="96" width="8" height="22" rx="2"/>
-    <rect x="10" y="60" width="22" height="8" rx="2"/>
-    <rect x="96" y="60" width="22" height="8" rx="2"/>
+  <!-- FIRE: broken ring, tapered ticks, orange core. Flagship HUD set 2026-12-22, custom-drawn for Try Hards. -->
+  <g fill="none" stroke="#ffffff" stroke-width="7">
+    <path d="M38 26 A44 44 0 0 1 90 26"/><path d="M102 38 A44 44 0 0 1 102 90"/>
+    <path d="M90 102 A44 44 0 0 1 38 102"/><path d="M26 90 A44 44 0 0 1 26 38"/>
   </g>
+  <g fill="#ffffff">
+    <polygon points="60,6 68,6 66,34 62,34"/><polygon points="60,122 68,122 66,94 62,94"/>
+    <polygon points="6,60 6,68 34,66 34,62"/><polygon points="122,60 122,68 94,66 94,62"/>
+  </g>
+  <circle cx="64" cy="64" r="8" fill="#ff4d00"/>
 </svg>

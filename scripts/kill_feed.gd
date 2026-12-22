@@ -13,7 +13,7 @@ extends Control
 const FADE_AFTER_SECS := 4.0 # an entry holds full-strength for 4 s…
 const FADE_SECS := 1.0 # …then fades out over 1 s and is removed
 const MAX_ENTRIES := 5
-const ENTRY_HEIGHT_REF := 40.0 # ref px per row, in the 1920x1080 space
+const ENTRY_HEIGHT_REF := 42.0 # ref px per row, in the 1920x1080 space
 
 var _entries: Array[Dictionary] = [] # {label: Label, plain: String, age: float}
 var _scale := 1.0
@@ -40,10 +40,15 @@ func add_kill(killer: String, victim: String, headshot: bool = false) -> void:
 	var plate := PanelContainer.new()
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.02, 0.025, 0.03, 0.62)
+	box.bg_color = Color(0.015, 0.025, 0.035, 0.78)
 	box.border_color = edge
-	box.border_width_left = maxi(2, int(3 * _scale))
+	box.border_width_left = maxi(3, int(6 * _scale))
+	box.border_width_bottom = 1
+	box.skew = Vector2(-0.045, 0.0) # plates lean into the action
 	box.set_corner_radius_all(0)
+	box.shadow_color = Color(0, 0, 0, 0.4)
+	box.shadow_size = int(5 * _scale)
+	box.shadow_offset = Vector2(0, 2 * _scale)
 	box.content_margin_left = 12 * _scale
 	box.content_margin_right = 14 * _scale
 	box.content_margin_top = 3 * _scale
@@ -54,7 +59,7 @@ func add_kill(killer: String, victim: String, headshot: bool = false) -> void:
 	rt.fit_content = true
 	rt.scroll_active = false
 	rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rt.add_theme_font_size_override("normal_font_size", int(27 * _scale))
+	rt.add_theme_font_size_override("normal_font_size", int(29 * _scale))
 	rt.add_theme_font_override("normal_font", TryHardsUiKit.DISPLAY_FONT_BOLD)
 	rt.add_theme_color_override("default_color", Color(0.97, 0.98, 0.99))
 	var kcol := "#ff6a1a" if killer == "YOU" else "#f7f9fa"
@@ -66,10 +71,10 @@ func add_kill(killer: String, victim: String, headshot: bool = false) -> void:
 	# plate from the measured text so it hugs the entry.
 	var plain_w := TryHardsUiKit.DISPLAY_FONT_BOLD.get_string_size(
 		plain.replace("  >  ", "  ›  "), HORIZONTAL_ALIGNMENT_LEFT, -1,
-		int(27 * _scale)).x
-	rt.custom_minimum_size = Vector2(plain_w, 30 * _scale)
+		int(29 * _scale)).x
+	rt.custom_minimum_size = Vector2(plain_w + 6 * _scale, 32 * _scale)
 	rt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	plate.custom_minimum_size = Vector2(plain_w + 30 * _scale, 36 * _scale)
+	plate.custom_minimum_size = Vector2(plain_w + 38 * _scale, 38 * _scale)
 	plate.size = plate.custom_minimum_size
 	plate.position = Vector2.ZERO
 	add_child(plate)
@@ -113,7 +118,10 @@ func advance_time(delta: float) -> void:
 func _layout() -> void:
 	for i in _entries.size():
 		var label: Control = _entries[i]["label"] as Control
-		label.position = Vector2(0, i * ENTRY_HEIGHT_REF * _scale)
+		# Slide-in from the left edge over the first 0.22 s.
+		var age: float = _entries[i]["age"]
+		var slide := -34.0 * _scale * (1.0 - clampf(age / 0.22, 0.0, 1.0))
+		label.position = Vector2(slide, i * ENTRY_HEIGHT_REF * _scale)
 
 func _process(delta: float) -> void:
 	advance_time(delta)

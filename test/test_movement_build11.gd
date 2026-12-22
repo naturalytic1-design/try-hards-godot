@@ -415,13 +415,13 @@ func test_stamina_bar_tracks_movement_stamina() -> void:
 	m.stamina = 0.0
 	ui._process(0.016)
 	assert_almost_eq(ui._stamina_bar.size.x, 0.0, 0.5, "the bar is empty at 0 stamina")
-	# Red below the lockout line, amber above it.
+	# Red below the lockout line, ice-white above it (no amber/yellow).
 	m.stamina = 0.25
 	ui._process(0.016)
 	assert_almost_eq(ui._stamina_bar.color.r, 0.9, 0.05, "below half the bar reads red")
 	m.stamina = 0.75
 	ui._process(0.016)
-	assert_almost_eq(ui._stamina_bar.color.g, 0.75, 0.05, "above half the bar reads amber")
+	assert_almost_eq(ui._stamina_bar.color.g, 0.94, 0.05, "above half the bar reads ice-white")
 
 func test_touch_ui_feeds_ads_state_to_movement() -> void:
 	# The TouchUI physics feed carries combat.is_ads into

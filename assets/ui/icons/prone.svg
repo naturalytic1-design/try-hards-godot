@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- PRONE: prone operator behind rifle, ground line. Flagship HUD set 2026-12-22, custom-drawn for Try Hards. -->
+  <g fill="#ffffff">
+    <circle cx="96" cy="62" r="11"/>
+    <polygon points="20,78 84,66 88,78 26,92"/>
+    <polygon points="14,88 44,82 48,94 18,100"/>
+    <polygon points="78,72 118,58 120,66 84,80"/>
+    <rect x="8" y="106" width="112" height="6"/>
+  </g>
+</svg>
