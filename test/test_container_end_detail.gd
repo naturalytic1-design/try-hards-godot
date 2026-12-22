@@ -61,14 +61,24 @@ func test_model_bounds_match_arena_standard() -> void:
 			"origin centred like the procedural mesh")
 
 func test_tints_lifted_and_no_yellow() -> void:
-	# ref-dec22: saturated liveries over near-white Container Side
-	# albedo (mean 0.90) -- blue reads blue, orange exists, values
-	# are paint values not lifted washes.
+	# containers-twin-dec22: MUTED reference-yard palette (Patrick:
+	# containers not same as reference) -- dark navy still reads
+	# blue-dominant but desaturated, burnt orange keeps real blue
+	# in it (never near-zero channel = cartoon), cream is warm
+	# off-white, no teal/green livery.
 	var blue: Color = ArenaNeon.TINTS[1]
-	assert_gt(blue.b, blue.r + 0.2, "blue livery blue-dominant")
-	assert_gt(blue.b, 0.35, "blue livery not near-black navy")
+	assert_gt(blue.b, blue.r + 0.12, "muted navy blue-dominant")
+	assert_gt(blue.b, 0.30, "muted navy not near-black")
+	assert_lt(blue.b, 0.42, "muted navy not saturated shipping blue")
 	var orange: Color = ArenaNeon.TINTS[2]
-	assert_gt(orange.r, orange.g + 0.2, "reference orange livery present")
+	assert_gt(orange.r, orange.g + 0.18, "burnt orange livery present")
+	assert_gt(orange.b, 0.14, "burnt orange keeps blue (not cartoon)")
+	var cream: Color = ArenaNeon.TINTS[3]
+	assert_gt(cream.r, 0.65, "cream livery is off-white, not grey")
+	assert_gt(cream.b, 0.55, "cream not yellow-tan")
+	for t in ArenaNeon.TINTS:
+		assert_false(t.g > t.r + 0.08 and t.g > t.b + 0.03,
+			"no teal/green livery %s" % t)
 	assert_true(ResourceLoader.exists(
 		"res://assets/textures/container_livery_512.jpg"),
 		"Container Side livery albedo shipped")

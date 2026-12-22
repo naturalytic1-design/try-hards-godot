@@ -185,19 +185,22 @@ const LAYOUT: Array = [
 ## reference yard — faded rust, dull blue, grey-green, charcoal.
 ## The lifted BO6 tints read cartoon teal/orange in Patrick's render.
 const TINTS: Array[Color] = [
-	# ref-dec22 (Patrick: caravans making it look low quality vs
-	# reference pic): liveries are saturated painted steel now --
-	# rust red / shipping blue / orange / offwhite / slate / teal
-	# like the reference yard -- multiplied over the near-white
-	# Container Side livery albedo (mean 0.90), not the old pale
-	# tints over brown rust (mean 0.41) that washed every box to
-	# grey-brown curtains. West rust / east blue identity kept.
-	Color(0.55, 0.16, 0.10), # rust red (west identity)
-	Color(0.16, 0.30, 0.46), # shipping blue (east identity)
-	Color(0.60, 0.27, 0.06), # reference orange
-	Color(0.52, 0.58, 0.62), # offwhite-grey (white stencil still reads)
-	Color(0.28, 0.38, 0.48), # slate blue-grey
-	Color(0.10, 0.42, 0.38), # teal-green
+	# containers-twin-dec22 (Patrick: containers not same as the
+	# reference): muted reference-yard palette -- dark navy, burnt
+	# orange with real blue in it, warm cream, rust red, slate,
+	# warm grey-brown. The ref-dec22 set x1.55 lift read saturated flat
+	# orange/blue cartoon; every hue here is desaturated toward
+	# grey/brown and the blue channel is never near zero. Values
+	# are target panel albedo / 0.93 (atlas panel mean 0.60 x the
+	# 1.55 container lift); backdrop/steel uses multiply the 0.90
+	# livery, landing within a few % of the same panel colour.
+	# West rust / east navy identity kept. No teal in reference.
+	Color(0.43, 0.22, 0.16), # rust red (west identity)
+	Color(0.17, 0.25, 0.35), # muted navy (east identity)
+	Color(0.54, 0.32, 0.20), # burnt orange
+	Color(0.73, 0.71, 0.68), # warm cream / off-white
+	Color(0.34, 0.40, 0.47), # slate blue-grey
+	Color(0.44, 0.41, 0.37), # warm grey-brown (was cartoon teal)
 ]
 
 var _built := false
@@ -444,12 +447,12 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 		mat.normal_enabled = true
 		mat.normal_texture = _tex(
 			"res://assets/textures/polyhaven/container_side_nor_gl_512.jpg")
-		mat.normal_scale = 0.65
+		mat.normal_scale = 0.38 # twin-dec22: soft ribs on backdrop too
 		mat.roughness_texture = _tex(
 			"res://assets/textures/polyhaven/container_side_rough_512.jpg")
-		mat.roughness = 0.82 # x rough map (~0.66) = painted steel
-		mat.metallic = 0.18
-		mat.metallic_specular = 0.62
+		mat.roughness = 0.85 # x rough map (~0.66) = painted steel
+		mat.metallic = 0.05 # twin-dec22: painted steel, not metal
+		mat.metallic_specular = 0.45
 		mat.uv1_triplanar = true
 		mat.uv1_world_triplanar = true
 		mat.uv1_scale = Vector3.ONE * 0.53
@@ -1094,9 +1097,9 @@ static var _hardware_mat: StandardMaterial3D
 ## UV panel atlas (visual-atlas-dec22): authored side branding /
 ## painted rails / rib AO / door-end detail that world-triplanar
 ## could never carry. Regions + generator: tools/
-## make_container_atlas.py. Panel mean ~0.70, lettering 1.0, tint
-## lifted x1.55 so panel value matches the old 0.90-mean livery
-## skin while letters read ~72% brighter in-hue. Hardware joins
+## make_container_atlas.py. Panel mean ~0.60 warm-neutral RGB
+## (brown rust/grime weathering in the atlas), small off-white
+## lettering, tint lifted x1.55 (twin-dec22 muted palette). Hardware joins
 ## the same tint-bake group (UVs parked on the atlas flat pad,
 ## vertex colours carry rod/casting tones): the atlas group adds
 ## shadow-on/off draws, deleting far hardware + the old hardware
@@ -1113,12 +1116,12 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	mat.normal_enabled = true
 	mat.normal_texture = _tex(
 		"res://assets/textures/container_atlas_nor_1k.jpg")
-	mat.normal_scale = 0.65
+	mat.normal_scale = 0.32 # twin-dec22: soft corrugation, no dark stripes
 	mat.roughness_texture = _tex(
 		"res://assets/textures/container_atlas_rough_512.jpg")
-	mat.roughness = 1.0 # rough atlas carries 0.58-0.88 painted steel
-	mat.metallic = 0.18
-	mat.metallic_specular = 0.62
+	mat.roughness = 1.0 # rough atlas carries 0.68-0.95 painted steel
+	mat.metallic = 0.04 # twin-dec22: painted steel, not tinted metal
+	mat.metallic_specular = 0.42
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.set_meta("tint_bake_group", "container_atlas")
@@ -1131,7 +1134,8 @@ static func _hardware_material() -> StandardMaterial3D:
 		# Same atlas + group as the panel (see above); albedo
 		# white so merge bakes the model's own vertex colours.
 		_hardware_mat = _container_mat(0).duplicate() as StandardMaterial3D
-		_hardware_mat.albedo_color = Color.WHITE
+		# twin-dec22: galvanised grey rods/handles, not white plastic.
+		_hardware_mat.albedo_color = Color(0.52, 0.53, 0.54)
 		_hardware_mat.set_meta("tint_bake_group", "container_atlas")
 	return _hardware_mat
 
@@ -2049,7 +2053,7 @@ func _add_layout(root: Node3D) -> void:
 			"barrel":
 				if int(map_def.get("id", 0)) == 1 and _cc0_prop(root,
 						String(b["name"]) + "CC0", CC0_DRUMS, pos, size,
-						rot, _tint_mat(3 if tint == 0 else 5)):
+						rot, _tint_mat(0 if tint == 0 else 1)): # twin-dec22 drums
 					pass
 				else:
 					_barrel_cyl_visual(root, b)
@@ -2097,7 +2101,7 @@ func _barrel_cyl_visual(root: Node3D, b: Dictionary) -> void:
 	cyl.bottom_radius = 0.30
 	cyl.height = 0.9
 	cyl.radial_segments = 12 # depth-dec22 diet
-	var drum_mat := _tint_mat(3 if tint == 0 else 5)
+	var drum_mat := _tint_mat(0 if tint == 0 else 1) # twin-dec22: rust/navy drums, cream blew white
 	for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15),
 			Vector3(0.0, 0, 0.35)]:
 		_mesh_instance(root, String(b["name"]) + "Mesh", cyl, drum_mat,
