@@ -175,15 +175,17 @@ func test_gunfire_duck_does_not_dip_hit_bus() -> void:
 func test_wz_remix_voice_lengths_stay_short_and_dry() -> void:
 	# WZ remix + Patrick correction (2026-12-22): hit is wet
 	# flesh 'possh', NOT a tick click — tap is a short possh,
-	# flesh/head/armour all end inside ~0.25 s so a
-	# spray string never washes; plate break crackle < 0.42 s.
+	# head/armour end inside ~0.25 s; body is wetter
+	# 'kposhhhh' (Patrick 2026-12-22) with a quiet splat tail
+	# to ~0.38 s — pool voices overlap it in a spray string;
+	# plate break crackle < 0.42 s.
 	# Lengths include Vorbis padding, hence the headroom.
 	var tick_s: float = _am._action_streams["hit_tick"].get_length()
 	assert_true(tick_s < 0.09, "possh tap short: %.3fs" % tick_s)
 	var body_s: float = _am._action_streams["hit_body_a"].get_length()
 	var head_s: float = _am._action_streams["hit_head_a"].get_length()
 	var armour_s: float = _am._action_streams["hit_armour_a"].get_length()
-	assert_true(body_s < 0.26, "flesh thud ends fast: %.3fs" % body_s)
+	assert_true(body_s < 0.42, "wet kposhhhh tail bounded: %.3fs" % body_s)
 	assert_true(head_s < body_s, "head snap shorter than flesh")
 	assert_true(armour_s < 0.26, "armour crack ends fast: %.3fs" % armour_s)
 	var break_s: float = _am._action_streams["armour_plate_break"].get_length()
