@@ -40,13 +40,13 @@ func add_kill(killer: String, victim: String, headshot: bool = false) -> void:
 	var plate := PanelContainer.new()
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.015, 0.025, 0.035, 0.78)
+	box.bg_color = Color(0, 0, 0, 0) # no kill-feed bg (CODM plain text)
 	box.border_color = edge
-	box.border_width_left = maxi(3, int(6 * _scale))
-	box.border_width_bottom = 1
+	box.border_width_left = 0
+	box.border_width_bottom = 0
 	box.skew = Vector2(-0.045, 0.0) # plates lean into the action
 	box.set_corner_radius_all(0)
-	box.shadow_color = Color(0, 0, 0, 0.4)
+	box.shadow_color = Color(0, 0, 0, 0)
 	box.shadow_size = int(5 * _scale)
 	box.shadow_offset = Vector2(0, 2 * _scale)
 	box.content_margin_left = 12 * _scale
@@ -62,6 +62,11 @@ func add_kill(killer: String, victim: String, headshot: bool = false) -> void:
 	rt.add_theme_font_size_override("normal_font_size", int(29 * _scale))
 	rt.add_theme_font_override("normal_font", TryHardsUiKit.DISPLAY_FONT_BOLD)
 	rt.add_theme_color_override("default_color", Color(0.97, 0.98, 0.99))
+	rt.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	rt.add_theme_constant_override("shadow_offset_x", 2)
+	rt.add_theme_constant_override("shadow_offset_y", 2)
+	rt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	rt.add_theme_constant_override("outline_size", 6)
 	var kcol := "#ff6a1a" if killer == "YOU" else "#f7f9fa"
 	var vcol := "#00d9ff" if victim == "YOU" else "#a8b2ba"
 	var head := "  [color=#ff6a1a]• HEADSHOT[/color]" if headshot else ""

@@ -92,7 +92,7 @@ class HudPlate:
 	var accent := Color(0.0, 0.85, 1.0)
 	var spine := -1 # -1 left, +1 right, 0 none
 	var cut := 14.0
-	var fill := Color(0.015, 0.025, 0.035, 0.66)
+	var fill := Color(0, 0, 0, 0) # Patrick 2026-12-22: no HUD plate bg (CODM/WZ plain text+bars)
 	var pips_frac := -1.0 # <0 hides the pip row
 	var pip_color := Color(1.0, 0.36, 0.04)
 	func _init() -> void:
@@ -103,19 +103,7 @@ class HudPlate:
 		var pts := PackedVector2Array([
 			Vector2(c, 0), Vector2(e.x, 0), Vector2(e.x, e.y - c),
 			Vector2(e.x - c, e.y), Vector2(0, e.y), Vector2(0, c)])
-		draw_colored_polygon(pts, fill)
-		var loop := pts.duplicate()
-		loop.append(pts[0])
-		draw_polyline(loop, Color(0.55, 0.72, 0.82, 0.38), 1.5, true)
-		if spine != 0:
-			var sx := 0.0 if spine < 0 else e.x - 5.0
-			draw_rect(Rect2(sx, c * 0.7, 5.0, e.y - c * 1.4), accent)
-		# Corner brackets: top-left + bottom-right, the frame read.
-		var bl := minf(26.0, e.x * 0.18)
-		draw_polyline(PackedVector2Array([Vector2(1, bl), Vector2(1, 1), Vector2(bl, 1)]),
-			Color(accent, 0.95), 3.0, true)
-		draw_polyline(PackedVector2Array([Vector2(e.x - bl, e.y - 1), Vector2(e.x - 1, e.y - 1),
-			Vector2(e.x - 1, e.y - bl)]), Color(accent, 0.95), 3.0, true)
+		# no fill, no box outline
 		if pips_frac >= 0.0:
 			var n := 12
 			var pw := (e.x - 36.0) / float(n)
@@ -162,7 +150,7 @@ class StickRing:
 		var c := size / 2.0
 		var r := minf(size.x, size.y) / 2.0
 		if knob:
-			draw_circle(c, r * 0.96, Color(0.02, 0.03, 0.04, 0.72))
+			draw_circle(c, r * 0.96, Color(0, 0, 0, 0.18))
 			draw_arc(c, r * 0.92, -2.5, -0.65, 36, Color(0.0, 0.85, 1.0, 0.95), r * 0.07, true)
 			draw_arc(c, r * 0.92, 0.7, 2.5, 36, Color(1.0, 0.36, 0.04, 0.95), r * 0.07, true)
 			draw_arc(c, r * 0.70, 0, TAU, 40, Color(1, 1, 1, 0.20), 1.5, true)
@@ -173,7 +161,7 @@ class StickRing:
 					Vector2(c.x + r * 0.34, y + r * 0.20)]),
 					Color(1, 1, 1, 0.92 - k * 0.35), r * 0.11, true)
 			return
-		draw_circle(c, r * 0.98, Color(0.01, 0.02, 0.03, 0.46))
+		draw_circle(c, r * 0.98, Color(0, 0, 0, 0.10))
 		for i in 24:
 			var a0 := TAU * float(i) / 24.0
 			var col := Color(0.0, 0.85, 1.0, 0.75) if i % 6 != 3 else Color(1.0, 0.36, 0.04, 0.85)
@@ -1500,7 +1488,7 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 		btn.text = ""
 		# Icon sits inside the rim arcs, not edge-to-edge.
 		btn.add_theme_constant_override("icon_max_width",
-			int(minf(ref_size.x, ref_size.y) * 0.60 * _scale))
+			int(minf(ref_size.x, ref_size.y) * 0.72 * _scale))
 	else:
 		btn.text = shown
 		btn.add_theme_font_size_override("font_size", int(42 * _scale) if shown.length() <= 4 else int(34 * _scale))
@@ -1513,16 +1501,16 @@ func _make_button(label: String, ref_pos: Vector2, ref_size: Vector2, bg: Color,
 	var accent := COL_ORANGE if hot else COL_CYAN
 	var radius := int(minf(ref_size.x, ref_size.y) * 0.5 * _scale) if is_icon else 3
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.14, 0.035, 0.015, 0.62) if hot else Color(0.015, 0.03, 0.04, 0.58)
+	normal.bg_color = Color(0, 0, 0, 0) # shape/icon only, no button bg
 	normal.set_corner_radius_all(radius)
 	normal.set_border_width_all(maxi(2, int(2.5 * _scale)))
-	normal.border_color = Color(accent, 0.55)
+	normal.border_color = Color(accent, 0.0) # ring overlay is the shape
 	if not is_icon:
 		normal.skew = Vector2(-0.06, 0.0)
-		normal.border_color = Color(COL_CYAN, 0.45)
+		normal.border_color = Color(0, 0, 0, 0)
 	btn.add_theme_stylebox_override("normal", normal)
 	var pressed := StyleBoxFlat.new()
-	pressed.bg_color = Color(accent, 0.42)
+	pressed.bg_color = Color(accent, 0.20)
 	pressed.set_corner_radius_all(radius)
 	pressed.set_border_width_all(maxi(2, int(3.0 * _scale)))
 	pressed.border_color = Color(accent, 1.0)

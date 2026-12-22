@@ -18,14 +18,14 @@ const DISPLAY_FONT_BOLD: Font = preload("res://fonts/BarlowCondensed-Bold.ttf")
 const DISPLAY_FONT_MEDIUM: Font = preload("res://fonts/BarlowCondensed-Medium.ttf")
 const MONO_FONT: Font = preload("res://fonts/JetBrainsMono-Bold.ttf")
 const COL_BG := Color(0.04, 0.04, 0.04, 0.20) # translucent: the arena shows through the menu
-const COL_PANEL := Color(0.08, 0.08, 0.08, 0.95)
+const COL_PANEL := Color(0.03, 0.04, 0.05, 0.55) # CODM lobby: translucent tiles over scene, not solid boxes
 const COL_INK := Color(0.93, 0.93, 0.93)
 const COL_MUTE := Color(0.54, 0.54, 0.54)
 const COL_ACCENT := Color(1.0, 0.30, 0.0)
 const COL_ACCENT_LIGHT := Color(1.0, 0.55, 0.25)
 const COL_OK := Color(0.0, 0.85, 1.0) # cyan, palette-locked
-const COL_GHOST_BG := Color(0.15, 0.18, 0.22, 0.9)
-const COL_BORDER := Color(0.25, 0.28, 0.32)
+const COL_GHOST_BG := Color(0.05, 0.07, 0.09, 0.45)
+const COL_BORDER := Color(0.55, 0.65, 0.72, 0.35)
 
 # Reference-space height every screen is laid out in (touch_ui.gd's rule).
 const REF_HEIGHT := 1080.0

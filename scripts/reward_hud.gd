@@ -184,6 +184,7 @@ func _text(at: Vector2, s: String, px: int, col: Color, align := HORIZONTAL_ALIG
 		x -= w / 2.0
 	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
 		x -= w
+	draw_string(f, Vector2(x + 2.0 * _scale, at.y + 2.0 * _scale), s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * _scale), Color(0, 0, 0, 0.85 * col.a))
 	draw_string(f, Vector2(x, at.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * _scale), col)
 
 func _text_w(s: String, px: int) -> float:
@@ -201,10 +202,7 @@ func _plate(rect: Rect2, fill: Color, edge: Color, cut: float) -> void:
 	pts = PackedVector2Array([
 		Vector2(p.x + c, p.y), Vector2(e.x, p.y), Vector2(e.x, e.y - c),
 		Vector2(e.x - c, e.y), Vector2(p.x, e.y), Vector2(p.x, p.y + c)])
-	draw_colored_polygon(pts, fill)
-	var loop := pts.duplicate()
-	loop.append(pts[0])
-	draw_polyline(loop, edge, maxf(1.5, 2.0 * _scale))
+	pass # Patrick 2026-12-22: kill/medal notifications no bg plate (CODM plain text)
 
 func _draw() -> void:
 	_pill_rect = Rect2()
@@ -281,7 +279,7 @@ func _draw_medal() -> void:
 
 ## Medal disc: gunmetal coin, tier ring with tick marks, vector glyph.
 func _draw_medal_disc(centre: Vector2, r: float, medal_id: String, col: Color, a: float) -> void:
-	draw_circle(centre, r, Color(0.10, 0.11, 0.13, a))
+	draw_circle(centre, r, Color(0, 0, 0, 0.25 * a))
 	draw_arc(centre, r, 0, TAU, 48, Color(col, a), maxf(2.0, r * 0.09))
 	draw_arc(centre, r * 0.78, 0, TAU, 48, Color(col, a * 0.45), maxf(1.0, r * 0.04))
 	for i in 12:
