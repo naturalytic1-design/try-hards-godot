@@ -35,7 +35,7 @@ const CATEGORY_NAMES := ["AR", "SMG", "LMG", "SNIPER", "SHOTGUN", "PISTOL"]
 const PERK_SHORT := {
 	"lightweight": "+6% move speed",
 	"sleight_of_hand": "Reload 15% faster",
-	"quickdraw": "ADS + sprint-fire 10% faster",
+	"quickdraw": "ADS + sprint 10% faster",
 	"steady_aim": "Hipfire 15% tighter",
 	"toughness": "40% less aim flinch",
 	"scavenger": "Reserve ammo on kill",
@@ -73,6 +73,31 @@ const GUN_KINDS: Array[int] = [
 	WeaponDefs.WeaponKind.SERVICE_PISTOL,
 ]
 
+# One unique icon per perk / attachment slot / equipment kind
+# (flagship UI 2026-12-22, Patrick: unique SVG icons).
+const PERK_ICONS := {
+	"lightweight": "res://assets/ui/icons/perk-lightweight.svg",
+	"sleight_of_hand": "res://assets/ui/icons/perk-sleight-of-hand.svg",
+	"quickdraw": "res://assets/ui/icons/perk-quickdraw.svg",
+	"steady_aim": "res://assets/ui/icons/perk-steady-aim.svg",
+	"toughness": "res://assets/ui/icons/perk-toughness.svg",
+	"scavenger": "res://assets/ui/icons/perk-scavenger.svg",
+}
+const SLOT_ICONS := {
+	"optic": "res://assets/ui/icons/att-optic.svg",
+	"muzzle": "res://assets/ui/icons/att-muzzle.svg",
+	"barrel": "res://assets/ui/icons/att-barrel.svg",
+	"grip": "res://assets/ui/icons/att-grip.svg",
+	"laser": "res://assets/ui/icons/att-laser.svg",
+	"ammo": "res://assets/ui/icons/att-ammo.svg",
+	"stock": "res://assets/ui/icons/att-stock.svg",
+}
+const EQUIP_ICONS := [
+	"res://assets/ui/icons/equip-frag.svg",
+	"res://assets/ui/icons/equip-flash.svg",
+	"res://assets/ui/icons/equip-smoke.svg",
+	"res://assets/ui/icons/equip-stun.svg",
+]
 const SLOT_TITLES := {
 	"optic": "OPTIC", "muzzle": "MUZZLE", "barrel": "BARREL",
 	"grip": "UNDERBARREL", "laser": "LASER", "ammo": "MAGAZINE",
@@ -248,10 +273,16 @@ func _build() -> void:
 	TryHardsUiKit.accent_bar(_root, scale, Vector2(left_x + 320.0, -434), Vector2(640, 5))
 	var slash_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "//", Vector2(left_x + 44.0, -488), Vector2(80, 64), 56, TryHardsUiKit.COL_ACCENT, true)
 	slash_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var title := TryHardsUiKit.centred_label(_root, vp, scale, "LOADOUT", Vector2(left_x + 280.0, -488), Vector2(400, 68), 62, TryHardsUiKit.COL_INK, true)
+	var title := TryHardsUiKit.centred_label(_root, vp, scale, "LOADOUT", Vector2(left_x + 280.0, -502), Vector2(400, 60), 58, TryHardsUiKit.COL_INK, true)
 	title.name = "LoadoutTitle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var subtitle := TryHardsUiKit.centred_label(_root, vp, scale,
+		"GUNSMITH  //  TAP A SLOT TO EDIT", Vector2(left_x + 280.0, -460),
+		Vector2(400, 28), 23, TryHardsUiKit.COL_OK, true)
+	subtitle.name = "LoadoutSubtitle"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var close := TryHardsUiKit.centred_button(_root, vp, scale, "CLOSE", Vector2(half_w - 160.0, -488), Vector2(240, 76), 38, false)
 	close.name = "CloseButton"
 	close.pressed.connect(hide_loadout)
@@ -273,10 +304,20 @@ func _build() -> void:
 		pb.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 		pb.pressed.connect(_on_perk_pressed.bind(pid))
 		_perk_buttons[pid] = pb
-		var name_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(perk["name"]), Vector2(cx, cy - 16.0), Vector2(240, 34), 29, TryHardsUiKit.COL_INK, true)
+		var perk_icon := TextureRect.new()
+		perk_icon.name = "PerkIcon_%s" % pid
+		perk_icon.texture = load(String(PERK_ICONS.get(pid, "")))
+		perk_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		perk_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		perk_icon.set_anchors_preset(Control.PRESET_CENTER)
+		perk_icon.position = Vector2(cx - 118.0, cy - 26.0) * scale
+		perk_icon.size = Vector2(52, 52) * scale
+		perk_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(perk_icon)
+		var name_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(perk["name"]), Vector2(cx + 30.0, cy - 16.0), Vector2(184, 34), 27, TryHardsUiKit.COL_INK, true)
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_perk_name_labels[pid] = name_lbl
-		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(PERK_SHORT.get(pid, "")), Vector2(cx, cy + 18.0), Vector2(240, 28), 21, Color(0.66, 0.70, 0.76))
+		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(PERK_SHORT.get(pid, "")), Vector2(cx + 30.0, cy + 18.0), Vector2(184, 28), 18, Color(0.66, 0.70, 0.76))
 		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# --- Equipment cycle ---
@@ -366,13 +407,23 @@ func _build() -> void:
 		sb.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 		sb.pressed.connect(_on_slot_pressed.bind(slot))
 		_slot_buttons[slot] = sb
-		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(SLOT_TITLES.get(slot, slot.to_upper())), Vector2(cx, 224), Vector2(chip_w - 12.0, 28), 22, COL_CYAN, true)
+		var slot_icon := TextureRect.new()
+		slot_icon.name = "SlotIcon_%s" % slot
+		slot_icon.texture = load(String(SLOT_ICONS.get(slot, "")))
+		slot_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		slot_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		slot_icon.set_anchors_preset(Control.PRESET_CENTER)
+		slot_icon.position = Vector2(cx - chip_w / 2.0 + 8.0, 228.0) * scale
+		slot_icon.size = Vector2(56, 56) * scale
+		slot_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(slot_icon)
+		var slot_lbl := TryHardsUiKit.centred_label(_root, vp, scale, String(SLOT_TITLES.get(slot, slot.to_upper())), Vector2(cx + 30.0, 224), Vector2(chip_w - 72.0, 28), 22, COL_CYAN, true)
 		slot_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_title_labels[slot] = slot_lbl
-		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 252), Vector2(chip_w - 12.0, 36), 28, TryHardsUiKit.COL_INK, true)
+		var val_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx + 30.0, 252), Vector2(chip_w - 72.0, 36), 27, TryHardsUiKit.COL_INK, true)
 		val_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_value_labels[slot] = val_lbl
-		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx, 284), Vector2(chip_w - 14.0, 36), 17, Color(0.66, 0.70, 0.76))
+		var desc_lbl := TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(cx + 30.0, 284), Vector2(chip_w - 74.0, 36), 17, Color(0.66, 0.70, 0.76))
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_slot_desc_labels[slot] = desc_lbl
@@ -399,9 +450,10 @@ func _build() -> void:
 	stats_plate.name = "StatsPlate"
 	stats_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	TryHardsUiKit.accent_bar(_root, scale, Vector2(grid_x0 + 5.0, 442), Vector2(10, 116))
-	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 520.0) / 2.0 + 16.0, 410), Vector2(grid_w - 560.0, 56), 26, Color(0.88, 0.90, 0.94))
+	_stats_label = TryHardsUiKit.centred_label(_root, vp, scale, "", Vector2(grid_x0 + (grid_w - 520.0) / 2.0 + 16.0, 404), Vector2(grid_w - 560.0, 56), 26, Color(0.88, 0.90, 0.94))
 	_stats_label.name = "StatsLabel"
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_stats_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# Seven BO6 stat bars (gunsmith wave 3): white = effective build,
 	# tick = stock, delta segment cyan (gain) / orange (loss).
@@ -410,13 +462,13 @@ func _build() -> void:
 		var stat_name: String = STAT_NAMES[i]
 		var bx := grid_x0 + 28.0 + i * bar_col_w
 		var bl := TryHardsUiKit.centred_label(_root, vp, scale,
-			stat_name, Vector2(bx + bar_col_w / 2.0 - 14.0, 454),
-			Vector2(bar_col_w - 16.0, 26), 20, TryHardsUiKit.COL_MUTE, true)
+			stat_name, Vector2(bx + bar_col_w / 2.0 - 14.0, 450),
+			Vector2(bar_col_w - 16.0, 24), 18, TryHardsUiKit.COL_MUTE, true)
 		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var bar := StatBar.new()
 		bar.name = "StatBar_%s" % stat_name.replace(" ", "_")
 		bar.set_anchors_preset(Control.PRESET_CENTER)
-		bar.position = Vector2(bx, 468.0) * scale
+		bar.position = Vector2(bx, 466.0) * scale
 		bar.size = Vector2(bar_col_w - 28.0, 13) * scale
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_root.add_child(bar)
@@ -425,6 +477,16 @@ func _build() -> void:
 	deploy.name = "DeployButton"
 	deploy.add_theme_stylebox_override("normal", TryHardsUiKit.card_style(Color(1.0, 0.30, 0.0, 0.96), TryHardsUiKit.COL_ACCENT_LIGHT))
 	deploy.pressed.connect(_on_deploy_pressed)
+	var deploy_chev := TextureRect.new()
+	deploy_chev.name = "DeployChevrons"
+	deploy_chev.texture = load("res://assets/ui/icons/chevrons.svg")
+	deploy_chev.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	deploy_chev.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	deploy_chev.set_anchors_preset(Control.PRESET_CENTER)
+	deploy_chev.position = Vector2(half_w - 116.0, 404.0) * scale
+	deploy_chev.size = Vector2(64, 64) * scale
+	deploy_chev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(deploy_chev)
 	var deploy_sub := TryHardsUiKit.centred_label(_root, vp, scale, "TRAINING GROUND", Vector2(half_w - 280.0, 482), Vector2(440, 30), 24, Color(1, 1, 1, 0.88), true)
 	deploy_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -503,6 +565,10 @@ func _refresh_all() -> void:
 	if _perk_header != null:
 		_perk_header.text = "PERKS  %d/%d" % [loadout.perks.size(), PerkDefs.MAX_PERKS]
 	if _equipment_button != null:
+		_equipment_button.icon = load(EQUIP_ICONS[clampi(
+			loadout.equipment_kind, 0, EQUIP_ICONS.size() - 1)])
+		_equipment_button.expand_icon = true
+		_equipment_button.add_theme_constant_override("icon_max_width", 56)
 		_equipment_button.text = "EQUIP: %s x%d" % [
 			Grenade.name_for_kind(loadout.equipment_kind),
 			Grenade.SPAWN_COUNTS[loadout.equipment_kind]]
