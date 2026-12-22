@@ -307,7 +307,7 @@ func build() -> void:
 	# blend is real now (graphics_aaa), so fill steps down to
 	# 1.75 — directional bounce + flat warm ambient together.
 	fill.light_color = Color(0.87, 0.90, 0.93) # env-dec22 cooler sky bounce
-	fill.light_energy = 1.75 # env-dec22 sun/shade separation; ambient+fill still lift shade (was 1.75)
+	fill.light_energy = 1.90 # shadow-grade-dec22: diffuse bounce up as sun key drops — soft overcast ratio
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	if int(map_def.get("id", 0)) == 1:
@@ -317,7 +317,7 @@ func build() -> void:
 		# ceiling a black void at yard fill levels. Stronger sky
 		# fill + a weak upward ground-bounce (no shadows, two
 		# shadowless directionals are near-free on the 2019 phone).
-		fill.light_energy = 1.75 # shade-dec22: tracks base fill
+		fill.light_energy = 1.90 # shadow-grade-dec22: tracks base fill
 		var bounce := DirectionalLight3D.new()
 		bounce.name = "GroundBounce"
 		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
@@ -512,7 +512,7 @@ static func _shadow_mat() -> StandardMaterial3D:
 		# edge under every stack/prop (the old 0.32 plane).
 		_shadow = StandardMaterial3D.new()
 		_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_shadow.albedo_color = Color(0.030, 0.026, 0.022, 0.62)
+		_shadow.albedo_color = Color(0.05, 0.055, 0.06, 0.46) # shadow-grade-dec22: backdrop contact pools were near-black slabs; cool + lighter
 		_shadow.roughness = 0.62 # glare-dec22 mirrors paint family exactly: whichever mat wins the tint-bake merge, response is the anti-glare one (was 0.32)
 		_shadow.metallic_specular = 0.16 # glare-dec22 was 0.52 (mirror-gloss contact shadows)
 		_shadow.set_meta("tint_bake_group", "paint")
@@ -1492,7 +1492,7 @@ func _add_ground(root: Node3D) -> void:
 	var paint_faint := paint.duplicate() as StandardMaterial3D
 	paint_faint.albedo_color = Color(0.70, 0.71, 0.67, 0.20) # ground-twin-dec22 worn-through
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.05, 0.05, 0.055, 0.45) # ground-twin r3 overlays were blacking the floor # env-dec22 tar = dark wet patch, sheens via paint roughness
+	tar.albedo_color = Color(0.07, 0.07, 0.075, 0.34) # shadow-grade-dec22 tar pools stacked with shadows into detached slabs # ground-twin r3 overlays were blacking the floor # env-dec22 tar = dark wet patch, sheens via paint roughness
 	var dirt := paint.duplicate() as StandardMaterial3D
 	dirt.albedo_color = Color(0.12, 0.11, 0.10, 0.45) # env-dec22 cooler damp dirt
 	# visual3 soft stains (replace atlas oil speckle everywhere):
@@ -1500,9 +1500,9 @@ func _add_ground(root: Node3D) -> void:
 	# for under-box grounding. Peak alphas are higher than the
 	# old flat values because vertex alpha now does the fading.
 	_stain_mat = paint.duplicate() as StandardMaterial3D
-	_stain_mat.albedo_color = Color(0.05, 0.045, 0.04, 0.60)
+	_stain_mat.albedo_color = Color(0.07, 0.065, 0.06, 0.44) # shadow-grade-dec22
 	_wash_mat = paint.duplicate() as StandardMaterial3D
-	_wash_mat.albedo_color = Color(0.11, 0.10, 0.09, 0.42)
+	_wash_mat.albedo_color = Color(0.13, 0.12, 0.11, 0.30) # shadow-grade-dec22
 	# Legacy colour keys from map defs (Dry Dock): cyan/rust/blue
 	# must never reach the screen again — remap/drop them here so
 	# no map-catalog edit is needed for the visual rule.
@@ -1625,7 +1625,7 @@ func _add_ground(root: Node3D) -> void:
 	# a 7 m yard grid, broken/worn, same paint draw. Gives the
 	# asphalt a slab structure instead of one endless sheet.
 	var joint := paint.duplicate() as StandardMaterial3D
-	joint.albedo_color = Color(0.03, 0.03, 0.035, 0.90) # ground-twin-dec22 slab joints read at eye height
+	joint.albedo_color = Color(0.13, 0.13, 0.135, 0.20) # shadow-grade-dec22: 0.90-alpha near-black 0.34 m joints read as detached shadow stripes across lanes (Patrick) — a joint is a faint seam
 	var jrng := RandomNumberGenerator.new()
 	jrng.seed = 20261223
 	for gx in range(-21, 22, 7):
@@ -1635,7 +1635,7 @@ func _add_ground(root: Node3D) -> void:
 			if jrng.randf() > 0.05: # ground-twin-dec22 joints near-continuous
 				var jmi := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
 					joint, Vector3(float(gx), 0.009, jt + jseg / 2.0), 90.0,
-					Vector3(jseg, 1.0, 0.34)) # ground-twin-dec22 wider seam
+					Vector3(jseg, 1.0, 0.18)) # shadow-grade-dec22 seam width, not a stripe
 				jmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			jt += jseg + jrng.randf_range(0.1, 0.6)
 	for gz in range(-14, 15, 7):
@@ -1645,7 +1645,7 @@ func _add_ground(root: Node3D) -> void:
 			if jrng.randf() > 0.05: # ground-twin-dec22 joints near-continuous
 				var jmi2 := _mesh_instance(root, "Joint", _soft_strip_mesh(0.6),
 					joint, Vector3(jt2 + jseg2 / 2.0, 0.009, float(gz)), 0.0,
-					Vector3(jseg2, 1.0, 0.34))
+					Vector3(jseg2, 1.0, 0.18)) # shadow-grade-dec22
 				jmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			jt2 += jseg2 + jrng.randf_range(0.1, 0.6)
 	# ground-dec22: crack chains + tyre scuffs — short dark jagged
