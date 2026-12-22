@@ -335,7 +335,8 @@ func build() -> void:
 		bounce.light_energy = 0.42
 		bounce.shadow_enabled = false
 		root.add_child(bounce)
-	GraphicsAAA.add_static_gi(root, _gi_blocks())
+	GraphicsAAA.add_static_gi(root, _gi_blocks(),
+		map_def.get("interior_probe", {}))
 	_merge_static(root)
 	_bake_navmesh(root)
 
@@ -2080,6 +2081,10 @@ func _cladding_visual(root: Node3D, b: Dictionary) -> void:
 	var mat := _tint_mat(int(b.get("tint", 4)))
 	var box := BoxMesh.new()
 	box.size = size
+	# Subdivided for the vertex bake (corner-only verts gradient
+	# across the whole panel; ribs already carry verts).
+	box.subdivide_width = maxi(1, int(ceil(size.x / 2.0)))
+	box.subdivide_height = 2
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
 	var ribs := maxi(2, int(size.x / 1.05))
@@ -2131,6 +2136,10 @@ func _roof_visual(root: Node3D, b: Dictionary) -> void:
 	var mat := _steel_mat(Color(0.34, 0.39, 0.46), true)
 	var box := BoxMesh.new()
 	box.size = size
+	# Subdivided for the vertex bake: underside verts grade from
+	# the lit edge to the dark interior instead of one flat tone.
+	box.subdivide_width = maxi(1, int(ceil(size.x / 3.0)))
+	box.subdivide_depth = maxi(1, int(ceil(size.z / 3.0)))
 	_mesh_instance(root, String(b["name"]) + "Mesh", box, mat, pos, rot)
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot))
 	var seams := maxi(2, int(size.z / 1.4))
@@ -2362,6 +2371,14 @@ func _add_perimeter(root: Node3D) -> void:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
 		box.size = spec[2]
+		# Subdivided so the layout-aware vertex bake has verts to
+		# darken along the wall (a 57 m box has corner verts only:
+		# the Dry Dock hall's north wall interpolated white across
+		# the whole interior). ~6 m cells, single height row
+		# (bottom-to-top gradient); merges into the same concrete
+		# draw. Finer cells broke the map1 115k tri budget test.
+		box.subdivide_width = maxi(1, int(ceil(spec[2].x / 6.0)))
+		box.subdivide_depth = maxi(1, int(ceil(spec[2].z / 6.0)))
 		_mesh_instance(root, spec[0] + "Mesh", box, wall_mat, spec[1], 0.0)
 
 ## Yard light poles + Iron Rift dressing. The outside-the-walls
@@ -3671,6 +3688,13 @@ func _perimeter_detail(root: Node3D) -> void:
 ## draw-call submissions on a 2019 phone CPU. Collision bodies,
 ## footprints and navmesh are untouched (separate nodes).
 func _merge_static(root: Node3D) -> void:
+	# Layout-aware baked vertex AO/GI (GraphicsAAA.baked_vertex_tint):
+	# multiplied into tint-bake vertex colours below. Steel/concrete
+	# take overhead+neighbour occlusion, ground overhead only (the
+	# footprint mesh owns floor shadows), paint none (thin markings
+	# would gradient). Non-tint groups (CC0 dressing, emissive,
+	# hardware) keep their materials untouched.
+	var bake_grid := GraphicsAAA.make_occluder_grid(_layout)
 	var groups: Dictionary = {} # key -> {tool, mat, shadow}
 	var victims: Array[MeshInstance3D] = []
 	for node in root.find_children("*", "MeshInstance3D", true, false):
@@ -3717,7 +3741,9 @@ func _merge_static(root: Node3D) -> void:
 					groups[key] = {"tool": tool, "shadow": mi.cast_shadow}
 			if bake_group != "" and mat is StandardMaterial3D:
 				_append_tinted(groups[key]["arrays"], mi.mesh, surf, xf,
-					(mat as StandardMaterial3D).albedo_color)
+					(mat as StandardMaterial3D).albedo_color,
+					bake_grid if bake_group != "paint" else {},
+					bake_group == "ground")
 			else:
 				(groups[key]["tool"] as SurfaceTool).append_from(mi.mesh, surf, xf)
 		victims.append(mi)
@@ -3768,7 +3794,8 @@ static func _empty_arrays() -> Array:
 ## pole cylinder tris it dropped are restored by this path.
 ## Build-time only.
 static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
-		xf: Transform3D, tint: Color) -> void:
+		xf: Transform3D, tint: Color, bake_grid: Dictionary = {},
+		overhead_only: bool = false) -> void:
 	var src := mesh.surface_get_arrays(surf)
 	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
 	var normals = src[Mesh.ARRAY_NORMAL]
@@ -3785,18 +3812,24 @@ static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
 	var base := d_verts.size()
 	var normal_xf := xf.basis.inverse().transposed()
 	for i in verts.size():
-		d_verts.append(xf * verts[i])
+		var wpos := xf * verts[i]
+		d_verts.append(wpos)
+		var wnormal := Vector3.UP
 		if normals != null:
-			d_normals.append((normal_xf * (normals as PackedVector3Array)[i]).normalized())
-		else:
-			d_normals.append(Vector3.UP)
+			wnormal = (normal_xf * (normals as PackedVector3Array)[i]).normalized()
+		d_normals.append(wnormal)
 		if tangents != null:
 			var tg := tangents as PackedFloat32Array
 			var t3 := (xf.basis * Vector3(tg[i * 4], tg[i * 4 + 1], tg[i * 4 + 2])).normalized()
 			d_tangents.append_array(PackedFloat32Array([t3.x, t3.y, t3.z, tg[i * 4 + 3]]))
 		else:
 			d_tangents.append_array(PackedFloat32Array([1.0, 0.0, 0.0, 1.0]))
-		d_colors.append(tint * (colors as PackedColorArray)[i] if colors != null else tint)
+		var baked := Color.WHITE
+		if not bake_grid.is_empty():
+			baked = GraphicsAAA.baked_vertex_tint(wpos, wnormal,
+				bake_grid, overhead_only)
+		d_colors.append(tint * baked
+			* ((colors as PackedColorArray)[i] if colors != null else Color.WHITE))
 		d_uvs.append((uvs as PackedVector2Array)[i] if uvs != null else Vector2.ZERO)
 	if index != null:
 		for idx in index as PackedInt32Array:
