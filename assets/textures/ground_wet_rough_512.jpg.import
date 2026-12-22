@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cfc6b5a23zjey"
-path.s3tc="res://.godot/imported/asphalt_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.s3tc.ctex"
-path.etc2="res://.godot/imported/asphalt_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.etc2.ctex"
+uid="uid://cfc6b5a230jey"
+path.s3tc="res://.godot/imported/ground_wet_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.s3tc.ctex"
+path.etc2="res://.godot/imported/ground_wet_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/polyhaven/asphalt_rough_512.jpg"
-dest_files=["res://.godot/imported/asphalt_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.s3tc.ctex", "res://.godot/imported/asphalt_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.etc2.ctex"]
+source_file="res://assets/textures/ground_wet_rough_512.jpg"
+dest_files=["res://.godot/imported/ground_wet_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.s3tc.ctex", "res://.godot/imported/ground_wet_rough_512.jpg-102edbaea1ba26843a8c0f316fdaf149.etc2.ctex"]
 
 [params]
 

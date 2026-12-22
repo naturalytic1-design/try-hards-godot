@@ -9,7 +9,9 @@ func test_wet_ground_material() -> void:
 	var g := ArenaNeon._ground_mat()
 	assert_lte(g.roughness, 1.0,
 		"wet roughness scalar %.2f x damp map lows" % g.roughness)
-	assert_gt(g.metallic_specular, 0.15, "wet sky specular present, anti-blowout")
+	assert_gt(g.metallic_specular, 0.08, "wet sky specular present")
+	assert_lt(g.metallic_specular, 0.18,
+		"visual-atlas-dec22 foreground glint anti-blowout cap")
 	assert_lt(g.albedo_color.r, 0.65, "dark wet asphalt, not pale/tan")
 	assert_gt(g.albedo_color.b, g.albedo_color.r,
 		"ground tint is cool, not warm tan")
