@@ -1154,21 +1154,33 @@ func _make_arm_ik(ik_name: String, root_bone: String, tip_bone: String,
 	return ik
 
 
-## Material-class optics (Patrick 2026-12-22: black iron, not
-## rubber). The old blanket clamp (metallic >= 0.25, roughness
-## <= 0.55, flat emission 0.25-0.38 on EVERY surface) made
-## rubber/walnut/skin mirror the blue VM sky and blew light
-## textures (CAR-15) to white. Tune by material-name class:
-## iron = real metal (high metallic, mid roughness, sky streak
-## reflection, whisper of emission so bake detail reads in
-## shadow); polymer/rubber/wood = dielectric matte; glass =
-## dark tinted reflector; skin/cloth = untouched dielectric.
+## Material-class optics (Patrick 2026-12-22: gun/hands almost
+## completely black like a shadow baked in). Measured root cause:
+## the imported MR texture DOUBLE-APPLIES with the scalars set
+## here (Godot multiplies scalar x texture channel), so iron ran
+## metallic ~0.7-0.81 (diffuse killed) at effective roughness
+## ~0.15 (mirror: specular only in a hairline streak, black
+## everywhere else) over a baked albedo averaging lum ~21/255
+## (Mega) / 58 (Krinkov) / 24 (Magazine). The glTF occlusion
+## channel also imported as AO (CAR15/A2000 R~0.29 = 71% of
+## ambient deleted — a baked shadow, literally). Compatibility
+## renderer has no strong IBL to save high-metallic black.
+## Fix per class: clear MR/AO textures so scalars mean what they
+## say (normal map kept — that is the surface detail), metallic
+## capped so diffuse modelling survives, baked albedo lifted
+## into readable black (not grey), fresnel rim for edge
+## separation. No emission wash: the VM light rig does the work.
 ## Returns a tuned duplicate; caller owns the override slot.
 static func tune_viewmodel_material(orig: StandardMaterial3D) -> StandardMaterial3D:
 	var dup := orig.duplicate() as StandardMaterial3D
 	var n := orig.resource_name.to_lower()
 	dup.emission_enabled = false
 	dup.emission_energy_multiplier = 0.0
+	# Baked AO / MR double-apply off for every VM surface.
+	dup.ao_enabled = false
+	dup.ao_texture = null
+	dup.metallic_texture = null
+	dup.roughness_texture = null
 	if "glass" in n or "lens" in n:
 		# Optic glass: see-through tint + hard sky reflection.
 		dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1179,41 +1191,68 @@ static func tune_viewmodel_material(orig: StandardMaterial3D) -> StandardMateria
 	elif "rubber" in n or "polymer" in n or "walnut" in n \
 			or "wood" in n or "ember" in n or "grip" in n:
 		dup.metallic = 0.0
-		dup.roughness = 0.82
-		dup.metallic_specular = 0.22
+		dup.roughness = 0.78
+		dup.metallic_specular = 0.38
+		dup.rim_enabled = true
+		dup.rim = 0.45
+		dup.rim_tint = 0.35
 		if "_bake" in n:
 			# Baked walnut/rubber albedo is near-black too: lift
 			# so wood reads brown-black, not a void slab.
-			dup.albedo_color = Color(1.7, 1.55, 1.4, dup.albedo_color.a)
+			dup.albedo_color = Color(3.0, 2.7, 2.4, dup.albedo_color.a)
 	elif "arm" in n or "skin" in n or "body" in n or "cloth" in n \
 			or "sleeve" in n or "glove" in n:
+		# Sleeve/glove cloth is baked near-black in the same
+		# texture as lit skin (arms median lum 18/255): modest
+		# lift (skin must not blow) + rim so the sleeve edge
+		# separates from the gun/background instead of merging
+		# into one silhouette.
 		dup.metallic = 0.0
-		dup.roughness = maxf(dup.roughness, 0.8)
-		dup.metallic_specular = 0.25
+		dup.roughness = 0.85
+		dup.metallic_specular = 0.38
+		dup.rim_enabled = true
+		dup.rim = 0.55
+		dup.rim_tint = 0.35
+		if dup.albedo_texture != null:
+			dup.albedo_color = Color(1.28, 1.26, 1.22,
+				dup.albedo_color.a)
 	elif "gunmetal" in n or "alloy" in n or "steel" in n \
 			or "iron" in n or "krinkov" in n or "magazine" in n \
 			or "car15" in n or "a2000" in n or "divelight" in n \
 			or "receiver" in n or "barrel" in n or "metal" in n:
-		# Black iron: metallic reflection does the modelling;
-		# albedo stays near-black (no HDR lift -> no white blowout).
-		dup.metallic = 0.82
+		# Black CoD iron, lit: metallic capped at 0.45 so the
+		# key/fill diffuse models the receiver; roughness 0.42
+		# spreads the specular into a readable edge sheen
+		# instead of a mirror hairline; rim picks out the
+		# silhouette edges. Still black — lift only recovers
+		# the bake detail the metallic bake attenuated.
+		dup.metallic = 0.45
 		dup.roughness = 0.42
+		dup.metallic_specular = 0.75
+		dup.rim_enabled = true
+		dup.rim = 0.5
+		dup.rim_tint = 0.3
 		if "_bake" in n:
-			# Baked albedo is near-black (diffuse attenuated by
-			# 1-metallic at bake time): lift texture, not emission,
-			# so detail reads without a grey wash. Light-texture
-			# guns (CAR15/A2000, no _bake) get no lift.
-			dup.albedo_color = Color(1.45, 1.45, 1.5, dup.albedo_color.a)
-		dup.metallic_specular = 0.55
-		if dup.albedo_texture != null:
-			dup.emission_enabled = true
-			dup.emission_texture = dup.albedo_texture
-			dup.emission = Color(0.42, 0.43, 0.45)
-			dup.emission_energy_multiplier = 0.13
+			dup.albedo_color = Color(4.5, 4.5, 4.65,
+				dup.albedo_color.a)
+		elif dup.albedo_texture != null:
+			# Krinkov/Magazine/CAR15 textures are dark too
+			# (mean lum 24-67/255), just less extreme.
+			dup.albedo_color = Color(1.85, 1.85, 1.9,
+				dup.albedo_color.a)
 	else:
-		dup.metallic = minf(dup.metallic, 0.6)
-		dup.roughness = clampf(dup.roughness, 0.4, 0.75)
-		dup.metallic_specular = 0.35
+		dup.metallic = minf(dup.metallic, 0.35)
+		dup.roughness = clampf(dup.roughness, 0.45, 0.8)
+		dup.metallic_specular = 0.45
+		dup.rim_enabled = true
+		dup.rim = 0.45
+		dup.rim_tint = 0.35
+		# Pure-black untextured parts (AK Null.001 albedo 0,0,0)
+		# can never catch light: floor them to dark iron.
+		if dup.albedo_texture == null \
+				and dup.albedo_color.get_luminance() < 0.02:
+			dup.albedo_color = Color(0.055, 0.055, 0.06,
+				dup.albedo_color.a)
 	return dup
 
 
@@ -1275,10 +1314,16 @@ func _build_alt_gun(viewmodel_id: String) -> void:
 				if not ("gunmetal" in mat_name or "alloy" in mat_name
 						or "steel" in mat_name or "olive" in mat_name):
 					continue
-				var dup := orig.duplicate() as StandardMaterial3D
-				dup.albedo_color = Color(metal_lift, metal_lift,
-					metal_lift * 1.05)
-				dup.metallic = minf(orig.metallic, 0.4)
+				# Through tune_* (MR/AO double-apply off,
+				# metallic cap, rim): a raw duplicate here used
+				# to block _apply_viewmodel_layers from ever
+				# tuning these surfaces (override present), so
+				# SMG/GPMG iron kept the black-silhouette MR
+				# stack. Profile lift is a floor, not a cap.
+				var dup := tune_viewmodel_material(orig)
+				if dup.albedo_color.r < metal_lift:
+					dup.albedo_color = Color(metal_lift, metal_lift,
+						metal_lift * 1.05, dup.albedo_color.a)
 				m.set_surface_override_material(surf, dup)
 	if bool(prof.get("black", false)):
 		apply_black_materials(scene)
@@ -2132,7 +2177,18 @@ func _apply_camo_arms(root: Node) -> void:
 			dup.albedo_texture = camo
 			dup.albedo_color = Color(1.15, 1.15, 1.15)
 			dup.metallic = 0.0
-			dup.roughness = maxf(dup.roughness, 0.8)
+			dup.roughness = 0.85
+			# Same black-silhouette guards as tune_*: baked AO
+			# (arms occlusion channel) and MR double-apply off,
+			# rim so glove/sleeve edges separate from the gun.
+			dup.ao_enabled = false
+			dup.ao_texture = null
+			dup.metallic_texture = null
+			dup.roughness_texture = null
+			dup.metallic_specular = 0.38
+			dup.rim_enabled = true
+			dup.rim = 0.55
+			dup.rim_tint = 0.35
 			m.set_surface_override_material(surf, dup)
 
 func _make_camo_texture(src_tex: Texture2D) -> Texture2D:

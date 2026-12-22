@@ -124,6 +124,7 @@ var _combat: PlayerCombat
 var _movement: PlayerMovement
 var _camera: Camera3D
 var _pivot: ViewmodelController
+var _vm_cam: Camera3D # SubViewport camera (own world)
 var _container: SubViewportContainer
 var _player: AnimationPlayer
 var _prev_yaw := 0.0
@@ -203,10 +204,21 @@ func _build() -> void:
 	layer.add_child(_container)
 	var vp := SubViewport.new()
 	vp.transparent_bg = true
+	# OWN WORLD (Patrick 2026-12-22: gun/hands black like a
+	# shadow baked in; lit properly separate from world shadow).
+	# Shared-world default meant the world Sun/SkyFill (all-layer
+	# cull masks), reflection probes and baked-AO/SSAO world
+	# dressing all leaked into the viewmodel pass, and the VM
+	# rig below was tuned dim on the assumption that leak was
+	# helping. Legacy viewmodel.gd already isolated its viewport
+	# this way; the CoD variant dropped it. Now the gun is lit
+	# ONLY by the rig below, identically in every map/shadow.
+	vp.own_world_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.handle_input_locally = false
 	_container.add_child(vp)
 	var vm_cam := Camera3D.new()
+	_vm_cam = vm_cam
 	vm_cam.name = "ViewModelCamera"
 	vm_cam.fov = 56.0
 	vm_cam.near = 0.01
@@ -220,8 +232,12 @@ func _build() -> void:
 	var vm_env := Environment.new()
 	vm_env.background_mode = Environment.BG_CLEAR_COLOR
 	vm_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	vm_env.ambient_light_color = Color(0.52, 0.52, 0.54)
-	vm_env.ambient_light_energy = 0.62 # 2026-12-22: was 0.85 blue wash over hands/gun
+	vm_env.ambient_light_color = Color(0.58, 0.57, 0.55)
+	# Own-world now: no world sun/probe leak, so ambient carries
+	# the shadow side alone. 0.62 over near-black baked albedo
+	# was the silhouette; 0.9 neutral (not blue) keeps black
+	# cloth/iron readable without washing skin.
+	vm_env.ambient_light_energy = 0.9
 	# Metal needs something to reflect or it reads as rubber
 	# (Mega pack verdict): reflections were DISABLED here, so the
 	# world sky/probe never reached the gun and metallic had to be
@@ -232,8 +248,8 @@ func _build() -> void:
 	vm_sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
 	vm_sky.radiance_size = Sky.RADIANCE_SIZE_64
 	var vm_sky_mat := ProceduralSkyMaterial.new()
-	vm_sky_mat.sky_top_color = Color(0.16, 0.24, 0.34) # desaturated: iron reflects neutral, not blue rubber
-	vm_sky_mat.sky_horizon_color = Color(0.58, 0.60, 0.62)
+	vm_sky_mat.sky_top_color = Color(0.24, 0.32, 0.42) # desaturated: iron reflects neutral, not blue rubber
+	vm_sky_mat.sky_horizon_color = Color(0.88, 0.88, 0.86) # bright horizon band = specular streak on receiver top/edges
 	vm_sky_mat.sky_curve = 0.09
 	vm_sky_mat.ground_bottom_color = Color(0.16, 0.14, 0.12)
 	vm_sky_mat.ground_horizon_color = Color(0.62, 0.58, 0.50)
@@ -243,32 +259,36 @@ func _build() -> void:
 	vm_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	vm_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	vm_env.adjustment_enabled = true
-	vm_env.adjustment_brightness = 1.06
-	vm_env.adjustment_contrast = 1.04
+	vm_env.adjustment_brightness = 1.08
+	vm_env.adjustment_contrast = 1.0 # contrast >1 crushed the black gun's toe into silhouette
 	vm_env.adjustment_saturation = 1.08
 	vm_cam.environment = vm_env
 	var key := DirectionalLight3D.new()
 	key.name = "ViewmodelKey"
 	key.rotation = Vector3(-0.85, 0.45, 0.0)
-	key.light_energy = 1.3
+	key.light_energy = 2.1 # own-world: replaces leaked world Sun 2.45 + SkyFill 1.65
 	key.light_color = Color(1.0, 0.96, 0.88)
 	key.shadow_enabled = false
 	key.light_cull_mask = 2
 	vm_cam.add_child(key)
 	var rim := OmniLight3D.new()
 	rim.name = "ViewmodelRim"
-	rim.light_energy = 0.5
-	rim.light_color = Color(0.75, 0.85, 1.0)
-	rim.omni_range = 1.4
-	rim.position = Vector3(0.3, 0.32, 0.18)
+	rim.light_energy = 1.1
+	rim.light_color = Color(0.82, 0.90, 1.0)
+	rim.omni_range = 1.8
+	# Behind/above the muzzle, not behind the camera: a true rim
+	# that edges the barrel/receiver top against the background.
+	rim.position = Vector3(-0.35, 0.38, -0.95)
 	rim.light_cull_mask = 2
 	vm_cam.add_child(rim)
 	# fill light so hands read (layer 2 only via light cull mask)
 	var fill := OmniLight3D.new()
 	fill.name = "ViewmodelFill"
-	fill.light_energy = 0.45 # was 0.9: hands blown pale
-	fill.omni_range = 1.6
-	fill.position = Vector3(0, 0.12, -0.45)
+	fill.light_energy = 0.85
+	fill.omni_range = 2.4
+	# At the camera, not inside the gun (old z=-0.45 sat in the
+	# receiver: near parts hot, muzzle/sleeve fell off to black).
+	fill.position = Vector3(0.06, 0.10, 0.06)
 	fill.light_cull_mask = 2
 	vm_cam.add_child(fill)
 	_pivot = ViewmodelController.new()
@@ -478,16 +498,20 @@ func apply_swap_left_release() -> void:
 		var w := maxf(release, plant)
 		_ak_left_ik.interpolation = w
 		_ak_left_ik.active = w > 0.001
-		if _ak_left_ik.active and _camera:
+		if _ak_left_ik.active and _vm_cam:
 			# Swap: dropped low-left. Mantle: palm planted on the
 			# ledge ahead-left. Both camera space; magnet
 			# down-left/back so the elbow stays outside the gun.
+			# VM camera transform, not the main camera's: the
+			# SubViewport owns its world now, so main-world
+			# coordinates (player at map position) would throw
+			# the left arm metres off the gun.
 			var hand_point := _pivot.mantle_left_plant_point() if plant > release \
 				else Vector3(-0.32, -0.46, -0.38)
-			_ak_left_ik.target = Transform3D(_camera.global_transform.basis,
-				_camera.global_transform * hand_point)
+			_ak_left_ik.target = Transform3D(_vm_cam.global_transform.basis,
+				_vm_cam.global_transform * hand_point)
 			_ak_left_ik.magnet = _ak_skel.global_transform.affine_inverse() * \
-				(_camera.global_transform * Vector3(-0.55, -0.75, -0.55))
+				(_vm_cam.global_transform * Vector3(-0.55, -0.75, -0.55))
 			_ak_left_ik.start(true)
 
 

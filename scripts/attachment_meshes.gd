@@ -20,14 +20,24 @@ static func _mats() -> void:
 	if _mat_black != null:
 		return
 	_mat_black = StandardMaterial3D.new()
-	_mat_black.albedo_color = Color(0.075, 0.075, 0.082)
-	_mat_black.metallic = 0.8 # black iron, not rubber (2026-12-22)
-	_mat_black.roughness = 0.4
-	_mat_black.metallic_specular = 0.55
+	# Black but lit (Patrick 2026-12-22 silhouette fix): metallic
+	# capped like tune_viewmodel_material iron — 0.8 metallic on
+	# near-black albedo rendered as a void on Compatibility.
+	_mat_black.albedo_color = Color(0.10, 0.10, 0.11)
+	_mat_black.metallic = 0.45
+	_mat_black.roughness = 0.42
+	_mat_black.metallic_specular = 0.75
+	_mat_black.rim_enabled = true
+	_mat_black.rim = 0.5
+	_mat_black.rim_tint = 0.3
 	_mat_iron = StandardMaterial3D.new()
-	_mat_iron.albedo_color = Color(0.11, 0.11, 0.12)
-	_mat_iron.metallic = 0.75
-	_mat_iron.roughness = 0.38
+	_mat_iron.albedo_color = Color(0.14, 0.14, 0.15)
+	_mat_iron.metallic = 0.45
+	_mat_iron.roughness = 0.4
+	_mat_iron.metallic_specular = 0.75
+	_mat_iron.rim_enabled = true
+	_mat_iron.rim = 0.5
+	_mat_iron.rim_tint = 0.3
 	_mat_glass = StandardMaterial3D.new()
 	_mat_glass.albedo_color = Color(0.08, 0.12, 0.16, 0.28) # dark tinted reflector
 	_mat_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
