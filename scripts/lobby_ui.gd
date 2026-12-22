@@ -182,6 +182,13 @@ func _build() -> void:
 		Vector2(rx, -158), Vector2(420, 36), 26, Color(0.66, 0.70, 0.76))
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _is_host:
+		var ip_label := TryHardsUiKit.centred_label(_root, vp, scale,
+			"HOST IP  %s" % _local_ip(),
+			Vector2(rx, -104), Vector2(440, 44), 34,
+			TryHardsUiKit.COL_ACCENT_LIGHT, true)
+		ip_label.name = "HostIpLabel"
+		ip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _is_host:
 		var start := TryHardsUiKit.centred_button(_root, vp, scale,
 			"START MATCH", Vector2(rx, 90), Vector2(400, 140), 52)
 		start.name = "StartButton"
@@ -195,3 +202,10 @@ func _build() -> void:
 		"LEAVE", Vector2(rx, 280), Vector2(320, 100), 40, false)
 	leave.name = "LeaveButton"
 	leave.pressed.connect(func() -> void: leave_requested.emit())
+
+func _local_ip() -> String:
+	for addr in IP.get_local_addresses():
+		var a := str(addr)
+		if a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."):
+			return a
+	return "check WiFi"
