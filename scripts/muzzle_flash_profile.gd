@@ -2,13 +2,16 @@
 ## (Patrick 2026-12-22: layered flash/smoke/light/sparks, and the
 ## flash must NOT fill/cover the gun muzzle).
 ##
-## Design rule that enforces Patrick's order geometrically: every
-## layer starts FORWARD of the muzzle tip (gap_m > 0) and extends
-## further forward (length_m along the bore). Cross-section stays
-## narrow (width_m) so from the shooter's eye the muzzle device,
-## front sight and target stay readable — the flash is a forward
-## petal cone, never a screen-filling ball centred on the muzzle.
-## Suppressed = tiny dim wisp + more smoke, almost no light/sparks.
+## Warzone comparison (2026-12-22, genuine WZ gameplay refs vs ours):
+## WZ flash is ATTACHED at the tip with a blown white-yellow core,
+## diameter ~4-8x barrel, irregular torn petals, billowing smoke and
+## strong light spill on gun/hands. Ours floated 35-60mm off the tip
+## as a thin pale teardrop — detached and weak.
+## Design rule (Patrick): flash starts AT the tip (gap ~4mm, neck
+## no wider than the muzzle device) and widens FORWARD only, so it
+## never covers/fills the muzzle or front sight; the bright mass
+## sits ahead of the gun, never centred on it. Suppressed = tiny
+## dim wisp + more smoke, almost no light/sparks.
 class_name MuzzleFlashProfile
 extends RefCounted
 
@@ -16,18 +19,18 @@ extends RefCounted
 ## length/width: petal cone size. smoke: 0..1 amount.
 ## sparks: count. light: Omni energy. secs: visible life.
 const PROFILES := {
-	"pistol": {"gap": 0.035, "length": 0.16, "width": 0.055,
-		"smoke": 0.35, "sparks": 4, "light": 0.9, "secs": 0.035},
-	"smg": {"gap": 0.035, "length": 0.18, "width": 0.06,
-		"smoke": 0.4, "sparks": 5, "light": 1.0, "secs": 0.032},
-	"ar": {"gap": 0.045, "length": 0.24, "width": 0.07,
-		"smoke": 0.5, "sparks": 6, "light": 1.3, "secs": 0.038},
-	"shotgun": {"gap": 0.05, "length": 0.30, "width": 0.11,
-		"smoke": 0.9, "sparks": 8, "light": 1.7, "secs": 0.05},
-	"sniper": {"gap": 0.06, "length": 0.38, "width": 0.09,
-		"smoke": 0.8, "sparks": 7, "light": 1.9, "secs": 0.055},
-	"lmg": {"gap": 0.05, "length": 0.28, "width": 0.085,
-		"smoke": 0.7, "sparks": 7, "light": 1.5, "secs": 0.042},
+	"pistol": {"gap": 0.004, "length": 0.30, "width": 0.11,
+		"smoke": 0.45, "sparks": 6, "light": 2.2, "secs": 0.055},
+	"smg": {"gap": 0.004, "length": 0.34, "width": 0.12,
+		"smoke": 0.5, "sparks": 7, "light": 2.5, "secs": 0.052},
+	"ar": {"gap": 0.004, "length": 0.46, "width": 0.145,
+		"smoke": 0.6, "sparks": 9, "light": 3.2, "secs": 0.06},
+	"shotgun": {"gap": 0.005, "length": 0.58, "width": 0.21,
+		"smoke": 1.0, "sparks": 12, "light": 4.2, "secs": 0.08},
+	"sniper": {"gap": 0.005, "length": 0.72, "width": 0.17,
+		"smoke": 0.9, "sparks": 10, "light": 4.5, "secs": 0.09},
+	"lmg": {"gap": 0.005, "length": 0.54, "width": 0.16,
+		"smoke": 0.8, "sparks": 10, "light": 3.6, "secs": 0.065},
 }
 
 static func class_for(weapon_id: String) -> String:
@@ -59,7 +62,7 @@ static func profile_for(weapon_id: String, suppressed: bool = false) -> Dictiona
 		p["secs"] = float(p["secs"]) * 0.7
 	return p
 
-## Hard guarantee for tests/render: no flash geometry behind this
-## forward offset, and width never exceeds the class cap.
+## Hard guarantee: flash never starts BEHIND the tip (that would
+## cover/fill the muzzle) and never floats detached ahead of it.
 static func covers_muzzle(p: Dictionary) -> bool:
-	return float(p.get("gap", 0.0)) <= 0.0
+	return float(p.get("gap", 0.0)) < 0.0 or float(p.get("gap", 0.0)) > 0.012

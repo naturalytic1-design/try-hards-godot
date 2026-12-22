@@ -20,23 +20,23 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-40, -30, 0)
 	sun.light_energy = 0.7
 	add_child(sun)
-	var rows := [["ak47", false, 0.55], ["pump_shotgun", false, 0.0],
-		["ak47", true, -0.55]]
+	var rows := [["ak47", false, 0.78], ["pump_shotgun", false, 0.26],
+		["chassis_sniper", false, -0.26], ["ak47", true, -0.78]]
 	for row in rows:
 		_make_gun(Vector3(-0.55, float(row[2]), 0), String(row[0]), bool(row[1]))
 	var cam := Camera3D.new()
 	cam.fov = 45.0
-	cam.position = Vector3(0.1, 0.05, 2.4)
+	cam.position = Vector3(0.15, 0.0, 2.1)
 	add_child(cam)
 	cam.look_at(Vector3(0.1, 0, 0), Vector3.UP)
 	cam.current = true
-	for i in 10:
+	for i in 4:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(
 		"res://out/muzzle-flash/side.png")
 	# Shooter eye: camera behind/above muzzle, flash forward.
-	cam.position = Vector3(-1.15, 0.78, 0.28)
-	cam.look_at(Vector3(0.35, 0.48, 0), Vector3.UP)
+	cam.position = Vector3(-1.05, 1.02, 0.30)
+	cam.look_at(Vector3(0.45, 0.72, 0), Vector3.UP)
 	for i in 6:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(

@@ -386,6 +386,17 @@ func _any_live() -> bool:
 		or active_projectile_count() > 0
 
 
+## WZ decay: peak on frame 1, then shrink toward the tip + light
+## falls off squared — longer visible life without blocking aim.
+static func decay_flash_node(node: Node3D, frac_left: float) -> void:
+	var f := clampf(frac_left, 0.0, 1.0)
+	var base: Vector3 = node.get_meta("flash_base_scale", Vector3.ONE)
+	node.scale = base * (0.45 + 0.55 * f)
+	var fl := node.get_node_or_null("FlashLight") as OmniLight3D
+	if fl != null:
+		fl.light_energy = float(node.get_meta("flash_base_light", 0.0)) * f * f
+
+
 func _process(delta: float) -> void:
 	if delta <= 0.0:
 		return
@@ -393,8 +404,9 @@ func _process(delta: float) -> void:
 		if _flash_timers[i] > 0.0:
 			_flash_timers[i] -= delta
 			var fl := _flash_pool[i].get_node_or_null("FlashLight") as OmniLight3D
-			if fl != null and i < _flash_life.size() and _flash_life[i] > 0.0:
-				fl.light_energy *= clampf(_flash_timers[i] / _flash_life[i], 0.0, 1.0)
+			if i < _flash_life.size() and _flash_life[i] > 0.0:
+				decay_flash_node(_flash_pool[i],
+					_flash_timers[i] / _flash_life[i])
 			if _flash_timers[i] <= 0.0:
 				if fl != null:
 					fl.light_energy = 0.0
@@ -1187,10 +1199,14 @@ static func petal_texture() -> ImageTexture:
 		for x in w:
 			var u := float(x) / float(w - 1)
 			var v := absf(float(y) / float(h - 1) - 0.5) * 2.0
-			var half := pow(1.0 - u, 0.65) * (0.25 + 0.75 * sin(minf(u * 3.0, 1.0) * PI * 0.5))
-			var tear := 0.9 + 0.1 * sin(u * 17.0 + v * 5.0)
-			var a := clampf((half * tear - v) * 3.2, 0.0, 1.0)
-			a *= clampf(1.15 - u, 0.0, 1.0)
+			# Neck at u=0 is ~1/4 width (attaches at tip without
+			# covering muzzle/sight), bulges by u=0.35, torn tip.
+			var bulge := 0.22 + 0.78 * sin(minf(u * 2.6, 1.0) * PI * 0.5)
+			var half := pow(1.0 - u, 0.55) * bulge
+			var tear := 0.82 + 0.18 * sin(u * 23.0 + v * 7.0) \
+				+ 0.10 * sin(u * 41.0 - v * 3.0)
+			var a := clampf((half * tear - v) * 4.5, 0.0, 1.0)
+			a *= clampf(1.25 - u * 1.15, 0.0, 1.0)
 			img.set_pixel(x, y, Color(1, 1, 1, a))
 	_petal_tex = ImageTexture.create_from_image(img)
 	return _petal_tex
@@ -1206,11 +1222,13 @@ static func smoke_texture() -> ImageTexture:
 	for y in size:
 		for x in size:
 			var uv := Vector2(float(x)/size, float(y)/size)
+			# Smooth summed lobes (max() read as dotted flowers).
 			var a := 0.0
 			for l in lobes:
 				var d: float = uv.distance_to(Vector2(l.x, l.y)) / l.z
-				a = maxf(a, clampf(1.0 - d, 0.0, 1.0))
-			img.set_pixel(x, y, Color(1, 1, 1, a * a * 0.85))
+				a += clampf(1.0 - d * d, 0.0, 1.0)
+			a = clampf(a * 0.55, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a * 0.8))
 	_smoke_tex = ImageTexture.create_from_image(img)
 	return _smoke_tex
 
@@ -1224,10 +1242,10 @@ static func build_flash_node() -> Node3D:
 	var petal_mat := StandardMaterial3D.new()
 	petal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	petal_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	petal_mat.albedo_color = Color(1.0, 0.42, 0.08)
+	petal_mat.albedo_color = Color(1.0, 0.45, 0.08)
 	petal_mat.emission_enabled = true
-	petal_mat.emission = Color(1.0, 0.36, 0.05)
-	petal_mat.emission_energy_multiplier = 2.4
+	petal_mat.emission = Color(1.0, 0.38, 0.05)
+	petal_mat.emission_energy_multiplier = 3.6
 	petal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	petal_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	petal_mat.albedo_texture = petal_texture()
@@ -1238,26 +1256,63 @@ static func build_flash_node() -> Node3D:
 		holder.rotation.z = float(j) * PI / 3.0
 		var quad := MeshInstance3D.new()
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.24, 0.07)
+		qm.size = Vector2(0.46, 0.145)
 		quad.mesh = qm
 		quad.material_override = petal_mat
 		quad.rotation.y = PI / 2.0
 		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(quad)
 		node.add_child(holder)
+	# Inner white-yellow petals: the blown-out WZ core mass, shorter
+	# and narrower than the orange outer cone, offset in roll.
+	var inner_mat := petal_mat.duplicate() as StandardMaterial3D
+	inner_mat.albedo_color = Color(1.0, 0.82, 0.42)
+	inner_mat.emission = Color(1.0, 0.72, 0.28)
+	inner_mat.emission_energy_multiplier = 5.0
+	for j in 3:
+		var holder := Node3D.new()
+		holder.name = "InnerPetal%d" % j
+		holder.rotation.z = PI / 6.0 + float(j) * PI / 3.0
+		var quad := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.3, 0.09)
+		quad.mesh = qm
+		quad.material_override = inner_mat
+		quad.rotation.y = PI / 2.0
+		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(quad)
+		node.add_child(holder)
+	# Muzzle-brake side vents: two short angled jets (WZ brake read).
+	for j in 2:
+		var vent := MeshInstance3D.new()
+		vent.name = "Vent%d" % j
+		var vm := QuadMesh.new()
+		vm.size = Vector2(0.16, 0.05)
+		vent.mesh = vm
+		vent.material_override = inner_mat
+		vent.rotation.y = PI / 2.0
+		vent.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var vh := Node3D.new()
+		vh.name = "VentHolder%d" % j
+		vh.rotation.z = (PI / 2.0) if j == 0 else (-PI / 2.0)
+		vh.add_child(vent)
+		node.add_child(vh)
 	var core_mat := petal_mat.duplicate() as StandardMaterial3D
-	core_mat.albedo_color = Color(1.0, 0.85, 0.65)
-	core_mat.emission = Color(1.0, 0.65, 0.32)
-	core_mat.emission_energy_multiplier = 3.0
+	core_mat.albedo_color = Color(1.0, 0.94, 0.82)
+	core_mat.emission = Color(1.0, 0.82, 0.5)
+	core_mat.emission_energy_multiplier = 6.0
 	core_mat.albedo_texture = soft_texture()
-	var core := MeshInstance3D.new()
-	core.name = "Core"
-	var cm := QuadMesh.new()
-	cm.size = Vector2(0.035, 0.035)
-	core.mesh = cm
-	core.material_override = core_mat
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(core)
+	# Crossed core quads: white-hot mass reads shooter + side-on.
+	for j in 2:
+		var core := MeshInstance3D.new()
+		core.name = "Core" if j == 0 else "CoreSide"
+		var cm := QuadMesh.new()
+		cm.size = Vector2(0.12, 0.12)
+		core.mesh = cm
+		core.material_override = core_mat
+		core.rotation.y = float(j) * PI / 2.0
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(core)
 	for kind in ["Sparks", "Smoke"]:
 		var p := CPUParticles3D.new()
 		p.name = kind
@@ -1265,14 +1320,14 @@ static func build_flash_node() -> Node3D:
 		p.explosiveness = 0.92
 		p.local_coords = true
 		p.direction = Vector3(0, 0.12, -1)
-		p.spread = 14.0 if kind == "Sparks" else 22.0
+		p.spread = 16.0 if kind == "Sparks" else 17.0
 		p.gravity = Vector3(0, -1.2, 0) if kind == "Sparks" else Vector3(0, 0.35, 0)
-		p.initial_velocity_min = 1.6 if kind == "Sparks" else 0.35
-		p.initial_velocity_max = 3.2 if kind == "Sparks" else 0.8
-		p.lifetime = 0.22 if kind == "Sparks" else 0.65
-		p.amount = 6 if kind == "Sparks" else 3
+		p.initial_velocity_min = 2.6 if kind == "Sparks" else 0.7
+		p.initial_velocity_max = 5.5 if kind == "Sparks" else 1.6
+		p.lifetime = 0.28 if kind == "Sparks" else 0.85
+		p.amount = 7 if kind == "Sparks" else 4
 		var pm := QuadMesh.new()
-		pm.size = Vector2(0.012, 0.012) if kind == "Sparks" else Vector2(0.09, 0.09)
+		pm.size = Vector2(0.02, 0.02) if kind == "Sparks" else Vector2(0.14, 0.14)
 		var pmat := StandardMaterial3D.new()
 		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		pmat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1285,7 +1340,7 @@ static func build_flash_node() -> Node3D:
 			pmat.emission = Color(1.0, 0.5, 0.15)
 			pmat.emission_energy_multiplier = 2.0
 		else:
-			pmat.albedo_color = Color(0.72, 0.72, 0.74, 0.34)
+			pmat.albedo_color = Color(0.58, 0.57, 0.56, 0.17)
 		pm.material = pmat
 		p.mesh = pm
 		p.emitting = false
@@ -1293,7 +1348,7 @@ static func build_flash_node() -> Node3D:
 	var light := OmniLight3D.new()
 	light.name = "FlashLight"
 	light.light_color = Color(1.0, 0.55, 0.22)
-	light.omni_range = 3.2
+	light.omni_range = 4.5
 	light.light_energy = 0.0
 	light.shadow_enabled = false
 	node.add_child(light)
@@ -1314,11 +1369,32 @@ static func apply_flash_profile(node: Node3D, prof: Dictionary) -> void:
 		holder.position = Vector3(0, 0, -(gap + length * 0.5))
 		var quad := holder.get_child(0) as MeshInstance3D
 		(quad.mesh as QuadMesh).size = Vector2(length, width)
-	var core := node.get_node_or_null("Core") as MeshInstance3D
-	if core != null:
-		core.position = Vector3(0, 0, -(gap + length * 0.16))
-		var cs := width * 0.5
+	for j in 3:
+		var ih := node.get_node_or_null("InnerPetal%d" % j) as Node3D
+		if ih == null:
+			continue
+		ih.rotation.z = roll + PI / 6.0 + float(j) * PI / 3.0
+		ih.position = Vector3(0, 0, -(gap + length * 0.32))
+		((ih.get_child(0) as MeshInstance3D).mesh as QuadMesh).size = \
+			Vector2(length * 0.64, width * 0.62)
+	for j in 2:
+		var vh := node.get_node_or_null("VentHolder%d" % j) as Node3D
+		if vh == null:
+			continue
+		# Vent jets angle up/out from just ahead of the tip.
+		vh.rotation.z = roll + (PI / 3.4 if j == 0 else -PI / 3.4)
+		vh.position = Vector3(0, 0, -(gap + length * 0.08))
+		var vent := vh.get_child(0) as MeshInstance3D
+		vent.position = Vector3(length * 0.05, 0, 0)
+		(vent.mesh as QuadMesh).size = Vector2(length * 0.24, width * 0.30)
+	for cname in ["Core", "CoreSide"]:
+		var core := node.get_node_or_null(cname) as MeshInstance3D
+		if core == null:
+			continue
+		core.position = Vector3(0, 0, -(gap + length * 0.14))
+		var cs := width * 0.85
 		(core.mesh as QuadMesh).size = Vector2(cs, cs)
+	node.set_meta("flash_base_scale", node.scale)
 	for kind in ["Sparks", "Smoke"]:
 		var p := node.get_node_or_null(kind) as CPUParticles3D
 		if p == null:
@@ -1327,12 +1403,13 @@ static func apply_flash_profile(node: Node3D, prof: Dictionary) -> void:
 		if kind == "Sparks":
 			p.amount = maxi(1, int(prof.get("sparks", 6)))
 		else:
-			p.amount = maxi(1, int(round(5.0 * float(prof.get("smoke", 0.5)))))
+			p.amount = maxi(1, int(round(8.0 * float(prof.get("smoke", 0.5)))))
 		p.restart()
 	var light := node.get_node_or_null("FlashLight") as OmniLight3D
 	if light != null:
-		light.position = Vector3(0, 0, -(gap + length * 0.4))
+		light.position = Vector3(0, 0, -(gap + length * 0.3))
 		light.light_energy = float(prof.get("light", 1.3))
+		node.set_meta("flash_base_light", light.light_energy)
 
 
 static func soft_texture() -> ImageTexture:

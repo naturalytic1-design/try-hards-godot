@@ -2521,8 +2521,9 @@ func _update_flash(delta: float) -> void:
 		if _flash_timers[i] > 0.0:
 			_flash_timers[i] -= delta
 			var fl := _flash_pool[i].get_node_or_null("FlashLight") as OmniLight3D
-			if fl != null and _flash_life[i] > 0.0:
-				fl.light_energy *= clampf(_flash_timers[i] / _flash_life[i], 0.0, 1.0)
+			if _flash_life[i] > 0.0:
+				EffectsManager.decay_flash_node(_flash_pool[i],
+					_flash_timers[i] / _flash_life[i])
 			if _flash_timers[i] <= 0.0:
 				_flash_pool[i].visible = false
 				if fl != null:
