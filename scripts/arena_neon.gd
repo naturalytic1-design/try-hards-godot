@@ -195,12 +195,17 @@ const TINTS: Array[Color] = [
 	# 1.55 container lift); backdrop/steel uses multiply the 0.90
 	# livery, landing within a few % of the same panel colour.
 	# West rust / east navy identity kept. No teal in reference.
-	Color(0.43, 0.22, 0.16), # rust red (west identity)
-	Color(0.17, 0.25, 0.35), # muted navy (east identity)
-	Color(0.54, 0.32, 0.20), # burnt orange
-	Color(0.73, 0.71, 0.68), # warm cream / off-white
-	Color(0.34, 0.40, 0.47), # slate blue-grey
-	Color(0.44, 0.41, 0.37), # warm grey-brown (was cartoon teal)
+	# vibrancy-dec22 (Patrick: too dull vs CODM/WZM ref): richer
+	# reference liveries — deep navy, vivid orange, warm cream,
+	# rust, steel blue, teal. Saturation lives in the albedo now;
+	# grade sat 1.08 only finishes it (no cartoon: values stay
+	# weathered, blue channel never zero on warm hues).
+	Color(0.48, 0.21, 0.15), # rust red (west identity)
+	Color(0.13, 0.24, 0.38), # deep navy (east identity; r1 cobalt pulled back)
+	Color(0.68, 0.35, 0.16), # vivid shipping orange (ref Maersk)
+	Color(0.82, 0.78, 0.68), # warm cream / off-white (ref tex)
+	Color(0.24, 0.37, 0.48), # steel blue
+	Color(0.20, 0.34, 0.33), # teal (weathered, not mint)
 ]
 
 var _built := false
@@ -306,8 +311,8 @@ func build() -> void:
 	# sky ambient gave shade val 0.32/sat 0.23. Ambient colour
 	# blend is real now (graphics_aaa), so fill steps down to
 	# 1.75 — directional bounce + flat warm ambient together.
-	fill.light_color = Color(0.87, 0.90, 0.93) # env-dec22 cooler sky bounce
-	fill.light_energy = 1.90 # shadow-grade-dec22: diffuse bounce up as sun key drops — soft overcast ratio
+	fill.light_color = Color(0.84, 0.89, 0.95) # vibrancy-dec22 blue sky bounce keeps navy identity in shade (r1 electric)
+	fill.light_energy = 1.65 # vibrancy-dec22: less grey wash on shade faces, sun/ambient carry warmth
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	if int(map_def.get("id", 0)) == 1:
@@ -317,7 +322,7 @@ func build() -> void:
 		# ceiling a black void at yard fill levels. Stronger sky
 		# fill + a weak upward ground-bounce (no shadows, two
 		# shadowless directionals are near-free on the 2019 phone).
-		fill.light_energy = 1.90 # shadow-grade-dec22: tracks base fill
+		fill.light_energy = 1.65 # vibrancy-dec22: tracks base fill
 		var bounce := DirectionalLight3D.new()
 		bounce.name = "GroundBounce"
 		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
@@ -499,7 +504,7 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 		# hue 225); call-site blue bias cut + value up — remap now
 		# lands ~(0.60,0.62,0.65) neutral concrete vs (0.56,0.59,0.64);
 		# first pass at (0.40,0.44,0.50) read warm-bright val 0.42.
-		_mats.append(_concrete_mat(Color(0.38, 0.42, 0.48))) # barrier: stained concrete
+		_mats.append(_concrete_mat(Color(0.43, 0.43, 0.45))) # barrier: warm-neutral stained concrete (vibrancy-dec22, was blue-grey dull)
 	return _mats[clampi(i, 0, _mats.size() - 1)]
 
 static var _shadow: StandardMaterial3D
@@ -622,7 +627,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(1.0, 0.98, 0.95) # ground-texture-dec22 r3: was warm (1,.93,.82) over warm-cast albedo = brown paint (Patrick); grey-brown wet concrete now
+		_ground.albedo_color = Color(1.03, 0.98, 0.90) # vibrancy-dec22 warm wet concrete like ref apron, not grey-washed (r1 tan pulled back)
 		_ground.albedo_texture = _tex(
 			"res://assets/textures/ground_wet_diff_1k.jpg") # ground-twin-dec22 dark wet slabs, baked 3.5 m joints (tools/make_ground_wet.py)
 		_ground.normal_enabled = true
@@ -707,9 +712,9 @@ static func _ground_variation(p: Vector2) -> Color:
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
-	var warm := clampf(n * 1.6, -0.035, 0.035) # ground-texture-dec22: halved, dusty highs were browning the slabs
+	var warm := clampf(n * 1.6, -0.045, 0.045) # vibrancy-dec22 dusty warm highs back (ref apron is warm), under browning level
 	# env-dec22: damp lows go cool blue-grey, not just dark warm.
-	var cool := clampf(-n * 0.55, 0.0, 0.10)
+	var cool := clampf(-n * 0.55, 0.0, 0.07) # vibrancy-dec22 damp lows less blue-grey wash
 	return Color(v * (1.0 + warm - cool), v * (1.0 - cool * 0.3),
 		v * (1.0 - warm * 1.2 + cool * 1.4), 1.0)
 
@@ -1117,19 +1122,19 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	var t: Color = TINTS[clampi(tint_idx, 0, TINTS.size() - 1)]
 	var avg := (t.r + t.g + t.b) / 3.0
-	# meshy-dec22: desaturate 30% (navy read toy-blue at lift).
-	# glare-dec22 per-livery lift: navy ends were the darkest faces
-	# on the map (blank Meshy end albedo x shade side) -> +11%;
-	# cream albedo sat >1.0 and read blown vs the tex reference
-	# -> -8% back under 1.0. Other liveries unchanged.
-	var lift := 1.55
+	# vibrancy-dec22: desat 30% -> 20% (the 30% grey-mix was
+	# killing the livery colour Patrick called dull); richer
+	# TINTS + lower lifts land the same panel VALUE with real
+	# hue. Navy keeps extra lift (darkest ends), cream least
+	# (blows first vs tex reference).
+	var lift := 1.45
 	if tint_idx == 1:
-		lift = 1.72
+		lift = 1.50
 	elif tint_idx == 3:
-		lift = 1.42
+		lift = 1.30
 	mat.albedo_color = Color(
-		lerpf(t.r, avg, 0.3) * lift, lerpf(t.g, avg, 0.3) * lift,
-		lerpf(t.b, avg, 0.3) * lift)
+		lerpf(t.r, avg, 0.20) * lift, lerpf(t.g, avg, 0.20) * lift,
+		lerpf(t.b, avg, 0.20) * lift)
 	mat.albedo_texture = _tex(
 		"res://assets/textures/meshy_container_diff_1k.jpg")
 	mat.normal_enabled = true
@@ -2036,9 +2041,9 @@ func _add_layout(root: Node3D) -> void:
 				# visual-atlas-dec22: flat saturated red read as a toy
 				# frame; desaturate/darken rust, slate roof, dark rails
 				# + mouth posts break the single-value box. Same group.
-				var tmat := _steel_mat(Color(0.33, 0.17, 0.13), true)
+				var tmat := _steel_mat(Color(0.44, 0.18, 0.11), true) # vibrancy-dec22 rust tunnel richer
 				if visual == "tunnel_roof":
-					tmat = _steel_mat(Color(0.27, 0.31, 0.37), true)
+					tmat = _steel_mat(Color(0.15, 0.28, 0.44), true) # vibrancy-dec22 navy tunnel richer
 				var box := BoxMesh.new()
 				box.size = size
 				_mesh_instance(root, String(b["name"]) + "Mesh", box, tmat, pos, rot)

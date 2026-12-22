@@ -33,20 +33,20 @@ def film(rgb):
     # Gentle S-curve around 0.45 (contrast the sliders already set
     # is not doubled: slope at mid ~1.06).
     x = np.clip(rgb, 0.0, 1.0)
-    curved = x + 0.035 * x * (1.0 - x) * (x - 0.45) * 2.0  # shadow-grade-dec22: S-curve nearly out, soft filmic not harsh
+    curved = x + 0.070 * x * (1.0 - x) * (x - 0.45) * 2.0  # vibrancy-dec22: gentle S back (0.035 read dull, pre-soften harsh was higher)
     out = np.clip(curved, 0.0, 1.0)
     # Split tone: teal shadows, warm highlights, neutral mids.
     shadow_w = np.clip(1.0 - lum * 2.2, 0.0, 1.0)[..., None]
     high_w = np.clip((lum - 0.55) * 2.2, 0.0, 1.0)[..., None]
-    out *= 1.0 + shadow_w * np.array([-0.060, 0.005, 0.075])  # env-dec22 cooler shadows
-    out *= 1.0 + high_w * np.array([0.022, 0.006, -0.020])  # env-dec22 highlights near-neutral, was warm cast
+    out *= 1.0 + shadow_w * np.array([-0.045, 0.005, 0.055])  # vibrancy-dec22 teal shadows, less grey-blue wash
+    out *= 1.0 + high_w * np.array([0.040, 0.010, -0.035])  # vibrancy-dec22 warm highlights like ref sun
     # Slight desaturation of the most saturated texels only
     # (filmic highlight desat), mids untouched.
     lum2 = (out @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
-    sat_w = np.clip((lum - 0.6) * 1.8, 0.0, 0.35)[..., None]
+    sat_w = np.clip((lum - 0.6) * 1.8, 0.0, 0.22)[..., None]  # vibrancy-dec22 keep highlight colour
     out = out * (1.0 - sat_w) + lum2 * sat_w
     # Warm-black lift + soft highlight rolloff.
-    out = out * 0.972 + np.array([0.020, 0.022, 0.027])  # shadow-grade-dec22: lift crushed blacks (Patrick contrast)
+    out = out * 0.980 + np.array([0.014, 0.015, 0.018])  # vibrancy-dec22 deeper blacks for richness, still lifted off crush
     out = 1.0 - (1.0 - np.clip(out, 0.0, 1.0)) ** 1.0  # shadow-grade-dec22: no extra mid lift, exposure/ambient own it
     return np.clip(out, 0.0, 1.0)
 

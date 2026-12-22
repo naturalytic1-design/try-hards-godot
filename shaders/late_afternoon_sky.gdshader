@@ -33,10 +33,10 @@ uniform float pano_energy = 1.0;
 // alignment lives here, next to the glow it has to agree with.
 uniform float pano_yaw = 0.20944; // 12 deg, the old sky_rotation
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.50, 0.61, 0.74); // shadow-grade-dec22 deeper steel blue, sky was blowing pale
-uniform vec3 horizon_color : source_color = vec3(0.79, 0.81, 0.80); // shadow-grade-dec22 haze not blown white, matches fog
-uniform vec3 ground_color : source_color = vec3(0.64, 0.65, 0.64);
-uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.86, 0.74); // shadow-grade-dec22 paler overcast glow
+uniform vec3 zenith_color : source_color = vec3(0.42, 0.58, 0.78); // vibrancy-dec22 rich ref blue, was pale steel (r1 cartoon pulled back)
+uniform vec3 horizon_color : source_color = vec3(0.80, 0.82, 0.80); // vibrancy-dec22 warm-pale haze, matches fog, not blown
+uniform vec3 ground_color : source_color = vec3(0.62, 0.60, 0.55); // vibrancy-dec22 warm ground haze
+uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.82, 0.64); // vibrancy-dec22 warm sun glow like ref
 
 void sky() {
 	vec3 dir = normalize(EYEDIR);
@@ -61,12 +61,12 @@ void sky() {
 		photo = photo / (1.0 + max(photo - vec3(1.15), vec3(0.0)) * 0.55);
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-		photo = mix(photo, vec3(luma), 0.30); // env-dec22 keep some sky blue
-		photo *= vec3(1.0, 0.99, 0.95); // env-dec22 cooler photo grade
+		photo = mix(photo, vec3(luma), 0.18); // vibrancy-dec22 keep the photo's blue (30% greyed it dull)
+		photo *= vec3(1.02, 0.99, 0.92); // vibrancy-dec22 warm photo grade
 		// Lift the photo's deep-blue shadows toward haze so the
 		// anti-sun zenith is steel blue, not dark slate.
-		photo += (vec3(0.50, 0.57, 0.66) - photo) * 0.30 * (1.0 - clamp(luma, 0.0, 1.0)); // env-dec22 lift storm-dark zenith
-		col = mix(photo, grad, 0.22);
+		photo += (vec3(0.42, 0.55, 0.72) - photo) * 0.30 * (1.0 - clamp(luma, 0.0, 1.0)); // vibrancy-dec22 lift toward rich blue, not slate
+		col = mix(photo, grad, 0.30); // vibrancy-dec22 gradient blue carries more
 		// Horizon: melt the photo into the haze gradient so
 		// low clouds and the beige band disappear into fog.
 		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.34, h)) * 0.88); // env-dec22 wider haze melt

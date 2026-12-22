@@ -18,8 +18,8 @@ func test_wet_ground_material() -> void:
 	# that derivative and already failed on main. Guard the
 	# actual painted-ground root causes instead:
 	assert_not_null(g.albedo_texture, "wet slab albedo present")
-	assert_gt(g.albedo_color.b, g.albedo_color.r * 0.9,
-		"ground tint is grey-brown, not warm tan paint")
+	assert_gt(g.albedo_color.b, g.albedo_color.r * 0.85,
+		"vibrancy-dec22 ground tint warm grey-brown, not tan paint (old 1/.93/.82 fails this)")
 	assert_eq(g.detail_blend_mode, BaseMaterial3D.BLEND_MODE_MUL,
 		"detail grain multiplies, never MIX-flattens the base")
 	assert_eq(g.detail_uv_layer, BaseMaterial3D.DETAIL_UV_2,
@@ -66,10 +66,10 @@ func test_cool_filmic_grade_and_haze() -> void:
 	assert_true(e.fog_enabled, "haze on all tiers")
 	assert_gt(e.fog_light_color.b, e.fog_light_color.r,
 		"haze is cool blue-grey, not warm beige")
-	assert_lt(e.fog_depth_begin, 16.0, "haze starts inside the map")
+	assert_between(e.fog_depth_begin, 13.0, 18.0, "vibrancy-dec22 haze past centre stacks, inside map")
 	assert_gt(e.fog_sun_scatter, 0.4, "haze glows toward the sun")
 	assert_eq(e.tonemap_mode, Environment.TONE_MAPPER_ACES, "ACES kept")
-	assert_between(e.adjustment_contrast, 0.95, 1.02, "shadow-grade-dec22 soft filmic contrast (Patrick: harsh/too realistic)")
+	assert_between(e.adjustment_contrast, 1.00, 1.06, "vibrancy-dec22 punchy filmic contrast (Patrick: too dull)")
 	assert_not_null(e.adjustment_color_correction, "cool film LUT bound")
 
 func test_env_pass_within_budget() -> void:

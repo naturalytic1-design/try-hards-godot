@@ -14,7 +14,7 @@ func _init() -> void:
 	check(e.tonemap_mode == Environment.TONE_MAPPER_ACES, "ACES tonemapping")
 	# Post defaults are the Low tier; fog/grade arrive at Medium+.
 	check(e.fog_sun_scatter > 0.0 and e.fog_sky_affect < 0.2, "fog sun scatter, shader owns horizon")
-	check(e.adjustment_contrast > 0.95 and e.adjustment_contrast < 1.02, "shadow-grade-dec22 soft grade values set")
+	check(e.adjustment_contrast > 1.00 and e.adjustment_contrast < 1.06, "vibrancy-dec22 punchy filmic grade (Patrick: too dull; harsh was 1.07)")
 	# visual3-sky: graded panorama shader, never a void sky.
 	var sky_mat := e.sky.sky_material as ShaderMaterial
 	check(sky_mat != null and sky_mat.shader != null, "sky grade shader material")
