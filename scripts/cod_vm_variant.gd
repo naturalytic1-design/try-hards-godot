@@ -120,6 +120,7 @@ var _player: AnimationPlayer
 var _prev_yaw := 0.0
 var _prev_pitch := 0.0
 var _crosshair: Control
+var _crosshair_retry := 0.0 # 1 Hz retry, not a tree scan per frame
 var _ads := false
 var _ak_rig: Node3D
 var _mod_rig: TryHardsFpvBsRig
@@ -520,7 +521,10 @@ func _process(delta: float) -> void:
 	# No idle crosshair in ADS (iron sight aims), but the SAME node
 	# is the hitmarker: a confirmed hit must still flash in ADS.
 	if _crosshair == null:
-		_crosshair = get_tree().root.find_child("Crosshair", true, false) as Control
+		_crosshair_retry -= delta
+		if _crosshair_retry <= 0.0:
+			_crosshair_retry = 1.0
+			_crosshair = get_tree().root.find_child("Crosshair", true, false) as Control
 	if _crosshair:
 		var hit_flash: bool = _crosshair.has_method("pop_active") \
 			and bool(_crosshair.call("pop_active"))
