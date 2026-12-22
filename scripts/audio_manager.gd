@@ -101,6 +101,7 @@ const ACTION_PATHS := {
 	"ui_select": "res://audio/ui_select.ogg",
 	"ui_back": "res://audio/ui_back.ogg",
 	"ui_confirm": "res://audio/ui_confirm.ogg",
+	"ui_click": "res://audio/ui_click.ogg",
 	"ui_hover": "res://audio/ui_hover.ogg",
 	"ui_open": "res://audio/ui_open.ogg",
 	"ui_close": "res://audio/ui_close.ogg",

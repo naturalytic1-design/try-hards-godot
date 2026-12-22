@@ -29,10 +29,14 @@ func test_buses_exist_and_route() -> void:
 	var foot := AudioServer.get_bus_index("Footsteps")
 	assert_eq(AudioServer.get_bus_send(foot), "SFX",
 		"Footsteps sends to SFX (boost + duck stack there)")
-	for bus_name in ["Music", "SFX", "Voice"]:
+	for bus_name in ["Music", "Voice"]:
 		assert_eq(AudioServer.get_bus_send(
 			AudioServer.get_bus_index(bus_name)), "Master",
 			bus_name + " sends to Master")
+	# SFX routes through the shared interior reverb bus (Dec 22).
+	assert_eq(AudioServer.get_bus_send(
+		AudioServer.get_bus_index("SFX")), "ReverbInterior",
+		"SFX sends to ReverbInterior")
 
 
 func test_duck_depths_voice_and_sfx_never_duck() -> void:

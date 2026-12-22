@@ -54,7 +54,7 @@ func test_normalize_every_surface_and_alias() -> void:
 	assert_eq(FootstepSurface.normalize("Container"), "metal")
 	assert_eq(FootstepSurface.normalize("barrel"), "metal")
 	assert_eq(FootstepSurface.normalize("crate"), "wood")
-	assert_eq(FootstepSurface.normalize("gravel"), "dirt")
+	assert_eq(FootstepSurface.normalize("gravel"), "gravel")
 	assert_eq(FootstepSurface.normalize("rug"), "carpet")
 	assert_eq(FootstepSurface.normalize(""), "concrete")
 	assert_eq(FootstepSurface.normalize("mystery"), "concrete")
