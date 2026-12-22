@@ -51,7 +51,7 @@ func test_cool_filmic_grade_and_haze() -> void:
 	assert_lt(e.fog_depth_begin, 16.0, "haze starts inside the map")
 	assert_gt(e.fog_sun_scatter, 0.4, "haze glows toward the sun")
 	assert_eq(e.tonemap_mode, Environment.TONE_MAPPER_ACES, "ACES kept")
-	assert_gt(e.adjustment_contrast, 1.0, "filmic contrast, ref exposure")
+	assert_between(e.adjustment_contrast, 0.95, 1.02, "shadow-grade-dec22 soft filmic contrast (Patrick: harsh/too realistic)")
 	assert_not_null(e.adjustment_color_correction, "cool film LUT bound")
 
 func test_env_pass_within_budget() -> void:

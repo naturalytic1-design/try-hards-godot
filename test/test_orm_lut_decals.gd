@@ -108,7 +108,7 @@ func test_environment_grade_and_lut() -> void:
 	add_child_autofree(we)
 	var e := we.environment
 	assert_true(e.adjustment_enabled, "adjustment grade on")
-	assert_gt(e.adjustment_contrast, 1.0, "filmic contrast kept")
+	assert_between(e.adjustment_contrast, 0.95, 1.02, "shadow-grade-dec22 soft filmic contrast kept")
 	# LUT wiring is asserted in the form the Compatibility probe
 	# proved (tools/aaa_lut_decal_probe): if the warm-film LUT
 	# asset exists it must be bound; the probe result is recorded

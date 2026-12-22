@@ -33,10 +33,10 @@ uniform float pano_energy = 1.0;
 // alignment lives here, next to the glow it has to agree with.
 uniform float pano_yaw = 0.20944; // 12 deg, the old sky_rotation
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.58, 0.68, 0.80); // env-dec22 brighter steel blue, was storm slate
-uniform vec3 horizon_color : source_color = vec3(0.87, 0.88, 0.85); // env-dec22 cool pale haze, matches fog
+uniform vec3 zenith_color : source_color = vec3(0.50, 0.61, 0.74); // shadow-grade-dec22 deeper steel blue, sky was blowing pale
+uniform vec3 horizon_color : source_color = vec3(0.79, 0.81, 0.80); // shadow-grade-dec22 haze not blown white, matches fog
 uniform vec3 ground_color : source_color = vec3(0.64, 0.65, 0.64);
-uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.82, 0.66); // env-dec22 less orange
+uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.86, 0.74); // shadow-grade-dec22 paler overcast glow
 
 void sky() {
 	vec3 dir = normalize(EYEDIR);
@@ -57,7 +57,7 @@ void sky() {
 		// Soften: gamma lift compresses the puffy white/grey
 		// cloud contrast; the roll keeps the photo's own sun
 		// disk from competing with the painted glow.
-		photo = pow(max(photo, vec3(0.0)), vec3(0.62)) * 1.02;
+		photo = pow(max(photo, vec3(0.0)), vec3(0.62)) * 0.93; // shadow-grade-dec22 photo sky down, was blown
 		photo = photo / (1.0 + max(photo - vec3(1.15), vec3(0.0)) * 0.55);
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
@@ -78,8 +78,8 @@ void sky() {
 	// Sun glow on the baked-shadow sun direction: tight warm
 	// core + wide peach halo, fading out below the horizon.
 	float s = max(dot(dir, normalize(sun_dir)), 0.0);
-	float glow = pow(s, 420.0) * 2.4 + pow(s, 18.0) * 0.34
-			+ pow(s, 4.0) * 0.11; // env-dec22 wider haze halo toward sun
+	float glow = pow(s, 420.0) * 1.3 + pow(s, 18.0) * 0.24
+			+ pow(s, 4.0) * 0.09; // shadow-grade-dec22 overcast sun: hazy patch, not a blown disk
 	col += sun_glow_color * glow * smoothstep(-0.06, 0.10, h);
 
 	COLOR = col;

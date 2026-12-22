@@ -33,7 +33,7 @@ def film(rgb):
     # Gentle S-curve around 0.45 (contrast the sliders already set
     # is not doubled: slope at mid ~1.06).
     x = np.clip(rgb, 0.0, 1.0)
-    curved = x + 0.10 * x * (1.0 - x) * (x - 0.45) * 2.0
+    curved = x + 0.035 * x * (1.0 - x) * (x - 0.45) * 2.0  # shadow-grade-dec22: S-curve nearly out, soft filmic not harsh
     out = np.clip(curved, 0.0, 1.0)
     # Split tone: teal shadows, warm highlights, neutral mids.
     shadow_w = np.clip(1.0 - lum * 2.2, 0.0, 1.0)[..., None]
@@ -46,8 +46,8 @@ def film(rgb):
     sat_w = np.clip((lum - 0.6) * 1.8, 0.0, 0.35)[..., None]
     out = out * (1.0 - sat_w) + lum2 * sat_w
     # Warm-black lift + soft highlight rolloff.
-    out = out * 0.985 + np.array([0.008, 0.010, 0.013])  # env-dec22 cool-black lift, was warm
-    out = 1.0 - (1.0 - np.clip(out, 0.0, 1.0)) ** 1.04
+    out = out * 0.972 + np.array([0.020, 0.022, 0.027])  # shadow-grade-dec22: lift crushed blacks (Patrick contrast)
+    out = 1.0 - (1.0 - np.clip(out, 0.0, 1.0)) ** 1.0  # shadow-grade-dec22: no extra mid lift, exposure/ambient own it
     return np.clip(out, 0.0, 1.0)
 
 
