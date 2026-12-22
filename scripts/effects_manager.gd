@@ -192,6 +192,9 @@ var _footstep_next := 0
 ## amount, position — recorded even if the pool is somehow empty.
 var last_footstep_puff: Dictionary = {}
 var _arc_dots: Array[MeshInstance3D] = []
+var _long_fx_acc := 0.0 # decal/blood retire accumulator (4 Hz scan)
+var _anim_group_cache: Array[Node] = []
+var _anim_group_msec := -100000
 var _arc_visible := false
 
 # Smoke volumes (Phase 6): gameplay registry, static so bot
@@ -320,9 +323,25 @@ func _ready() -> void:
 ## process_mode back to INHERIT + visible. No pooled node has a physics
 ## body (projectiles raycast from the manager), so DISABLED also covers
 ## the physics side.
+# Pooled-node descendant lists, resolved once per node: _activate/
+# _deactivate run on every spawn/retire (every shot/hit/footstep)
+# and find_children() allocated + scanned the subtree each time.
+# Keyed by instance id with a weakref guard so a freed node's id
+# being reused can never resurrect a stale child list.
+static var _desc_cache: Dictionary = {} # id -> [WeakRef, Array[Node]]
+
+static func _descendants(node: Node) -> Array:
+	var id := node.get_instance_id()
+	var hit: Array = _desc_cache.get(id, [])
+	if hit.size() == 2 and (hit[0] as WeakRef).get_ref() == node:
+		return hit[1]
+	var kids: Array = node.find_children("*", "", true, false)
+	_desc_cache[id] = [weakref(node), kids]
+	return kids
+
 static func _activate(node: Node) -> void:
 	node.process_mode = Node.PROCESS_MODE_INHERIT
-	for child in node.find_children("*", "", true, false):
+	for child in _descendants(node):
 		child.process_mode = Node.PROCESS_MODE_INHERIT
 	if node is Node3D:
 		(node as Node3D).visible = true
@@ -336,7 +355,7 @@ static func _deactivate(node: Node) -> void:
 	elif node is CanvasItem:
 		(node as CanvasItem).visible = false
 	node.process_mode = Node.PROCESS_MODE_DISABLED
-	for child in node.find_children("*", "", true, false):
+	for child in _descendants(node):
 		child.process_mode = Node.PROCESS_MODE_DISABLED
 
 
@@ -344,16 +363,23 @@ func _wake() -> void:
 	set_process(true)
 
 
+static func _timers_live(timers: Array[float]) -> bool:
+	for t in timers:
+		if t > 0.0:
+			return true
+	return false
+
 func _any_live() -> bool:
+	# No array-of-arrays literal: this runs every _process frame.
 	if _kill_t > 0.0:
 		return true
-	for timers in [_flash_timers, _spark_timers, _hit_flash_timers, _tracer_timers,
-			_death_timers, _smoke_timers, _decal_timers, _casing_timers,
-			_cloud_timers, _burst_timers, _footstep_timers]:
-		for t in timers:
-			if t > 0.0:
-				return true
-	return active_projectile_count() > 0
+	return _timers_live(_flash_timers) or _timers_live(_spark_timers) \
+		or _timers_live(_hit_flash_timers) or _timers_live(_tracer_timers) \
+		or _timers_live(_death_timers) or _timers_live(_smoke_timers) \
+		or _timers_live(_decal_timers) or _timers_live(_blood_timers) \
+		or _timers_live(_casing_timers) or _timers_live(_cloud_timers) \
+		or _timers_live(_burst_timers) or _timers_live(_footstep_timers) \
+		or active_projectile_count() > 0
 
 
 func _process(delta: float) -> void:
@@ -417,16 +443,25 @@ func _process(delta: float) -> void:
 			if _smoke_timers[i] <= 0.0:
 				_smoke_pool[i].emitting = false
 				_deactivate(_smoke_pool[i])
-	for i in _decal_pool.size():
-		if _decal_timers[i] > 0.0:
-			_decal_timers[i] -= delta
-			if _decal_timers[i] <= 0.0:
-				_deactivate(_decal_pool[i])
-	for i in _blood_pool.size():
-		if _blood_timers[i] > 0.0:
-			_blood_timers[i] -= delta
-			if _blood_timers[i] <= 0.0:
-				_release_blood(i)
+	# Decals/blood live 6-12 s with no per-frame visual update:
+	# scanning 56 slots every frame to decrement them is waste.
+	# Accumulate and retire at 4 Hz (expiry lands <=0.25 s late on a
+	# 6 s+ decal — invisible). A single large delta still retires in
+	# one call, so tests stepping _process(6.1) see the same result.
+	_long_fx_acc += delta
+	if _long_fx_acc >= 0.25:
+		var step := _long_fx_acc
+		_long_fx_acc = 0.0
+		for i in _decal_pool.size():
+			if _decal_timers[i] > 0.0:
+				_decal_timers[i] -= step
+				if _decal_timers[i] <= 0.0:
+					_deactivate(_decal_pool[i])
+		for i in _blood_pool.size():
+			if _blood_timers[i] > 0.0:
+				_blood_timers[i] -= step
+				if _blood_timers[i] <= 0.0:
+					_release_blood(i)
 	for i in _casing_pool.size():
 		if _casing_timers[i] > 0.0:
 			_casing_timers[i] -= delta
@@ -649,9 +684,16 @@ func _nudge_target(at: Vector3, target: Node, strength: float) -> bool:
 	var anim := _anim_for_target(target)
 	if anim == null and is_inside_tree():
 		var best_dist := 0.55 # hit sits on the body: axis is close
-		for node in get_tree().get_nodes_in_group("character_anim"):
+		# get_nodes_in_group allocates + scans per flesh hit; the
+		# roster only changes on spawn/despawn, so cache 250 ms
+		# (stale entries are validity-checked in the loop below).
+		var now := Time.get_ticks_msec()
+		if now - _anim_group_msec >= 250:
+			_anim_group_msec = now
+			_anim_group_cache = get_tree().get_nodes_in_group("character_anim")
+		for node in _anim_group_cache:
 			var body := node as Node3D
-			if body == null:
+			if body == null or not is_instance_valid(body):
 				continue
 			var rel: Vector3 = at - body.global_position
 			if rel.y < -0.3 or rel.y > 2.2:
@@ -1218,6 +1260,7 @@ func _build_spark_pool() -> void:
 		p.amount = MAX_SPARK_PARTICLES
 		p.lifetime = 0.25
 		p.one_shot = true
+		p.fixed_fps = 30 # CPU particles: 30 Hz sim, half the per-particle CPU
 		p.explosiveness = 0.9
 		p.direction = Vector3(0, 0, -1)
 		p.spread = 60.0
@@ -1303,6 +1346,7 @@ func _build_death_pool() -> void:
 		p.amount = MAX_DEATH_PARTICLES
 		p.lifetime = 0.7
 		p.one_shot = true
+		p.fixed_fps = 30 # CPU particles: 30 Hz sim, half the per-particle CPU
 		p.explosiveness = 1.0
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		p.emission_sphere_radius = 0.3
@@ -1361,6 +1405,7 @@ func _build_smoke_pool() -> void:
 		p.amount = MAX_SMOKE_PARTICLES
 		p.lifetime = 1.4
 		p.one_shot = true
+		p.fixed_fps = 30 # CPU particles: 30 Hz sim, half the per-particle CPU
 		p.explosiveness = 0.7
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		p.emission_sphere_radius = 0.25
@@ -1397,6 +1442,7 @@ func _build_cloud_pool() -> void:
 		p.amount = SMOKE_CLOUD_PARTICLES
 		p.lifetime = Grenade.SMOKE_SECS
 		p.one_shot = true
+		p.fixed_fps = 30 # CPU particles: 30 Hz sim, half the per-particle CPU
 		p.explosiveness = 0.9 # billows out at once, lingers full life
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		p.emission_sphere_radius = 1.5
@@ -1434,6 +1480,7 @@ func _build_burst_pool() -> void:
 		p.amount = FLASH_BURST_PARTICLES
 		p.lifetime = 0.35
 		p.one_shot = true
+		p.fixed_fps = 30 # CPU particles: 30 Hz sim, half the per-particle CPU
 		p.explosiveness = 0.95
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		p.emission_sphere_radius = 0.2
@@ -1471,6 +1518,7 @@ func _build_footstep_pool() -> void:
 		p.amount = FOOTSTEP_PARTICLES[2]
 		p.lifetime = 0.45
 		p.one_shot = true
+		p.fixed_fps = 30 # CPU particles: 30 Hz sim, half the per-particle CPU
 		p.explosiveness = 0.85
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		p.emission_sphere_radius = 0.09

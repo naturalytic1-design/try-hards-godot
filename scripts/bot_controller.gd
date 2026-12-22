@@ -51,6 +51,7 @@ signal bot_stepped(pos: Vector3, kind: String, surface: String,
 
 # §7 vision constants (spec numbers, same for every tier).
 const VIEW_FOV_DEG := 110.0
+const VIEW_COS_HALF := 0.5735764363510462 # cos(55 deg): cone test without acos
 const VIEW_RANGE_M := 120.0
 const PERCEPTION_INTERVAL := 0.1 # s base, staggered across bots; spawner stretches it at high bot counts (perf)
 const PERCEPTION_LOS_CAP := 6 # LOS-ray only the nearest 6 opponents (+ the player always): 20-bot FFA would otherwise raycast N^2
@@ -176,6 +177,8 @@ static var perf_ray_count := 0
 static var perf_model_lookups := 0
 static var perf_nav_repaths := 0
 var _model_cache: Dictionary = {} # body instance id -> WorldModel
+var _los_pick_d: Array[float] = [] # perception scratch (reused, no per-sweep alloc)
+var _los_pick_e: Array = []
 var _ray_query: PhysicsRayQueryParameters3D = null # reused, no per-ray alloc
 var _repath_timer := 0.0
 var _nav_last_dest := Vector3.INF
@@ -608,17 +611,30 @@ func _perceive(delta: float) -> void:
 	# Only the nearest PERCEPTION_LOS_CAP opponents (plus the
 	# player, always) get raycast this sweep; farther opponents
 	# read not-visible and their recognition decays as usual.
-	var los_ids := {}
-	if _opponents.size() > PERCEPTION_LOS_CAP:
-		var ranked: Array = []
+	# Partial selection into reused scratch: nearest CAP by insertion
+	# (was a fresh ranked array + sub-arrays + sort_custom lambda +
+	# los_ids Dictionary allocated on every sweep of every bot).
+	var capped := _opponents.size() > PERCEPTION_LOS_CAP
+	if capped:
+		_los_pick_d.clear()
+		_los_pick_e.clear()
 		for e in _opponents:
+			e["los_pick"] = String(e["id"]) == "local" # player always rayed
 			var b := e["body"] as Node3D
-			if b != null and is_instance_valid(b):
-				ranked.append([eye.distance_squared_to(b.global_position), String(e["id"])])
-		ranked.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
-		for i in range(mini(PERCEPTION_LOS_CAP, ranked.size())):
-			los_ids[String(ranked[i][1])] = true
-		los_ids["local"] = true
+			if b == null or not is_instance_valid(b):
+				continue
+			var d2 := eye.distance_squared_to(b.global_position)
+			var at := _los_pick_d.size()
+			while at > 0 and _los_pick_d[at - 1] > d2:
+				at -= 1
+			if at < PERCEPTION_LOS_CAP:
+				_los_pick_d.insert(at, d2)
+				_los_pick_e.insert(at, e)
+				if _los_pick_d.size() > PERCEPTION_LOS_CAP:
+					_los_pick_d.resize(PERCEPTION_LOS_CAP)
+					_los_pick_e.resize(PERCEPTION_LOS_CAP)
+		for e in _los_pick_e:
+			e["los_pick"] = true
 	for entry in _opponents:
 		var body := entry["body"] as Node3D
 		if body == null or not is_instance_valid(body):
@@ -635,10 +651,10 @@ func _perceive(delta: float) -> void:
 		entry["dist"] = dist
 		var visible := false
 		entry["chest_visible"] = false
-		if dist <= VIEW_RANGE_M and dist > 0.01 and (los_ids.is_empty() or los_ids.has(String(entry["id"]))):
-			var angle := rad_to_deg(acos(clampf(
-				fwd.dot(to_body / dist), -1.0, 1.0)))
-			if angle <= VIEW_FOV_DEG * 0.5:
+		if dist <= VIEW_RANGE_M and dist > 0.01 and (not capped or bool(entry.get("los_pick", false))):
+			# Cone via dot threshold: identical to angle <= 55 deg for a
+			# unit fwd, without acos/rad_to_deg per opponent per sweep.
+			if fwd.dot(to_body / dist) >= VIEW_COS_HALF:
 				var los := _los_to(body, eye, space)
 				visible = bool(los["any"])
 				entry["chest_visible"] = bool(los["chest"])
@@ -825,6 +841,7 @@ func _process(delta: float) -> void:
 		_hide_frames -= 1
 		if _hide_frames == 0:
 			visible = true
+			set_process(false) # spawn-hide done: no per-frame callback for life
 
 func _stance_for_state() -> int:
 	match state:
@@ -877,8 +894,8 @@ func _health_think(delta: float) -> InputFrame:
 			return _frame_toward(patient.global_position, 1.0,
 				InputFrame.Btn.SPRINT if patient_d > 12.0 else 0, delta)
 	else:
-		# Release stale claims we hold.
-		for key in _medic_claim.keys():
+		# Release stale claims we hold (keys() allocates: skip when empty).
+		for key in (_medic_claim.keys() if not _medic_claim.is_empty() else []):
 			if String(_medic_claim[key]) == roster_id:
 				_medic_claim.erase(key)
 	# Plate up when armour is broken and nobody is shooting at us.

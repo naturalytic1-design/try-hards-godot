@@ -1678,13 +1678,20 @@ func _clamp_to_arena() -> void:
 ## Damage interface for area effects that hit the movement
 ## capsule (grenade shape query): forward to the combat child.
 ## Shots never land here — they resolve on §6 hitboxes.
+var _damage_combat: PlayerCombat = null # cached child (see below)
+
 func apply_damage(amount: float, headshot: bool, from_pos: Vector3 = Vector3.ZERO, weapon_kind: int = -1) -> bool:
-	var combat := get_node_or_null("PlayerCombat") as PlayerCombat
-	if combat == null: # uniquified node names in tests/templates
-		for child in get_children():
-			if child is PlayerCombat:
-				combat = child
-				break
+	# get_node_or_null + child scan per damage event (grenade AoE hits
+	# every body in radius): resolve once, re-resolve only if freed.
+	var combat := _damage_combat
+	if combat == null or not is_instance_valid(combat):
+		combat = get_node_or_null("PlayerCombat") as PlayerCombat
+		if combat == null: # uniquified node names in tests/templates
+			for child in get_children():
+				if child is PlayerCombat:
+					combat = child
+					break
+		_damage_combat = combat
 	if combat != null:
 		return combat.apply_damage(amount, headshot, from_pos, weapon_kind)
 	return false

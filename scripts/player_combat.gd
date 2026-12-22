@@ -948,15 +948,35 @@ func _process(delta: float) -> void:
 ## while sprinting; leaving sprint restores READY after the gun's
 ## sprint-out time. Tac sprint also sprint-cancels a reload (§3:
 ## reload interrupted only by swap or sprint-cancel).
+var _cancel_sig := -1 # last _active_actions() input signature
+static var perf_cancel_table_runs := 0 # probe: table evaluations
+
 func _update_sprint_lowered() -> void:
 	if movement == null or is_dead:
 		return
 	# Movement-entry cancels (mantle/ladder/death lock, tac-sprint
 	# reload-cancel, sprint inspect/fire, slide inspect) all come
 	# from the ActionCancel table, applied idempotently per frame.
-	for a in _active_actions():
-		if a in ["mantle", "ladder", "death", "tac_sprint", "sprint", "slide", "dive"]:
-			_apply_action_cancel(a)
+	# Perf: _active_actions() + resolve() allocate arrays/strings/
+	# dictionaries, and this ran every _process of every combatant
+	# (21 in a full lobby) even standing idle. The cancels are a pure
+	# function of the signature below and idempotent, so an unchanged
+	# signature skips the table entirely; any state/pose/weapon/flag
+	# change re-runs it the same frame as before.
+	var sig := movement.state | (movement.current_pose << 6) \
+		| (weapon_state << 12) \
+		| ((1 if is_downed else 0) << 18) \
+		| ((1 if _burst_remaining > 0 else 0) << 19) \
+		| ((1 if is_ads else 0) << 20) \
+		| ((1 if _melee_timer > 0.0 else 0) << 21) \
+		| ((1 if _pump_timer > 0.0 else 0) << 22) \
+		| ((1 if cooking else 0) << 23)
+	if sig != _cancel_sig:
+		_cancel_sig = sig
+		perf_cancel_table_runs += 1
+		for a in _active_actions():
+			if a in ["mantle", "ladder", "death", "tac_sprint", "sprint", "slide", "dive"]:
+				_apply_action_cancel(a)
 	var sprinting: bool = movement.state == PlayerMovement.State.SPRINT \
 		or movement.state == PlayerMovement.State.TAC_SPRINT
 	if sprinting:

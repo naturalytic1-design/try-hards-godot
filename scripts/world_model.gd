@@ -886,17 +886,25 @@ func los_point(key: String) -> Vector3:
 ## read deltas to prove the early-outs below actually save rays;
 ## one integer increment per ray is the whole runtime cost.
 static var perf_ray_count := 0
+var _los_query: PhysicsRayQueryParameters3D = null # reused per ray
+var _los_exclude: Array[RID] = []
 
 func _los_ray(space: PhysicsDirectSpaceState3D, from: Vector3,
 		target: Vector3, exclude: Array) -> bool:
 	perf_ray_count += 1
-	var query := PhysicsRayQueryParameters3D.create(from, target)
-	query.collision_mask = 1 # world only
-	var ex: Array[RID] = []
+	# Reused query + exclude array: perception/fire-gate rays run
+	# hundreds of times a second at 20 bots; create() per ray was
+	# pure allocation churn. intersect_ray reads both synchronously.
+	if _los_query == null:
+		_los_query = PhysicsRayQueryParameters3D.create(from, target)
+		_los_query.collision_mask = 1 # world only
+	_los_query.from = from
+	_los_query.to = target
+	_los_exclude.clear()
 	for rid in exclude:
-		ex.append(rid)
-	query.exclude = ex
-	var hit := space.intersect_ray(query)
+		_los_exclude.append(rid)
+	_los_query.exclude = _los_exclude
+	var hit := space.intersect_ray(_los_query)
 	return hit.is_empty() \
 		or from.distance_to(hit["position"]) >= from.distance_to(target) - 0.3
 
@@ -943,6 +951,7 @@ func chest_visible(space: PhysicsDirectSpaceState3D, from: Vector3,
 # --- Distance LOD / animation rate ---------------------------------------
 
 var _lod_checked := false
+var _lod_offscreen := false # tier forced to far by frustum cull
 
 func _process(delta: float) -> void:
 	if is_owner:
@@ -964,7 +973,9 @@ func _process(delta: float) -> void:
 		_lod_checked = true
 		var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 		if camera != null and owner_body is Node3D:
-			update_lod(camera.global_position.distance_to((owner_body as Node3D).global_position))
+			var body_pos := (owner_body as Node3D).global_position
+			update_lod(camera.global_position.distance_to(body_pos),
+				_sphere_on_screen(camera, body_pos + Vector3.UP * 0.9, 1.2))
 	tick_animation(delta)
 
 ## Set the LOD tier from camera distance. Returns the tier.
@@ -980,10 +991,37 @@ static func lod_distances() -> Vector2: # (mid, far)
 		return Vector2(12.0, 22.0)
 	return Vector2(LOD_MID_DISTANCE, LOD_FAR_DISTANCE)
 
-func update_lod(distance_m: float) -> int:
+## Frustum sphere test with margin: a bot whose centre is just off
+## the edge but whose limbs/gun/shadow are on screen still counts.
+static func _sphere_on_screen(camera: Camera3D, centre: Vector3, radius: float) -> bool:
+	for plane in camera.get_frustum():
+		if plane.distance_to(centre) < -radius:
+			return false
+	return true
+
+func update_lod(distance_m: float, on_screen: bool = true) -> int:
 	if is_owner:
 		return 0
 	var dists := lod_distances()
+	# Off-screen update culling: a bot behind the camera / outside the
+	# frustum drops to the far pose rate (15 Hz) whatever its distance
+	# — at 20 bots most of the lobby is off-screen most of the time.
+	# Mesh/shadow/hitboxes stay live (far-tier contract), so a shadow
+	# cast into view or a shot at the unseen body still behaves.
+	if not on_screen:
+		_lod_offscreen = true
+		if _lod_tier == 2:
+			return 2
+		return _apply_lod_tier(2)
+	if _lod_offscreen:
+		# Re-entering view: recompute from distance alone, no hysteresis
+		# (hysteresis would pin a close bot at far rate after the turn).
+		_lod_offscreen = false
+		var fresh := 2 if distance_m > dists.y else (1 if distance_m > dists.x else 0)
+		if fresh == _lod_tier:
+			refresh_perf_quality() # drop off-screen shadow/gun exemption
+			return fresh
+		return _apply_lod_tier(fresh)
 	# Hysteresis: the exit threshold sits 2-3 m inside the entry
 	# threshold, so distance noise / a bot strafing across the
 	# line holds its tier instead of toggling pose rate (and, at
@@ -1001,6 +1039,9 @@ func update_lod(distance_m: float) -> int:
 		tier = 0
 	if tier == _lod_tier:
 		return tier
+	return _apply_lod_tier(tier)
+
+func _apply_lod_tier(tier: int) -> int:
 	_lod_tier = tier
 	refresh_perf_quality()
 	_anim_accum = 0.0
@@ -1110,15 +1151,19 @@ func refresh_perf_quality() -> void:
 			character_anim.foot_ik_driver.set_quality(
 				2 if is_owner else (0 if _lod_tier > 0 or FeelAdaptiveQuality.current_level == 0 else 1))
 	_apply_merged_tier_mesh()
+	# Off-screen-forced far tier keeps shadow casting + TPS gun: the
+	# body is unseen but its sun shadow may fall inside the frustum.
+	# Distance-far tier still drops both (sub-pixel at range).
+	var shadow_tier := 0 if _lod_offscreen else _lod_tier
 	if character_anim != null:
-		character_anim.set_tps_gun_visible(_lod_tier < 2)
+		character_anim.set_tps_gun_visible(shadow_tier < 2)
 	if _merged_body != null:
 		_merged_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
-			if _lod_tier < 2 and FeelAdaptiveQuality.current_level >= 1 \
+			if shadow_tier < 2 and FeelAdaptiveQuality.current_level >= 1 \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not is_owner:
 		var cast := GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
-			if _lod_tier < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if shadow_tier < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for mi in _body_meshes:
 			if mi.cast_shadow != cast:
 				mi.cast_shadow = cast

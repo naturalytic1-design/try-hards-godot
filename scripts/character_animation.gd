@@ -375,6 +375,7 @@ var _fire_pose_t := 0.0 # >0 just after play_fire (trigger-pull fingers)
 var _finger_dt := 1.0 / 60.0 # last drive dt, for finger pose blending
 var _finger_angles := {} # bone idx -> float (current curl, rad)
 var _finger_rest := {} # bone idx -> Quaternion (rest rotation)
+var _finger_meta: Dictionary = {} # bone idx -> [side, group, joint-1]
 var _finger_pose_name := "idle"
 var _pistol_push := 0.0 # 0..1 pistol ADS arm extension blend
 var _fore_scale := 1.0 # idle: support hand slides rearward (reach)
@@ -5501,10 +5502,26 @@ func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir
 ## origin, so palm contact never moves; roll about the barrel is
 ## preserved (minimal arc). Left-hand IK target follows the same
 ## correction so the foregrip hand stays on the handguard.
+var _grip_bone_skel: Skeleton3D = null
+var _grip_hand_idx := -1
+var _grip_spine_idx := -1
+var _grip_pelvis_idx := -1
+var _grip_prop_bone_cached := ""
+
 func _update_weapon_grip_offset() -> void:
 	if _weapon_grip_offset == null or skeleton == null:
 		return
-	var hand_idx := skeleton.find_bone(_prof_prop_bone)
+	# find_bone is a name scan over the whole skeleton; this runs on
+	# every pose pump of every bot. Resolve once per skeleton/prop.
+	if _grip_bone_skel != skeleton or _grip_prop_bone_cached != _prof_prop_bone:
+		_grip_bone_skel = skeleton
+		_grip_prop_bone_cached = _prof_prop_bone
+		_grip_hand_idx = skeleton.find_bone(_prof_prop_bone)
+		_grip_spine_idx = skeleton.find_bone("spine_03")
+		if _grip_spine_idx < 0:
+			_grip_spine_idx = skeleton.find_bone("Spine2")
+		_grip_pelvis_idx = skeleton.find_bone("pelvis")
+	var hand_idx := _grip_hand_idx
 	if hand_idx < 0:
 		return
 	var bone_basis := skeleton.get_bone_global_pose(hand_idx).basis.orthonormalized()
@@ -5524,9 +5541,7 @@ func _update_weapon_grip_offset() -> void:
 		# hand pushed to full aim reach in front of the chest) and
 		# swap left-hand ready (chest height, not stuck out in air
 		# where the aim clip leaves it once IK releases).
-		var spine_idx := skeleton.find_bone("spine_03")
-		if spine_idx < 0:
-			spine_idx = skeleton.find_bone("Spine2")
+		var spine_idx := _grip_spine_idx
 		var chest := Vector3(0, 1.35, 0)
 		if spine_idx >= 0:
 			chest = skeleton.get_bone_global_pose(spine_idx).origin
@@ -5539,7 +5554,7 @@ func _update_weapon_grip_offset() -> void:
 		# behind the left hip (skeleton space: +X left, +Z fwd,
 		# ground y=0; matches the baked clip wrist at core).
 		if _slide_skid_w > 0.001:
-			var pelvis_idx := skeleton.find_bone("pelvis")
+			var pelvis_idx := _grip_pelvis_idx
 			var pelvis := Vector3(0, 0.24, 0)
 			if pelvis_idx >= 0:
 				pelvis = skeleton.get_bone_global_pose(pelvis_idx).origin
@@ -5626,6 +5641,15 @@ func _apply_finger_curl() -> void:
 				continue
 			_finger_rest[idx] = skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
 			_finger_angles[idx] = 0.0
+			# Cache side/group/joint once: the pump used to re-derive
+			# them from the bone name (string ops) every frame.
+			var group := "mid"
+			if bone_name.begins_with("thumb"):
+				group = "thumb"
+			elif bone_name.begins_with("index"):
+				group = "index"
+			_finger_meta[idx] = ["l" if bone_name.ends_with("_l") else "r",
+				group, int(bone_name.get_slice("_", 1)) - 1]
 	_finger_pose_name = _finger_target_pose()
 	var pose: Dictionary = FINGER_POSES[_finger_pose_name]
 	var pistol := TPS_HOLD.is_pistol(TPS_HOLD.profile_id_for(_tps_weapon_id))
@@ -5633,15 +5657,9 @@ func _apply_finger_curl() -> void:
 	var rate := 25.0 if _finger_pose_name == "fire" else 10.0
 	var blend := 1.0 - exp(-rate * maxf(_finger_dt, 0.001))
 	for idx in _finger_rest:
-		var bone_name := skeleton.get_bone_name(idx)
-		var side := "l" if bone_name.ends_with("_l") else "r"
-		var joint := int(bone_name.get_slice("_", 1)) # 01/02/03
-		var group := "mid"
-		if bone_name.begins_with("thumb"):
-			group = "thumb"
-		elif bone_name.begins_with("index"):
-			group = "index"
-		var target: float = pose[side][group][joint - 1]
+		var meta: Array = _finger_meta[idx] # [side, group, joint-1]
+		var side: String = meta[0]
+		var target: float = pose[side][meta[1]][meta[2]]
 		if pistol and side == "l" and _finger_pose_name in ["idle", "aim", "fire"]:
 			target *= 1.15 # wrap the slim grip panel, not a tube
 		var angle: float = lerpf(float(_finger_angles[idx]), target, blend)
