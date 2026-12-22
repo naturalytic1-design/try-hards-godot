@@ -33,8 +33,8 @@ uniform float pano_energy = 1.0;
 // alignment lives here, next to the glow it has to agree with.
 uniform float pano_yaw = 0.20944; // 12 deg, the old sky_rotation
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.43, 0.53, 0.67);
-uniform vec3 horizon_color : source_color = vec3(0.88, 0.78, 0.64);
+uniform vec3 zenith_color : source_color = vec3(0.42, 0.50, 0.60);
+uniform vec3 horizon_color : source_color = vec3(0.82, 0.76, 0.66);
 uniform vec3 ground_color : source_color = vec3(0.60, 0.54, 0.46);
 uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.72, 0.50);
 
@@ -61,8 +61,8 @@ void sky() {
 		photo = photo / (1.0 + max(photo - vec3(1.15), vec3(0.0)) * 0.55);
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-		photo = mix(photo, vec3(luma), 0.42);
-		photo *= vec3(1.10, 0.99, 0.80);
+		photo = mix(photo, vec3(luma), 0.50); // grade-dec22
+		photo *= vec3(1.04, 0.97, 0.86);
 		// Lift the photo's deep-blue shadows toward haze so the
 		// anti-sun zenith is steel blue, not dark slate.
 		photo += (vec3(0.30, 0.34, 0.40) - photo) * 0.16 * (1.0 - clamp(luma, 0.0, 1.0));

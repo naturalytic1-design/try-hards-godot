@@ -190,8 +190,8 @@ const TINTS: Array[Color] = [
 	# navy in the redo3 frames, hiding door detail and enemies.
 	# Real-model panel + tan desat albedo washed the old tints to
 	# khaki, so saturation is up across the board.
-	Color(0.58, 0.72, 0.94), # dull shipping blue (east identity)
-	Color(0.50, 0.64, 0.52), # grey-green
+	Color(0.54, 0.64, 0.78), # grade-dec22 muted shipping blue
+	Color(0.47, 0.56, 0.49), # grey-green
 	Color(0.48, 0.58, 0.72), # slate blue-grey (was brown-grey/tan)
 	Color(0.44, 0.52, 0.66), # charcoal blue-grey
 	Color(0.46, 0.64, 0.66), # slate teal
@@ -1057,23 +1057,23 @@ func _add_ground(root: Node3D) -> void:
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = Color(0.85, 0.83, 0.77, 0.52)
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	paint.roughness = 0.52
+	paint.roughness = 0.38 # grade-dec22: tar/dirt sheen variation vs matte ground
 	paint.metallic_specular = 0.45
 	paint.set_meta("tint_bake_group", "paint") # markings merge to 1 draw
 	var paint_faint := paint.duplicate() as StandardMaterial3D
 	paint_faint.albedo_color = Color(0.82, 0.80, 0.74, 0.32)
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.07, 0.07, 0.08, 0.55) # tar repair / puddle-dark (vertex alpha softens rim)
+	tar.albedo_color = Color(0.05, 0.05, 0.055, 0.68) # tar repair / puddle-dark (vertex alpha softens rim)
 	var dirt := paint.duplicate() as StandardMaterial3D
-	dirt.albedo_color = Color(0.16, 0.14, 0.11, 0.46) # gravel/dirt wash
+	dirt.albedo_color = Color(0.13, 0.11, 0.09, 0.62) # grade-dec22 stronger dirt # gravel/dirt wash
 	# visual3 soft stains (replace atlas oil speckle everywhere):
 	# near-black oil with a long falloff, and a weaker dirt wash
 	# for under-box grounding. Peak alphas are higher than the
 	# old flat values because vertex alpha now does the fading.
 	_stain_mat = paint.duplicate() as StandardMaterial3D
-	_stain_mat.albedo_color = Color(0.05, 0.045, 0.04, 0.62)
+	_stain_mat.albedo_color = Color(0.04, 0.035, 0.03, 0.78)
 	_wash_mat = paint.duplicate() as StandardMaterial3D
-	_wash_mat.albedo_color = Color(0.12, 0.10, 0.08, 0.40)
+	_wash_mat.albedo_color = Color(0.10, 0.085, 0.07, 0.55)
 	# Legacy colour keys from map defs (Dry Dock): cyan/rust/blue
 	# must never reach the screen again — remap/drop them here so
 	# no map-catalog edit is needed for the visual rule.

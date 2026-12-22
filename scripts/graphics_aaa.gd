@@ -35,7 +35,7 @@ static var _pbr_registry: Array = []
 ## reference is hazy, muted and warm-keyed, not saturated noon
 ## blue. One baseline constant so the normal grade and the
 ## low-HP ramp can never drift apart again.
-const BASE_SATURATION := 0.90
+const BASE_SATURATION := 0.84 # grade-dec22: muted filmic, cartoon saturation was main tell
 ## Low-HP desaturation (Phase 4): amount 0 = normal grade
 ## (BASE_SATURATION), 1 = near-grey (0.30). TouchUI drives it
 ## from health; environment adjustment is free on Compatibility.
@@ -116,35 +116,35 @@ static func make_world_environment() -> WorldEnvironment:
 	# (pano_yaw), so the photographed sun, the painted glow and
 	# the baked shadows stay locked together.
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 1.15 # coordinator merge pass: 0.82 crushed shadow sides with darkened tints
+	e.ambient_light_energy = 1.05 # grade-dec22: lower fill = directional modelling, flat ambient read cartoon
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# Film grade: ACES rolls highlights off like a camera instead of
 	# clipping to white/blue the way Linear did.
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = _brightness
-	e.tonemap_white = 5.0
-	e.adjustment_enabled = false # Medium+ via apply_level
-	e.adjustment_brightness = 1.00
-	e.adjustment_contrast = 1.10
+	e.tonemap_white = 4.0 # grade-dec22: earlier highlight rolloff
+	e.adjustment_enabled = true # grade-dec22: adjustment is free in Compatibility, Low gets grade too
+	e.adjustment_brightness = 0.99
+	e.adjustment_contrast = 1.12 # grade-dec22 filmic contrast
 	e.adjustment_saturation = BASE_SATURATION
 	# Aerial perspective: distance desaturates toward warm haze.
 	# Post defaults are the LOW tier: apply_level (called from
 	# _stage_menu) owns the tiers, and the staged boot renders the
 	# arena behind the loading screen before that — Low/Medium must
 	# not pay High post for those frames.
-	e.fog_enabled = false # Medium+ via apply_level
+	e.fog_enabled = true # grade-dec22: aerial perspective all tiers (depth fog cheap, 56m map)
 	e.fog_mode = Environment.FOG_MODE_DEPTH
 	# Warm haze, not blue-grey: this colour is also what washes
 	# the sky toward a pale warm horizon (sky_affect), which is
 	# most of the reference's late-afternoon feel.
 	# Matched to the sky shader's horizon haze so distant
 	# geometry fades into the same colour the sky melts to.
-	e.fog_light_color = Color(0.79, 0.74, 0.66)
+	e.fog_light_color = Color(0.72, 0.68, 0.61) # grade-dec22 greyer haze, less beige cartoon
 	e.fog_light_energy = 0.95
 	e.fog_sun_scatter = 0.45
-	e.fog_density = 0.006
-	e.fog_depth_begin = 24.0
-	e.fog_depth_end = 100.0
+	e.fog_density = 0.009
+	e.fog_depth_begin = 16.0 # grade-dec22: haze starts inside map, depth cue
+	e.fog_depth_end = 85.0
 	e.fog_sky_affect = 0.08 # shader owns the horizon melt now; fog washing the sky too double-flattened it
 	e.fog_height = 1.2
 	e.fog_height_density = 0.010
@@ -156,8 +156,8 @@ static func make_world_environment() -> WorldEnvironment:
 	# SSAO exists in Compatibility (4.7); tier-gated in apply_level.
 	e.ssao_enabled = false # High only via apply_level
 	e.ssao_radius = 1.6
-	e.ssao_intensity = 1.60
-	e.ssao_power = 1.6
+	e.ssao_intensity = 2.10 # grade-dec22 stronger baked-feel AO
+	e.ssao_power = 1.9
 	e.ssao_detail = 0.8
 	e.ssao_horizon = 0.08
 	e.ssao_sharpness = 0.85
@@ -192,8 +192,8 @@ static func apply_level(level: int) -> void:
 	# (Medium was paying both at 0.75 scale on a 2019 GPU).
 	_env.ssao_enabled = l >= 2
 	_env.glow_enabled = l >= 2
-	_env.fog_enabled = l >= 1 # depth+height fog per-pixel; map is 56 m
-	_env.adjustment_enabled = l >= 1
+	_env.fog_enabled = true # grade-dec22 all tiers
+	_env.adjustment_enabled = true # grade-dec22 all tiers, free
 	_env.tonemap_exposure = _brightness # player brightness survives tier steps
 	if l == 0:
 		# Baked-ambient substitute: flat sky-bounce colour instead
@@ -202,14 +202,14 @@ static func apply_level(level: int) -> void:
 		# Warm-grey bounce to match the graded sky/fog; the old
 		# blue 0.62/0.70/0.84 at 1.28 washed Low flat lavender.
 		_env.ambient_light_color = Color(0.60, 0.56, 0.49)
-		_env.ambient_light_energy = 0.95
+		_env.ambient_light_energy = 0.78 # grade-dec22
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	else:
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		# SkyFill directional is off below High; its bounce is
 		# baked into a stronger ambient so shadow sides don't
 		# crush to black (verified in bench captures).
-		_env.ambient_light_energy = 1.15 if l >= 2 else 1.35 # High also has SkyFill; Medium bakes its bounce in
+		_env.ambient_light_energy = 1.05 if l >= 2 else 1.18 # grade-dec22 lower fill
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 static func _tex(path: String) -> Texture2D:
@@ -315,7 +315,7 @@ static func apply_arena_materials(scene: Node3D) -> void:
 ## normal bias against acne without peter-panning.
 static func apply_sun(sun: DirectionalLight3D) -> void:
 	sun.light_color = Color(1.0, 0.85, 0.68) # late-afternoon warm key
-	sun.light_energy = 2.75 # stronger key now ambient no longer washes the scene
+	sun.light_energy = 2.95 # grade-dec22 stronger key vs lower fill = modelling # stronger key now ambient no longer washes the scene
 	sun.light_angular_distance = 0.35 # tighter sun disk
 	# BAKED SUN (Patrick 2026-12-20): no dynamic shadow map on
 	# any tier — footprints/AO baked in add_static_gi, blob
@@ -404,7 +404,7 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 		# Same single merged mesh / 1 draw; ~3x the tris of the
 		# stepped version on a mesh that was ~2k tris total.
 		var hull := _convex_hull(hull_pts)
-		var core_a := 0.42
+		var core_a := 0.50 # grade-dec22 stronger baked AO/shadow
 		var hull_alphas: Array[float] = []
 		for p in hull:
 			var t: float = clampf((p - Vector2(pos.x, pos.z)).dot(sun_xz)
@@ -439,11 +439,11 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 				# Order corners as a quad (lx/lz loop gives bowtie).
 				rings.append([rect[0], rect[1], rect[3], rect[2]])
 			_baked_ring(st, rings[0], rings[1], 0.021,
-				[0.30, 0.30, 0.30, 0.30], [0.13, 0.13, 0.13, 0.13])
+				[0.44, 0.44, 0.44, 0.44], [0.19, 0.19, 0.19, 0.19]) # grade-dec22 contact AO
 			_baked_ring(st, rings[1], rings[2], 0.021,
-				[0.13, 0.13, 0.13, 0.13], [0.0, 0.0, 0.0, 0.0])
+				[0.19, 0.19, 0.19, 0.19], [0.0, 0.0, 0.0, 0.0])
 			_baked_fill(st, rings[0], 0.021,
-				[0.30, 0.30, 0.30, 0.30], 0.30)
+				[0.44, 0.44, 0.44, 0.44], 0.44)
 	var baked := MeshInstance3D.new()
 	baked.name = "BakedLighting"
 	baked.mesh = st.commit()
