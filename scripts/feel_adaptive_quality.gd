@@ -368,12 +368,16 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 	if effects != null and effects.has_method("set_graphics_level"):
 		effects.call("set_graphics_level", l)
 	if sun != null:
-		# SkyFill is a second full-screen directional light; its
-		# bounce is baked into ambient on Low/Medium.
+		# SkyFill is a second full-screen directional light.
+		# shade-dec22: Medium keeps it — the ambient it was
+		# supposedly baked into measured BLACK on shade sides
+		# (sky ambient dead in Compatibility, see graphics_aaa),
+		# so Medium shade was RGB 0. Low still drops it (weakest
+		# GPU) and runs on flat colour ambient instead.
 		var fill := sun.get_parent().find_child("SkyFill", false, false) as DirectionalLight3D \
 			if sun.get_parent() != null else null
 		if fill != null:
-			fill.visible = l >= 2
+			fill.visible = l >= 1
 		sun.shadow_enabled = profile["shadows"]
 		sun.directional_shadow_mode = profile["shadow_mode"]
 		sun.directional_shadow_max_distance = shadow_distance_override \

@@ -201,11 +201,16 @@ const TINTS: Array[Color] = [
 	# blue at val 0.05 / sat 1.0 (near-black navy) — desat alone
 	# at the old value just made darker grey-blue. Product with
 	# the 0.41-mean desat albedo now matches rust's sun value.
-	Color(0.80, 0.85, 0.91), # faded shipping blue (east identity)
-	Color(0.74, 0.79, 0.74), # grey-green
-	Color(0.76, 0.81, 0.88), # slate blue-grey
-	Color(0.68, 0.73, 0.80), # charcoal blue-grey
-	Color(0.70, 0.80, 0.81), # slate teal
+	# shade-dec22: value lifted, hue spread kept (first pass
+	# trimmed spread + warm fill erased blue identity to grey,
+	# measured sat 0.02 — pulled back, see SkyFill note);
+	# saturation was fixed last wave, VALUE was still near-black
+	# navy (spawn_east shade median val 0.15 / sat 0.42).
+	Color(0.84, 0.89, 0.96), # faded shipping blue (east identity)
+	Color(0.78, 0.85, 0.79), # grey-green
+	Color(0.80, 0.86, 0.93), # slate blue-grey
+	Color(0.73, 0.79, 0.86), # charcoal blue-grey
+	Color(0.75, 0.86, 0.87), # slate teal
 ]
 
 var _built := false
@@ -292,14 +297,27 @@ func build() -> void:
 	# blue-grey bounce instead of black. No shadows = near-free.
 	var fill := DirectionalLight3D.new()
 	fill.name = "SkyFill"
-	fill.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(145.0), 0.0)
+	# shade-dec22: pitch -55 mostly lit ROOFS (top NdotL 0.82,
+	# east shade face 0.33) — the fill was blowing tops while
+	# shade sides stayed navy. Pitch -30 puts the bounce on the
+	# vertical shade faces (east 0.50 / north 0.71, top 0.50):
+	# shade value up, roof fill DOWN, modelling kept.
+	fill.rotation = Vector3(deg_to_rad(-30.0), deg_to_rad(145.0), 0.0)
 	# texprops: fill was (0.62,0.74,0.95) — that saturated blue
 	# is what Patrick saw on every shade side; tint desat alone
 	# measured sat 0.81 on the east screens. Fill pulled toward
 	# neutral sky grey and lifted so shade value rises instead
 	# of shade saturation. Energy up compensates the desat.
-	fill.light_color = Color(0.78, 0.82, 0.88)
-	fill.light_energy = 1.65 # shadowless/near-free
+	# shade-dec22: cool-neutral bounce (was blue-grey 0.78/0.82/
+	# 0.88, now brighter/less blue) so shade reads bounced
+	# daylight, not blue void; warmth comes from ambient.
+	# shade-dec22 tuning, measured: warm fill @2.15 erased blue
+	# identity (sat 0.42->0.02); cool-neutral @1.85 with dead
+	# sky ambient gave shade val 0.32/sat 0.23. Ambient colour
+	# blend is real now (graphics_aaa), so fill steps down to
+	# 1.75 — directional bounce + flat warm ambient together.
+	fill.light_color = Color(0.82, 0.85, 0.88)
+	fill.light_energy = 1.75 # shadowless/near-free; shade-dec22 lift
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	if int(map_def.get("id", 0)) == 1:
@@ -309,7 +327,7 @@ func build() -> void:
 		# ceiling a black void at yard fill levels. Stronger sky
 		# fill + a weak upward ground-bounce (no shadows, two
 		# shadowless directionals are near-free on the 2019 phone).
-		fill.light_energy = 1.80 # texprops: tracks raised base fill
+		fill.light_energy = 1.90 # shade-dec22: tracks base fill
 		var bounce := DirectionalLight3D.new()
 		bounce.name = "GroundBounce"
 		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
@@ -460,7 +478,11 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 		_mats.append(_pbr_mat("planks", Color(0.63, 0.61, 0.57), 0.55, 0.9, 0.0)) # crate: weathered wood
 		# visual2: stained GREY concrete (was tan — centre barrier
 		# read as a sand block). Shared by caps/pilasters/walls.
-		_mats.append(_concrete_mat(Color(0.34, 0.40, 0.52))) # cool tint cancels warm concrete albedo -> grey # barrier: stained concrete
+		# shade-dec22: barrier read blue-grey in shade (val 0.26 /
+		# hue 225); call-site blue bias cut + value up — remap now
+		# lands ~(0.60,0.62,0.65) neutral concrete vs (0.56,0.59,0.64);
+		# first pass at (0.40,0.44,0.50) read warm-bright val 0.42.
+		_mats.append(_concrete_mat(Color(0.38, 0.42, 0.48))) # barrier: stained concrete
 	return _mats[clampi(i, 0, _mats.size() - 1)]
 
 static var _shadow: StandardMaterial3D
@@ -1867,9 +1889,11 @@ static func _barrier_mesh(length: float, height: float, depth: float) -> ArrayMe
 	_barrier_meshes[key] = mesh
 	return mesh
 
-## Cool-neutral vertex shade (multiplies the concrete tint).
+## Warm-neutral vertex shade (multiplies the concrete tint).
+## shade-dec22: was cool-biased (0.97/0.99/1.03), one more blue
+## push on barrier shade sides; now neutral-warm bounce.
 static func _shade(v: float) -> Color:
-	return Color(v * 0.97, v * 0.99, v * 1.03)
+	return Color(v * 1.0, v * 0.995, v * 0.99)
 
 ## Quad with per-vertex colours (a, b bottom; c, d top).
 static func _quad_grad(st: SurfaceTool, a: Vector3, b: Vector3,
