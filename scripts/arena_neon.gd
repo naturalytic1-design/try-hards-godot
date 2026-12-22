@@ -488,11 +488,63 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 static var _shadow: StandardMaterial3D
 static func _shadow_mat() -> StandardMaterial3D:
 	if _shadow == null:
+		# depth-dec22: contact shadows join the paint tint-bake
+		# family (vertex alpha does the falloff, tint carries the
+		# peak) instead of owning an unshaded draw — one merged
+		# draw back (14 -> 13) and no hard uniform-alpha rectangle
+		# edge under every stack/prop (the old 0.32 plane).
 		_shadow = StandardMaterial3D.new()
-		_shadow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_shadow.albedo_color = Color(0, 0, 0, 0.32)
+		_shadow.albedo_color = Color(0.030, 0.026, 0.022, 0.62)
+		_shadow.roughness = 0.38
+		_shadow.metallic_specular = 0.45
+		_shadow.set_meta("tint_bake_group", "paint")
 	return _shadow
+
+## Unit contact-shadow quad: inner rect (78%) at alpha 0.88,
+## outer rim at 0, centre 1.0 — a rectangular footprint with a
+## soft edge band, 12 tris. Callers size it so the INNER rect
+## matches the footprint; the band is the penumbra.
+static var _contact_mesh: ArrayMesh
+static func _contact_quad_mesh() -> ArrayMesh:
+	if _contact_mesh != null:
+		return _contact_mesh
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	# 0-3 outer, 4-7 inner, 8 centre. Corner order matches the
+	# ground grid winding (Godot clockwise front face).
+	for ring in [[0.5, 0.0], [0.39, 0.88]]:
+		var h: float = ring[0]
+		for c in [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)]:
+			verts.append(Vector3(c.x, 0.0, c.y))
+			normals.append(Vector3.UP)
+			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+			colors.append(Color(1, 1, 1, ring[1]))
+			uvs.append(c + Vector2(0.5, 0.5))
+	verts.append(Vector3.ZERO)
+	normals.append(Vector3.UP)
+	tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
+	colors.append(Color(1, 1, 1, 1.0))
+	uvs.append(Vector2(0.5, 0.5))
+	for i in 4:
+		var j := (i + 1) % 4
+		index.append_array(PackedInt32Array([i, j, 4 + j, i, 4 + j, 4 + i]))
+		index.append_array(PackedInt32Array([8, 4 + i, 4 + j]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	_contact_mesh = ArrayMesh.new()
+	_contact_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return _contact_mesh
 
 static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 	# One concrete family (barriers / walls / apron): same PBR set,
@@ -553,7 +605,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(1.02, 1.04, 1.10) # ground-dec22 lift: grade crushed asphalt detail to flat sheet
+		_ground.albedo_color = Color(0.94, 0.97, 1.07) # depth-dec22 cooler/darker: warm sun+ambient turned asphalt tan
 		_ground.albedo_texture = _tex(
 			"res://assets/textures/ground_asphalt_diff_1k.jpg") # ground-dec22 contrast derivative
 		_ground.normal_enabled = true
@@ -568,7 +620,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.metallic_specular = 0.55
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
-		_ground.uv1_scale = Vector3.ONE * 0.34 # ground-dec22 ~2.9 m tile: cracks/patches dense enough to read at eye height
+		_ground.uv1_scale = Vector3.ONE * 0.44 # depth-dec22 ~2.3 m tile: crack/patch features survive grazing mip blur
 		_ground.detail_enabled = true
 		# detail_albedo MUST be set: MIX with none mixes toward
 		# white. Self-mix at the ~1.1 m UV2 tile breaks base
@@ -583,7 +635,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		# detail_blend_mode defaults to MIX (0)
 		_ground.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 		# Grid UVs are world/56, so 52 repeats = ~1.1 m detail tile.
-		_ground.uv2_scale = Vector3(52.0, 52.0, 52.0)
+		_ground.uv2_scale = Vector3(68.0, 68.0, 68.0) # depth-dec22 ~0.85 m aggregate detail tile
 		_ground.texture_filter = \
 			BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		GraphicsAAA.register_pbr_material(_ground)
@@ -604,17 +656,22 @@ static func _vnoise(p: Vector2) -> float:
 		lerpf(h.call(ip + Vector2(0, 1)), h.call(ip + Vector2(1, 1)), u.x), u.y)
 
 static func _ground_variation(p: Vector2) -> Color:
-	# Three octaves of broad tonal drift (damp patches, dusty
-	# patches, repair history) — the reference yard floor is
-	# never one value for more than a few metres.
+	# Octaves of broad tonal drift (damp patches, dusty patches,
+	# repair history) — the reference yard floor is never one
+	# value for more than a few metres. depth-dec22: amplitude
+	# up across the board; the grade was crushing the old field
+	# to one flat tan sheet at eye height (depth-before frames).
 	var n := 0.0
-	for oct in [[16.0, 0.20], [8.0, 0.13], [4.0, 0.09], [2.0, 0.05]]: # ground-dec22 stronger/finer drift
+	for oct in [[18.0, 0.24], [9.0, 0.16], [4.5, 0.11], [2.2, 0.06]]:
 		var q: Vector2 = p / float(oct[0])
 		n += ((_vnoise(q) + _vnoise(-q)) * 0.5 - 0.5) * 2.0 * float(oct[1])
-	# Traffic polish: lane centres slightly darker/cooler.
+	# Traffic polish: lane centres darker/cooler, connectors too
+	# (the north-south routes read as worn paths, not fresh tar).
 	for lane_z in [0.0, -10.0, 10.0]:
-		n -= 0.09 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # traffic polish
-	var v := clampf(1.0 + n, 0.58, 1.30)
+		n -= 0.11 * exp(-pow((p.y - lane_z) / 2.6, 2.0))
+	for lane_x in [-13.0, 0.0, 13.0]:
+		n -= 0.07 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
+	var v := clampf(1.0 + n, 0.50, 1.36)
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
@@ -625,7 +682,9 @@ static func _ground_variation(p: Vector2) -> Color:
 ## colours (multiplied over the asphalt PBR by the tint-bake
 ## merge). 2 m cells inside the arena (~1k tris), coarser on
 ## the apron. World-triplanar UVs make the uv channel moot.
-static func _ground_grid_mesh(size: Vector2, cell: float) -> ArrayMesh:
+static func _ground_grid_mesh(size: Vector2, cell: float,
+		tint: Color = Color.WHITE, edge_ao: bool = false,
+		haze: bool = false) -> ArrayMesh:
 	var nx := maxi(1, int(round(size.x / cell)))
 	var nz := maxi(1, int(round(size.y / cell)))
 	var verts := PackedVector3Array()
@@ -641,7 +700,23 @@ static func _ground_grid_mesh(size: Vector2, cell: float) -> ArrayMesh:
 			verts.append(Vector3(x, 0.0, z))
 			normals.append(Vector3.UP)
 			tangents.append_array(PackedFloat32Array([1, 0, 0, 1]))
-			colors.append(_ground_variation(Vector2(x, z)))
+			var col := _ground_variation(Vector2(x, z)) * tint
+			if edge_ao:
+				# Wall-base AO baked into the floor edge (depth-
+				# dec22): the yard darkens into the perimeter
+				# instead of meeting it at one bright value.
+				var edge_d := minf(size.x * 0.5 - absf(x),
+					size.y * 0.5 - absf(z))
+				var ef := 0.62 + 0.38 * smoothstep(0.0, 2.6, edge_d)
+				col = Color(col.r * ef, col.g * ef, col.b * ef, 1.0)
+			if haze:
+				# Apron aerial perspective: far concrete melts
+				# toward the fog colour so the horizon is a depth
+				# gradient, not a pale slab edge (depth-dec22).
+				var hd := Vector2(x, z).length()
+				var hf := smoothstep(48.0, 115.0, hd) * 0.42
+				col = col.lerp(Color(0.62, 0.62, 0.60), hf)
+			colors.append(col)
 			uvs.append(Vector2(x, z) / 56.0) # world-proportional: uniform detail tile
 	for iz in nz:
 		for ix in nx:
@@ -1048,11 +1123,42 @@ static func container_model_parts(detailed: bool,
 						committed.surface_get_arrays(0))
 			if not detailed and strip_floor:
 				baked = _strip_down_faces(baked)
+			baked = _bake_container_ao(baked)
 			parts.append({"mesh": baked,
 				"hardware": String(mi.name).begins_with("hardware")})
 		inst.free()
 	_container_parts[key] = parts
 	return parts
+
+## depth-dec22 contact depth baked into the shared container
+## parts (zero tris, zero draws): vertex colour darkens toward
+## the base rail (0.52 at the floor line, full by y=-0.45), the
+## roof rim and the end frames, so every container — layout,
+## stacked (seam shadow between levels) and backdrop row A —
+## sits INTO the ground/stack instead of on it. Multiplies the
+## model's own COLOR_0; the merge then multiplies the tint.
+static func _bake_container_ao(mesh: ArrayMesh) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for surf in mesh.get_surface_count():
+		var src := mesh.surface_get_arrays(surf)
+		var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+		var colors = src[Mesh.ARRAY_COLOR]
+		var baked_colors := PackedColorArray()
+		for i in verts.size():
+			var v := verts[i]
+			var f := 0.52 + 0.48 * smoothstep(-1.30, -0.45, v.y)
+			f *= 1.0 - 0.10 * smoothstep(0.95, 1.30, v.y)
+			f *= 1.0 - 0.08 * smoothstep(2.70, 3.05, absf(v.x))
+			var c: Color = colors[i] if colors != null else Color.WHITE
+			baked_colors.append(Color(c.r * f, c.g * f, c.b * f, c.a))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		for attr in Mesh.ARRAY_MAX:
+			if src[attr] != null:
+				arrays[attr] = src[attr]
+		arrays[Mesh.ARRAY_COLOR] = baked_colors
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return out
 
 ## Drop tris whose geometric normal points down (ny < -0.7) by
 ## filtering the index (verts/attrs untouched). Indexed output is
@@ -1155,7 +1261,8 @@ func _add_ground(root: Node3D) -> void:
 	# sheet in redo4). Apron gets the same field at coarse cells
 	# so the overview outside the walls is not a flat slab.
 	var ground_mi := _mesh_instance(root, "Ground",
-		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 2.0), # 2 m cells: 1 m cost +3,024 tris over budget (merge diet)
+		_ground_grid_mesh(Vector2(_bounds.x * 2.0, _bounds.y * 2.0), 2.0,
+			Color.WHITE, true), # 2 m cells + wall-base edge AO
 		_ground_mat(), Vector3.ZERO, 0.0)
 	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Tri diet (2026-12-22): the old 220x160 apron grid at y=-0.05
@@ -1175,7 +1282,7 @@ func _add_ground(root: Node3D) -> void:
 	var paint_faint := paint.duplicate() as StandardMaterial3D
 	paint_faint.albedo_color = Color(0.82, 0.80, 0.74, 0.32)
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.05, 0.05, 0.055, 0.68) # tar repair / puddle-dark (vertex alpha softens rim)
+	tar.albedo_color = Color(0.05, 0.05, 0.055, 0.52) # depth-dec22: tar blobs softened # tar repair / puddle-dark (vertex alpha softens rim)
 	var dirt := paint.duplicate() as StandardMaterial3D
 	dirt.albedo_color = Color(0.13, 0.11, 0.09, 0.62) # grade-dec22 stronger dirt # gravel/dirt wash
 	# visual3 soft stains (replace atlas oil speckle everywhere):
@@ -1266,10 +1373,10 @@ func _add_ground(root: Node3D) -> void:
 	# lanes break up at eye height, same paint merged draw.
 	var grime_rng := RandomNumberGenerator.new()
 	grime_rng.seed = 20261222
-	for i in 36:
+	for i in 20: # depth-dec22 diet: 36->20 pairs, variation field carries the breakup
 		var gx := grime_rng.randf_range(-_bounds.x + 2.0, _bounds.x - 2.0)
 		var gz := grime_rng.randf_range(-_bounds.y + 2.0, _bounds.y - 2.0)
-		var gs := grime_rng.randf_range(0.7, 2.2)
+		var gs := grime_rng.randf_range(0.9, 2.8)
 		var gmat: Material = _stain_mat if i % 3 == 0 else _wash_mat
 		for sgn in [1.0, -1.0]:
 			var gmi := _mesh_instance(root, "GrimeBloom", _soft_stain_mesh(i % 3), gmat,
@@ -1331,7 +1438,7 @@ func _add_ground(root: Node3D) -> void:
 			jt2 += jseg2 + jrng.randf_range(0.3, 1.4)
 	# ground-dec22: crack chains + tyre scuffs — short dark jagged
 	# strip segments wandering across lanes, rotational pairs.
-	for i in 16: # merge diet: 22 chains x 4 segs cost 4,224 tris
+	for i in 10: # depth-dec22 diet: tyre tracks below replace 6 chains
 		var cx := jrng.randf_range(-_bounds.x + 3.0, _bounds.x - 3.0)
 		var cz := jrng.randf_range(-_bounds.y + 3.0, _bounds.y - 3.0)
 		var ang := jrng.randf_range(0.0, 360.0)
@@ -1349,6 +1456,52 @@ func _add_ground(root: Node3D) -> void:
 				px += cos(deg_to_rad(pa)) * seglen * 0.85
 				pz -= sin(deg_to_rad(pa)) * seglen * 0.85
 				pa += jrng.randf_range(-38.0, 38.0)
+	# depth-dec22 tyre tracks: paired dark scuff lines running
+	# the lanes (rotational pairs), the parallax cue a flat
+	# stain never gives — twin lines converge with distance.
+	var track_specs := [
+		[Vector3(-16.0, 0.010, -1.2), 2.0], [Vector3(-4.0, 0.010, 11.8), -3.0],
+		[Vector3(8.0, 0.010, -12.4), 4.0], [Vector3(-20.0, 0.010, 8.0), 88.0],
+	]
+	for spec in track_specs:
+		for sgn in [1.0, -1.0]:
+			var base: Vector3 = spec[0]
+			var ang := float(spec[1]) + (0.0 if sgn > 0.0 else 180.0)
+			var dir := Vector3(cos(deg_to_rad(ang)), 0, -sin(deg_to_rad(ang)))
+			var side_v := Vector3(-dir.z, 0, dir.x)
+			for track in [-0.42, 0.42]:
+				var at: Vector3 = Vector3(base.x * sgn, base.y, base.z * sgn) \
+					+ side_v * float(track) - dir * 4.5
+				for k in 3:
+					var tmi := _mesh_instance(root, "TyreTrack",
+						_soft_strip_mesh(0.55), joint, at + dir * (float(k) * 3.1),
+						ang, Vector3(3.4, 1.0, 0.30))
+					tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# depth-dec22 concrete slab patches: 3.5 cm repair slabs with
+	# real edges that catch the sun and parallax against the
+	# asphalt (rotational pairs, concrete family cast-off draw).
+	# Visual only, below step height, clear of spawn doors.
+	var slab_specs := [
+		[Vector2(-10.5, -6.2), Vector2(3.4, 2.2), 3.0],
+		[Vector2(-18.0, 3.8), Vector2(2.6, 1.8), -5.0],
+		[Vector2(-5.5, 14.6), Vector2(3.8, 2.0), 2.0],
+		[Vector2(0.0, -8.6), Vector2(2.4, 2.4), 0.0],
+		[Vector2(-23.0, -11.5), Vector2(3.0, 2.6), 6.0],
+		[Vector2(-13.0, 6.8), Vector2(2.2, 3.2), -2.0],
+	]
+	# Dark tints: the concrete remap lift rendered the first
+	# pass as pale paper sheets (depth-after wall_north).
+	var slab_mats := [_concrete_mat(Color(0.17, 0.19, 0.24)),
+		_concrete_mat(Color(0.22, 0.24, 0.29))]
+	for i in slab_specs.size():
+		var sp: Array = slab_specs[i]
+		for sgn in [1.0, -1.0]:
+			var c: Vector2 = sp[0]
+			var sz: Vector2 = sp[1]
+			_bd_box(root, "SlabPatch",
+				Vector3(c.x * sgn, 0.017, c.y * sgn),
+				Vector3(sz.x, 0.035, sz.y), slab_mats[i % 2],
+				float(sp[2]) + (0.0 if sgn > 0.0 else 180.0))
 	# Gravel/dirt wash along all four wall bases (broken soft
 	# strips, never a clean straight edge).
 	for side in [-1.0, 1.0]:
@@ -1505,7 +1658,7 @@ func _cc0_prop(root: Node3D, node_name: String, path: String,
 func _edge_prop(root: Node3D, path: String, pos: Vector3,
 		size: Vector3, rot_deg: float, tint: int) -> void:
 	_bd_shadow(root, Vector3(pos.x, 0.02, pos.z),
-		Vector2(size.x + 0.5, size.z + 0.5), rot_deg)
+		Vector2(size.x + 1.0, size.z + 1.0), rot_deg)
 	_cc0_prop(root, "EdgeProp", path, pos, size, rot_deg,
 		_tint_mat(tint))
 
@@ -1515,12 +1668,12 @@ func _edge_prop(root: Node3D, path: String, pos: Vector3,
 ## new merged draw. Slight per-tire yaw/offset so the stack does
 ## not read as one extruded ring.
 func _tire_stack(root: Node3D, pos: Vector3) -> void:
-	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(1.15, 1.15))
+	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(1.4, 1.4))
 	var tire := TorusMesh.new()
 	tire.inner_radius = 0.16
 	tire.outer_radius = 0.38
-	tire.rings = 12
-	tire.ring_segments = 6
+	tire.rings = 10 # depth-dec22 diet: 144 -> 100 tris/tire
+	tire.ring_segments = 5
 	var rubber := _concrete_mat(Color(0.15, 0.16, 0.18))
 	for i in 3:
 		var off := Vector3(0.02 * float(i % 2), 0.11 + float(i) * 0.21,
@@ -1530,7 +1683,7 @@ func _tire_stack(root: Node3D, pos: Vector3) -> void:
 
 ## Pallet (procedural slats) carrying a real CC0 supply crate.
 func _pallet_crate(root: Node3D, pos: Vector3, rot_deg: float) -> void:
-	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(1.9, 1.6),
+	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(2.3, 1.9),
 		rot_deg)
 	_prop_pallet(root, pos, rot_deg)
 	_cc0_prop(root, "EdgeProp", CC0_CRATE,
@@ -1726,7 +1879,7 @@ func _barrel_cyl_visual(root: Node3D, b: Dictionary) -> void:
 	cyl.top_radius = 0.30
 	cyl.bottom_radius = 0.30
 	cyl.height = 0.9
-	cyl.radial_segments = 14
+	cyl.radial_segments = 12 # depth-dec22 diet
 	var drum_mat := _tint_mat(3 if tint == 0 else 5)
 	for off in [Vector3(-0.32, 0, -0.2), Vector3(0.32, 0, -0.15),
 			Vector3(0.0, 0, 0.35)]:
@@ -2559,24 +2712,13 @@ func _ground_decals(root: Node3D) -> void:
 			float(int(spot.x * 7.0 + spot.z * 13.0) % 180),
 			Vector3(d * 0.5, 1.0, d * 0.36))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Dirt/contact wash under every ground-level container and
-	# barrier: soft stain peeking past the footprint, grounding
-	# the boxes on the asphalt (baked contact ring in
-	# GraphicsAAA does the tight seam; this is the broad dirt).
-	for b in _layout:
-		var visual := String(b["visual"])
-		if visual != "container" and visual != "barrier":
-			continue
-		var pos: Vector3 = b["pos"]
-		var size: Vector3 = b["size"]
-		if pos.y - size.y / 2.0 > 0.3:
-			continue # stacked boxes get no ground wash
-		var rot := float(b.get("rot", 0.0))
-		var mi := _mesh_instance(root, "GroundWash",
-			_soft_stain_mesh(abs(hash(String(b["name"]))) % 3), _wash_mat,
-			Vector3(pos.x, 0.013, pos.z), rot,
-			Vector3(size.x * 0.56, 1.0, (size.z + 1.1) * 0.5))
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# depth-dec22: the broad dirt wash under every container/
+	# barrier is REMOVED. It stacked with the baked shadow hull
+	# and contact ring into one fog blob (centre_lane frame)
+	# while the actual contact line stayed bright. Grounding is
+	# now one tight directional seam (GraphicsAAA) + container
+	# base-rail vertex AO; the oil spots above keep the dirt.
+	# (~1.6k tris back for the skyline layers.)
 
 ## Crate edge battens: thin wood strips on the top rim + corners so
 ## crates read as built boxes, not textured cubes. Existing wood
@@ -2617,7 +2759,7 @@ static func _barrel_band_mesh() -> ArrayMesh:
 	# Side wall (14 segs, matching the drum cylinder) + top
 	# annulus back to the drum wall; underside slit faces the
 	# drum surface, never open air.
-	var segs := 14
+	var segs := 12 # depth-dec22 diet
 	var r_out := 0.318
 	var r_in := 0.298
 	var hh := 0.035
@@ -2695,13 +2837,57 @@ func _barrel_detail(root: Node3D, b: Dictionary) -> void:
 ## One backdrop/detail box. shadow_off=false only for solid inside
 ## props that must merge with the layout-cover groups.
 func _bd_box(root: Node3D, node_name: String, pos: Vector3, size: Vector3,
-		mat: Material, rot_deg: float = 0.0, shadow_off: bool = true) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	var mi := _mesh_instance(root, node_name, box, mat, pos, rot_deg)
+		mat: Material, rot_deg: float = 0.0, shadow_off: bool = true,
+		ao: bool = false) -> MeshInstance3D:
+	var mesh: Mesh
+	if ao:
+		mesh = _ao_box_mesh(size)
+	else:
+		var box := BoxMesh.new()
+		box.size = size
+		mesh = box
+	var mi := _mesh_instance(root, node_name, mesh, mat, pos, rot_deg)
 	if shadow_off:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+## Box with baked vertical AO (depth-dec22): side faces in two
+## bands — dark base (0.50) rising to 0.86 at 20% height, then
+## to 1.0 at the top with a 0.94 roof — so plain backdrop
+## stacks/warehouses/far blocks ground and seam like the real
+## containers instead of reading as flat slabs. 18 tris vs 12;
+## the tint-bake merge multiplies tint x vertex colour.
+static func _ao_box_mesh(size: Vector3) -> ArrayMesh:
+	var h := size * 0.5
+	var y0 := -h.y
+	var y1 := -h.y + size.y * 0.20
+	var y2 := h.y
+	var c0 := Color(0.50, 0.50, 0.51)
+	var c1 := Color(0.86, 0.86, 0.87)
+	var c2 := Color(1.0, 1.0, 1.0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Side faces: [normal, bottom-left, bottom-right] in XZ.
+	var sides := [
+		[Vector3(0, 0, 1), Vector2(-h.x, h.z), Vector2(h.x, h.z)],
+		[Vector3(1, 0, 0), Vector2(h.x, -h.z), Vector2(h.x, h.z)],
+		[Vector3(0, 0, -1), Vector2(h.x, -h.z), Vector2(-h.x, -h.z)],
+		[Vector3(-1, 0, 0), Vector2(-h.x, -h.z), Vector2(-h.x, h.z)],
+	]
+	for side in sides:
+		var n: Vector3 = side[0]
+		var a: Vector2 = side[1]
+		var b: Vector2 = side[2]
+		_quad_grad(st, Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y),
+			Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y), n, c0, c0, c1, c1)
+		_quad_grad(st, Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y),
+			Vector3(b.x, y2, b.y), Vector3(a.x, y2, a.y), n, c1, c1, c2, c2)
+	_quad(st, Vector3(-h.x, y2, -h.z), Vector3(h.x, y2, -h.z),
+		Vector3(h.x, y2, h.z), Vector3(-h.x, y2, h.z), Vector3.UP,
+		Color(0.94, 0.94, 0.95))
+	# No underside: every AO box sits on ground/roof/deck.
+	st.generate_tangents()
+	return st.commit()
 
 func _bd_cyl(root: Node3D, node_name: String, pos: Vector3, radius: float,
 		height: float, mat: Material, shadow_off: bool = true,
@@ -2745,14 +2931,14 @@ func _bd_flat(root: Node3D, node_name: String, pos: Vector3,
 	var mi := _mesh_instance(root, node_name, quad, mat, pos, 0.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-## Baked contact shadow quad (no dynamic shadow map): grounds
-## stacks, warehouses, cranes and prop clusters.
+## Baked contact shadow (no dynamic shadow map): grounds stacks,
+## warehouses, cranes and prop clusters. Soft-edged ring quad in
+## the paint draw (depth-dec22); size is the outer extent, the
+## dark inner rect is 78% of it.
 func _bd_shadow(root: Node3D, pos: Vector3, size: Vector2,
 		rot_deg: float = 0.0) -> void:
-	var quad := PlaneMesh.new()
-	quad.size = size
-	var mi := _mesh_instance(root, "ContactShadow", quad, _shadow_mat(),
-		pos, rot_deg)
+	var mi := _mesh_instance(root, "ContactShadow", _contact_quad_mesh(),
+		_shadow_mat(), pos, rot_deg, Vector3(size.x, 1.0, size.y))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Deterministic muted tint pick for backdrop stacks: mostly grey/
@@ -2771,7 +2957,7 @@ func _bd_tint(pos: Vector3, level: int) -> StandardMaterial3D:
 ## plain rows are steel boxes with a darker roof slab on top.
 func _bd_stack(root: Node3D, pos: Vector3, rot_deg: float, height: int,
 		real_mesh: bool) -> void:
-	_bd_shadow(root, pos + Vector3(0, 0.015, 0), Vector2(7.0, 3.6), rot_deg)
+	_bd_shadow(root, pos + Vector3(0, 0.015, 0), Vector2(7.9, 3.5), rot_deg) # inner 6.2x2.7 = footprint
 	for level in height:
 		var at := pos + Vector3(0, 1.3 + float(level) * 2.6, 0)
 		if real_mesh:
@@ -2779,7 +2965,7 @@ func _bd_stack(root: Node3D, pos: Vector3, rot_deg: float, height: int,
 				_bd_tint_index(pos, level), false, false)
 		else:
 			_bd_box(root, "BackdropStack", at, Vector3(6.1, 2.6, 2.44),
-				_bd_tint(pos, level), rot_deg)
+				_bd_tint(pos, level), rot_deg, true, true) # AO box: seam+grounding
 	if not real_mesh:
 		_bd_box(root, "BackdropStackRoof",
 			pos + Vector3(0, float(height) * 2.6 + 0.05, 0),
@@ -2788,14 +2974,17 @@ func _bd_stack(root: Node3D, pos: Vector3, rot_deg: float, height: int,
 func _add_backdrop(root: Node3D) -> void:
 	var bx := _bounds.x
 	var bz := _bounds.y
-	# Dark apron beyond the walls: covers the pale void slab so the
-	# overview reads as port concrete. Sits above the old apron
-	# (-0.05) and below the arena ground (0.0); concrete family,
-	# shadow OFF — merges into the existing apron/cap draw.
-	var apron := PlaneMesh.new()
-	apron.size = Vector2(280, 210)
-	var apron_mi := _mesh_instance(root, "BackdropApron", apron,
-		_concrete_mat(Color(0.40, 0.44, 0.52)), Vector3(0, -0.02, 0), 0.0)
+	# depth-dec22 apron: the old single concrete plane rendered
+	# as a pale void slab to the horizon (overview frame) — the
+	# warm concrete albedo + remap lift beat the dark tint. Now
+	# the yard's own asphalt grid (same ground draw, cast OFF):
+	# darker/cooler than the arena floor, large-scale variation,
+	# radial haze melt at distance. Stacks sit ON a surface with
+	# the same material language as inside the walls.
+	var apron_mi := _mesh_instance(root, "BackdropApron",
+		_ground_grid_mesh(Vector2(280, 210), 28.0,
+			Color(0.56, 0.58, 0.65), false, true),
+		_ground_mat(), Vector3(0, -0.02, 0), 0.0)
 	apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Apron lane dashes (worn white-grey) + expansion joints in the
 	# aisles between stack rows: the overview ground gets scale.
@@ -2850,12 +3039,25 @@ func _add_backdrop(root: Node3D) -> void:
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			_bd_stack(root, Vector3(sx * (bx + 3.6), 0, sz * (bz + 2.7)), 0.0, 3, false)
+	# depth-dec22 intermediate ring (layer 2): staggered bays
+	# between row C and the warehouses, offset half a bay from
+	# the rows inside them so the skyline parallaxes instead of
+	# reading as one aligned wall. Centre stays open on N/S for
+	# the warehouse/crane read; E/W fills the pale apron gap
+	# the overview showed between row C and the side sheds.
+	for side in [-1.0, 1.0]:
+		for spec in [[-22.0, 3], [-15.7, 2], [15.7, 2], [22.0, 3]]:
+			_bd_stack(root, Vector3(spec[0], 0, side * (bz + 14.4)), 0.0,
+				int(spec[1]), false)
+		for spec in [[-9.5, 3], [9.5, 2]]:
+			_bd_stack(root, Vector3(side * (bx + 13.4), 0, spec[0]), 90.0,
+				int(spec[1]), false)
 	# --- Warehouses + distant port blocks.
 	_bd_warehouse(root, Vector3(12, 0, -bz - 22.0), 0.0, Vector3(44, 9, 13))
 	_bd_warehouse(root, Vector3(-12, 0, bz + 23.0), 180.0, Vector3(40, 8, 12))
 	_bd_warehouse(root, Vector3(bx + 19.0, 0, 6), -90.0, Vector3(34, 8.5, 12))
 	_bd_warehouse(root, Vector3(-bx - 20.0, 0, -14), 90.0, Vector3(28, 7, 11))
-	var far_mat := _concrete_mat(Color(0.41, 0.45, 0.53))
+	var far_mat := _concrete_mat(Color(0.30, 0.36, 0.48)) # depth-dec22 cooler/darker: aerial step behind warehouses
 	for spec in [
 			[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
 			[Vector3(2, 9, -64), Vector3(30, 18, 12)],
@@ -2864,11 +3066,15 @@ func _add_backdrop(root: Node3D) -> void:
 			[Vector3(8, 8, 64), Vector3(28, 16, 12)],
 			[Vector3(64, 7, -20), Vector3(12, 14, 28)],
 			[Vector3(-64, 8, 16), Vector3(12, 16, 30)]]:
-		_bd_box(root, "BackdropFarBlock", spec[0], spec[1], far_mat)
+		_bd_shadow(root, Vector3(spec[0].x, 0.015, spec[0].z),
+			Vector2(spec[1].x + 5.0, spec[1].z + 5.0))
+		_bd_box(root, "BackdropFarBlock", spec[0], spec[1], far_mat,
+			0.0, true, true)
 		_bd_box(root, "BackdropFarRoof",
 			spec[0] + Vector3(0, spec[1].y / 2.0 + 0.15, 0),
 			Vector3(spec[1].x + 0.4, 0.3, spec[1].z + 0.4),
 			_steel_mat(Color(0.42, 0.46, 0.52), true))
+	_add_far_layer(root)
 	# --- Gantry cranes: NW crane booms over the north rows with a
 	# container on the spreader; SE crane answers it. Silhouettes
 	# against the sky from every lane, like the reference.
@@ -2881,19 +3087,105 @@ func _add_backdrop(root: Node3D) -> void:
 	if int(map_def.get("id", 0)) == 0:
 		_add_props(root)
 
+## depth-dec22 far layer (layer 4, 52-85 m): the horizon was
+## fog void between/above the warehouses. Segmented stack walls
+## (long AO boxes, muted steel tints), a berthed ship north
+## (hull + deck stacks + bridge) and three crane silhouettes.
+## Fog (16-85 m) hazes them into aerial perspective; all
+## existing families cast OFF, ~700 tris total.
+func _add_far_layer(root: Node3D) -> void:
+	var roof_mat := _steel_mat(Color(0.36, 0.40, 0.48), true)
+	# Stack walls: [centre, size, rot] — gaps are deliberate so
+	# the layer reads as separate terminal blocks, not a ring wall.
+	var walls := [
+		[Vector3(-38, 5.2, -54), Vector3(24, 10.4, 2.6), 0.0],
+		[Vector3(-8, 3.9, -56), Vector3(18, 7.8, 2.6), 0.0],
+		[Vector3(34, 6.5, -53), Vector3(26, 13.0, 2.6), 0.0],
+		[Vector3(-30, 6.5, 55), Vector3(26, 13.0, 2.6), 0.0],
+		[Vector3(6, 3.9, 57), Vector3(20, 7.8, 2.6), 0.0],
+		[Vector3(38, 5.2, 54), Vector3(22, 10.4, 2.6), 0.0],
+		[Vector3(60, 5.2, -34), Vector3(24, 10.4, 2.6), 90.0],
+		[Vector3(62, 3.9, 4), Vector3(20, 7.8, 2.6), 90.0],
+		[Vector3(59, 6.5, 38), Vector3(24, 13.0, 2.6), 90.0],
+		[Vector3(-60, 6.5, -30), Vector3(24, 13.0, 2.6), 90.0],
+		[Vector3(-62, 3.9, 8), Vector3(20, 7.8, 2.6), 90.0],
+		[Vector3(-59, 5.2, 40), Vector3(22, 10.4, 2.6), 90.0],
+	]
+	for i in walls.size():
+		var w: Array = walls[i]
+		var pos: Vector3 = w[0]
+		var size: Vector3 = w[1]
+		_bd_shadow(root, Vector3(pos.x, 0.015, pos.z),
+			Vector2(size.x + 5.0, size.z + 5.0), float(w[2]))
+		_bd_box(root, "FarStackWall", pos, size,
+			_tint_mat([4, 3, 4, 1, 4, 0][i % 6]), float(w[2]), true, true)
+		_bd_box(root, "FarStackRoof",
+			pos + Vector3(0, size.y / 2.0 + 0.06, 0),
+			Vector3(size.x + 0.3, 0.12, size.z + 0.3), roof_mat, float(w[2]))
+		# Container seam rhythm on the yard face: dark verticals
+		# every ~6 m so the wall reads as stacked boxes at distance.
+		var basis_y := Basis(Vector3.UP, deg_to_rad(float(w[2])))
+		var seams := int(size.x / 9.5) # diet: seam rhythm still reads at 55 m
+		for k in seams:
+			var lx := -size.x / 2.0 + size.x * float(k + 1) / float(seams + 1)
+			var at: Vector3 = pos + basis_y * Vector3(lx, 0, size.z / 2.0 + 0.04)
+			# Face the arena: flip the offset if it points away.
+			if at.length() > pos.length():
+				at = pos - basis_y * Vector3(lx, 0, size.z / 2.0 + 0.04)
+			_bd_box(root, "FarStackSeam", at,
+				Vector3(0.22, size.y, 0.08), roof_mat, float(w[2]))
+	# Berthed ship north, behind the warehouse: dark hull, deck
+	# container rows, bridge tower + funnel. Silhouette only.
+	var hull_mat := _steel_mat(Color(0.30, 0.34, 0.42), true)
+	_bd_shadow(root, Vector3(16, 0.015, -80), Vector2(78, 16))
+	_bd_box(root, "ShipHull", Vector3(16, 4.5, -80), Vector3(72, 9, 11),
+		hull_mat, 0.0, true, true)
+	_bd_box(root, "ShipBow", Vector3(54, 4.0, -80), Vector3(10, 8, 7),
+		hull_mat, 24.0, true, true)
+	for i in 7:
+		_bd_box(root, "ShipDeckStack",
+			Vector3(-12.0 + float(i) * 8.6, 11.6 + float(i % 2) * 1.3, -80),
+			Vector3(8.2, 5.2 + float(i % 2) * 2.6, 9.0),
+			_tint_mat([4, 0, 3, 4, 1, 4, 2][i]), 0.0, true, true)
+	_bd_box(root, "ShipBridge", Vector3(-22, 17.0, -80), Vector3(7, 16, 9.5),
+		_concrete_mat(Color(0.42, 0.46, 0.54)), 0.0, true, true)
+	_bd_box(root, "ShipBridgeWindows", Vector3(-22, 23.6, -75.1),
+		Vector3(6.4, 1.4, 0.2), hull_mat)
+	_bd_box(root, "ShipFunnel", Vector3(-27.5, 21.5, -80), Vector3(3.4, 7, 4.5),
+		_tint_mat(0), 0.0, true, true)
+	# Far crane silhouettes: portal + boom + tie, dark steel.
+	var crane_mat := _steel_mat(Color(0.34, 0.38, 0.46), true)
+	for spec in [[Vector3(-46, 0, -66), 1.0], [Vector3(48, 0, 64), -1.0],
+			[Vector3(72, 0, -8), 1.0]]:
+		var c: Vector3 = spec[0]
+		var toward: float = spec[1]
+		var rot := 90.0 if absf(c.x) > 65.0 else 0.0
+		var by := Basis(Vector3.UP, deg_to_rad(rot))
+		var lp := func(lx: float, ly: float, lz: float) -> Vector3:
+			return c + by * Vector3(lx, ly, toward * lz)
+		for sx in [-1.0, 1.0]:
+			_bd_beam(root, lp.call(sx * 8.0, 0, -3.5), lp.call(sx * 8.0, 21, -3.5), 0.7, crane_mat)
+			_bd_beam(root, lp.call(sx * 8.0, 0, 3.5), lp.call(sx * 8.0, 21, 3.5), 0.7, crane_mat)
+			_bd_beam(root, lp.call(sx * 8.0, 1, -3.5), lp.call(sx * 8.0, 20, 3.5), 0.35, crane_mat)
+		_bd_beam(root, lp.call(-8.5, 21, 0), lp.call(8.5, 21, 0), 0.9, crane_mat)
+		_bd_beam(root, lp.call(0, 22.2, -6), lp.call(0, 22.2, 11), 0.65, crane_mat)
+		_bd_beam(root, lp.call(0, 28, -3), lp.call(0, 22.6, 10.5), 0.22, crane_mat)
+		_bd_beam(root, lp.call(-6, 21, -3), lp.call(0, 28, -3), 0.45, crane_mat)
+		_bd_beam(root, lp.call(6, 21, -3), lp.call(0, 28, -3), 0.45, crane_mat)
+
 ## Warehouse block: concrete walls, shallow pitched steel roof,
 ## roller doors + window strip on the yard face, parapet. Local +Z
 ## is the yard face; rot_deg turns it to face the arena.
 func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 		size: Vector3) -> void:
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
-	var wall_mat := _concrete_mat(Color(0.51, 0.56, 0.67))
+	var wall_mat := _concrete_mat(Color(0.42, 0.48, 0.62)) # depth-dec22: sheds rendered tan slabs; cooler+darker = layer behind stacks
 	var roof_mat := _steel_mat(Color(0.42, 0.46, 0.52), true)
 	var door_mat := _steel_mat(Color(0.40, 0.45, 0.52), true)
 	_bd_shadow(root, pos + Vector3(0, 0.015, 0),
-		Vector2(size.x + 3.0, size.z + 3.0), rot_deg)
+		Vector2(size.x + 4.6, size.z + 4.6), rot_deg)
 	_bd_box(root, "Warehouse", pos + Vector3(0, size.y / 2.0, 0), size,
-		wall_mat, rot_deg)
+		wall_mat, rot_deg, true, true)
 	# Plinth + parapet bands.
 	_bd_box(root, "WarehousePlinth", pos + Vector3(0, 0.4, 0),
 		Vector3(size.x + 0.2, 0.8, size.z + 0.2),
@@ -2935,12 +3227,12 @@ func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 			Vector3(0.55, size.y, 0.18), pil_mat, rot_deg)
 	for i in doors:
 		var lx := -size.x / 2.0 + size.x * (float(i) + 0.5) / float(doors)
-		for slat in 5:
+		for slat in 3: # depth-dec22 diet: 5 slats/door was invisible detail at 40 m
 			var slat_at: Vector3 = pos + basis_y * Vector3(lx,
-				0.7 + float(slat) * 0.95, size.z / 2.0 + 0.14)
+				0.9 + float(slat) * 1.55, size.z / 2.0 + 0.14)
 			_bd_box(root, "WarehouseDoorSlat", slat_at,
 				Vector3(4.6, 0.09, 0.05), pil_mat, rot_deg)
-	var mullions := maxi(4, int(size.x / 3.0))
+	var mullions := maxi(4, int(size.x / 4.5)) # depth-dec22 diet
 	for i in mullions + 1:
 		var lx := -size.x * 0.45 + size.x * 0.9 * float(i) / float(mullions)
 		var mull_at: Vector3 = pos + basis_y * Vector3(lx, size.y - 1.1,
@@ -2957,7 +3249,7 @@ func _bd_crane(root: Node3D, centre: Vector3, toward: float, s: float,
 		loaded: bool) -> void:
 	var steel := _steel_mat(Color(0.55, 0.60, 0.68), true)
 	var accent := _tint_mat(0) # rust spreader/trolley
-	_bd_shadow(root, centre + Vector3(0, 0.015, 0), Vector2(18, 12), 0.0)
+	_bd_shadow(root, centre + Vector3(0, 0.015, 0), Vector2(19, 12.5), 0.0)
 	# Local point: lx lateral, ly up, lz toward the yard.
 	var leg_x := 7.0
 	var leg_z := 4.0
@@ -3061,7 +3353,7 @@ func _bd_crane(root: Node3D, centre: Vector3, toward: float, s: float,
 ## with four lamp housings. Steel family, shadow OFF.
 func _bd_mast(root: Node3D, pos: Vector3) -> void:
 	var steel := _steel_mat(Color(0.55, 0.60, 0.68), true)
-	_bd_shadow(root, pos + Vector3(0, 0.015, 0), Vector2(2.4, 2.4), 0.0)
+	_bd_shadow(root, pos + Vector3(0, 0.015, 0), Vector2(2.9, 2.9), 0.0)
 	_bd_box(root, "MastBase", pos + Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.9),
 		_concrete_mat(Color(0.44, 0.47, 0.54)))
 	var pole := CylinderMesh.new()
@@ -3115,7 +3407,7 @@ func _add_props(root: Node3D) -> void:
 
 func _prop_cluster(root: Node3D, kind: String, pos: Vector3,
 		rot_deg: float) -> void:
-	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(2.3, 1.7), rot_deg)
+	_bd_shadow(root, pos + Vector3(0, 0.02, 0), Vector2(2.7, 2.0), rot_deg)
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
 	match kind:
 		"crates":
@@ -3130,7 +3422,7 @@ func _prop_cluster(root: Node3D, kind: String, pos: Vector3,
 				_prop_barrel(root, pos + basis_y * offs[i], tints[i])
 		"sandbags":
 			var bag_mat := _concrete_mat(Color(0.52, 0.58, 0.54))
-			var rows := [4, 3, 3, 2]
+			var rows := [4, 3, 2] # depth-dec22 diet: top row read as noise
 			for r in rows.size():
 				var n: int = rows[r]
 				for i in n:
@@ -3311,26 +3603,26 @@ func _perimeter_detail(root: Node3D) -> void:
 	while fx <= bx + 0.31:
 		for side in [-1.0, 1.0]:
 			_bd_box(root, "FencePost", Vector3(fx, h + 0.72, side * (bz + 0.3)), post, steel)
-		fx += 2.8
+		fx += 3.5 # depth-dec22 diet: fence posts
 	var fz := -bz - 0.3
 	while fz <= bz + 0.31:
 		for side in [-1.0, 1.0]:
 			_bd_box(root, "FencePost", Vector3(side * (bx + 0.3), h + 0.72, fz), post, steel)
-		fz += 2.8
+		fz += 3.5
 	fx = -bx + 0.4
 	while fx < bx:
 		for side in [-1.0, 1.0]:
 			var wmi := _mesh_instance(root, "FenceWire", wire_mesh, steel,
 				Vector3(fx, h + 0.68, side * (bz + 0.3)), 0.0)
 			wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fx += 1.4
+		fx += 1.75 # depth-dec22 diet: fence wires
 	fz = -bz + 0.4
 	while fz < bz:
 		for side in [-1.0, 1.0]:
 			var wmi := _mesh_instance(root, "FenceWire", wire_mesh, steel,
 				Vector3(side * (bx + 0.3), h + 0.68, fz), 0.0)
 			wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fz += 1.4
+		fz += 1.75
 	for ry in [h + 0.38, h + 0.8, h + 1.22]:
 		_bd_box(root, "FenceRail", Vector3(0, ry, -bz - 0.3), Vector3(bx * 2 + 0.6, 0.045, 0.045), steel)
 		_bd_box(root, "FenceRail", Vector3(0, ry, bz + 0.3), Vector3(bx * 2 + 0.6, 0.045, 0.045), steel)

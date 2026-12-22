@@ -465,13 +465,16 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 		# Same single merged mesh / 1 draw; ~3x the tris of the
 		# stepped version on a mesh that was ~2k tris total.
 		var hull := _convex_hull(hull_pts)
-		var core_a := 0.50 # grade-dec22 stronger baked AO/shadow
+		# depth-dec22: core down, penumbra in — the wide soft hull
+		# read as a fog blob and the base seam (below) now carries
+		# the grounding, so the cast shadow can be a shadow again.
+		var core_a := 0.46
 		var hull_alphas: Array[float] = []
 		for p in hull:
 			var t: float = clampf((p - Vector2(pos.x, pos.z)).dot(sun_xz)
 				/ maxf(off.length(), 0.001), 0.0, 1.0)
-			hull_alphas.append(core_a * (1.0 - 0.30 * t))
-		var pen_w := clampf(0.55 + top_y * 0.20, 0.85, 1.55)
+			hull_alphas.append(core_a * (1.0 - 0.40 * t))
+		var pen_w := clampf(0.42 + top_y * 0.13, 0.58, 1.02) # depth-dec22 tighter edge
 		var mid := _offset_poly(hull, pen_w * 0.38)
 		var outer := _offset_poly(hull, pen_w)
 		var mid_alphas: Array[float] = []
@@ -487,8 +490,14 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 			# Same continuous-ring treatment: tight dark seam at
 			# the base fading to nothing ~1 m out, replacing the
 			# 3 stepped contact slabs.
+			# depth-dec22: tight dark seam at the wall line fading
+			# by 0.68 m (was a 0.44 wash to 1.05 m stacked under the
+			# hull + ground wash = triple blob, boxes still floated
+			# because nothing was darkest AT the contact line).
+			# Alpha is directional: the sun-opposite side of the
+			# seam is darkest, the sun side keeps a lit sliver.
 			var rings: Array = []
-			for grow in [0.10, 0.50, 1.05]:
+			for grow in [0.03, 0.24, 0.68]:
 				var rect: Array[Vector2] = []
 				for lx in [-0.5, 0.5]:
 					for lz in [-0.5, 0.5]:
@@ -499,12 +508,17 @@ static func add_static_gi(root: Node3D, blocks: Array) -> void:
 							pos.z - local.x * sin(rot) + local.y * cos(rot)))
 				# Order corners as a quad (lx/lz loop gives bowtie).
 				rings.append([rect[0], rect[1], rect[3], rect[2]])
-			_baked_ring(st, rings[0], rings[1], 0.021,
-				[0.44, 0.44, 0.44, 0.44], [0.19, 0.19, 0.19, 0.19]) # grade-dec22 contact AO
+			var seam_a: Array[float] = []
+			var mid_a: Array[float] = []
+			for p in rings[0]:
+				var dir: Vector2 = (p - Vector2(pos.x, pos.z)).normalized()
+				var side := 0.80 + 0.42 * maxf(dir.dot(sun_xz), 0.0)
+				seam_a.append(minf(0.66 * side, 0.74))
+				mid_a.append(0.34 * side)
+			_baked_ring(st, rings[0], rings[1], 0.021, seam_a, mid_a)
 			_baked_ring(st, rings[1], rings[2], 0.021,
-				[0.19, 0.19, 0.19, 0.19], [0.0, 0.0, 0.0, 0.0])
-			_baked_fill(st, rings[0], 0.021,
-				[0.44, 0.44, 0.44, 0.44], 0.44)
+				mid_a, [0.0, 0.0, 0.0, 0.0])
+			_baked_fill(st, rings[0], 0.021, seam_a, 0.66)
 	var baked := MeshInstance3D.new()
 	baked.name = "BakedLighting"
 	baked.mesh = st.commit()
