@@ -98,6 +98,8 @@ var _last_hill_index := -1
 ## per _process frame (get_cmdline_user_args allocates an Array).
 var _tick_debug := "--tick" in OS.get_cmdline_user_args()
 var _footstep_connect_acc := 1.0 # first scan immediate
+var _refresh_rate_cache := 60.0 # DisplayServer query cached (perf-cpu-dec23)
+var _refresh_rate_acc := 1.0 # re-read at 1 Hz: panel rate can change
 var _boot_args: PackedStringArray = []
 
 func _ready() -> void:
@@ -113,11 +115,15 @@ func _ready() -> void:
 	# Phase 9: local telemetry/crash log session (user:// only,
 	# never uploaded; Settings -> LOG reads/clears it).
 	TelemetryLog.start_session()
-	# Physics spiral guard (Patrick 2026-12-19, 12-15 fps): at
-	# 83 ms frames the default 8 catch-up steps/frame makes a
-	# CPU-bound phone slower every frame. Cap at 3: worst case
-	# the game runs a touch slow-motion instead of spiralling.
-	Engine.max_physics_steps_per_frame = 3
+	# Physics spiral guard (Patrick 2026-12-19, 12-15 fps; tightened
+	# perf-cpu-dec23, FPS8 flagship / 20-bot physics 37 ms): catch-up
+	# steps multiply ALL sim cost (movement+combat+brain+anim drive
+	# per body) inside one rendered frame, so a slow frame makes the
+	# next frame slower. Cap at 2 (was 3): at 8 fps that is 16 sim
+	# ticks/s rendered instead of 24 — slow-motion under load, but
+	# the frame budget recovers instead of spiralling. 60 Hz tick
+	# itself is unchanged (movement/netcode contract).
+	Engine.max_physics_steps_per_frame = 2
 	_boot_args = OS.get_cmdline_user_args()
 	_demo = "--demo" in _boot_args
 	# BootLoader sets staged_boot: build across frames behind the
@@ -1431,12 +1437,15 @@ func _process(delta: float) -> void:
 	var frame_ms := float(now_usec - _last_frame_usec) / 1000.0 \
 		if _last_frame_usec > 0 else 16.7
 	_last_frame_usec = now_usec
+	_refresh_rate_acc += delta
+	if _refresh_rate_acc >= 1.0:
+		_refresh_rate_acc = 0.0
+		_refresh_rate_cache = DisplayServer.screen_get_refresh_rate()
 	if _menu != null and _menu.state == MenuController.GameState.PLAYING \
 			and _settings != null and _settings.adaptive_quality:
 		var next_level := _adaptive.feed_frame(frame_ms,
 			_settings.graphics, FeelAdaptiveQuality.effective_target_fps(
-				_settings.frame_rate,
-				DisplayServer.screen_get_refresh_rate()))
+				_settings.frame_rate, _refresh_rate_cache))
 		if next_level != _settings.graphics:
 			print("[TryHards] Adaptive quality: p95 %.1f ms p99 %.1f ms (target %d fps), graphics %d -> %d (session only, ceiling %d)" % [
 				_adaptive.last_p95_ms, _adaptive.last_p99_ms,

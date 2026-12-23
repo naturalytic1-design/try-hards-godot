@@ -198,6 +198,11 @@ var snap := Vector3.ZERO # floor snap (see _garbaj_snap)
 @export var view_rig: Node3D # yaw/pitch; the camera is its child
 @export var viewmodel: Node3D # first-person gun, lowered on tac sprint
 @export var character_anim: Node # CharacterAnimation driver (optional)
+var _drive_tick := 0 # LOD drive throttle counter (perf-cpu-dec23)
+var _drive_last_pose := -1
+var _drive_last_state := -1
+static var perf_drive_calls := 0 # probe: CharacterAnimation.drive() calls
+static var perf_drive_skips := 0 # probe: throttled drive ticks
 var world_model: WorldModel = null # §6 own body (shadow-only + legs)
 
 ## Current §2 state. Read freely; change ONLY via request_state().
@@ -1611,7 +1616,34 @@ func _drive_anim() -> void:
 		var wish_local: Vector3 = cam_basis.inverse() * _wish_dir_cur
 		anim_move_dir = Vector2(wish_local.x, -wish_local.z) * anim_speed
 	if character_anim != null and character_anim.has_method("drive"):
-		character_anim.drive(self)
+		# Bot tick throttle (perf-cpu-dec23): a mid/far bot's tree
+		# advances at 30/15 Hz (WorldModel LOD), but drive() — the
+		# full locomotion core, ~15 guarded tree sets + IK policy —
+		# ran every 60 Hz physics tick anyway. Match drive rate to
+		# pose rate (tier1 every 2nd tick, tier2 every 4th), with
+		# the accumulated dt fed through the manual-step seam so
+		# blends/timers keep real time. Pose/state changes drive
+		# immediately (slide/jump/death entry never waits). The
+		# owner is tier 0: local drive/pivot unchanged.
+		var tier := int(character_anim.get("perf_lod_tier"))
+		var interval := 1 if tier <= 0 else (2 if tier == 1 else 4)
+		_drive_tick += 1
+		var changed := int(current_pose) != _drive_last_pose \
+			or int(state) != _drive_last_state
+		if interval > 1 and not changed \
+				and (_drive_tick + int(get_instance_id() % interval)) % interval != 0:
+			perf_drive_skips += 1
+		else:
+			_drive_last_pose = int(current_pose)
+			_drive_last_state = int(state)
+			perf_drive_calls += 1
+			if interval > 1 and character_anim.has_method("set_manual_advance_step"):
+				character_anim.set_manual_advance_step(
+					float(interval) * maxf(get_physics_process_delta_time(), 1.0 / 60.0))
+				character_anim.drive(self)
+				character_anim.set_manual_advance_step(-1.0)
+			else:
+				character_anim.drive(self)
 	# Single-source pivot: mirror the clip envelope the driver just
 	# decided this tick. _drive_anim runs BEFORE _update_fov_and_roll
 	# at every call site, so the camera lean uses this tick's signal,

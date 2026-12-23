@@ -442,6 +442,16 @@ var _music_players: Array[AudioStreamPlayer] = []
 var _music_streams: Array[AudioStreamWAV] = []
 var _music_running := false
 var combat_heat := 0.0 # 0 calm .. 1 intense (tests/diagnostics)
+## Change-only audio writes (perf-cpu-dec23): _process runs for
+## the whole match (reverb zones + music), and _apply_duck /
+## advance_feel rewrote every bus gain, reverb wet and music
+## layer volume every frame even at steady state.
+var _last_duck_amount := -1.0
+var _last_hit_duck_amount := -1.0
+var _last_ann_duck_amount := -1.0
+var _last_reverb_wet := -1.0
+var _last_music_heat := -1.0
+static var perf_duck_applies := 0 # probe: _apply_duck write rounds
 var _heat_target := 0.0
 var _proximity_timer := 0.0
 var nearest_enemy_m := 999.0 # tests/diagnostics
@@ -477,6 +487,8 @@ func set_footstep_boost(value: float) -> void:
 ## across manager instances (tests build several): an existing
 ## Amplify effect on the bus is adopted, not stacked.
 func _ensure_duck_effects() -> void:
+	_last_duck_amount = -1.0 # new stages must get the live amount
+	_last_hit_duck_amount = -1.0
 	ensure_buses()
 	for bus_name in DUCK_DEPTH_DB:
 		if not _duck_effects.has(bus_name):
@@ -504,6 +516,7 @@ func _ensure_amplify_stage(bus_name: String) -> AudioEffectAmplify:
 ## so the gunfire/hit stage adoption above never grabs it. Gains
 ## add in dB, so announcer + gunfire + slider all compose.
 func _ensure_announcer_duck_effects() -> void:
+	_last_ann_duck_amount = -1.0
 	ensure_buses()
 	for bus_name in ANNOUNCER_DUCK_DB:
 		if _ann_duck_effects.has(bus_name):
@@ -695,6 +708,14 @@ func _process(delta: float) -> void:
 	advance_feel(delta)
 
 func _apply_duck() -> void:
+	if _duck_amount == _last_duck_amount \
+			and _hit_duck_amount == _last_hit_duck_amount \
+			and _ann_duck_amount == _last_ann_duck_amount:
+		return
+	_last_duck_amount = _duck_amount
+	_last_hit_duck_amount = _hit_duck_amount
+	_last_ann_duck_amount = _ann_duck_amount
+	perf_duck_applies += 1
 	for bus_name in _duck_effects:
 		(_duck_effects[bus_name] as AudioEffectAmplify).volume_db = \
 			duck_depth_db(bus_name, _duck_amount)
@@ -2118,7 +2139,7 @@ static func music_layer_weights(heat: float) -> Vector3:
 
 static func music_layer_db(heat: float, layer: int) -> float:
 	var w := music_layer_weights(heat)
-	var weight: float = [w.x, w.y, w.z][clampi(layer, 0, 2)]
+	var weight: float = w.x if layer <= 0 else (w.y if layer == 1 else w.z)
 	if weight <= 0.001:
 		return -60.0
 	return MUSIC_BASE_DB + linear_to_db(weight)
@@ -2134,7 +2155,8 @@ func advance_feel(delta: float) -> void:
 		else REVERB_WET_EXTERIOR
 	_reverb_wet = move_toward(_reverb_wet, wet_target,
 		REVERB_BLEND_PER_S * delta * REVERB_WET_INTERIOR)
-	if _reverb_fx != null:
+	if _reverb_fx != null and _reverb_wet != _last_reverb_wet:
+		_last_reverb_wet = _reverb_wet
 		_reverb_fx.wet = _reverb_wet
 	_proximity_timer -= delta
 	if _proximity_timer <= 0.0:
@@ -2148,8 +2170,10 @@ func advance_feel(delta: float) -> void:
 			_heat_target - MUSIC_HEAT_DECAY_PER_S * delta)
 		combat_heat = maxf(_heat_target,
 			combat_heat - MUSIC_HEAT_DECAY_PER_S * delta)
-	for i in _music_players.size():
-		_music_players[i].volume_db = music_layer_db(combat_heat, i)
+	if combat_heat != _last_music_heat:
+		_last_music_heat = combat_heat
+		for i in _music_players.size():
+			_music_players[i].volume_db = music_layer_db(combat_heat, i)
 
 func _scan_enemy_proximity() -> void:
 	nearest_enemy_m = 999.0

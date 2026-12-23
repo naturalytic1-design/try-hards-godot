@@ -667,6 +667,17 @@ var _pickup_label: Label # weapon pickup prompt (Patrick 2026-12-21)
 var _pickup_list: PickupList # WZ nearby-loot menu (Patrick 2026-12-21)
 var _heartbeat_left := 0.0
 var _lowhp_t := 0.0
+## HUD context throttle (perf-cpu-dec23): revive/pickup scans are
+## get_nodes_in_group allocations (pickup list = 3 groups + sort +
+## dictionaries) and ran EVERY _process frame. Context prompts at
+## 10 Hz are indistinguishable; bars/pulses stay per-frame.
+var _context_acc := 1.0 # first scan immediate
+var _context_revive_near := false
+var _context_drop: WeaponPickup = null
+static var perf_context_scans := 0 # probe: context scan rounds
+var _last_armor_text := ""
+var _last_equipment_text := ""
+var _last_lowhp_amount := -1.0
 var _last_health := -1.0 # -1 = unknown (first reading sets it, no flash)
 var _hud_root: Control
 
@@ -853,21 +864,40 @@ func _tick_low_hp(delta: float) -> void:
 	_lowhp_t += delta
 	if combat == null:
 		return
-	# Armour + plates HUD.
+	_context_acc += delta
+	var context_due := _context_acc >= 0.1
+	if context_due:
+		_context_acc = 0.0
+		perf_context_scans += 1
+		_context_revive_near = not combat.is_downed \
+			and combat.revive_candidate() != null
+		_context_drop = combat.weapon_pickup_candidate() \
+			if not combat.is_dead else null
+	# Armour + plates HUD (label text only on change: a text write
+	# re-runs label layout/shaping every frame).
 	if _armor_bar != null:
 		_armor_bar.visible = true # twin armour segments always read
-		_armor_bar.size.x = HEALTH_BAR_W * _scale * clampf(combat.armor / PlayerCombat.MAX_ARMOR, 0.0, 1.0)
+		var armor_w := HEALTH_BAR_W * _scale * clampf(combat.armor / PlayerCombat.MAX_ARMOR, 0.0, 1.0)
+		if absf(armor_w - _armor_bar.size.x) > 0.5:
+			_armor_bar.size.x = armor_w
 	if _armor_label != null:
 		_armor_label.visible = true
-		_armor_label.text = "%d" % combat.plates_carried
+		var armor_text := "%d" % combat.plates_carried
+		if armor_text != _last_armor_text:
+			_last_armor_text = armor_text
+			_armor_label.text = armor_text
 	# Downed banner + revive prompt.
 	if _downed_label != null:
 		if combat.is_downed:
 			_downed_label.visible = true
-			_downed_label.text = "DOWNED - BLEEDING OUT %ds" % int(ceil(combat.bleed_left))
-		elif combat.revive_candidate() != null:
+			var downed_text := "DOWNED - BLEEDING OUT %ds" % int(ceil(combat.bleed_left))
+			if _downed_label.text != downed_text:
+				_downed_label.text = downed_text
+		elif _context_revive_near:
 			_downed_label.visible = true
-			_downed_label.text = "HOLD USE TO REVIVE %d%%" % int(combat.revive_progress * 100.0)
+			var revive_text := "HOLD USE TO REVIVE %d%%" % int(combat.revive_progress * 100.0)
+			if _downed_label.text != revive_text:
+				_downed_label.text = revive_text
 		else:
 			_downed_label.visible = false
 	# LAN revive heartbeat while USE held near a downed teammate.
@@ -880,14 +910,14 @@ func _tick_low_hp(delta: float) -> void:
 	# WZ pickup list menu: nearby gun/ammo/armour/equipment,
 	# nearest first, tap a row to claim that exact drop. The old
 	# single prompt stays as fallback only if the list is empty.
-	if _pickup_list != null:
+	if _pickup_list != null and context_due:
 		_pickup_list.refresh(combat)
 	if _pickup_label != null:
-		var drop: WeaponPickup = combat.weapon_pickup_candidate() \
-			if not combat.is_dead else null
+		var drop: WeaponPickup = _context_drop \
+			if _context_drop != null and is_instance_valid(_context_drop) else null
 		_pickup_label.visible = drop != null \
 			and (_pickup_list == null or not _pickup_list.visible)
-		if drop != null:
+		if drop != null and _pickup_label.text != drop.prompt_text():
 			_pickup_label.text = drop.prompt_text()
 	# USE button follows context (revive target appearing etc).
 	var use_btn: Button = _hud_buttons.get("USE")
@@ -900,10 +930,14 @@ func _tick_low_hp(delta: float) -> void:
 		amount = 1.0
 	elif not combat.is_dead and frac < 0.35:
 		amount = 1.0 - frac / 0.35
-	GraphicsAAA.set_low_hp_desaturation(amount * 0.85)
+	if absf(amount - _last_lowhp_amount) > 0.001:
+		_last_lowhp_amount = amount
+		GraphicsAAA.set_low_hp_desaturation(amount * 0.85)
 	if _lowhp_vignette != null:
 		var pulse := 0.65 + 0.35 * sin(_lowhp_t * lerpf(4.0, 9.0, amount))
-		_lowhp_vignette.modulate = Color(1, 1, 1, amount * 0.75 * pulse)
+		var alpha := amount * 0.75 * pulse
+		if absf(alpha - _lowhp_vignette.modulate.a) > 0.002:
+			_lowhp_vignette.modulate = Color(1, 1, 1, alpha)
 	if amount > 0.0 and not combat.is_dead:
 		_heartbeat_left -= delta
 		if _heartbeat_left <= 0.0:
@@ -917,9 +951,11 @@ func _tick_suppression_overlay() -> void:
 	var amount := 0.0
 	if combat != null and not combat.is_dead:
 		amount = clampf(combat.suppression, 0.0, 1.0)
-	if _suppression_vignette != null:
+	if _suppression_vignette != null \
+			and absf(amount * 0.85 - _suppression_vignette.modulate.a) > 0.002:
 		_suppression_vignette.modulate = Color(0.30, 0.33, 0.38, amount * 0.85)
-	if _suppression_wash != null:
+	if _suppression_wash != null \
+			and absf(amount * 0.10 - _suppression_wash.color.a) > 0.002:
 		_suppression_wash.color = Color(0.45, 0.48, 0.52, amount * 0.10)
 
 ## Flash whiteout / stun vignette / cook fuse bar / equipment
@@ -927,13 +963,18 @@ func _tick_suppression_overlay() -> void:
 func _tick_equipment_overlay() -> void:
 	if combat == null:
 		return
-	if _flash_whiteout != null:
+	if _flash_whiteout != null \
+			and absf(combat.flash_alpha() - _flash_whiteout.color.a) > 0.002:
 		_flash_whiteout.color = Color(1, 1, 1, combat.flash_alpha())
-	if _stun_vignette != null:
+	if _stun_vignette != null \
+			and absf(combat.stun_strength() * 0.8 - _stun_vignette.modulate.a) > 0.002:
 		_stun_vignette.modulate = Color(0.20, 0.28, 0.45,
 			combat.stun_strength() * 0.8)
 	if _equipment_label != null:
-		_equipment_label.text = combat.equipment_name().capitalize()
+		var equipment_text := combat.equipment_name().capitalize()
+		if equipment_text != _last_equipment_text:
+			_last_equipment_text = equipment_text
+			_equipment_label.text = equipment_text
 	var cooking := combat.cooking
 	if _cook_track != null:
 		_cook_track.visible = cooking

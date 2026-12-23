@@ -368,12 +368,21 @@ func tick_flash_stun(delta: float) -> void:
 		stun_left = maxf(0.0, stun_left - delta)
 		if stun_left <= 0.0:
 			stun_total = 0.0
+	# Writes only on change (perf-cpu-dec23): this ran every
+	# _process of every combatant, rewriting multipliers and —
+	# for the local player — the muffle filter cutoff (pow +
+	# AudioServer property) even with no flash/stun active.
 	if movement != null:
 		var s := stun_strength()
-		movement.external_speed_mult = 1.0 - 0.55 * s
-		movement.external_look_mult = 1.0 - 0.60 * s
+		var speed_mult := 1.0 - 0.55 * s
+		if movement.external_speed_mult != speed_mult:
+			movement.external_speed_mult = speed_mult
+			movement.external_look_mult = 1.0 - 0.60 * s
 	if is_local_player:
-		AudioManager.set_muffle(clampf(flash_left / 1.5, 0.0, 1.0) * 0.9)
+		var muffle := clampf(flash_left / 1.5, 0.0, 1.0) * 0.9
+		if muffle != _last_muffle:
+			_last_muffle = muffle
+			AudioManager.set_muffle(muffle)
 
 ## Closest distance from point p to segment a-b (+ segment t).
 static func segment_point_closest(a: Vector3, b: Vector3, p: Vector3) -> Dictionary:
@@ -954,6 +963,10 @@ func _process(delta: float) -> void:
 ## sprint-out time. Tac sprint also sprint-cancels a reload (§3:
 ## reload interrupted only by swap or sprint-cancel).
 var _cancel_sig := -1 # last _active_actions() input signature
+var _last_muffle := -1.0 # last muffle written (change-only)
+var _fire_sig := -2 # can_fire resolve cache signature
+var _fire_allowed := false
+static var perf_fire_resolves := 0 # probe: ActionCancel resolves in can_fire
 static var perf_cancel_table_runs := 0 # probe: table evaluations
 
 func _update_sprint_lowered() -> void:
@@ -1072,12 +1085,36 @@ func _apply_action_cancel(action: String) -> bool:
 	_applying_cancel = false
 	return true
 
+## Signature of every _active_actions() input (perf-cpu-dec23):
+## can_fire() is polled every physics tick while the trigger is
+## held (and per burst tick), and resolve() allocates arrays/
+## strings/dictionaries. The table answer is a pure function of
+## this signature, so cache it; timers/ammo stay live checks.
+func _action_signature() -> int:
+	var sig := weapon_state << 12 \
+		| ((1 if is_dead or is_downed else 0) << 18) \
+		| ((1 if _burst_remaining > 0 else 0) << 19) \
+		| ((1 if is_ads else 0) << 20) \
+		| ((1 if _melee_timer > 0.0 else 0) << 21) \
+		| ((1 if _pump_timer > 0.0 else 0) << 22) \
+		| ((1 if cooking else 0) << 23)
+	if movement != null:
+		sig |= movement.state | (movement.current_pose << 6)
+	return sig
+
 func can_fire() -> bool:
 	if weapon_state != WeaponState.READY and weapon_state != WeaponState.FIRING:
 		return false
-	return not is_dead and not is_downed and _sprint_out_timer <= 0.0 and _yy_fire_delay <= 0.0 \
-		and ammo_in_mag > 0 \
-		and bool(_ActionCancel.resolve("fire", _active_actions())["allowed"])
+	if is_dead or is_downed or _sprint_out_timer > 0.0 \
+			or _yy_fire_delay > 0.0 or ammo_in_mag <= 0:
+		return false
+	var sig := _action_signature()
+	if sig != _fire_sig:
+		_fire_sig = sig
+		perf_fire_resolves += 1
+		_fire_allowed = bool(_ActionCancel.resolve(
+			"fire", _active_actions())["allowed"])
+	return _fire_allowed
 
 func _physics_process(_delta: float) -> void:
 	if movement == null or movement.current_frame == null:
