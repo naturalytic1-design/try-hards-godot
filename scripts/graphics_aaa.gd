@@ -85,13 +85,14 @@ static func register_pbr_material(mat: StandardMaterial3D) -> void:
 const TEX_DIR := "res://assets/textures/polyhaven/"
 ## Real photographed sky (Patrick 2026-12-17: procedural sky was
 ## "trash" — flat pale gradient, no clouds/sun). Poly Haven
-## "Kloofendal Overcast (Pure Sky)" by Greg Zaal, CC0, 1K
-## (yard-dec22: the reference yard is pale overcast; the partly-
-## cloudy predecessor graded rich blue and fought it. Colour
-## richness stays in the container liveries/grade, per Patrick's
-## too-dull call — only the sky goes pale). Converted HDR->EXR
-## for Godot import. Credit in CREDITS.md.
-const SKY_HDRI := "res://assets/sky/kloofendal_overcast_puresky_1k.exr"
+## "Overcast Soil (Pure Sky)" by Jarod Guest / Sergej Majboroda,
+## CC0, 1K derivative of the 8K master (cc0-4k-dec23: compared
+## centre_lane against Kloofendal Overcast — soil carries real
+## cloud-deck texture where Kloofendal read flat pale blue;
+## scene saturation 0.184 vs 0.191, sky neutral grey. Colour
+## richness stays in the container liveries/grade). Converted
+## HDR->EXR for Godot import. Credit in CREDITS.md.
+const SKY_HDRI := "res://assets/sky/overcast_soil_puresky_1k.exr"
 ## Sky grade shader (visual3-sky): softens/warms the panorama,
 ## melts it into fog-coloured horizon haze, paints the sun glow
 ## on the baked-shadow sun direction. See the shader header.

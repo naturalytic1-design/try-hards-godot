@@ -455,42 +455,74 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 	# so east-base "shipping blue" never read blue in frame.
 	var mat: StandardMaterial3D
 	if desat:
-		# ref-dec22 container livery skin: Poly Haven Container
-		# Side (real corrugated panel, CC0) luminance albedo +
-		# its own normal/roughness, triplanar at the set's true
-		# 1.9 m tile (uv 0.53) so texture ribs pitch ~0.24 m
-		# like the geometry. Replaces rusty_painted_metal at
-		# 4.5 m tile -- the brown curtain streaks Patrick called
-		# low quality. Same steel_desat tint-bake group: no new
-		# draw. Built manually so tiering registry captures THESE
-		# maps, not the rusty ORM pack.
-		mat = StandardMaterial3D.new()
-		mat.albedo_color = tint
-		mat.albedo_texture = _tex(
-			"res://assets/textures/container_livery_512.jpg")
-		mat.normal_enabled = true
-		mat.normal_texture = _tex(
-			"res://assets/textures/polyhaven/container_side_nor_gl_512.jpg")
-		mat.normal_scale = 0.15 # lighting-ref-dec23 soft ribs, no curtain shine
-		mat.roughness_texture = _tex(
-			"res://assets/textures/polyhaven/container_side_rough_512.jpg")
-		mat.roughness = 1.0 # x rough map (~0.66) = matte painted steel (was 0.85 -> 0.57 shiny)
-		mat.metallic = 0.0 # painted steel dielectric, not metal
-		mat.metallic_specular = 0.14 # lighting-ref-dec23 matte painted steel
-		mat.uv1_triplanar = true
-		mat.uv1_world_triplanar = true
-		mat.uv1_scale = Vector3.ONE * 0.53
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		GraphicsAAA.register_pbr_material(mat)
+		# cc0-4k-dec23: Poly Haven Corrugated Iron 02 (CC0 4K
+		# master out of repo, tools/make_cc0_4k_derivatives.py)
+		# luminance albedo tiered 1K/512 + normal 512/256,
+		# triplanar at the set's true 2.7 m tile (uv 0.37).
+		# Replaces the 512 Container Side livery skin on every
+		# steel_desat surface (cladding, tunnel, crane, frames):
+		# finer real sheet ribs + rust grime, same tint-bake
+		# group, no new draw. Mean matched to the old skin so
+		# every livery tint keeps its value.
+		mat = _cc0_pbr_mat("cc0_corrugated02", tint, 0.37, 0.82, 0.25)
 	else:
-		mat = _pbr_mat("container", tint, 0.22, 0.68, 0.08, 0.35)
+		# cc0-4k-dec23: the old rusty "steel" family (poles/
+		# ladders, now steel_desat) is repurposed as the roof
+		# family: Box Profile Metal Sheet luminance (native red
+		# desaturated in the bake), 2.0 m tile, slate tint in
+		# code. Warehouse/hall roofs only, one existing draw.
+		mat = _cc0_pbr_mat("cc0_boxprofile", tint, 0.5, 0.78, 0.45)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # corrugated shell reads both sides (tunnel interior)
 	# B2 draw merge: steel mats differ ONLY by albedo tint, so the
 	# static merge bakes tint into vertex colours and every steel
 	# mesh shares one material (6 tints + crane + ladder = 8 draws
 	# per shadow flag before, 1 after).
-	mat.set_meta("tint_bake_group", "steel_desat" if desat else "steel")
+	mat.set_meta("tint_bake_group", "steel_desat" if desat else "cc0_roof")
 	_steel_cache[cache_key] = mat
+	return mat
+
+## cc0-4k-dec23 tiered CC0 PBR material: diff/nor derivatives
+## of a 4K Poly Haven master (tools/make_cc0_4k_derivatives.py),
+## resolved per graphics level by TextureTiers, world-triplanar
+## at the set's true tile size. Matte painted-metal response.
+static func _cc0_pbr_mat(base: String, tint: Color, uv_scale: float,
+		rough: float, normal_scale: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.albedo_texture = _tex(TextureTiers.path(
+		"res://assets/textures/" + base + "_diff"))
+	mat.normal_enabled = true
+	mat.normal_texture = _tex(TextureTiers.path(
+		"res://assets/textures/" + base + "_nor"))
+	mat.normal_scale = normal_scale
+	mat.roughness = rough
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.16
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE * uv_scale
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	GraphicsAAA.register_pbr_material(mat)
+	return mat
+
+## Warehouse cladding families (cc0-4k-dec23): Factory Wall
+## ribbed cladding (3.0 m tile) for warehouse walls and Painted
+## Metal Shutter (2.0 m tile, horizontal slats) for roller
+## doors. Two new tint-bake draws, funded by retiring the old
+## rusty steel family into steel_desat (poles/ladders).
+static var _clad_cache: Dictionary = {}
+static func _cc0_clad_mat(kind: String, tint: Color) -> StandardMaterial3D:
+	var key := kind + "|" + str(tint)
+	if _clad_cache.has(key):
+		return _clad_cache[key]
+	var mat: StandardMaterial3D
+	if kind == "factory":
+		mat = _cc0_pbr_mat("cc0_factory", tint, 0.333, 0.84, 0.5)
+	else:
+		mat = _cc0_pbr_mat("cc0_shutter", tint, 0.5, 0.72, 0.55)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.set_meta("tint_bake_group", "cc0_" + kind)
+	_clad_cache[key] = mat
 	return mat
 
 static var _diamond: StandardMaterial3D
@@ -516,7 +548,10 @@ static func _tint_mat(i: int) -> StandardMaterial3D:
 		for ti in TINTS.size():
 			# 0 rust keeps the rust albedo; every other tint desat.
 			_mats.append(_steel_mat(TINTS[ti], true)) # ref-dec22: every livery on Container Side skin
-		_mats.append(_pbr_mat("planks", Color(0.63, 0.61, 0.57), 0.55, 0.9, 0.0)) # crate: weathered wood
+		var planks := _cc0_pbr_mat("cc0_planks", Color(1.0, 0.94, 0.86),
+			0.55, 0.9, 0.6) # cc0-4k-dec23 weathered brown planks 1K/512, 1.8 m tile
+		planks.set_meta("tint_bake_group", "cc0_planks")
+		_mats.append(planks) # crate/pallet timber
 		# visual2: stained GREY concrete (was tan — centre barrier
 		# read as a sand block). Shared by caps/pilasters/walls.
 		# shade-dec22: barrier read blue-grey in shade (val 0.26 /
@@ -615,10 +650,13 @@ static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 	# (tools/make_concrete_weathered.py): cracks/patches/stains
 	# lifted to pale concrete, std 0.073, same mean so every
 	# existing concrete tint keeps its value.
-	var alb := _tex(TextureTiers.path("res://assets/textures/concrete_weathered")) # barriers: texture-tiers-dec23
+	# cc0-4k-dec23: Hangar Concrete Floor (CC0 4K master)
+	# stain/crack derivative lifted to the old weathered mean,
+	# hero tiers 2K/1K/512 (2K excluded from APK export).
+	var alb := _tex(TextureTiers.path("res://assets/textures/cc0_hangar_diff"))
 	if alb != null:
 		mat.albedo_texture = alb
-	var nor := _tex(TextureTiers.path("res://assets/textures/concrete_weathered_nor"))
+	var nor := _tex(TextureTiers.path("res://assets/textures/cc0_hangar_nor"))
 	if nor != null:
 		mat.normal_texture = nor
 	mat.set_meta("tint_bake_group", "concrete")
@@ -675,13 +713,13 @@ static func _ground_mat() -> StandardMaterial3D:
 		# white. Self-mix at the ~1.1 m UV2 tile breaks base
 		# repetition; detail normal adds aggregate relief.
 		_ground.detail_albedo = _tex(
-			TextureTiers.path("res://assets/textures/meshy_ground_detail_diff")) # texture-tiers-dec23 1K/512/256
+			TextureTiers.path("res://assets/textures/cc0_asphalt_detail_diff")) # cc0-4k-dec23 Asphalt 02 multiply grain 512/256
 		# Mask = rough map scaled: detail mixes in with the
 		# base's own wear variation.
 		_ground.detail_mask = _tex(
 			"res://assets/textures/ground_wet_rough_512.jpg") # ground-twin-dec22 mask mean 0.47 (was flat 0.67: detail MIX bypassed vertex tint -> pale wash)
 		_ground.detail_normal = _tex(
-			TextureTiers.path("res://assets/textures/meshy_ground_detail_nor"))
+			TextureTiers.path("res://assets/textures/cc0_asphalt_detail_nor"))
 		# ground-texture-dec22: MUL, not MIX. MIX replaced ~half
 		# the base albedo with the dark detail map (mask mean
 		# ~0.5), flattening slab/crack contrast into paint; the
@@ -1865,13 +1903,22 @@ const YARD_GANTRY := YARD_DIR + "gantry-crane.glb"
 const YARD_FLOODLIGHT := YARD_DIR + "floodlight-mast.glb"
 const YARD_SCAFFOLD := YARD_DIR + "scaffold-run.glb"
 const YARD_STAGING := YARD_DIR + "staging-tower.glb"
+# cc0-4k-dec23 props decimated from Poly Haven 4K masters into
+# the same 4x4 atlas (tools/build_cc0_4k_props.py).
+const YARD_GENERATOR := YARD_DIR + "generator.glb"
+const YARD_JERRYCAN := YARD_DIR + "jerrycan.glb"
+const YARD_MILITARY_CRATE := YARD_DIR + "military-crate.glb"
+const YARD_BARRIER02 := YARD_DIR + "barrier02.glb"
+const YARD_PROPANE := YARD_DIR + "propane.glb"
 static var _yard_mat_cache: StandardMaterial3D
 
 static func _yard_mat() -> StandardMaterial3D:
 	if _yard_mat_cache == null:
 		_yard_mat_cache = StandardMaterial3D.new()
-		_yard_mat_cache.albedo_texture = _tex(
-			"res://assets/textures/yard_props_atlas_1k.jpg")
+		# 4x4 atlas tiered 2K/1K/512 (2K excluded from APK;
+		# phones resolve 1K High/Medium, 512 Low).
+		_yard_mat_cache.albedo_texture = _tex(TextureTiers.path(
+			"res://assets/textures/yard_props_atlas"))
 		_yard_mat_cache.roughness = 0.82
 		_yard_mat_cache.metallic = 0.0
 		_yard_mat_cache.metallic_specular = 0.35
@@ -2190,7 +2237,6 @@ func _add_edge_props(root: Node3D) -> void:
 		# Map 1: [path, pos, size, rot, tint], each + 180-degree pair.
 		var spots := [
 			[CC0_DRUMS, Vector3(-14.2, 0.45, -17.45), Vector3(1.25, 0.9, 0.75), 0.0, 3],
-			[CC0_GENERATOR, Vector3(-24.6, 0.68, -17.45), Vector3(1.6, 1.35, 0.85), 0.0, 2],
 			[CC0_PLATES, Vector3(18.3, 0.16, -17.55), Vector3(2.0, 0.32, 0.8), 0.0, 4],
 			[CC0_SANDBAG, Vector3(25.9, 0.38, -17.55), Vector3(2.2, 0.75, 0.45), 0.0, 2],
 			[CC0_REEL, Vector3(-27.35, 0.4, 10.5), Vector3(1.33, 0.8, 0.85), 90.0, 3],
@@ -2200,6 +2246,18 @@ func _add_edge_props(root: Node3D) -> void:
 			_edge_prop(root, spec[0], p, spec[2], spec[3], int(spec[4]))
 			_edge_prop(root, spec[0], Vector3(-p.x, p.y, -p.z),
 				spec[2], float(spec[3]) + 180.0, int(spec[4]))
+		# cc0-4k-dec23: Poly Haven portable generator (698 tris
+		# decimated from 26.4k) replaces the 96-tri CC0 generator
+		# at the NW corner + rotational pair, native proportions.
+		for s in [1.0, -1.0]:
+			_bd_shadow(root, Vector3(s * -24.6, 0.02, s * -17.4),
+				Vector2(2.2, 1.8))
+			if not _yard_prop(root, "YardGenerator", YARD_GENERATOR,
+					Vector3(s * -24.6, 0.48, s * -17.4),
+					Vector3(1.35, 0.95, 0.93), 0.0 if s > 0.0 else 180.0):
+				_edge_prop(root, CC0_GENERATOR,
+					Vector3(s * -24.6, 0.68, s * -17.45),
+					Vector3(1.6, 1.35, 0.85), 0.0 if s > 0.0 else 180.0, 2)
 		# Crate stack, north wall gap between barrels and pallet.
 		for s in [1.0, -1.0]:
 			var base := Vector3(s * 11.6, 0.0, -s * 17.4)
@@ -2649,7 +2707,7 @@ func _roof_visual(root: Node3D, b: Dictionary) -> void:
 	var rot := float(b.get("rot", 0.0))
 	# visual3: weathered grey steel deck (layout tint 2 grey-green
 	# rendered pale streaky mint on top and a black void below).
-	var mat := _steel_mat(Color(0.34, 0.39, 0.46), true)
+	var mat := _steel_mat(Color(0.42, 0.48, 0.56), false) # cc0-4k-dec23 box-profile roof
 	var box := BoxMesh.new()
 	box.size = size
 	# Subdivided for the vertex bake: underside verts grade from
@@ -2908,7 +2966,7 @@ func _add_skyline(root: Node3D) -> void:
 	# 5,412 tris + 2 draws outside the walls for a barely-seen
 	# corner; the budget funds the sourced yard structures/props
 	# instead. Assets stay banked in assets/iron-rift/.
-	var crane_mat := _steel_mat(Color(0.40, 0.45, 0.52))
+	var crane_mat := _steel_mat(Color(0.40, 0.45, 0.52), true) # cc0-4k-dec23 steel family retired to roofs
 	# Yard light poles inside the walls (visual only).
 	var poles: Array = map_def.get("light_poles",
 		[Vector3(-24, 0, -16), Vector3(24, 0, -16), Vector3(-24, 0, 16), Vector3(24, 0, 16)])
@@ -2976,7 +3034,7 @@ func _add_ladders(root: Node3D) -> void:
 			Vector3(0.309, 0.0, 0.951), Vector3(9.74, 0.0, 4.33), 5.2, 18.0],
 		[Vector3(-9.62, 2.6, -3.98), Vector3(1.0, 5.2, 0.9),
 			Vector3(-0.309, 0.0, -0.951), Vector3(-9.74, 0.0, -4.33), 5.2, 18.0]])
-	var rail_mat := _steel_mat(Color(0.40, 0.45, 0.52))
+	var rail_mat := _steel_mat(Color(0.40, 0.45, 0.52), true)
 	for spec in ladders:
 		var ladder := LadderVolume.create(spec[0], spec[1], spec[2])
 		ladder.name = "Ladder"
@@ -3849,9 +3907,10 @@ func _add_far_layer(root: Node3D) -> void:
 func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 		size: Vector3) -> void:
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
-	var wall_mat := _steel_mat(Color(0.52, 0.52, 0.50), true) # layout-exact2-dec23 neutral pale cladding, was glassy blue
-	var roof_mat := _steel_mat(Color(0.42, 0.46, 0.52), true)
-	var door_mat := _steel_mat(Color(0.38, 0.40, 0.43), true) # layout-exact2-dec23 neutral doors/windows
+	var wall_mat := _cc0_clad_mat("factory", Color(0.64, 0.65, 0.61)) # cc0-4k-dec23 factory-wall ribbed cladding
+	var roof_mat := _steel_mat(Color(0.40, 0.46, 0.54), false) # cc0-4k-dec23 box-profile roof
+	var door_mat := _cc0_clad_mat("shutter", Color(0.55, 0.57, 0.59)) # cc0-4k-dec23 painted roller shutter
+	var win_mat := _steel_mat(Color(0.30, 0.34, 0.40), true)
 	_bd_shadow(root, pos + Vector3(0, 0.015, 0),
 		Vector2(size.x + 4.6, size.z + 4.6), rot_deg)
 	_bd_box(root, "Warehouse", pos + Vector3(0, size.y / 2.0, 0), size,
@@ -3882,7 +3941,7 @@ func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 	# Window strip under the parapet.
 	var win_at: Vector3 = pos + basis_y * Vector3(0, size.y - 1.1, size.z / 2.0 + 0.05)
 	_bd_box(root, "WarehouseWindows", win_at, Vector3(size.x * 0.9, 0.9, 0.1),
-		door_mat, rot_deg)
+		win_mat, rot_deg)
 	# visual3 warehouse detail: pilaster rhythm + roller-door slats
 	# + window mullions, so the backdrop blocks read as built sheds
 	# from the roof/overview instead of flat slabs. Existing
@@ -4068,6 +4127,7 @@ func _add_props(root: Node3D) -> void:
 		["pallet", Vector3(-3.5, 0, -17.35), 0.0], # north wall, centre-west
 		["barrels", Vector3(8.5, 0, -17.45), 0.0], # north wall, centre-east
 		["debris", Vector3(-27.4, 0, -3.0), 90.0], # west wall, between spawns: tyre + trashbag
+		["military", Vector3(-12.6, 0, -17.35), 0.0], # north wall: cc0-4k-dec23 military crate
 	]
 	for spot in spots:
 		_prop_cluster(root, String(spot[0]), spot[1], float(spot[2]))
@@ -4081,13 +4141,23 @@ func _prop_cluster(root: Node3D, kind: String, pos: Vector3,
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
 	match kind:
 		"phbarrels":
-			# Poly Haven blue + red hazard drums (atlas, yard-dec22).
+			# Poly Haven blue + red hazard drums (atlas, yard-dec22)
+			# + cc0-4k-dec23 red jerrycan (350 tris from 20k).
 			_yard_prop(root, "YardBarrel", YARD_BARREL_BLUE,
 				pos + basis_y * Vector3(-0.36, 0.47, -0.05),
 				Vector3(0.64, 0.93, 0.64), rot_deg + 20.0)
 			_yard_prop(root, "YardBarrel", YARD_BARREL_RED,
 				pos + basis_y * Vector3(0.34, 0.44, 0.12),
 				Vector3(0.56, 0.88, 0.56), rot_deg - 35.0)
+			_yard_prop(root, "YardJerrycan", YARD_JERRYCAN,
+				pos + basis_y * Vector3(0.92, 0.27, 0.30),
+				Vector3(0.42, 0.54, 0.21), rot_deg + 30.0)
+		"military":
+			# Wooden military crate (499 tris from 23k), native
+			# long-low proportions, straps/handles in the atlas.
+			_yard_prop(root, "YardMilitaryCrate", YARD_MILITARY_CRATE,
+				pos + basis_y * Vector3(0.0, 0.28, 0.0),
+				Vector3(1.49, 0.55, 0.62), rot_deg + 4.0)
 		"cement":
 			# Cement sacks: two flat, one across the top.
 			for spec in [[-0.42, 0.15, 0.0, 4.0], [0.42, 0.15, 0.05, -6.0],
@@ -4095,6 +4165,10 @@ func _prop_cluster(root: Node3D, kind: String, pos: Vector3,
 				_yard_prop(root, "YardCement", YARD_CEMENT,
 					pos + basis_y * Vector3(spec[0], spec[1], spec[2]),
 					Vector3(0.74, 0.29, 1.12), rot_deg + spec[3])
+			# cc0-4k-dec23 propane tank (320 tris from 5.2k).
+			_yard_prop(root, "YardPropane", YARD_PROPANE,
+				pos + basis_y * Vector3(1.08, 0.33, -0.12),
+				Vector3(0.41, 0.66, 0.42), rot_deg - 20.0)
 		"debris":
 			_yard_prop(root, "YardTyre", YARD_TYRE,
 				pos + basis_y * Vector3(-0.42, 0.11, 0.0),
@@ -4136,6 +4210,12 @@ func _prop_cluster(root: Node3D, kind: String, pos: Vector3,
 			top.rotation = Vector3(deg_to_rad(9.0), deg_to_rad(rot_deg), 0.0)
 			_prop_barrel(root, pos + basis_y * Vector3(0.95, 0, 0.25), 1)
 		"blocks":
+			# cc0-4k-dec23: real concrete road barrier (550 tris
+			# decimated from 23.8k) replaces the procedural blocks.
+			if _yard_prop(root, "YardBarrier02", YARD_BARRIER02,
+					pos + basis_y * Vector3(0.0, 0.78, 0.0),
+					Vector3(2.18, 1.55, 0.62), rot_deg):
+				return
 			var block_mat := _concrete_mat(Color(0.52, 0.57, 0.70))
 			_bd_box(root, "ConcreteBlock", pos + basis_y * Vector3(-0.42, 0.26, 0),
 				Vector3(0.8, 0.52, 0.55), block_mat, rot_deg, false)

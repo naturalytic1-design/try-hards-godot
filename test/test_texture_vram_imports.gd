@@ -130,6 +130,16 @@ func test_texture_import_caps() -> void:
 				# These exceptions were missing, failing the cap
 				# test on main 79087a9.
 				cap = 1024
+			if path.contains("cc0_") and path.contains("_1k"):
+				# cc0-4k-dec23 hero diffs (corrugated/planks/
+				# hangar) at 1024 like the container/ground
+				# exceptions above; far sets cap at 512.
+				cap = 1024
+			if (path.contains("cc0_hangar") and path.contains("_2k")) \
+					or path.contains("yard_props_atlas_2k"):
+				# Desktop-High tier only: export_presets excludes
+				# *_2k.jpg from the APK, phones resolve 1K/512.
+				cap = 2048
 			if path.ends_with("warm_film_lut.png.import"):
 				continue # LUT strip, uncapped lossless by design
 			if path.contains("road_damaged_diff_1k") \
