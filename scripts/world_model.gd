@@ -153,11 +153,15 @@ func setup(p_character_anim: CharacterAnimation, p_owner_body: Node,
 	_blob_shadow = MeshInstance3D.new()
 	_blob_shadow.name = "BlobShadow"
 	var blob_plane := PlaneMesh.new()
-	blob_plane.size = Vector2(0.85, 0.85)
+	blob_plane.size = Vector2(1.0, 0.82) # shadow-ref-dec23 soft ellipse, ref-like
 	var blob_mat := StandardMaterial3D.new()
 	blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	blob_mat.albedo_color = Color(0, 0, 0, 0.34)
+	# Radial falloff texture: the old flat-alpha plane read as a
+	# hard dark square under every character, nothing like the
+	# reference soft contact shadow. Shared, generated once.
+	blob_mat.albedo_texture = _blob_texture()
+	blob_mat.albedo_color = Color(0.065, 0.080, 0.100, 0.42)
 	blob_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	blob_plane.material = blob_mat
 	_blob_shadow.mesh = blob_plane
@@ -172,6 +176,22 @@ func setup(p_character_anim: CharacterAnimation, p_owner_body: Node,
 	if is_owner:
 		_apply_owner_visibility()
 	apply_outfit_by_id("default")
+
+static var _blob_tex: ImageTexture
+static func _blob_texture() -> ImageTexture:
+	if _blob_tex != null:
+		return _blob_tex
+	var size := 128
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var d := Vector2((float(x) / size - 0.5) * 2.0,
+				(float(y) / size - 0.5) * 2.0).length()
+			var a := clampf(1.0 - smoothstep(0.35, 1.0, d), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	img.generate_mipmaps()
+	_blob_tex = ImageTexture.create_from_image(img)
+	return _blob_tex
 
 # --- Modular slots ----------------------------------------------------
 

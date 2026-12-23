@@ -101,3 +101,35 @@ func test_yard_has_no_interior_probe() -> void:
 	G.add_static_gi(root, [])
 	assert_eq(root.find_children("*", "ReflectionProbe",
 		true, false).size(), 1, "yard keeps single arena probe")
+
+func test_shadow_ref_contact_pool_tight_and_readable() -> void:
+	# Patrick shadow-ref-dec23: reference pool is soft, short and
+	# darkest at the base; ours dissolved into a wide wash.
+	var root := Node3D.new()
+	add_child_autofree(root)
+	G.add_static_gi(root, [{"c": Vector3(0, 0, 0),
+		"s": Vector3(6.1, 2.44, 2.6), "rot": 0.0, "kind": "solid"}])
+	var baked := root.get_node("BakedLighting") as MeshInstance3D
+	assert_not_null(baked, "baked shadow mesh exists")
+	var arrays := baked.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var max_a := 0.0
+	var bounds := AABB(verts[0], Vector3.ZERO)
+	for i in verts.size():
+		bounds = bounds.expand(verts[i])
+		max_a = maxf(max_a, colors[i].a)
+		assert_gt(colors[i].b, colors[i].r,
+			"shadow colour is cool sky-lit, not black/brown paint")
+	assert_between(max_a, 0.70, 0.90,
+		"contact seam readable but not a black pool")
+	# 6.1m block + short pool/penumbra must stay bounded; the old
+	# 1.9m penumbra + long hull sprawled well past this.
+	assert_lt(bounds.size.x, 9.2, "shadow footprint stays tight in x")
+	assert_lt(bounds.size.z, 6.2, "shadow footprint stays tight in z")
+
+func test_shadow_ref_grade_brighter_vivid_no_torch() -> void:
+	assert_between(G.BASE_EXPOSURE, 1.05, 1.12,
+		"a little brighter, not torch exposure")
+	assert_between(G.BASE_SATURATION, 1.01, 1.08,
+		"more vivid, balanced")
