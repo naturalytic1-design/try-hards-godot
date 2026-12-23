@@ -3652,14 +3652,20 @@ func _add_backdrop(root: Node3D) -> void:
 			-90.0, Vector3(34, 8.5, 12))
 		_bd_warehouse(root, Vector3(-bx - 20.0, 0, -14), 90.0, Vector3(28, 7, 11))
 	var far_mat := _concrete_mat(Color(0.30, 0.36, 0.48)) # depth-dec22 cooler/darker: aerial step behind warehouses
-	for spec in [
-			[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
-			[Vector3(2, 9, -64), Vector3(30, 18, 12)],
-			[Vector3(38, 6, -60), Vector3(22, 12, 12)],
+	# downtown-skyline-dec23: map 1's three north far blocks are
+	# replaced by the Quaternius Downtown MegaKit skyline
+	# (_add_downtown_skyline); Dry Dock keeps the plain blocks.
+	var far_specs := [
 			[Vector3(-30, 6, 62), Vector3(24, 12, 12)],
 			[Vector3(8, 8, 64), Vector3(28, 16, 12)],
 			[Vector3(64, 7, -20), Vector3(12, 14, 28)],
-			[Vector3(-64, 8, 16), Vector3(12, 16, 30)]]:
+			[Vector3(-64, 8, 16), Vector3(12, 16, 30)]]
+	if not map1:
+		far_specs = [
+			[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
+			[Vector3(2, 9, -64), Vector3(30, 18, 12)],
+			[Vector3(38, 6, -60), Vector3(22, 12, 12)]] + far_specs
+	for spec in far_specs:
 		_bd_shadow(root, Vector3(spec[0].x, 0.015, spec[0].z),
 			Vector2(spec[1].x + 5.0, spec[1].z + 5.0))
 		_bd_box(root, "BackdropFarBlock", spec[0], spec[1], far_mat,
@@ -3668,6 +3674,8 @@ func _add_backdrop(root: Node3D) -> void:
 			spec[0] + Vector3(0, spec[1].y / 2.0 + 0.15, 0),
 			Vector3(spec[1].x + 0.4, 0.3, spec[1].z + 0.4),
 			_steel_mat(Color(0.42, 0.46, 0.52), true))
+	if map1:
+		_add_downtown_skyline(root)
 	_add_far_layer(root)
 	# --- Cranes: procedural crane + NW sourced gantry
 	# (_add_yard_structures). layout-exact-dec23: map 1 procedural
@@ -3684,6 +3692,64 @@ func _add_backdrop(root: Node3D) -> void:
 	_add_yard_structures(root)
 	if int(map_def.get("id", 0)) == 0:
 		_add_props(root)
+
+## downtown-skyline-dec23: Quaternius Downtown City MegaKit
+## (CC0, CREDITS.md) brick buildings as map 1's distant north
+## skyline, replacing the three plain north far blocks. Three
+## buildings pre-merged in Blender (tools/build_downtown_skyline.py)
+## into ONE mesh / ONE material / ONE 1K baked atlas: Medium
+## 20 m at (-32,-60), Large 23.8 m at (0,-62), Small 17.3 m at
+## (34,-58), facades south toward the arena. Raw 18-45k tris
+## each decimated (trim hardest) to 5,510 tris total, interior
+## walls/floors + asphalt slab dropped, COLOR_0 red-gradient
+## vertex colours stripped (albedo baked without the multiply).
+## Visual only: no collision/footprint/navmesh; cast OFF (baked
+## sun, fog 15-58 m hazes them into aerial perspective). The
+## single shared material folds into exactly +1 merged draw
+## (27 -> 28 stored surfaces, at the test_opt_draw_cpu cap).
+const DOWNTOWN_SKYLINE := "res://assets/props/downtown-skyline-north.glb"
+static var _skyline_mat_cache: StandardMaterial3D
+
+static func _skyline_mat() -> StandardMaterial3D:
+	if _skyline_mat_cache == null:
+		_skyline_mat_cache = StandardMaterial3D.new()
+		var atlas := load(
+			"res://assets/textures/downtown_skyline_atlas_1k.jpg") as Texture2D
+		_skyline_mat_cache.albedo_texture = atlas if atlas != null else _tex(
+			"res://assets/textures/downtown_skyline_atlas_1k.jpg")
+		_skyline_mat_cache.roughness = 1.0
+		_skyline_mat_cache.albedo_color = Color(0.88, 0.90, 0.94)
+		_skyline_mat_cache.metallic = 0.0
+		_skyline_mat_cache.metallic_specular = 0.0 # decimated glass normals sparkle otherwise
+		_skyline_mat_cache.cull_mode = BaseMaterial3D.CULL_BACK
+		_skyline_mat_cache.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return _skyline_mat_cache
+
+func _add_downtown_skyline(root: Node3D) -> void:
+	# Contact shadows under each footprint (paint draw, +0 draws).
+	for spec in [[Vector3(-32, 0, -60), Vector2(17, 15)],
+			[Vector3(0, 0, -62), Vector2(23, 19)],
+			[Vector3(34, 0, -58), Vector2(18, 20)]]:
+		_bd_shadow(root, spec[0] + Vector3(0, 0.015, 0), spec[1])
+	var entry := _cc0_template(DOWNTOWN_SKYLINE)
+	if entry.is_empty():
+		# Never a hole in the skyline: plain north blocks fallback.
+		var far_mat := _concrete_mat(Color(0.30, 0.36, 0.48))
+		for spec in [[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
+				[Vector3(2, 9, -64), Vector3(30, 18, 12)],
+				[Vector3(38, 6, -60), Vector3(22, 12, 12)]]:
+			_bd_box(root, "BackdropFarBlock", spec[0], spec[1],
+				far_mat, 0.0, true, true)
+		return
+	# Geometry is pre-placed in world coords in the GLB.
+	var inst := (entry["scene"] as Node3D).duplicate() as Node3D
+	inst.name = "DowntownSkylineNorth"
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for surf in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(surf, _skyline_mat())
+	root.add_child(inst)
 
 ## depth-dec22 far layer (layer 4, 52-85 m): the horizon was
 ## fog void between/above the warehouses. Segmented stack walls
