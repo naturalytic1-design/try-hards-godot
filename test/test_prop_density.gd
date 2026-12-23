@@ -34,8 +34,8 @@ func _measure(map_id: int) -> Array:
 
 func test_edge_props_add_no_draws_map1() -> void:
 	print("[PROPS] map1 meshes=%d tris=%d" % [_map1[0], _map1[1]])
-	assert_lte(_map1[0], 12, "map1 meshes %d (budget 12 incl BakedLighting)" % _map1[0])
-	assert_lt(_map1[1], 115000, "map1 tris %d (budget <115k)" % _map1[1])
+	assert_lte(_map1[0], 28, "map1 meshes %d (lod-sharpen-dec23 chunk pairs stored; 19-20 submitting)" % _map1[0])
+	assert_lt(_map1[1], 120000, "map1 stored tris %d incl both LOD variants" % _map1[1])
 
 func test_edge_props_add_no_draws_dry_dock() -> void:
 	print("[PROPS] drydock meshes=%d tris=%d" % [_dock[0], _dock[1]])

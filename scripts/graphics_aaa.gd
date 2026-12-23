@@ -246,7 +246,11 @@ static func apply_level(level: int) -> void:
 	# Material maps: Low albedo-only triplanar (3 samples/px),
 	# Medium +normal (6), High +packed ORM (9: one fetch returns
 	# AO+roughness+metallic). Low/Medium drop the ORM pack whole.
-	# Anisotropy only on High (bandwidth on tile GPUs).
+	# Anisotropy Medium+ (lod-sharpen-dec23: linear-mipmap-only on
+	# Medium was the grazing-angle blur Patrick read as far textures
+	# going soft; 4x project cap keeps tile-GPU bandwidth bounded.
+	# Low keeps plain linear mipmaps — its 0.50 render scale hides
+	# the difference and it is the weakest-GPU tier).
 	for e in _pbr_registry:
 		var mat: StandardMaterial3D = e["mat"]
 		if mat == null:
@@ -258,7 +262,7 @@ static func apply_level(level: int) -> void:
 		mat.ao_texture = e.get("ao") if l >= 2 else null
 		mat.metallic_texture = e.get("metal") if l >= 2 else null
 		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC \
-			if l >= 2 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			if l >= 1 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	for p in _probes:
 		if p != null and is_instance_valid(p):
 			(p as ReflectionProbe).visible = l >= 1 # probe sampling off on Low
@@ -408,11 +412,12 @@ static func strip_material() -> StandardMaterial3D:
 ## must not vanish while its collision still blocks shots at
 ## mid-map range), medium props/cover by 70 m, structures by 110 m
 ## (never inside these maps). Fade margins make every cull a fade,
-## never a pop. NOTE: ArenaNeon's static merge folds victims into
-## ~10 map-spanning draws whose origin/AABB spans the map, so a
-## per-mesh range cannot cull there — merged draws stay infinite
-## on purpose (see ArenaNeon._merge_static); ranges bite on the
-## unmerged ArenaPvP map and any unmerged dressing.
+## never a pop. NOTE: ArenaNeon's static merge folds most victims
+## into map-spanning draws whose origin/AABB spans the map, so a
+## per-mesh range cannot cull there — those merged draws stay
+## infinite on purpose (see ArenaNeon._merge_static); ranges bite
+## on the unmerged ArenaPvP map, any unmerged dressing, and the
+## chunked container LOD pairs below (lod-sharpen-dec23).
 const VIS_SMALL_DRESSING_END := 40.0
 const VIS_SMALL_SOLID_END := 50.0
 const VIS_MEDIUM_END := 70.0
@@ -442,6 +447,74 @@ static func apply_visibility_range_to_mesh_instance(mi: MeshInstance3D, solid: b
 	var s := mi.get_aabb().size
 	var sc := mi.scale.abs()
 	apply_visibility_range(mi, Vector3(s.x * sc.x, s.y * sc.y, s.z * sc.z), solid)
+
+## Container distance LOD (lod-sharpen-dec23, Patrick's CODM read:
+## far boxy/cheap, close sharp). Every container is merged twice —
+## detailed near mesh + far mesh — into per-chunk draws (chunk =
+## LOD_CHUNK_M cell, verts baked relative to the chunk centre so
+## the visibility distance is the chunk's, not the map origin's).
+## Near chunk: visible to LOD_NEAR_END, fading over the last
+## LOD_FADE_MARGIN. Far chunk: begins at LOD_NEAR_END -
+## LOD_FADE_MARGIN, fading in over the same band, then infinite.
+## The 4 m crossfade band is where both variants draw (alpha-hash
+## fade-self in Compatibility); outside it exactly one variant of
+## each chunk submits, so far tris drop ~70% per container while
+## close containers keep full geometry + 1K PBR. 18 m switch
+## (census-tuned, docs/lod-sharpen-dec23.md): at 30 m nearly every
+## chunk of a 56 m map is inside the near range from centre and
+## submitting tris exceeded the old always-detailed baseline; at
+## 18 m a container's door hardware is ~1 px at 720p/82 FOV while
+## corrugation still reads via the far mesh + normal map. Only
+## layout (gameplay) containers pair — backdrop row A / crane load
+## stay far-only in the global container draw (their near upgrade
+## cost ~44k tris for tops seen over the wall cap). Chunk 16 m
+## keeps pairs at 8 chunks (yard census) instead of one pair per
+## container; 8 m chunks saved only 4% more tris at centre for
+## +12 submitting draws — rejected by the same census.
+const LOD_CHUNK_M := 16.0
+const LOD_NEAR_END := 18.0
+const LOD_FADE_MARGIN := 4.0
+
+## Chunk key + centre for a world position (XZ cell, centre y=0:
+## container stacks share a chunk regardless of level).
+static func lod_chunk_for(pos: Vector3) -> Dictionary:
+	var cx := floori(pos.x / LOD_CHUNK_M)
+	var cz := floori(pos.z / LOD_CHUNK_M)
+	return {"key": "%d,%d" % [cx, cz],
+		"centre": Vector3((float(cx) + 0.5) * LOD_CHUNK_M, 0.0,
+			(float(cz) + 0.5) * LOD_CHUNK_M)}
+
+## Apply the near or far half of an LOD pair range to a merged
+## chunk draw. `role` is "near" or "far".
+static func apply_lod_pair_range(gi: GeometryInstance3D, role: String) -> void:
+	gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	if role == "near":
+		gi.visibility_range_begin = 0.0
+		gi.visibility_range_begin_margin = 0.0
+		gi.visibility_range_end = LOD_NEAR_END
+		gi.visibility_range_end_margin = LOD_FADE_MARGIN
+	else:
+		gi.visibility_range_begin = LOD_NEAR_END - LOD_FADE_MARGIN
+		gi.visibility_range_begin_margin = LOD_FADE_MARGIN
+		gi.visibility_range_end = 0.0
+		gi.visibility_range_end_margin = 0.0
+
+## Census/test mirror of the engine rule: is an LOD chunk draw
+## submitting (fully or fading) for a camera at `cam`? Probed on
+## Godot 4.7.2 Compatibility (lod-sharpen-dec23): visibility-range
+## distance is camera to AABB closest point, NOT node origin — a
+## box with verts baked 40 m from its origin and end=30 hid, a
+## begin=24 box at 40 m showed. `world_aabb` is the chunk draw's
+## world AABB; the fade band counts as submitting for both roles.
+static func lod_role_submits(role: String, world_aabb: AABB, cam: Vector3) -> bool:
+	var closest := Vector3(
+		clampf(cam.x, world_aabb.position.x, world_aabb.end.x),
+		clampf(cam.y, world_aabb.position.y, world_aabb.end.y),
+		clampf(cam.z, world_aabb.position.z, world_aabb.end.z))
+	var d := closest.distance_to(cam)
+	if role == "near":
+		return d < LOD_NEAR_END
+	return d > LOD_NEAR_END - LOD_FADE_MARGIN
 
 ## Restyle the loaded map visual: PBR ground/cover, tamed emissive,
 ## visibility-range LOD. Ground = largest flat mesh by AABB area.

@@ -457,7 +457,7 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 			"res://assets/textures/polyhaven/container_side_rough_512.jpg")
 		mat.roughness = 0.85 # x rough map (~0.66) = painted steel
 		mat.metallic = 0.05 # twin-dec22: painted steel, not metal
-		mat.metallic_specular = 0.45
+		mat.metallic_specular = 0.28 # public-study-dec22 backdrop painted steel matte (4e07660, applied lod-sharpen-dec23)
 		mat.uv1_triplanar = true
 		mat.uv1_world_triplanar = true
 		mat.uv1_scale = Vector3.ONE * 0.53
@@ -1140,12 +1140,12 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	mat.normal_enabled = true
 	mat.normal_texture = _tex(
 		"res://assets/textures/meshy_container_nor_1k.jpg")
-	mat.normal_scale = 0.35 # meshy-dec22 authored corrugation
+	mat.normal_scale = 0.18 # public-study-dec22: painted dielectric, cavity shading not curtain shine (4e07660)
 	mat.roughness_texture = _tex(
 		"res://assets/textures/meshy_container_rough_512.jpg")
 	mat.roughness = 1.0 # meshy roughness map carries the response
 	mat.metallic = 0.04 # twin-dec22: painted steel, not tinted metal
-	mat.metallic_specular = 0.34 # glare-dec22: white specular streaks blew out navy corrugation (was 0.42)
+	mat.metallic_specular = 0.22 # public-study-dec22: low F0 painted steel like reference matte panels (was 0.34, 4e07660)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.set_meta("tint_bake_group", "container_meshy")
@@ -1172,7 +1172,10 @@ static func _hardware_material() -> StandardMaterial3D:
 ## crane load passes strip_floor=false (its underside IS seen).
 static func container_model_parts(detailed: bool,
 		strip_floor: bool = true, half: bool = false) -> Array:
-	var key := "half" if half else ("near" if detailed else ("far" if strip_floor else "far_full"))
+	# lod-sharpen-dec23: half containers need BOTH LODs too — the
+	# old single "half" key cached whichever detail level asked
+	# first (near in practice) and far halves did not exist.
+	var key := ("half" if detailed else "half_far") if half else ("near" if detailed else ("far" if strip_floor else "far_full"))
 	if _container_parts.has(key):
 		return _container_parts[key]
 	var parts: Array = []
@@ -1216,7 +1219,7 @@ static func container_model_parts(detailed: bool,
 				# distance; painted door detail in the atlas
 				# carries the read. Frees ~240 tris per far box.
 				continue
-			if not detailed and strip_floor:
+			if not detailed and (strip_floor or half):
 				baked = _strip_down_faces(baked)
 			if half:
 				baked = _crop_half_container(baked, is_hw)
@@ -1416,22 +1419,56 @@ static func _strip_down_faces(mesh: ArrayMesh) -> ArrayMesh:
 
 ## Place one real-model container (panel tinted, hardware shared).
 ## Falls back to the procedural mesh if the model failed to load.
+##
+## Distance LOD pair (lod-sharpen-dec23): BOTH variants are placed
+## at the same transform, tagged lod_role/lod_chunk/lod_centre;
+## _merge_static folds each variant into its chunk draw and puts
+## the begin/end crossfade ranges on those draws (see
+## GraphicsAAA.apply_lod_pair_range). Layout containers
+## (detailed=true callers) pair: far ones submit the cheap far
+## mesh, close ones sharpen to the detailed mesh, CODM-style.
+## Backdrop row A / crane load (detailed=false) stay far-only and
+## untagged, merging into the global container draw as before —
+## census showed their near upgrade cost ~44k tris for stack tops
+## seen over the wall cap (docs/lod-sharpen-dec23.md). If one
+## variant's GLB is missing the other still places alone.
 func _add_container(root: Node3D, node_name: String, pos: Vector3,
 		rot_deg: float, scl: Vector3, tint: int, detailed: bool,
 		shadow: bool = true, strip_floor: bool = true,
 		half: bool = false) -> void:
-	var parts := container_model_parts(detailed, strip_floor, half)
-	if parts.is_empty():
-		var mi := _mesh_instance(root, node_name, container_mesh(detailed),
-			_tint_mat(tint), pos, rot_deg, scl)
-		if not shadow:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		return
-	for part in parts:
-		var mat: Material = _hardware_material() if part["hardware"] else _container_mat(tint)
-		var mi := _mesh_instance(root, node_name, part["mesh"], mat, pos, rot_deg, scl)
-		if not shadow:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var chunk := GraphicsAAA.lod_chunk_for(pos)
+	var roles := ["near", "far"] if detailed else ["far"]
+	for role in roles:
+		var want_detailed: bool = role == "near"
+		var parts := container_model_parts(want_detailed, strip_floor, half)
+		if parts.is_empty():
+			var mi := _mesh_instance(root, node_name, container_mesh(want_detailed),
+				_tint_mat(tint), pos, rot_deg, scl)
+			if detailed:
+				_tag_lod(mi, role, chunk, shadow)
+			elif not shadow:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
+		for part in parts:
+			var mat: Material = _hardware_material() if part["hardware"] else _container_mat(tint)
+			var mi := _mesh_instance(root, node_name, part["mesh"], mat, pos, rot_deg, scl)
+			if detailed:
+				_tag_lod(mi, role, chunk, shadow)
+			elif not shadow:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Tag one LOD-pair victim for the chunked merge + set its own
+## pair range (correct even if a mesh ever survives unmerged).
+## Far variants never cast: if dynamic shadows return, the near
+## chunk is the caster and the far chunk stays out of that pass.
+func _tag_lod(mi: MeshInstance3D, role: String, chunk: Dictionary,
+		shadow: bool) -> void:
+	mi.set_meta("lod_role", role)
+	mi.set_meta("lod_chunk", chunk["key"])
+	mi.set_meta("lod_centre", chunk["centre"])
+	GraphicsAAA.apply_lod_pair_range(mi, role)
+	if not shadow or role == "far":
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # --- Build pieces ----------------------------------------------------
 func _record_footprint(pos: Vector3, size: Vector3, kind: String, rot_deg: float) -> void:
@@ -4162,9 +4199,23 @@ func _merge_static(root: Node3D) -> void:
 			if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY \
 					or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED:
 				shadow_bucket = int(mi.cast_shadow)
+			# lod-sharpen-dec23: LOD-pair victims (containers) merge
+			# per chunk+role instead of into the map-spanning family
+			# draw — that split is what makes per-distance LOD real
+			# inside the merged system. ~12 chunks x 2 roles replace
+			# the single container draw; every other family keeps
+			# its one map-spanning draw. Verts bake relative to the
+			# chunk centre and the output node sits at the centre,
+			# so visibility-range distance + frustum culling measure
+			# the chunk, not the map origin.
+			var lod_role := String(mi.get_meta("lod_role", ""))
+			var lod_chunk := String(mi.get_meta("lod_chunk", ""))
+			var lod_centre: Vector3 = mi.get_meta("lod_centre", Vector3.ZERO)
 			var key := "%s|%d" % [("bake:" + bake_group) if bake_group != ""
 				else (str(mat.get_instance_id()) if mat != null else "none"),
 				shadow_bucket]
+			if lod_role != "":
+				key += "|lod:%s:%s" % [lod_chunk, lod_role]
 			if not groups.has(key):
 				if bake_group != "" and mat is StandardMaterial3D:
 					var shared := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
@@ -4174,13 +4225,16 @@ func _merge_static(root: Node3D) -> void:
 					# PBR mats; the shared steel mat must tier too.
 					GraphicsAAA.register_pbr_material(shared)
 					groups[key] = {"arrays": _empty_arrays(), "mat": shared,
-						"shadow": mi.cast_shadow}
+						"shadow": mi.cast_shadow, "lod_role": lod_role,
+						"lod_chunk": lod_chunk, "lod_centre": lod_centre}
 				else:
 					var tool := SurfaceTool.new()
 					tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 					if mat != null:
 						tool.set_material(mat)
-					groups[key] = {"tool": tool, "shadow": mi.cast_shadow}
+					groups[key] = {"tool": tool, "shadow": mi.cast_shadow,
+						"lod_role": lod_role, "lod_chunk": lod_chunk,
+						"lod_centre": lod_centre}
 			elif shadow_bucket == 0 \
 					and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
 					and groups[key]["shadow"] == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
@@ -4191,9 +4245,11 @@ func _merge_static(root: Node3D) -> void:
 				_append_tinted(groups[key]["arrays"], mi.mesh, surf, xf,
 					(mat as StandardMaterial3D).albedo_color,
 					bake_grid if bake_group != "paint" else {},
-					bake_group == "ground")
+					bake_group == "ground", lod_centre)
 			else:
-				(groups[key]["tool"] as SurfaceTool).append_from(mi.mesh, surf, xf)
+				var local_xf := xf
+				local_xf.origin -= lod_centre
+				(groups[key]["tool"] as SurfaceTool).append_from(mi.mesh, surf, local_xf)
 		victims.append(mi)
 	for mi in victims:
 		mi.get_parent().remove_child(mi)
@@ -4211,15 +4267,27 @@ func _merge_static(root: Node3D) -> void:
 		if mesh == null:
 			continue
 		var out := MeshInstance3D.new()
-		out.name = "MergedStatic_%d" % merged
 		out.mesh = mesh
 		out.cast_shadow = groups[key]["shadow"]
-		# No visibility range on merged draws (explicit 0 = infinite):
-		# the AABB spans the whole map, so any end distance would
-		# either never cull (closest-point) or fade near geometry
-		# with far (origin distance). ~10 draws total is the win;
-		# per-mesh ranges live on the unmerged maps/dressing.
-		out.visibility_range_end = 0.0
+		var lod_role_out := String(groups[key].get("lod_role", ""))
+		if lod_role_out != "":
+			# LOD chunk draw: node at chunk centre (verts baked
+			# relative to it), pair begin/end crossfade ranges.
+			out.name = "MergedStatic_LOD_%s_%s" % [
+				String(groups[key]["lod_chunk"]).replace(",", "_"), lod_role_out]
+			out.position = groups[key]["lod_centre"]
+			out.set_meta("lod_role", lod_role_out)
+			out.set_meta("lod_chunk", groups[key]["lod_chunk"])
+			GraphicsAAA.apply_lod_pair_range(out, lod_role_out)
+		else:
+			out.name = "MergedStatic_%d" % merged
+			# No visibility range on map-spanning merged draws
+			# (explicit 0 = infinite): the AABB spans the whole
+			# map, so any end distance would either never cull
+			# (closest-point) or fade near geometry with far
+			# (origin distance). Per-mesh ranges live on the
+			# unmerged maps/dressing; containers LOD by chunk.
+			out.visibility_range_end = 0.0
 		root.add_child(out)
 		merged += 1
 	print("[ArenaNeon] static merge: %d meshes -> %d draws" % [victims.size(), merged])
@@ -4244,7 +4312,8 @@ static func _empty_arrays() -> Array:
 ## Build-time only.
 static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
 		xf: Transform3D, tint: Color, bake_grid: Dictionary = {},
-		overhead_only: bool = false) -> void:
+		overhead_only: bool = false,
+		origin_offset: Vector3 = Vector3.ZERO) -> void:
 	var src := mesh.surface_get_arrays(surf)
 	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
 	var normals = src[Mesh.ARRAY_NORMAL]
@@ -4264,7 +4333,7 @@ static func _append_tinted(dst: Array, mesh: Mesh, surf: int,
 	var normal_xf := xf.basis.inverse().transposed()
 	for i in verts.size():
 		var wpos := xf * verts[i]
-		d_verts.append(wpos)
+		d_verts.append(wpos - origin_offset) # LOD chunk-local; bake below stays world
 		var wnormal := Vector3.UP
 		if normals != null:
 			wnormal = (normal_xf * (normals as PackedVector3Array)[i]).normalized()

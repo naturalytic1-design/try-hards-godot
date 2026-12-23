@@ -51,7 +51,7 @@ func test_auto_level_unknown_device_and_big_panel_cap_medium() -> void:
 
 func test_profile_bilinear_and_texture_bias_tiers() -> void:
 	var scales := [0.50, 0.70, 1.0]
-	var biases := [1.0, 0.5, 0.0]
+	var biases := [0.5, 0.0, -0.25] # lod-sharpen-dec23 close-sharp
 	for level in 3:
 		var p := FeelAdaptiveQuality.profile_for(level)
 		assert_eq(float(p["render_scale"]), scales[level], "render scale tier %d" % level)
@@ -77,13 +77,13 @@ func test_apply_level_drives_world_bias_and_keeps_vm_sharp() -> void:
 	FeelAdaptiveQuality.apply_level(0, sun, world_vp, -1.0, vm_vp, fx)
 	assert_almost_eq(world_vp.scaling_3d_scale, 0.50, 0.001, "Low world scale")
 	assert_eq(world_vp.scaling_3d_mode, Viewport.SCALING_3D_MODE_BILINEAR)
-	assert_almost_eq(world_vp.texture_mipmap_bias, 1.0, 0.001, "Low texture bias")
+	assert_almost_eq(world_vp.texture_mipmap_bias, 0.5, 0.001, "Low texture bias")
 	assert_almost_eq(vm_vp.texture_mipmap_bias, 0.0, 0.001, "VM textures stay sharp")
 	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "VM native (black-screen path)")
 	assert_eq(fx.max_total_particles(), 180, "Low particle budget (all pools)")
 	FeelAdaptiveQuality.apply_level(2, sun, world_vp, -1.0, vm_vp, fx)
 	assert_almost_eq(world_vp.scaling_3d_scale, 1.0, 0.001, "High world scale")
-	assert_almost_eq(world_vp.texture_mipmap_bias, 0.0, 0.001, "High texture bias off")
+	assert_almost_eq(world_vp.texture_mipmap_bias, -0.25, 0.001, "High texture bias sharpen")
 	assert_eq(fx.max_total_particles(), 372, "High particle budget (all pools)")
 	FeelAdaptiveQuality.apply_level(1, sun) # restore Medium default
 

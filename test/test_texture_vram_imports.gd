@@ -51,6 +51,8 @@ func test_3d_textures_import_vram_compressed() -> void:
 		var files: Array = []
 		_import_files_under(category, files)
 		for path in files:
+			if path.ends_with("warm_film_lut.png.import"):
+				continue # colour LUT strip: lossless, no mips by design
 			var text := FileAccess.get_file_as_string(path)
 			checked += 1
 			assert_true(text.contains("compress/mode=2"),
@@ -62,8 +64,8 @@ func test_3d_textures_import_vram_compressed() -> void:
 
 ## Import size caps (texture-caps-dec21). One cap per texture ships
 ## in the APK; the graphics tiers then sample down from it via
-## FeelAdaptiveQuality.TEXTURE_MIPMAP_BIAS (world Low +1.0 = half
-## res, Med +0.5, High 0; viewmodel bias 0 at every tier, so FPV
+## FeelAdaptiveQuality.TEXTURE_MIPMAP_BIAS (lod-sharpen-dec23:
+## world Low +0.5, Med 0, High -0.25; viewmodel bias 0, so FPV
 ## caps are the on-screen caps). Caps exist so a future 2048 source
 ## cannot silently quadruple a gun's VRAM: size_limit=0 (uncapped)
 ## is a failure in every capped category.
@@ -114,6 +116,22 @@ func test_texture_import_caps() -> void:
 				# this exception was missing, failing the cap test
 				# on main c0d0dd4.
 				cap = 1024
+			if path.contains("container_atlas_1k") \
+					or path.contains("container_atlas_nor_1k") \
+					or path.contains("meshy_container_diff_1k") \
+					or path.contains("meshy_container_nor_1k") \
+					or path.contains("ground_wet_diff_1k") \
+					or path.contains("yard_props_atlas_1k"):
+				# lod-sharpen-dec23 audit: container/ground/props
+				# atlases fill the screen at eye height like the
+				# road_damaged exception below — 1024 ETC2+mips is
+				# the close-sharp read Patrick asked for; far cost
+				# is mip selection, not VRAM residency per pixel.
+				# These exceptions were missing, failing the cap
+				# test on main 79087a9.
+				cap = 1024
+			if path.ends_with("warm_film_lut.png.import"):
+				continue # LUT strip, uncapped lossless by design
 			if path.contains("road_damaged_diff_1k") \
 					or path.contains("road_damaged_nor_gl_1k"):
 				# Arena ground fills half the screen at eye height
@@ -163,7 +181,8 @@ func test_full_tree_no_large_lossless_textures() -> void:
 				"%s VRAM-compressed must generate mipmaps" % path)
 		else:
 			lossless += 1
-			assert_true(path.contains("/ui/") or path.contains("/props/"),
-				"%s lossless outside UI/palette classes" % path)
+			assert_true(path.contains("/ui/") or path.contains("/props/")
+					or path.ends_with("warm_film_lut.png.import"),
+				"%s lossless outside UI/palette/LUT classes" % path)
 	print("[AAA-PERF] texture imports vram=%d lossless=%d" % [vram, lossless])
 	assert_gte(vram, 120, "3D texture set stays VRAM-compressed")

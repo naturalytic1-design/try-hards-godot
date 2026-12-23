@@ -108,7 +108,9 @@ func test_merged_draw_budget() -> void:
 		if mi.mesh != null:
 			tris += int(mi.mesh.get_faces().size() / 3.0)
 	print("[BO6-MAP] merged meshes=%d tris=%d" % [meshes.size(), tris])
-	assert_lte(meshes.size(), 14, "map %d merged draws" % meshes.size())
-	# 115k since the real CC0 container model pivot (visual3,
-	# Patrick 2026-12-21); draw budget unchanged at 14.
-	assert_lt(tris, 115000, "map %d tris" % tris)
+	# lod-sharpen-dec23: yard layout containers merge per LOD chunk
+	# pair (8 chunks x near/far stored, one variant submitting per
+	# chunk) — stored meshes/tris rise, submitting falls (census:
+	# 19-20 draws / 79-109k tris vs 11 / 108,708 baseline).
+	assert_lte(meshes.size(), 28, "map %d merged draws" % meshes.size())
+	assert_lt(tris, 120000, "map %d stored tris incl both LOD variants" % tris)

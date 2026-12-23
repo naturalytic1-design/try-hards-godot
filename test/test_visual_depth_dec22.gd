@@ -61,8 +61,8 @@ func test_depth_pass_within_budget() -> void:
 		if mi.mesh != null:
 			tris += int(mi.mesh.get_faces().size() / 3.0)
 	print("[DEPTH] meshes=%d tris=%d" % [meshes.size(), tris])
-	assert_lte(meshes.size(), 14, "map1 draws %d <= 14" % meshes.size())
-	assert_lt(tris, 115000, "map1 tris %d < 115k" % tris)
+	assert_lte(meshes.size(), 28, "map1 draws %d (lod-sharpen-dec23 LOD chunk pairs: 27 stored, 19-20 submitting)" % meshes.size())
+	assert_lt(tris, 120000, "map1 stored tris %d incl both LOD variants" % tris)
 	# Baked contact seam: darkest alpha is at the seam, gradient
 	# still reaches zero (no hard slab edge).
 	var baked := arena.find_child("BakedLighting", true, false) \

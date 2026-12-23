@@ -27,8 +27,12 @@ func test_arena_merged_draws_and_tint_bake() -> void:
 	print("[B2] arena surfaces=%d tris=%d steel_tints=%d" % [
 		surfaces, tris, steel_tints.size()])
 	# Was 27 surfaces / 20 materials (153 meshes -> 26 merged +
-	# BakedLighting). Tint bake + shared perimeter mat: 10.
-	assert_lte(surfaces, 12, "arena merged to <=12 draws (was 27)")
+	# BakedLighting). Tint bake + shared perimeter mat: 11.
+	# lod-sharpen-dec23: layout containers merge per LOD chunk
+	# pair (8 chunks x near/far) instead of one family draw:
+	# 27 stored surfaces, 19-20 submitting at spawn cameras
+	# (tools/perf_lod_census.tscn) for -8..-23% submitting tris.
+	assert_lte(surfaces, 28, "arena merged draws incl LOD chunk pairs")
 	assert_gte(tris, 20000, "geometry preserved through tint bake")
 	assert_gte(steel_tints.size(), 6,
 		"all six shipping tints survive as vertex colours")

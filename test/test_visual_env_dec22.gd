@@ -86,5 +86,5 @@ func test_env_pass_within_budget() -> void:
 		if mi.mesh != null:
 			tris += int(mi.mesh.get_faces().size() / 3.0)
 	print("[ENV] meshes=%d tris=%d" % [meshes.size(), tris])
-	assert_lte(meshes.size(), 12, "map1 draws %d <= 12" % meshes.size())
-	assert_lt(tris, 115000, "map1 tris %d < 115k" % tris)
+	assert_lte(meshes.size(), 28, "map1 draws %d (lod-sharpen-dec23 LOD chunk pairs: 27 stored, 19-20 submitting)" % meshes.size())
+	assert_lt(tris, 120000, "map1 stored tris %d incl both LOD variants" % tris)
