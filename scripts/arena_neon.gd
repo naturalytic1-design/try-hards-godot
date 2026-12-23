@@ -123,8 +123,8 @@ const LAYOUT: Array = [
 	# Gaps at x ~ -13, 0, +13 are the north-south connectors.
 	{"name": "DivN_W", "pos": Vector3(-7.5, 1.3, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "solid", "visual": "container", "tint": 1},
 	{"name": "DivN_WTop", "pos": Vector3(-7.5, 3.9, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "overhead", "visual": "container", "tint": 1},
-	{"name": "DivN_E", "pos": Vector3(11.0, 1.3, -11.5), "size": Vector3(6.1, 2.6, 2.44), "rot": -18.0, "kind": "solid", "visual": "container", "tint": 0},
-	{"name": "DivS_W", "pos": Vector3(-11.0, 1.3, 11.5), "size": Vector3(6.1, 2.6, 2.44), "rot": -18.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "DivN_E", "pos": Vector3(10.8, 1.3, -12.0), "size": Vector3(6.1, 2.6, 2.44), "rot": -18.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "DivS_W", "pos": Vector3(-10.8, 1.3, 12.0), "size": Vector3(6.1, 2.6, 2.44), "rot": -18.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "DivS_E", "pos": Vector3(7.5, 1.3, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "solid", "visual": "container", "tint": 3},
 	{"name": "DivS_ETop", "pos": Vector3(7.5, 3.9, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "overhead", "visual": "container", "tint": 2},
 	{"name": "DivN_WHalf", "pos": Vector3(-17.5, 1.3, -7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
@@ -160,8 +160,11 @@ const LAYOUT: Array = [
 	# deliberate rotational-symmetry exception (low cover only;
 	# test_arena_neon names it). 1.1 m walk gap behind the row,
 	# open ends — cover, not a wall.
-	{"name": "BarrierJerseyS1", "pos": Vector3(4.97, 0.5, 4.88), "size": Vector3(3.6, 1.0, 0.55), "rot": 18.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierJerseyS2", "pos": Vector3(8.59, 0.5, 3.7), "size": Vector3(3.6, 1.0, 0.55), "rot": 18.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	# layout-exact2-dec23: row pulled 0.9 m toward the apron and
+	# raised to 1.12 m — flush against the cream stack at 1.0 m it
+	# read as flat beige boxes, not the reference jersey row.
+	{"name": "BarrierJerseyS1", "pos": Vector3(4.69, 0.56, 4.02), "size": Vector3(3.6, 1.12, 0.62), "rot": 18.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierJerseyS2", "pos": Vector3(8.31, 0.56, 2.84), "size": Vector3(3.6, 1.12, 0.62), "rot": 18.0, "kind": "solid", "visual": "barrier", "tint": 4},
 	{"name": "BarrierConnNW", "pos": Vector3(-13.0, 1.3, -11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "BarrierConnSE", "pos": Vector3(13.0, 1.3, 11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "BarrierConnNE", "pos": Vector3(16.0, 1.3, -11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
@@ -216,12 +219,12 @@ const TINTS: Array[Color] = [
 	# rust, steel blue, teal. Saturation lives in the albedo now;
 	# grade sat 1.08 only finishes it (no cartoon: values stay
 	# weathered, blue channel never zero on warm hues).
-	Color(0.48, 0.21, 0.15), # rust red (west identity)
+	Color(0.36, 0.20, 0.15), # rust red (west identity; layout-exact2-dec23 less bright orange, more rust)
 	Color(0.11, 0.20, 0.32), # deep navy matte (ground-sky-matte-dec23: was bright cobalt-shiny in frame)
 	Color(0.64, 0.34, 0.17), # shipping orange matte (ref Maersk)
 	Color(0.84, 0.78, 0.64), # warm cream matte (ref tex; reads cream, not silver-grey)
-	Color(0.20, 0.30, 0.40), # steel blue matte, darker
-	Color(0.25, 0.30, 0.31), # dark slate matte, readable (ground-sky-matte-dec23: right box read metallic silver)
+	Color(0.19, 0.26, 0.34), # steel blue matte (layout-exact2-dec23 muted backdrop blue)
+	Color(0.19, 0.24, 0.26), # dark slate matte (layout-exact2-dec23 darker: grey end container recedes, warehouse reads behind)
 ]
 
 var _built := false
@@ -643,14 +646,14 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(1.04, 1.0, 0.95) # ground-sky-matte-dec23 faint warm grey vs blue sheen
+		_ground.albedo_color = Color(0.90, 0.91, 0.92) # layout-exact2-dec23 slightly less pale/icy, wet grey, still light
 		_ground.albedo_texture = _tex(
 			"res://assets/textures/ground_wet_diff_1k.jpg") # ground-twin-dec22 dark wet slabs, baked 3.5 m joints (tools/make_ground_wet.py)
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
 		_ground.normal_scale = 0.42 # ground-sky-matte-dec23 smooth apron; 1.05 made cracked relief read noisy black
-		_ground.roughness = 1.0 # env-dec22 wet sheen variation via ORM green (0.60/0.72 blew out sun glint; was 0.86 matte)
+		_ground.roughness = 0.9 # layout-exact2-dec23 wet sheen up (scalar x damp map); was 1.0
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
 		# from one fetch; detail_mask below still reads the rough
 		# derivative separately (different job, UV2 detail blend).
@@ -663,7 +666,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		_ground.metallic_texture = null
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.15 # wet sky sheen streaks, no blue wash / foreground blowout (cap 0.18)
+		_ground.metallic_specular = 0.17 # layout-exact2-dec23 wet grey sheen (cap 0.18, test-guarded)
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
 		_ground.uv1_scale = Vector3.ONE * (1.0 / 3.5) # ground-twin-dec22 3.5 m slab tile; baked joint grid, geometry joints on every 2nd line
@@ -1769,14 +1772,21 @@ func _add_ground(root: Node3D) -> void:
 		[Vector2(-10.5, -6.2), Vector2(3.4, 2.2), 3.0],
 		[Vector2(-18.0, 3.8), Vector2(2.6, 1.8), -5.0],
 		[Vector2(-5.5, 14.6), Vector2(3.8, 2.0), 2.0],
-		[Vector2(0.0, -8.6), Vector2(2.4, 2.4), 0.0],
+		# layout-exact2-dec23: (0, +/-8.6) centre pair removed —
+		# even retinted it read as a warm rectangle in the open
+		# apron (black in baseline, tan in r1-r3).
 		[Vector2(-23.0, -11.5), Vector2(3.0, 2.6), 6.0],
 		[Vector2(-13.0, 6.8), Vector2(2.2, 3.2), -2.0],
 	]
 	# Dark tints: the concrete remap lift rendered the first
 	# pass as pale paper sheets (depth-after wall_north).
-	var slab_mats := [_concrete_mat(Color(0.04, 0.045, 0.05)),
-		_concrete_mat(Color(0.055, 0.06, 0.065))] # ground-twin-dec22 repair slabs match dark floor, not pale paper
+	# layout-exact2-dec23: slab tints were near-black for the old
+	# dark floor; on the light wet apron the (0, +/-8.6) pair read
+	# as a black rectangle centre-right foreground + pale slab
+	# left (centre_lane). Mid-grey wet repair concrete instead:
+	# a patch slightly darker than the apron, never a black hole.
+	var slab_mats := [_concrete_mat(Color(0.22, 0.23, 0.25)),
+		_concrete_mat(Color(0.20, 0.21, 0.23))] # r3 darker: r2 still tan/pale in sun
 	for i in slab_specs.size():
 		var sp: Array = slab_specs[i]
 		for sgn in [1.0, -1.0]:
@@ -1982,8 +1992,8 @@ func _add_yard_structures(root: Node3D) -> void:
 		# A/B skip that bay in _add_backdrop), legs+cabin visible
 		# instead of a cabin poking over stack rows on the axis.
 		# Rotational twin outside the west wall.
-		_bd_watchtower(root, Vector3(bx + 8.0, 0, -11.0), -90.0, 1.35)
-		_bd_watchtower(root, Vector3(-bx - 8.0, 0, 11.0), 90.0, 1.35)
+		_bd_watchtower(root, Vector3(bx + 7.2, 0, -11.0), -90.0, 1.6) # layout-exact2-dec23 larger/more prominent
+		_bd_watchtower(root, Vector3(-bx - 7.2, 0, 11.0), 90.0, 1.6)
 	else:
 		_bd_watchtower(root, Vector3(6.0, 0, -bz - 13.5), 0.0)
 		_bd_watchtower(root, Vector3(-6.0, 0, bz + 13.5), 180.0)
@@ -2009,14 +2019,15 @@ func _bd_watchtower(root: Node3D, pos: Vector3, rot_deg: float,
 			lp.call(sx * 1.3, 6.0, 1.3), 0.12, steel)
 		_bd_beam(root, lp.call(sx * 1.62, 0.4, 1.62),
 			lp.call(sx * 1.3, 6.0, -1.3), 0.12, steel)
+	var wf := 0.85 + 0.15 * h_scale # layout-exact2-dec23 cabin width follows height
 	_bd_box(root, "WatchtowerDeck", lp.call(0, 6.55, 0),
-		Vector3(3.6, 0.3 * h_scale, 3.6), steel, rot_deg)
+		Vector3(3.6 * wf, 0.3 * h_scale, 3.6 * wf), steel, rot_deg)
 	_bd_box(root, "WatchtowerCabin", lp.call(0, 7.85, 0),
-		Vector3(3.1, 2.3 * h_scale, 3.1), cabin, rot_deg)
+		Vector3(3.1 * wf, 2.3 * h_scale, 3.1 * wf), cabin, rot_deg)
 	_bd_box(root, "WatchtowerGlass", lp.call(0, 8.55, 0),
-		Vector3(3.18, 0.62 * h_scale, 3.18), glass, rot_deg)
+		Vector3(3.18 * wf, 0.62 * h_scale, 3.18 * wf), glass, rot_deg)
 	_bd_box(root, "WatchtowerRoof", lp.call(0, 9.2, 0),
-		Vector3(3.9, 0.28 * h_scale, 3.9), steel, rot_deg)
+		Vector3(3.9 * wf, 0.28 * h_scale, 3.9 * wf), steel, rot_deg)
 	for lx in [-0.35, 0.35]: # ladder rails on the yard face
 		_bd_beam(root, lp.call(lx, 0.0, 1.95), lp.call(lx, 6.55, 1.8),
 			0.07, steel)
@@ -2422,14 +2433,20 @@ func _barrier_visual(root: Node3D, b: Dictionary) -> void:
 	var length := maxf(size.x, size.z)
 	var depth := minf(size.x, size.z)
 	var mesh_rot := rot + (90.0 if along_z else 0.0)
+	# layout-exact2-dec23: darker stained concrete than the shared
+	# barrier tint — against the cream stack the row washed out to
+	# the same value. Same concrete tint-bake group, no new draw.
 	_mesh_instance(root, String(b["name"]) + "Mesh",
-		_barrier_mesh(length, size.y, depth), _tint_mat(7), pos, mesh_rot)
+		_barrier_mesh(length, size.y, depth),
+		_concrete_mat(Color(0.32, 0.33, 0.35)), pos, mesh_rot) # r5 mid concrete: r4 shade face near-black
+	_bd_shadow(root, Vector3(pos.x, 0.02, pos.z),
+		Vector2(length + 0.8, depth + 1.0), mesh_rot)
 	var basis_y := Basis(Vector3.UP, deg_to_rad(mesh_rot))
 	# Marker plates on both long faces, seated on the upper face
 	# (half-depth 0.40 x depth there), near each end.
 	var plate := BoxMesh.new()
 	plate.size = Vector3(0.20, 0.08, 0.025)
-	var plate_mat := _concrete_mat(Color(0.40, 0.42, 0.44)) # worn off-white, not streaky steel
+	var plate_mat := _concrete_mat(Color(0.58, 0.58, 0.56)) # layout-exact2-dec23 pale marker plates read on dark barrier
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var at: Vector3 = pos + basis_y * Vector3(
@@ -2865,7 +2882,7 @@ func _add_perimeter(root: Node3D) -> void:
 	# This blue-weighted tint lands the albedo at neutral weathered
 	# grey (~85,88,90) like the reference yard wall; the warm sun
 	# re-warms it in frame without turning it sand-coloured.
-	var wall_mat := _concrete_mat(Color(0.52, 0.56, 0.66)) # visual3: shade face was navy void at 0.38/0.46/0.62 # coordinator: rendered cream-tan at 0.52/0.60/0.78
+	var wall_mat := _concrete_mat(Color(0.44, 0.47, 0.55)) # layout-exact2-dec23 less pale enclosing wall # visual3: shade face was navy void at 0.38/0.46/0.62 # coordinator: rendered cream-tan at 0.52/0.60/0.78
 	for spec in specs:
 		_add_box_body(root, spec[0], spec[1], spec[2], 0.0)
 		var box := BoxMesh.new()
@@ -3458,7 +3475,7 @@ func _bd_shadow(root: Node3D, pos: Vector3, size: Vector2,
 ## green/rust/blue, teal/orange rare — never the saturated scatter
 ## of the old skyline. Index is a pure function of position+level.
 func _bd_tint_index(pos: Vector3, level: int) -> int:
-	var pattern := [4, 5, 4, 1, 4, 5, 4, 0, 4, 5, 1, 4, 5, 4, 4, 5] # layout-exact-dec23: muted grey/blue backdrop, no orange row (reference background)
+	var pattern := [5, 4, 5, 1, 5, 4, 5, 5, 4, 5, 1, 5, 4, 5, 5, 1] # layout-exact2-dec23: slate/navy backdrop, steel-blue rare — blue stacks enclosed the skyline
 	var idx := absi(int(pos.x * 3.0 + pos.z * 7.0) + level * 5) % pattern.size()
 	return pattern[idx]
 
@@ -3531,41 +3548,73 @@ func _add_backdrop(root: Node3D) -> void:
 	# container wall; the reference background stacks are distant
 	# and low with sky over them. Dry Dock ring unchanged.
 	var boff := 2.3 if int(map_def.get("id", 0)) == 0 else 0.0
+	# layout-exact2-dec23 height caps (map 1 only): the south-east
+	# backdrop (right skyline in centre_lane) capped at 2 high /
+	# row B 1 high so the east warehouse reads behind the right
+	# edge and the horizon opens; north + west rows (left backdrop
+	# behind the blue stack) capped at 2 so the pale wall/stack
+	# band stops enclosing the frame. Dry Dock ring unchanged.
+	var map1 := int(map_def.get("id", 0)) == 0
 	for side in [-1.0, 1.0]:
 		for i in 9:
 			var x := -25.2 + float(i) * 6.3
+			var ha: int = heights_a[i] if side < 0.0 else heights_a[8 - i]
+			if map1 and (side < 0.0 or x >= 12.6):
+				ha = mini(ha, 2)
 			_bd_stack(root, Vector3(x, 0, side * (bz + 2.7 + boff)), 0.0,
-				heights_a[i] if side < 0.0 else heights_a[8 - i], true)
+				ha, true)
 		for i in 8:
 			var x := -22.05 + float(i) * 6.3
+			var hb: int = heights_b[i] if side < 0.0 else heights_b[7 - i]
+			if map1 and side < 0.0:
+				hb = mini(hb, 2)
+			elif map1 and x >= 9.45:
+				hb = 1 # south-east row B drops behind row A/warehouse
 			_bd_stack(root, Vector3(x, 0, side * (bz + 5.9 + boff)), 0.0,
-				heights_b[i] if side < 0.0 else heights_b[7 - i], false)
+				hb, false)
 		# Row C segments leave the centre open for warehouse/crane.
 		for x in [-25.2, -18.9, 18.9, 25.2]:
-			_bd_stack(root, Vector3(x, 0, side * (bz + 10.6 + boff)), 0.0, 3, false)
+			var hc := 3
+			if map1 and (side < 0.0 or x >= 18.9):
+				hc = 2
+			_bd_stack(root, Vector3(x, 0, side * (bz + 10.6 + boff)), 0.0, hc, false)
 		for i in 6:
 			var z := -15.75 + float(i) * 6.3
-			if int(map_def.get("id", 0)) == 0 and ((side > 0.0 and z == -9.45) \
+			if map1 and ((side > 0.0 and z == -9.45) \
 					or (side < 0.0 and z == 9.45)):
 				continue # watchtower bay (layout-exact-dec23)
+			var he: int = heights_a[i + 1] if side < 0.0 else heights_a[7 - i]
+			if map1 and ((side > 0.0 and z >= 3.15) or (side < 0.0 and z <= -3.15)):
+				he = mini(he, 2)
 			_bd_stack(root, Vector3(side * (bx + 2.7 + boff), 0, z), 90.0,
-				heights_a[i + 1] if side < 0.0 else heights_a[7 - i], false)
+				he, false)
 		for i in 5:
 			var z := -12.6 + float(i) * 6.3
-			if int(map_def.get("id", 0)) == 0 and ((side > 0.0 and z == -12.6) \
+			if map1 and ((side > 0.0 and z == -12.6) \
 					or (side < 0.0 and z == 12.6)):
 				continue # watchtower bay (layout-exact-dec23)
+			var hf: int = heights_b[i + 1] if side < 0.0 else heights_b[6 - i]
+			if map1 and side > 0.0 and z >= 0.0:
+				hf = 1 # east row B south half: warehouse horizon
+			elif map1 and side < 0.0 and z <= 0.0:
+				hf = mini(hf, 2)
 			_bd_stack(root, Vector3(side * (bx + 5.9 + boff), 0, z), 90.0,
-				heights_b[i + 1] if side < 0.0 else heights_b[6 - i], false)
+				hf, false)
 		for z in [-12.6, 0.0, 12.6]:
 			# layout-exact-dec23: centre bays restored — grey/dark
 			# backdrop stacks centre background (reference); the
 			# watchtower bay is at z=-11 now, not on the axis.
-			_bd_stack(root, Vector3(side * (bx + 9.4 + boff), 0, z), 90.0, 3, false)
+			var hg := 3
+			if map1 and ((side > 0.0 and z >= 0.0) or (side < 0.0 and z <= 0.0)):
+				hg = 2
+			_bd_stack(root, Vector3(side * (bx + 9.4 + boff), 0, z), 90.0, hg, false)
 	# Corner stacks close the ring where the rows meet.
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			_bd_stack(root, Vector3(sx * (bx + 3.6 + boff), 0, sz * (bz + 2.7 + boff)), 0.0, 3, false)
+			var hk := 3
+			if map1 and sx * sz > 0.0:
+				hk = 2 # SE + NW corners open (layout-exact2-dec23)
+			_bd_stack(root, Vector3(sx * (bx + 3.6 + boff), 0, sz * (bz + 2.7 + boff)), 0.0, hk, false)
 	# depth-dec22 intermediate ring (layer 2): staggered bays
 	# between row C and the warehouses, offset half a bay from
 	# the rows inside them so the skyline parallaxes instead of
@@ -3574,11 +3623,18 @@ func _add_backdrop(root: Node3D) -> void:
 	# the overview showed between row C and the side sheds.
 	for side in [-1.0, 1.0]:
 		for spec in [[-22.0, 3], [-15.7, 2], [15.7, 2], [22.0, 3]]:
+			var hi := int(spec[1])
+			if map1 and ((side > 0.0 and float(spec[0]) >= 15.7) \
+					or (side < 0.0 and float(spec[0]) <= -15.7)):
+				hi = mini(hi, 2) # layout-exact2-dec23 horizon caps
 			_bd_stack(root, Vector3(spec[0], 0, side * (bz + 14.4 + boff)), 0.0,
-				int(spec[1]), false)
+				hi, false)
 		for spec in [[-9.5, 3], [9.5, 2]]:
+			var hj := int(spec[1])
+			if map1 and side < 0.0 and float(spec[0]) < 0.0:
+				hj = 2
 			_bd_stack(root, Vector3(side * (bx + 13.4 + boff), 0, spec[0]), 90.0,
-				int(spec[1]), false)
+				hj, false)
 	# --- Warehouses + distant port blocks.
 	_bd_warehouse(root, Vector3(12, 0, -bz - 22.0), 0.0, Vector3(44, 9, 13))
 	_bd_warehouse(root, Vector3(-12, 0, bz + 23.0), 180.0, Vector3(40, 8, 12))
@@ -3727,9 +3783,9 @@ func _add_far_layer(root: Node3D) -> void:
 func _bd_warehouse(root: Node3D, pos: Vector3, rot_deg: float,
 		size: Vector3) -> void:
 	var basis_y := Basis(Vector3.UP, deg_to_rad(rot_deg))
-	var wall_mat := _steel_mat(Color(0.47, 0.51, 0.55), true) # yard-dec22 procedural corrugated cladding (container-side skin, pale grey) like the reference warehouse
+	var wall_mat := _steel_mat(Color(0.52, 0.52, 0.50), true) # layout-exact2-dec23 neutral pale cladding, was glassy blue
 	var roof_mat := _steel_mat(Color(0.42, 0.46, 0.52), true)
-	var door_mat := _steel_mat(Color(0.40, 0.45, 0.52), true)
+	var door_mat := _steel_mat(Color(0.38, 0.40, 0.43), true) # layout-exact2-dec23 neutral doors/windows
 	_bd_shadow(root, pos + Vector3(0, 0.015, 0),
 		Vector2(size.x + 4.6, size.z + 4.6), rot_deg)
 	_bd_box(root, "Warehouse", pos + Vector3(0, size.y / 2.0, 0), size,
