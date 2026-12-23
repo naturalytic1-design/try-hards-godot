@@ -129,6 +129,6 @@ func test_render_scale_tiers_vs_guidance() -> void:
 	# read at native-ish load); 0.65 would cost +69% pixels
 	# (0.65^2/0.50^2) with no device evidence it holds. High is
 	# native for phones that can. Adaptive steps between tiers.
-	assert_eq(FeelAdaptiveQuality.RENDER_SCALES, [0.50, 0.70, 1.0])
+	assert_eq(FeelAdaptiveQuality.RENDER_SCALES, [0.50, 0.70, 0.85])
 	assert_between(FeelAdaptiveQuality.RENDER_SCALES[1], 0.65, 0.75,
 		"Medium inside 0.65-0.75 guidance")

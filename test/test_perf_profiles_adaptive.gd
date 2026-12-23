@@ -57,8 +57,12 @@ func test_profiles_monotonic_and_complete() -> void:
 	# Every cost lever rises (or holds) Low -> Med -> High.
 	assert_eq(float(low["render_scale"]), 0.50, "CODM world-only scaling Low")
 	assert_eq(float(med["render_scale"]), 0.70, "CODM world-only scaling Medium")
-	assert_eq(float(low["vm_render_scale"]), 1.0, "black-screen fix: VM scale 1.0")
-	assert_eq(float(med["vm_render_scale"]), 1.0)
+	assert_eq(float(low["vm_render_scale"]), 0.60, "VM scales by tier (perf emergency; MSAA stays off)")
+	assert_eq(float(med["vm_render_scale"]), 0.75)
+	assert_eq(float(high["vm_render_scale"]), 0.85)
+	assert_eq(float(high["render_scale"]), 0.85, "High world scale capped below native")
+	assert_false(bool(med["ssao"]) or bool(med["glow"]), "default Medium: SSAO/glow off")
+	assert_false(bool(high["occlusion"]), "occlusion off at every tier")
 	assert_eq(int(med["msaa"]), Viewport.MSAA_DISABLED, "black-screen fix: no MSAA")
 	assert_eq(int(high["msaa"]), Viewport.MSAA_DISABLED)
 	assert_eq(int(low["vm_msaa"]), Viewport.MSAA_DISABLED)
@@ -71,9 +75,9 @@ func test_profiles_monotonic_and_complete() -> void:
 	assert_eq(int(low["screen_aa"]), Viewport.SCREEN_SPACE_AA_DISABLED,
 		"Low: screen-AA off (FXAA no-op in Compatibility)")
 	assert_eq(int(high["screen_aa"]), Viewport.SCREEN_SPACE_AA_DISABLED)
-	assert_eq(int(low["particle_total"]), 168)
-	assert_eq(int(med["particle_total"]), 258)
-	assert_eq(int(high["particle_total"]), 336)
+	assert_eq(int(low["particle_total"]), 140)
+	assert_eq(int(med["particle_total"]), 206)
+	assert_eq(int(high["particle_total"]), 266)
 	assert_eq(low["ik_by_lod"], [2, 0, 0])
 	assert_eq(med["ik_by_lod"], [2, 1, 0])
 	assert_eq(high["ik_by_lod"], [2, 2, 1])
@@ -92,21 +96,23 @@ func test_apply_level_drives_vm_viewport_and_particles() -> void:
 	add_child_autofree(fx)
 	await get_tree().process_frame
 	FeelAdaptiveQuality.apply_level(0, sun, world_vp, -1.0, vm_vp, fx)
-	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "Low VM scale (black fix)")
+	assert_almost_eq(vm_vp.scaling_3d_scale, 0.60, 0.001, "Low VM scale tier")
+	assert_false(world_vp.use_occlusion_culling, "Low occlusion off")
 	assert_eq(vm_vp.msaa_3d, Viewport.MSAA_DISABLED)
 	assert_eq(world_vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED,
 		"world viewport screen-AA pinned off")
 	assert_eq(vm_vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED,
 		"transparent VM viewport: screen-AA stays off")
-	assert_eq(fx.max_total_particles(), 180, "Low particle budget live")
+	assert_eq(fx.max_total_particles(), 152, "Low particle budget live")
 	assert_eq(FeelAdaptiveQuality.current_level, 0)
 	FeelAdaptiveQuality.apply_level(1, sun, world_vp, -1.0, vm_vp, fx)
-	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "Med VM scale (black fix)")
-	assert_eq(fx.max_total_particles(), 282, "Med particle budget live")
+	assert_almost_eq(vm_vp.scaling_3d_scale, 0.75, 0.001, "Med VM scale tier")
+	assert_eq(fx.max_total_particles(), 230, "Med particle budget live")
 	FeelAdaptiveQuality.apply_level(2, sun, world_vp, -1.0, vm_vp, fx)
-	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "High VM scale")
+	assert_almost_eq(vm_vp.scaling_3d_scale, 0.85, 0.001, "High VM scale tier")
+	assert_false(world_vp.use_occlusion_culling, "High occlusion off (was on)")
 	assert_eq(vm_vp.msaa_3d, Viewport.MSAA_DISABLED)
-	assert_eq(fx.max_total_particles(), 372, "High particle budget live")
+	assert_eq(fx.max_total_particles(), 302, "High particle budget live")
 	FeelAdaptiveQuality.apply_level(1, sun) # restore Medium default
 
 func test_particle_budget_guard_same_level() -> void:
@@ -114,9 +120,9 @@ func test_particle_budget_guard_same_level() -> void:
 	add_child_autofree(fx)
 	await get_tree().process_frame
 	fx.set_graphics_level(0)
-	assert_eq(fx.max_total_particles(), 180)
+	assert_eq(fx.max_total_particles(), 152)
 	fx.set_graphics_level(0) # guarded no-op, still Low
-	assert_eq(fx.max_total_particles(), 180)
+	assert_eq(fx.max_total_particles(), 152)
 	assert_eq(fx.graphics_level(), 0)
 
 # --- Frame-time adaptive: p95/p99, hysteresis, no oscillation ----------
@@ -126,8 +132,9 @@ func test_adaptive_steps_down_on_bad_p95_after_grace() -> void:
 	aq.reset_adaptive(2, 4.0)
 	# Grace: 3 s of terrible frames at match start changes nothing.
 	assert_eq(_feed(aq, 40.0, 3.0, 2), 2, "grace ignores spawn hitches")
-	# Sustained 25 ms frames (p95 25 > 1.35 x 16.7 budget): step down.
-	assert_eq(_feed(aq, 25.0, 6.0, 2), 1, "bad p95 steps High -> Medium")
+	# Sustained 25 ms frames (p95 25 > 1.35 x 16.7 budget): step
+	# down on the FIRST bad 1 s window (perf emergency fast-down).
+	assert_eq(_feed(aq, 25.0, 2.1, 2), 1, "bad p95 steps High -> Medium fast")
 	assert_gt(aq.last_p95_ms, 16.7 * 1.35)
 	# Cooldown: immediately more bad frames cannot step again at once.
 	var level := _feed(aq, 25.0, 0.5, 1)

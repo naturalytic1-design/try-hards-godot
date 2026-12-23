@@ -28,7 +28,7 @@ func test_auto_level_ram_cores_and_ancient_gpu() -> void:
 	assert_eq(FeelAdaptiveQuality.auto_level_for(2.0, 8, "Mali-G52"), 0, "2GB -> Low")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(4.0, 8, "Mali-G72"), 0, "4GB -> Low")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(6.0, 8, "Adreno 640"), 1, "6GB strong GPU -> Medium")
-	assert_eq(FeelAdaptiveQuality.auto_level_for(12.0, 8, "Adreno 650"), 2, "12GB -> High")
+	assert_eq(FeelAdaptiveQuality.auto_level_for(12.0, 8, "Adreno 650"), 1, "12GB flagship -> Medium max default (perf emergency)")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(8.0, 4, "Mali-G72"), 0, "4 cores -> Low")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(16.0, 8, "Mali-400 MP"), 0, "ancient GPU -> Low at any RAM")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(16.0, 8, "llvmpipe"), 0, "software renderer -> Low")
@@ -38,19 +38,19 @@ func test_auto_level_weak_gpu_caps_regardless_of_ram() -> void:
 	assert_eq(FeelAdaptiveQuality.auto_level_for(8.0, 8, "Mali-G52"), 1, "8GB Mali-G52 caps Medium")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(12.0, 8, "Adreno (TM) 612"), 1, "12GB Adreno 612 caps Medium")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(6.0, 8, "Mali-G52"), 0, "6GB weak GPU -> Low")
-	assert_eq(FeelAdaptiveQuality.auto_level_for(8.0, 8, "Mali-G76"), 2, "8GB Mali-G76 may start High")
+	assert_eq(FeelAdaptiveQuality.auto_level_for(8.0, 8, "Mali-G76"), 1, "8GB Mali-G76 -> Medium max default")
 
 func test_auto_level_unknown_device_and_big_panel_cap_medium() -> void:
 	assert_eq(FeelAdaptiveQuality.auto_level_for(0.0, 8, ""), 1, "probe failed -> Medium, never High")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(0.0, 8, "Adreno 650"), 1, "unknown RAM caps Medium")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(12.0, 8, ""), 1, "unknown GPU caps Medium")
 	assert_eq(FeelAdaptiveQuality.auto_level_for(6.0, 8, "Adreno 640", 3.7), 1, "1440p panel 6GB -> Medium")
-	assert_eq(FeelAdaptiveQuality.auto_level_for(12.0, 8, "Adreno 650", 3.7), 2, "1440p panel 12GB -> High")
+	assert_eq(FeelAdaptiveQuality.auto_level_for(12.0, 8, "Adreno 650", 3.7), 1, "1440p panel 12GB flagship -> Medium max default")
 
 # --- Profile: bilinear scaling + texture tier -----------------------
 
 func test_profile_bilinear_and_texture_bias_tiers() -> void:
-	var scales := [0.50, 0.70, 1.0]
+	var scales := [0.50, 0.70, 0.85]
 	var biases := [0.5, 0.0, -0.25] # lod-sharpen-dec23 close-sharp
 	for level in 3:
 		var p := FeelAdaptiveQuality.profile_for(level)
@@ -79,33 +79,31 @@ func test_apply_level_drives_world_bias_and_keeps_vm_sharp() -> void:
 	assert_eq(world_vp.scaling_3d_mode, Viewport.SCALING_3D_MODE_BILINEAR)
 	assert_almost_eq(world_vp.texture_mipmap_bias, 0.5, 0.001, "Low texture bias")
 	assert_almost_eq(vm_vp.texture_mipmap_bias, 0.0, 0.001, "VM textures stay sharp")
-	assert_almost_eq(vm_vp.scaling_3d_scale, 1.0, 0.001, "VM native (black-screen path)")
-	assert_eq(fx.max_total_particles(), 180, "Low particle budget (all pools)")
+	assert_almost_eq(vm_vp.scaling_3d_scale, 0.60, 0.001, "Low VM scale tier")
+	assert_eq(fx.max_total_particles(), 152, "Low particle budget (all pools)")
 	FeelAdaptiveQuality.apply_level(2, sun, world_vp, -1.0, vm_vp, fx)
-	assert_almost_eq(world_vp.scaling_3d_scale, 1.0, 0.001, "High world scale")
+	assert_almost_eq(world_vp.scaling_3d_scale, 0.85, 0.001, "High world scale capped")
 	assert_almost_eq(world_vp.texture_mipmap_bias, -0.25, 0.001, "High texture bias sharpen")
-	assert_eq(fx.max_total_particles(), 372, "High particle budget (all pools)")
+	assert_eq(fx.max_total_particles(), 302, "High particle budget (all pools)")
 	FeelAdaptiveQuality.apply_level(1, sun) # restore Medium default
 
 # --- Runtime sustained step-down ------------------------------------
 
-func test_one_bad_window_holds_two_step_down() -> void:
+func test_one_bad_window_steps_down_fast() -> void:
 	var aq := FeelAdaptiveQuality.new()
 	aq.reset_adaptive(2, 0.0)
-	# ~2.1 s of 25 ms frames = one judged bad window: hold.
-	assert_eq(_feed(aq, 25.0, 2.1, 2), 2, "one bad window is a hitch, not a verdict")
-	assert_eq(aq.bad_streak, 1)
-	# Second consecutive bad window: sustained -> step down.
-	assert_eq(_feed(aq, 25.0, 2.1, 2), 1, "two bad windows step High -> Medium")
+	# Perf emergency: ~1.1 s of 25 ms frames (40 FPS vs 60 target)
+	# = one judged bad window: step down at once, no second wait.
+	assert_eq(_feed(aq, 25.0, 1.1, 2), 1, "first bad window steps High -> Medium")
 	assert_eq(aq.bad_streak, 0, "streak resets after the step")
 
 func test_bad_good_bad_does_not_accumulate() -> void:
 	var aq := FeelAdaptiveQuality.new()
 	aq.reset_adaptive(2, 0.0)
-	var level := _feed(aq, 25.0, 2.1, 2) # bad window 1
-	level = _feed(aq, 12.0, 2.1, level) # good window breaks streak
-	level = _feed(aq, 25.0, 2.1, level) # bad window 1 again
-	assert_eq(level, 2, "non-consecutive bad windows never step down")
+	var level := _feed(aq, 25.0, 1.1, 2) # bad window: steps down fast
+	assert_eq(level, 1, "first bad window steps down")
+	level = _feed(aq, 12.0, 2.1, level) # good windows: no fast bounce up
+	assert_eq(level, 1, "step-up is slow: 2 good windows do not recover")
 
 func test_catastrophic_still_drops_straight_to_low() -> void:
 	var aq := FeelAdaptiveQuality.new()

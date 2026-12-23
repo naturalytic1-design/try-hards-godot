@@ -18,7 +18,7 @@ func test_defaults_preserve_old_behaviour() -> void:
 	assert_true(s.adaptive_quality, "adaptive quality on by default")
 	assert_eq(s.gyro_mode, TryHardsSettings.GYRO_OFF, "gyro off by default (safe on devices without one)")
 	assert_eq(s.gyro_sensitivity, 1.0)
-	assert_eq(s.shadow_distance, 80.0)
+	assert_eq(s.shadow_distance, 50.0)
 	assert_eq(s.animation_rate, 0)
 	assert_eq(s.camera_sensitivity, 1.0)
 	assert_eq(s.firing_sensitivity, 0.85, "firing sens defaults below camera (2026-12-20)")
@@ -99,7 +99,7 @@ func test_load_clamps_out_of_range_values() -> void:
 	assert_eq(s.camera_sensitivity, 0.5, "camera sens clamps to the 0.5 floor")
 	assert_eq(s.gyro_mode, TryHardsSettings.GYRO_ALL, "gyro mode clamps to the max mode")
 	assert_eq(s.gyro_sensitivity, 0.1, "gyro sens clamps to the 0.1 floor")
-	assert_eq(s.shadow_distance, 100.0, "shadow distance clamps to 100 m")
+	assert_eq(s.shadow_distance, 50.0, "old save: shadow clamped 60 then safe-default migration caps 50")
 	assert_eq(s.animation_rate, 2, "animation rate clamps to 2")
 	assert_eq(s.aim_assist_magnet_deg, 2.0, "magnet window clamps to the 2 deg floor")
 
