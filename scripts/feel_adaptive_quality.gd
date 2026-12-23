@@ -14,18 +14,21 @@
 ##   wiring point; consumers read profile_for()/current_level.
 ##
 ## Adaptive scaling is frame-TIME based (feed_frame): real frame
-## milliseconds in ~2 s windows, judged on p95/p99 against the frame
+## milliseconds in ~1 s windows, judged on p95/p99 against the frame
 ## budget (1000/target_fps), not average FPS — an average hides the
-## hitches the player feels. Hysteresis: step DOWN after 2
-## consecutive bad windows (p95 over 1.35x budget or p99 over
-## 2.2x; catastrophic p95 over 3x drops to Low at once), step UP
-## only after 4
-## consecutive windows with p95 under 0.85x budget AND 20 s since
-## the last change, never above the player's saved level (ceiling).
+## hitches the player feels. PERF EMERGENCY 2026-12-23 (flagship
+## 8 FPS on v0.5.2): step DOWN on the FIRST bad window (p95 over
+## 1.35x budget = under ~44 FPS at a 60 target, or p99 over 2.2x;
+## catastrophic p95 over 2.5x drops to Low at once), step UP only
+## after 6 consecutive windows with p95 under 0.80x budget AND 30 s
+## since the last change, never above the player's saved level
+## (ceiling). Down fast, up slow: a slideshow is worse than a
+## minute at Medium. main feeds MENU as well as PLAYING, so a
+## menu/lobby slideshow steps down before DEPLOY, not after.
 ## The budget target is capped at panel refresh (effective_target_fps).
 ## The band between holds and resets the good streak, so the level
-## cannot oscillate around one threshold. An 8 s cooldown after a
-## step-down and a spawn/loading grace window stop one hitch (or
+## cannot oscillate around one threshold. A 1.5 s step-down
+## cooldown and a short spawn grace window stop one hitch (or
 ## the bot-spawn stagger) ratcheting the session down. Session
 ## only: nothing here saves; the saved level is the player's.
 ## evaluate() (average-FPS) is kept for its existing tests/callers.
@@ -35,10 +38,10 @@ const GraphicsAAA := preload("res://scripts/graphics_aaa.gd")
 
 const STEP_DOWN_FPS := 45.0 # legacy evaluate() rule
 const STEP_UP_WINDOWS := 3 # legacy evaluate() rule
-const SHADOW_DISTANCES := [45.0, 50.0, 80.0] # Low/Med/High (CODM: 80 -> 50)
+const SHADOW_DISTANCES := [40.0, 50.0, 60.0] # Low/Med/High, capped 2026-12-23 (was 45/50/80; sun is baked, this only bounds any dynamic caster range on a 56x36 m map)
 const ANIMATION_RATES := [2, 1, 0] # Low/Med/High: 2 = quarter rate, 0 = full
 # Per-level rendering profile (2019 low-end phone is the Medium target):
-# world 3D render scale 0.50/0.70/1.0 is the fill-rate lever; the sun
+# world 3D render scale 0.50/0.70/0.85 is the fill-rate lever; the sun
 # is baked (below), so no tier pays a shadow-map pass.
 # BLACK-SCREEN FIX 2026-12-17 (Patrick: APK 45c3c77 blank, sound OK):
 # MSAA + 3D scaling in gl_compatibility on Android/Mali is a known
@@ -69,7 +72,7 @@ const SCREEN_AA_LEVELS := [Viewport.SCREEN_SPACE_AA_DISABLED,
 # Dec 17 Mali black-screen path was transparent VM scaling+MSAA);
 # world viewport scaling with no MSAA is the safe half. Phone
 # verdict still required before calling it proven on Mali.
-const RENDER_SCALES := [0.50, 0.70, 1.0] # world 3D only; HUD/VM native
+const RENDER_SCALES := [0.50, 0.70, 0.85] # world 3D only; HUD native. PERF EMERGENCY 2026-12-23: High is no longer native 1.0 (flagship QHD native + SSAO/glow + native VM = 8 FPS); 0.85 keeps the crisp read at ~28% fewer pixels. Player render-res override can still pin 1.0 explicitly.
 # Bilinear is the ONLY 3D scaling mode at every tier: FSR 1.0 is a
 # Compatibility no-op (byte-identical probe, see SCREEN_AA_LEVELS),
 # so no FSR knob is exposed anywhere. Pinned in apply_level.
@@ -106,21 +109,28 @@ const SOFT_SHADOW_QUALITY := [RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_HARD,
 	RenderingServer.SHADOW_QUALITY_HARD] # unused: sun baked
 # FPV SubViewport (CoD viewmodel): transparent full-screen second
-# render. Scale stays 1.0 and MSAA/screen-AA stay off at every tier
-# (black-screen lesson; FXAA is a Compatibility no-op anyway).
+# render — at native res it can cost as much fill as the world.
+# PERF EMERGENCY 2026-12-23: VM scales by tier like the world.
+# The Dec 17 black-screen path was MSAA + scaling together on
+# Mali; MSAA and screen-AA stay OFF at every tier here, bilinear
+# only, transparent_bg kept. Still needs the flagship phone
+# verdict: if the gun composites black, revert this one line to
+# [1.0, 1.0, 1.0] and keep every other cap.
 const VM_MSAA_LEVELS := [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED]
-const VM_RENDER_SCALES := [1.0, 1.0, 1.0]
+const VM_RENDER_SCALES := [0.60, 0.75, 0.85]
 const VM_POSITIONAL_ATLAS := 256 # fill omni casts no shadow; cap anyway
 # CPU particles per burst (EffectsManager pools: 6 spark / 4 death /
 # 4 smoke / 3 cloud / 2 burst / 4 footstep). Worst-case live totals
-# across ALL pools: Low 168, Medium 258, High 336 (cap 340). The
-# profile total must count every pool — it previously counted only
-# spark/death/smoke (108/168/216) and understated the real load.
-const PARTICLE_SPARK := [6, 10, 12]
-const PARTICLE_DEATH := [12, 18, 24]
-const PARTICLE_SMOKE := [6, 9, 12]
-const PARTICLE_CLOUD := [12, 18, 24]
-const PARTICLE_BURST := [8, 12, 16]
+# across ALL pools: Low 140, Medium 206, High 266 (cap 320 in
+# EffectsManager incl. flash pool). Capped 2026-12-23 from
+# 168/258/336 — CPU-simulated particles are main-thread cost on
+# the same frame the GPU is already missing. Spark/death (hit
+# feedback) keep the largest share; smoke/cloud/burst take the cut.
+const PARTICLE_SPARK := [5, 8, 10]
+const PARTICLE_DEATH := [10, 14, 18]
+const PARTICLE_SMOKE := [5, 7, 10]
+const PARTICLE_CLOUD := [10, 14, 18]
+const PARTICLE_BURST := [6, 10, 12]
 const PARTICLE_FOOTSTEP := [2, 3, 4]
 # TPS hand-IK quality by WorldModel LOD tier [close, mid, far]:
 # 2 = full CCD (12 iters), 1 = reduced (4 iters), 0 = off (the
@@ -137,16 +147,16 @@ const CASINGS_ON := [false, true, true]
 static var current_level := 1
 
 # --- Frame-time adaptive state ---------------------------------------
-const WINDOW_MS := 2000.0 # judge ~2 s of frames at a time
-const WINDOW_MIN_FRAMES := 20
+const WINDOW_MS := 1000.0 # judge ~1 s of frames at a time (was 2 s: at 8 FPS the rescue took ~4 s+)
+const WINDOW_MIN_FRAMES := 8 # at 8 FPS a 1 s window holds 8 frames; 20 made the window 2.5 s exactly when it mattered
 const DOWN_P95_FACTOR := 1.35 # p95 > 1.35x budget: step down
 const DOWN_P99_FACTOR := 2.2 # p99 > 2.2x budget: hitchy, step down
-const UP_P95_FACTOR := 0.85 # p95 < 0.85x budget counts as good
+const UP_P95_FACTOR := 0.80 # p95 < 0.80x budget counts as good (real headroom, not borderline)
 const UP_P99_FACTOR := 1.2
-const UP_WINDOWS := 4 # consecutive good windows before stepping up
-const DOWN_COOLDOWN_S := 3.0 # no second step-down inside this
-const DOWN_BAD_WINDOWS := 2 # sustained: 2 consecutive bad windows (~4 s) before a normal step-down; one bad window is a hitch, not a tier verdict. Catastrophic p95 (>3x budget) still drops straight to Low in one window.
-const UP_MIN_INTERVAL_S := 20.0 # no step-up inside this after a change
+const UP_WINDOWS := 6 # consecutive good windows before stepping up (slow up)
+const DOWN_COOLDOWN_S := 1.5 # no second step-down inside this (short: still-bad must keep falling)
+const DOWN_BAD_WINDOWS := 1 # PERF EMERGENCY: first bad 1 s window steps down. p95 over a full second is not one hitch (a single clamped spike cannot move p95 at 30+ frames); waiting for a second window was 2 s of slideshow. Catastrophic p95 (>2.5x budget) drops straight to Low.
+const UP_MIN_INTERVAL_S := 30.0 # no step-up inside this after a change (slow up)
 const SAMPLE_CLAMP_MS := 250.0 # one loading hitch cannot poison p99
 
 var _good_windows := 0 # legacy evaluate() streak
@@ -172,7 +182,7 @@ func reset() -> void:
 ## `ceiling` is the player's saved level: adaptation may recover
 ## toward it after a step-down but never above it. `grace_s`
 ## ignores the spawn/loading seconds at match start.
-func reset_adaptive(ceiling: int, grace_s: float = 1.5) -> void:
+func reset_adaptive(ceiling: int, grace_s: float = 0.75) -> void: # short grace: spawn stagger is ~0.5 s, a longer blind window delays the rescue
 	_ceiling = clampi(ceiling, 0, 2)
 	_grace_s = grace_s
 	_samples.clear()
@@ -221,7 +231,7 @@ func feed_frame(frame_ms: float, level: int, target_fps: int) -> int:
 		bad_streak = _bad_streak
 		# Sustained rule: a normal step-down needs DOWN_BAD_WINDOWS
 		# consecutive bad windows. Catastrophic load skips the wait.
-		var catastrophic := last_p95_ms > budget * 3.0
+		var catastrophic := last_p95_ms > budget * 2.5 # ~24 FPS vs a 60 target: straight to Low, do not spend a window at Medium
 		if level > 0 and _cooldown_s <= 0.0 \
 				and (catastrophic or _bad_streak >= DOWN_BAD_WINDOWS):
 			_cooldown_s = DOWN_COOLDOWN_S
@@ -275,7 +285,7 @@ func evaluate(avg_fps: float, level: int, target_fps: int) -> int:
 		_good_windows = 0
 	return level
 
-## Shadow distance (m) for a level: Low 50, Medium 65, High 80.
+## Shadow distance (m) for a level: Low 40, Medium 50, High 60 (capped).
 static func shadow_distance_for(level: int) -> float:
 	return SHADOW_DISTANCES[clampi(level, 0, 2)]
 
@@ -315,6 +325,13 @@ static func profile_for(level: int) -> Dictionary:
 		"ik_by_lod": IK_BY_LOD[l].duplicate(),
 		"decals": DECALS_ON[l],
 		"casings": CASINGS_ON[l],
+		# Post stack (GraphicsAAA.apply_level is the applier; these
+		# mirror it so the profile is the one testable contract):
+		# SSAO + glow are full-screen multi-pass, High opt-in only.
+		# Default start is Medium max, so both are OFF by default.
+		"ssao": l >= 2,
+		"glow": l >= 2,
+		"occlusion": false, # CPU-rasterises occluders/frame; merged static map leaves it nothing to cull — off at every tier (was High on)
 	}
 
 ## Effective world render scale: player override wins over tier.
@@ -341,8 +358,10 @@ static func apply_level(level: int, sun: DirectionalLight3D,
 	if viewport != null:
 		# Occlusion culling CPU-rasterises occluders every frame;
 		# the static map is merged per-material now, so there is
-		# almost nothing left for it to cull. High only.
-		viewport.use_occlusion_culling = l >= 2
+		# almost nothing left for it to cull. OFF at every tier
+		# (2026-12-23: High had it on — pure CPU cost on the
+		# flagship that hit 8 FPS).
+		viewport.use_occlusion_culling = false
 		viewport.msaa_3d = profile["msaa"]
 		viewport.screen_space_aa = profile["screen_aa"]
 		viewport.scaling_3d_mode = profile["scaling_3d_mode"] # bilinear, every tier (FSR is a Compatibility no-op)
@@ -401,7 +420,14 @@ static func animation_rate_for(level: int) -> int:
 ## CODM device tiering: first-launch auto-select from RAM/cores/GPU
 ## (+ display size). Ancient/software GPUs force Low (CODM blocklist
 ## behaviour, degrade not refuse); <=4 GB RAM or <=4 cores Low;
-## <=6 GB Medium; else High — then caps apply regardless of RAM:
+## everything else Medium. PERF EMERGENCY 2026-12-23: auto-select
+## NEVER returns High. A flagship (12 GB, strong GPU, QHD panel)
+## auto-started High = native render + SSAO/glow + 2K textures +
+## occlusion + native viewmodel and ran 8 FPS on v0.5.2. High is
+## now a player opt-in in Settings (adaptive ceiling follows the
+## saved choice); the safe default start is Medium max — 0.70
+## render scale, SSAO/glow off, 1K texture tier, capped particles.
+## Caps below still apply regardless of RAM:
 ## a weak tile GPU in an 8 GB phone must not start at native res +
 ## SSAO/glow (the old rule let RAM alone promote it to High), an
 ## unknown device (RAM/GPU probe failed) caps at Medium instead of
@@ -427,9 +453,7 @@ static func auto_level_for(ram_gb: float, cores: int, gpu: String,
 		return 0
 	if cores > 0 and cores <= 4:
 		return 0
-	var level := 2
-	if ram_gb > 0.0 and ram_gb <= 6.0:
-		level = 1
+	var level := 1 # Medium max by default (see header); High is opt-in only
 	for weak in GPU_CAP_MEDIUM:
 		if weak in g:
 			# Weak tile GPU at phone RAM sizes starts Low;
@@ -442,10 +466,11 @@ static func auto_level_for(ram_gb: float, cores: int, gpu: String,
 	# assume a flagship. Medium + adaptive is the safe start.
 	if ram_gb <= 0.0 or g.is_empty():
 		level = mini(level, 1)
-	# Big panel, modest RAM: native-res High is fill-bound.
+	# Big panel, modest RAM: fill-bound even at Medium scale on a
+	# weak GPU — the weak-GPU rule above already drops those to Low.
 	if display_megapixels > 3.2 and ram_gb > 0.0 and ram_gb < 8.0:
 		level = mini(level, 1)
-	return level
+	return mini(level, 1) # belt-and-braces: no path auto-starts High
 
 ## Live device probe for auto_level_for (first run only). Logs the
 ## inputs + verdict so a phone report can be matched to its tier.
@@ -472,6 +497,15 @@ static func effective_target_fps(frame_rate: int, refresh_hz: float) -> int:
 	if refresh_hz <= 0.0:
 		return maxi(1, frame_rate)
 	return clampi(mini(frame_rate, int(round(refresh_hz))), 1, 240)
+
+## Frame cap actually applied to Engine.max_fps: the player's
+## frame-rate setting clamped to the panel refresh. A 120 setting
+## on a 60 Hz panel must not run the CPU/GPU uncapped chasing
+## frames the display cannot show (heat + throttling, then the
+## adaptive scaler pays for it). Same clamp the adaptive budget
+## uses, so cap and judging can never disagree.
+static func fps_cap_for(frame_rate: int, refresh_hz: float) -> int:
+	return effective_target_fps(frame_rate, refresh_hz)
 
 ## Is this fps good enough to hold the target (no step-down)?
 static func holds_target(avg_fps: float) -> bool:

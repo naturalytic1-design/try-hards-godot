@@ -78,16 +78,16 @@ class_name EffectsManager
 extends Node3D
 
 ## --- Performance caps (hard limits, enforced by construction) ---
-const MAX_SPARK_PARTICLES := 12   # per hit-spark burst
-const MAX_DEATH_PARTICLES := 24   # per death burst
-const MAX_SMOKE_PARTICLES := 12   # per smoke puff
-const MAX_TOTAL_PARTICLES := 380  # worst case if every pool fires at once (Phase 6: + smoke clouds/flash bursts)
+const MAX_SPARK_PARTICLES := 10   # per hit-spark burst (capped 2026-12-23)
+const MAX_DEATH_PARTICLES := 18   # per death burst
+const MAX_SMOKE_PARTICLES := 10   # per smoke puff
+const MAX_TOTAL_PARTICLES := 320  # hard cap incl. flash pool; profile worst case High 266 + flash 36 = 302
 const SMOKE_CLOUD_POOL_SIZE := 3
-const SMOKE_CLOUD_PARTICLES := 24 # per cloud (per-burst cap), scaled by level
+const SMOKE_CLOUD_PARTICLES := 18 # per cloud (per-burst cap), scaled by level
 const FLASH_BURST_POOL_SIZE := 2
 const FOOTSTEP_POOL_SIZE := 4 # dust puffs at footfalls (all surfaces)
-const FOOTSTEP_PARTICLES := [2, 3, 4] # per puff by level; High total 336 <= cap
-const FLASH_BURST_PARTICLES := 16
+const FOOTSTEP_PARTICLES := [2, 3, 4] # per puff by level; High profile total 266 <= cap
+const FLASH_BURST_PARTICLES := 12 # capped 2026-12-23 (was 16)
 const ARC_DOT_POOL_SIZE := 28
 const FLASH_POOL_SIZE := 4
 const SPARK_POOL_SIZE := 6
@@ -237,15 +237,15 @@ static func smoke_blocks_segment(a: Vector3, b: Vector3) -> bool:
 ## Nodes ever allocated by this manager (pool builds only). The §4
 ## pool test asserts this stays flat during sustained fire.
 var allocated_nodes := 0
-var _graphics_level := 2 # High amounts until main applies settings
+var _graphics_level := 1 # Medium amounts until main applies settings (safe default, never High)
 # Effects quality (Patrick 2026-12-20 Phase 8): -1 = AUTO (follow
 # the graphics tier, the old behaviour), else 0/1/2 particle
 # budget chosen by the player regardless of tier.
 var _effects_quality := -1
-var _applied_particle_level := 2
+var _applied_particle_level := 1
 
 ## Particle budget per level (FeelAdaptiveQuality profile:
-## Low 168 / Medium 258 / High 336 worst-case live, all pools). Amounts apply
+## Low 140 / Medium 206 / High 266 worst-case live, all pools). Amounts apply
 ## to the NEXT burst (a live burst keeps its count); guarded so a
 ## same-level settings re-apply writes nothing.
 func set_graphics_level(level: int) -> void:

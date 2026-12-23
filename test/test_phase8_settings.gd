@@ -93,7 +93,7 @@ func test_frame_rates_and_render_override() -> void:
 	assert_almost_eq(vp.scaling_3d_scale, 0.45, 0.001,
 		"custom render res on High tier")
 	FeelAdaptiveQuality.apply_level(2, null, vp)
-	assert_almost_eq(vp.scaling_3d_scale, 1.0, 0.001, "AUTO restores tier")
+	assert_almost_eq(vp.scaling_3d_scale, 0.85, 0.001, "AUTO restores High tier scale (capped 0.85)")
 
 func test_effects_quality_particle_counts() -> void:
 	var fx := EffectsManager.new()

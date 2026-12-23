@@ -54,11 +54,11 @@ func test_step_up_threshold_is_95_percent_of_target() -> void:
 
 
 func test_shadow_distance_map() -> void:
-	assert_eq(FeelAdaptiveQuality.shadow_distance_for(0), 50.0, "Low: 50 m")
-	assert_eq(FeelAdaptiveQuality.shadow_distance_for(1), 65.0, "Medium: 65 m")
-	assert_eq(FeelAdaptiveQuality.shadow_distance_for(2), 80.0, "High: 80 m")
-	assert_eq(FeelAdaptiveQuality.shadow_distance_for(99), 80.0, "out of range clamps to High")
-	assert_eq(FeelAdaptiveQuality.shadow_distance_for(-1), 50.0, "out of range clamps to Low")
+	assert_eq(FeelAdaptiveQuality.shadow_distance_for(0), 40.0, "Low: 40 m capped")
+	assert_eq(FeelAdaptiveQuality.shadow_distance_for(1), 50.0, "Medium: 50 m capped")
+	assert_eq(FeelAdaptiveQuality.shadow_distance_for(2), 60.0, "High: 60 m capped")
+	assert_eq(FeelAdaptiveQuality.shadow_distance_for(99), 60.0, "out of range clamps to High")
+	assert_eq(FeelAdaptiveQuality.shadow_distance_for(-1), 40.0, "out of range clamps to Low")
 
 
 func test_animation_rate_map() -> void:

@@ -1218,7 +1218,13 @@ func _connect_bot_footsteps() -> void:
 func _apply_settings() -> void:
 	if _settings == null:
 		return
-	Engine.max_fps = _settings.frame_rate
+	# FPS cap logic: player frame-rate setting clamped to panel
+	# refresh (120 on a 60 Hz screen must not run uncapped into
+	# thermal throttling). Vsync on for the same reason; the
+	# adaptive budget uses the identical clamp.
+	Engine.max_fps = FeelAdaptiveQuality.fps_cap_for(
+		_settings.frame_rate, DisplayServer.screen_get_refresh_rate())
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	if not _adaptive_applying:
 		# A settings-panel change is the player's saved choice: it
 		# becomes the ceiling adaptation may recover toward.
@@ -1421,7 +1427,10 @@ func _process(delta: float) -> void:
 					parts.append("%s(%.1f,%.1f,%.1f)" % [b.name, b.global_position.x, b.global_position.y, b.global_position.z]) # Review F10: Y included, so the log proves bots stay on the ground.
 				print("  BOTS: " + " ".join(parts))
 	# Adaptive quality: frame-time p95/p99 windows (FeelAdaptive-
-	# Quality.feed_frame) while PLAYING. Steps are SESSION-ONLY —
+	# Quality.feed_frame) while PLAYING and in MENU/lobby (perf
+	# emergency 2026-12-23: menu-only slideshow at auto-High never
+	# stepped down because feeding was PLAYING-only; PAUSED still
+	# excluded — frozen frames are not a GPU verdict). Steps are SESSION-ONLY —
 	# _settings.graphics moves but is never saved, and the scaler
 	# never steps above the player's saved level (ceiling), so one
 	# bad window cannot ratchet the game down forever and recovery
@@ -1431,7 +1440,7 @@ func _process(delta: float) -> void:
 	var frame_ms := float(now_usec - _last_frame_usec) / 1000.0 \
 		if _last_frame_usec > 0 else 16.7
 	_last_frame_usec = now_usec
-	if _menu != null and _menu.state == MenuController.GameState.PLAYING \
+	if _menu != null and _menu.state != MenuController.GameState.PAUSED \
 			and _settings != null and _settings.adaptive_quality:
 		var next_level := _adaptive.feed_frame(frame_ms,
 			_settings.graphics, FeelAdaptiveQuality.effective_target_fps(

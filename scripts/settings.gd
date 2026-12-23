@@ -11,10 +11,11 @@ extends RefCounted
 
 const PATH := "user://settings.cfg"
 
-# 0 = Low, 1 = Medium, 2 = High. Default Medium: the target phone is a
-# 2019 low-end device; High (native res + SSAO/glow; MSAA banned by
-# the Mali black-screen lesson, FXAA a Compatibility no-op) is unproven
-# until the phone test.
+# 0 = Low, 1 = Medium, 2 = High. Default Medium MAX on every device,
+# flagship included (perf emergency 2026-12-23: auto-High ran 8 FPS
+# on a flagship — native res + SSAO/glow + 2K textures + occlusion
+# + native viewmodel). High (0.85 scale + SSAO/glow) is a player
+# opt-in in Settings, never an auto/default start.
 const GRAPHICS_LOW := 0
 const GRAPHICS_MEDIUM := 1
 const GRAPHICS_HIGH := 2
@@ -99,7 +100,7 @@ var gyro_mode := GYRO_OFF # 0 off / 1 ADS-only / 2 all
 var gyro_sensitivity := 1.0 # 0.1–3.0, global gyro gain
 var gyro_scope_sens: Dictionary = DEFAULT_GYRO_SCOPE_SENS.duplicate()
 var hud_layout: Dictionary = {} # FeelHudLayout overrides; {} = defaults
-var shadow_distance := 80.0 # 40–100 m; adaptive scales 80 -> 50
+var shadow_distance := 50.0 # 40-60 m capped (sun baked; manual slider only rules with adaptive off)
 var animation_rate := 0 # 0 full / 1 half / 2 quarter (animation LOD)
 var adaptive_quality := true # step graphics down when fps sags
 # Intelligent Movement assists (Patrick 2026-12-19, BO6-style gaps).
@@ -338,7 +339,7 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 	s.gyro_sensitivity = clampf(float(cfg.get_value("gyro", "sensitivity", 1.0)), 0.1, 3.0)
 	s.gyro_scope_sens = _load_scope_dict(cfg, "gyro", DEFAULT_GYRO_SCOPE_SENS)
 	s.hud_layout = _load_hud_layout(cfg)
-	s.shadow_distance = clampf(float(cfg.get_value("graphics", "shadow_distance", 80.0)), 40.0, 100.0)
+	s.shadow_distance = clampf(float(cfg.get_value("graphics", "shadow_distance", 50.0)), 40.0, 60.0)
 	s.animation_rate = clampi(int(cfg.get_value("graphics", "animation_rate", 0)), 0, 2)
 	s.adaptive_quality = bool(cfg.get_value("graphics", "adaptive_quality", true))
 	s.training_bot_count = clampi(int(cfg.get_value("training", "bot_count", 4)), 0, 20)
@@ -405,6 +406,23 @@ static func load_settings(path: String = PATH) -> TryHardsSettings:
 		var slot: Variant = cfg.get_value("profiles", "slot_%d" % i, {})
 		s.profile_slots[i] = slot.duplicate(true) if slot is Dictionary else {}
 	s.apply_volume()
+	# PERF EMERGENCY migration (2026-12-23, one-time): saves from
+	# before the safe-default cap may hold auto-detected High /
+	# 90-120 FPS / native render override / High effects — the
+	# exact stack that ran 8 FPS on a flagship. First load on the
+	# fixed build caps them to the safe default (Medium, 60 FPS,
+	# <=0.85 render, <=Medium effects, <=50 m shadow). save()
+	# writes the flag, so a player who deliberately re-raises
+	# High afterwards keeps it on later loads.
+	if not cfg.has_section_key("graphics", "perf_safe_default_v1"):
+		s.graphics = mini(s.graphics, GRAPHICS_MEDIUM)
+		s.graphics_persist = s.graphics
+		s.frame_rate = mini(s.frame_rate, 60)
+		if s.render_scale_override > 0.85:
+			s.render_scale_override = 0.85
+		if s.effects_quality > GRAPHICS_MEDIUM:
+			s.effects_quality = GRAPHICS_MEDIUM
+		s.shadow_distance = minf(s.shadow_distance, 50.0)
 	s.apply_brightness()
 	return s
 
@@ -479,6 +497,7 @@ func save(path: String = PATH) -> void:
 	cfg.set_value("audio", "footstep_boost", footstep_boost)
 	cfg.set_value("controls", "hip_fov", hip_fov)
 	cfg.set_value("graphics", "level", graphics_persist if graphics_persist >= 0 else graphics)
+	cfg.set_value("graphics", "perf_safe_default_v1", true) # safe-default migration done; explicit High after this sticks
 	cfg.set_value("graphics", "frame_rate", frame_rate)
 	cfg.set_value("graphics", "render_scale_override", render_scale_override)
 	cfg.set_value("graphics", "effects_quality", effects_quality)
