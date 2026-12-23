@@ -220,9 +220,9 @@ const TINTS: Array[Color] = [
 	# grade sat 1.08 only finishes it (no cartoon: values stay
 	# weathered, blue channel never zero on warm hues).
 	Color(0.36, 0.20, 0.15), # rust red (west identity; layout-exact2-dec23 less bright orange, more rust)
-	Color(0.13, 0.20, 0.29), # deep navy matte (lighting-ref-dec23 desaturated)
-	Color(0.62, 0.36, 0.21), # shipping orange matte (lighting-ref-dec23 muted, blue channel up)
-	Color(0.80, 0.75, 0.64), # warm cream matte (lighting-ref-dec23 slightly deeper)
+	Color(0.10, 0.20, 0.34), # deep navy rich (vibrancy-balance-dec23, ref blue stack)
+	Color(0.68, 0.34, 0.14), # shipping orange vivid (vibrancy-balance-dec23, ref orange stack)
+	Color(0.84, 0.77, 0.62), # warm cream (vibrancy-balance-dec23)
 	Color(0.19, 0.26, 0.34), # steel blue matte (layout-exact2-dec23 muted backdrop blue)
 	Color(0.19, 0.24, 0.26), # dark slate matte (layout-exact2-dec23 darker: grey end container recedes, warehouse reads behind)
 ]
@@ -330,8 +330,8 @@ func build() -> void:
 	# sky ambient gave shade val 0.32/sat 0.23. Ambient colour
 	# blend is real now (graphics_aaa), so fill steps down to
 	# 1.75 — directional bounce + flat warm ambient together.
-	fill.light_color = Color(0.92, 0.93, 0.94) # lighting-ref-dec23 neutral bounce, no blue shade
-	fill.light_energy = 1.40 # lighting-ref-dec23 overcast fill, was flattening shade
+	fill.light_color = Color(0.86, 0.91, 0.97) # vibrancy-balance-dec23 cool sky bounce vs warm sun
+	fill.light_energy = 1.52 # vibrancy-balance-dec23 shade faces keep colour
 	fill.shadow_enabled = false
 	root.add_child(fill)
 	if int(map_def.get("id", 0)) == 1:
@@ -341,7 +341,7 @@ func build() -> void:
 		# ceiling a black void at yard fill levels. Stronger sky
 		# fill + a weak upward ground-bounce (no shadows, two
 		# shadowless directionals are near-free on the 2019 phone).
-		fill.light_energy = 1.40 # lighting-ref-dec23: tracks base fill
+		fill.light_energy = 1.52 # vibrancy-balance-dec23: tracks base fill
 		var bounce := DirectionalLight3D.new()
 		bounce.name = "GroundBounce"
 		bounce.rotation = Vector3(deg_to_rad(58.0), deg_to_rad(-35.0), 0.0)
@@ -646,14 +646,14 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(0.95, 0.90, 0.83) # lighting-ref-dec23 warm grey-brown wet midtone (ref .45/.43/.43, was .59/.61/.64 pale blue)
+		_ground.albedo_color = Color(0.80, 0.76, 0.70) # vibrancy-balance-dec23 darker wet apron, pale wash was dull
 		_ground.albedo_texture = _tex(
 			"res://assets/textures/ground_wet_diff_1k.jpg") # ground-twin-dec22 dark wet slabs, baked 3.5 m joints (tools/make_ground_wet.py)
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
 		_ground.normal_scale = 0.34 # lighting-ref-dec23 smoother wet apron, less mottled relief
-		_ground.roughness = 1.0 # lighting-ref-dec23 map carries floored wet lows (~0.50), no mirror hotspot
+		_ground.roughness = 0.84 # vibrancy-balance-dec23 wet sheen lows read, hotspot capped by spec
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
 		# from one fetch; detail_mask below still reads the rough
 		# derivative separately (different job, UV2 detail blend).
@@ -666,7 +666,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		_ground.metallic_texture = null
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.13 # lighting-ref-dec23 elongated sheen, no white hotspot
+		_ground.metallic_specular = 0.17 # vibrancy-balance-dec23 wet sheen, cap-guarded
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
 		_ground.uv1_scale = Vector3.ONE * (1.0 / 3.5) # ground-twin-dec22 3.5 m slab tile; baked joint grid, geometry joints on every 2nd line
@@ -1152,8 +1152,8 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	elif tint_idx == 3:
 		lift = 1.26 # lighting-ref-dec23 cream not blown
 	mat.albedo_color = Color(
-		lerpf(t.r, avg, 0.32) * lift, lerpf(t.g, avg, 0.32) * lift,
-		lerpf(t.b, avg, 0.32) * lift) # lighting-ref-dec23 32% grey-mix
+		lerpf(t.r, avg, 0.20) * lift, lerpf(t.g, avg, 0.20) * lift,
+		lerpf(t.b, avg, 0.20) * lift) # vibrancy-balance-dec23 20% grey-mix, hue survives
 	mat.albedo_texture = _tex(
 		"res://assets/textures/meshy_container_diff_1k.jpg")
 	mat.normal_enabled = true
@@ -1164,7 +1164,7 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 		"res://assets/textures/meshy_container_rough_512.jpg")
 	mat.roughness = 1.0 # meshy roughness map carries the response
 	mat.metallic = 0.0 # ground-sky-matte-dec23 painted dielectric; rough map lifted to ~0.74 matte (tools/make_container_matte_rough.py)
-	mat.metallic_specular = 0.14 # lighting-ref-dec23 matte painted steel, no panel glint
+	mat.metallic_specular = 0.19 # vibrancy-balance-dec23 painted-steel edge glint
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.set_meta("tint_bake_group", "container_meshy")
@@ -1673,11 +1673,11 @@ func _add_ground(root: Node3D) -> void:
 	# 14-draw budget; dark slate tint bakes into vertex colour and
 	# the ground roughness map carries the damp sheen.
 	var puddle := StandardMaterial3D.new()
-	puddle.albedo_color = Color(0.45, 0.45, 0.44, 0.26) # lighting-ref-dec23 warm-grey wet patch, not blue mirror
+	puddle.albedo_color = Color(0.40, 0.47, 0.55, 0.30) # vibrancy-balance-dec23 sky-mirror wet patch
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	puddle.roughness = 0.52 # lighting-ref-dec23 soft sheen only
+	puddle.roughness = 0.40 # vibrancy-balance-dec23 wet reflection
 	puddle.metallic = 0.0
-	puddle.metallic_specular = 0.14 # lighting-ref-dec23
+	puddle.metallic_specular = 0.28 # vibrancy-balance-dec23
 	puddle.set_meta("tint_bake_group", "paint")
 	var puddle_spots := [
 		[Vector3(-6.5, 0.014, -1.8), Vector2(2.6, 1.5), 12.0],

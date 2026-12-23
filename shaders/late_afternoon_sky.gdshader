@@ -33,8 +33,8 @@ uniform float pano_energy = 1.0;
 // alignment lives here, next to the glow it has to agree with.
 uniform float pano_yaw = 3.10; // yard-dec22: overcast photo sun patch (u~0.59) yawed onto the arena sun azimuth
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.50, 0.56, 0.62); // lighting-ref-dec23 greyer brighter overcast zenith
-uniform vec3 horizon_color : source_color = vec3(0.64, 0.65, 0.65); // lighting-ref-dec23 warm-grey haze, matches fog colour
+uniform vec3 zenith_color : source_color = vec3(0.43, 0.53, 0.66); // vibrancy-balance-dec23 blue-grey zenith like ref
+uniform vec3 horizon_color : source_color = vec3(0.62, 0.67, 0.72); // vibrancy-balance-dec23 pale blue-grey horizon, matches fog
 uniform vec3 ground_color : source_color = vec3(0.48, 0.48, 0.46); // lighting-ref-dec23
 uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.90, 0.78); // yard-dec22 diffuse overcast sun patch, barely warm
 
@@ -57,16 +57,16 @@ void sky() {
 		// Soften: gamma lift compresses the puffy white/grey
 		// cloud contrast; the roll keeps the photo's own sun
 		// disk from competing with the painted glow.
-		photo = pow(max(photo, vec3(0.0)), vec3(0.92)) * 0.78; // lighting-ref-dec23 brighter grey deck like reference
+		photo = pow(max(photo, vec3(0.0)), vec3(0.92)) * 0.74; // vibrancy-balance-dec23 deeper cloud deck, not pale grey
 		photo = photo / (1.0 + max(photo - vec3(0.70), vec3(0.0)) * 1.20); // lighting-ref-dec23 compress photo sun patch: spawn_east sky blew white
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-		photo = mix(photo, vec3(luma), 0.28); // lighting-ref-dec23 desaturate photo blue toward grey cloud
-		photo *= vec3(1.0, 1.0, 1.01); // lighting-ref-dec23 near-neutral cast
+		photo = mix(photo, vec3(luma), 0.10); // vibrancy-balance-dec23 keep photo blue-grey
+		photo *= vec3(0.96, 0.99, 1.07); // vibrancy-balance-dec23 blue-grey cast like ref sky
 		// Lift the photo's deep-blue shadows toward haze so the
 		// anti-sun zenith is steel blue, not dark slate.
-		photo += (vec3(0.50, 0.56, 0.62) - photo) * 0.14 * (1.0 - clamp(luma, 0.0, 1.0)); // lighting-ref-dec23 lift shadows to grey
-		col = mix(photo, grad, 0.22); // lighting-ref-dec23 grey gradient carries, photo clouds modulate
+		photo += (vec3(0.42, 0.52, 0.65) - photo) * 0.14 * (1.0 - clamp(luma, 0.0, 1.0)); // lighting-ref-dec23 lift shadows to grey
+		col = mix(photo, grad, 0.36); // vibrancy-balance-dec23 blue-grey gradient carries, clouds modulate
 		// Horizon: melt the photo into the haze gradient so
 		// low clouds and the beige band disappear into fog.
 		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.20, h)) * 0.72); // ground-sky-matte-dec23 narrower melt: low clouds stay visible
