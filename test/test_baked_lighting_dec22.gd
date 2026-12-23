@@ -129,7 +129,7 @@ func test_shadow_ref_contact_pool_tight_and_readable() -> void:
 	assert_lt(bounds.size.z, 6.2, "shadow footprint stays tight in z")
 
 func test_shadow_ref_grade_brighter_vivid_no_torch() -> void:
-	assert_between(G.BASE_EXPOSURE, 1.05, 1.12,
+	assert_between(G.BASE_EXPOSURE, 1.14, 1.24,
 		"a little brighter, not torch exposure")
-	assert_between(G.BASE_SATURATION, 1.01, 1.08,
+	assert_between(G.BASE_SATURATION, 1.07, 1.14,
 		"more vivid, balanced")
