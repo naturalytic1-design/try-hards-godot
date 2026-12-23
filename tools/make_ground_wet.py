@@ -162,9 +162,9 @@ print("ground mean", rgb.reshape(-1, 3).mean(0).round(3),
 
 # Roughness: wet film in damp lows mirrors sky (0.15-0.25),
 # cracks hold water, dry aggregate stays matte (~0.75).
-rough = 0.78 - 0.50 * wet - 0.10 * crack - 0.08 * oil # wet patches sheen (lows ~0.26), dry matte
+rough = 0.84 - 0.32 * wet - 0.06 * crack - 0.04 * oil # lighting-ref-dec23 wet lows ~0.52 elongated sheen, no mirror
 rough += fbm([(16, 0.11), (40, 0.09), (90, 0.07)], 7206) # ground-texture-dec22 stronger breakup: smooth sheen read as paint
-rough = np.clip(rough, 0.24, 0.88) # wet sheen lows; specular scalar caps glare
+rough = np.clip(rough, 0.50, 0.90) # lighting-ref-dec23 roughness floor: hotspot gone
 Image.fromarray((rough * 255).astype(np.uint8)).resize(
     (512, 512), Image.LANCZOS).save(
     "assets/textures/ground_wet_rough_512.jpg", quality=90)

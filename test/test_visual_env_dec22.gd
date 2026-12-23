@@ -64,10 +64,10 @@ func test_cool_filmic_grade_and_haze() -> void:
 	add_child_autofree(we)
 	var e := we.environment
 	assert_true(e.fog_enabled, "haze on all tiers")
-	assert_gt(e.fog_light_color.b, e.fog_light_color.r,
-		"haze is cool blue-grey, not warm beige")
-	assert_between(e.fog_depth_begin, 13.0, 18.0, "vibrancy-dec22 haze past centre stacks, inside map")
-	assert_gt(e.fog_sun_scatter, 0.25, "yard-dec22 overcast haze still glows toward the sun, diffuse")
+	assert_gte(e.fog_light_color.r, e.fog_light_color.b,
+		"lighting-ref-dec23 haze is warm grey like reference overcast, not blue")
+	assert_between(e.fog_depth_begin, 10.0, 14.0, "lighting-ref-dec23 depth haze from mid stacks")
+	assert_between(e.fog_sun_scatter, 0.10, 0.25, "lighting-ref-dec23 diffuse overcast, no sun wash")
 	assert_eq(e.tonemap_mode, Environment.TONE_MAPPER_ACES, "ACES kept")
 	assert_between(e.adjustment_contrast, 1.00, 1.06, "vibrancy-dec22 punchy filmic contrast (Patrick: too dull)")
 	assert_not_null(e.adjustment_color_correction, "cool film LUT bound")
