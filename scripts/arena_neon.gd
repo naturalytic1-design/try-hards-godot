@@ -21,11 +21,14 @@
 ##   both divider bands, so every lane can flank into the next.
 ##   Tall containers in the centre lane at x = +/-13 and staggered
 ##   low cover at every junction cap eye-height sightlines.
-## - CENTRE CONTROL (layout-twin-dec23): open centre lane matching
-##   Patrick's reference frame — blue stack close left, rust box
-##   mid-left, cream box + orange stack right behind jersey
-##   barriers, dark halves/centre blocks mid. Divider stacks at
-##   (-7,-7) / (7,7) are the high ground (ladders on lane faces).
+## - CENTRE CONTROL (layout-exact-dec23): open wet apron matching
+##   Patrick's reference frame — dark blue stack close left
+##   (cropped), single rust box set back mid-left, grey centre
+##   block, cream box + orange stack right behind a jersey row
+##   (right only; no symmetric left row/corridor halves).
+##   Divider stacks at (-7.5,-6.5) / (7.5,6.5), angled 18 deg
+##   so their lane faces read from the apron, are the high
+##   ground (ladders on lane faces).
 ## - COVER RHYTHM: tall block, low barrier, crate/barrels repeat
 ##   at ~7 m spacing in every lane — always one sprint from cover.
 ##
@@ -118,20 +121,20 @@ const LAYOUT: Array = [
 	{"name": "ScreenE_CS", "pos": Vector3(20.8, 1.3, 3.2), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
 	# --- Divider bands z = +/-7: separate the three lanes.
 	# Gaps at x ~ -13, 0, +13 are the north-south connectors.
-	{"name": "DivN_W", "pos": Vector3(-7.0, 1.3, -7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
-	{"name": "DivN_WTop", "pos": Vector3(-7.0, 3.9, -7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 4},
-	{"name": "DivN_E", "pos": Vector3(7.0, 1.3, -9.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 0},
-	{"name": "DivS_W", "pos": Vector3(-7.0, 1.3, 9.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
-	{"name": "DivS_E", "pos": Vector3(7.0, 1.3, 7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 3},
-	{"name": "DivS_ETop", "pos": Vector3(7.0, 3.9, 7.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 0.0, "kind": "overhead", "visual": "container", "tint": 2},
+	{"name": "DivN_W", "pos": Vector3(-7.5, 1.3, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "DivN_WTop", "pos": Vector3(-7.5, 3.9, -6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "overhead", "visual": "container", "tint": 1},
+	{"name": "DivN_E", "pos": Vector3(11.0, 1.3, -11.5), "size": Vector3(6.1, 2.6, 2.44), "rot": -18.0, "kind": "solid", "visual": "container", "tint": 0},
+	{"name": "DivS_W", "pos": Vector3(-11.0, 1.3, 11.5), "size": Vector3(6.1, 2.6, 2.44), "rot": -18.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "DivS_E", "pos": Vector3(7.5, 1.3, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "solid", "visual": "container", "tint": 3},
+	{"name": "DivS_ETop", "pos": Vector3(7.5, 3.9, 6.5), "size": Vector3(6.1, 2.6, 2.44), "rot": 18.0, "kind": "overhead", "visual": "container", "tint": 2},
 	{"name": "DivN_WHalf", "pos": Vector3(-17.5, 1.3, -7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "DivN_EHalf", "pos": Vector3(17.5, 1.3, -7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "DivS_WHalf", "pos": Vector3(-17.5, 1.3, 7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "DivS_EHalf", "pos": Vector3(17.5, 1.3, 7.0), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	# --- Centre lane tall blocks at the connector thirds: cap the
 	# centre sightline, force the S-turn around their ends.
-	{"name": "CentreBlockW", "pos": Vector3(-12.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
-	{"name": "CentreBlockE", "pos": Vector3(12.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 1},
+	{"name": "CentreBlockW", "pos": Vector3(-12.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "CentreBlockE", "pos": Vector3(12.0, 1.3, 0.0), "size": Vector3(6.1, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
 	# --- Flank contest points: half containers mid-flank cap the
 	# long flank sightline; fight around them for lane control.
 	# BO6 pass: rotated perpendicular — closes the 1.8 m wall-hug lane
@@ -148,19 +151,21 @@ const LAYOUT: Array = [
 	# stacks (ladders) are the high ground now.
 	# --- Cover rhythm: low barriers / crates / barrels staggered
 	# at lane junctions, rotational pairs, ~7 m spacing.
-	# Jersey barriers (layout-twin-dec23): row in front of the
-	# cream/orange stack (reference right foreground) + rotational
-	# twin in front of the blue stack. 0.9 m walk gap behind each
-	# row, open ends at the centre/east connectors — cover, not a
-	# wall. Centre lane itself stays empty wet concrete.
-	{"name": "BarrierJerseyS1", "pos": Vector3(3.2, 0.5, 4.0), "size": Vector3(3.6, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierJerseyS2", "pos": Vector3(7.2, 0.5, 4.0), "size": Vector3(3.6, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierJerseyN1", "pos": Vector3(-3.2, 0.5, -4.0), "size": Vector3(3.6, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
-	{"name": "BarrierJerseyN2", "pos": Vector3(-7.2, 0.5, -4.0), "size": Vector3(3.6, 1.0, 0.55), "rot": 0.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	# Jersey barriers (layout-exact-dec23, Patrick: layout not
+	# exactly reference): row in front of the cream/orange stack
+	# ONLY (reference right foreground). The rotational twin row
+	# in front of the blue stack is deleted — it walled the left
+	# foreground and made a symmetric corridor; the reference
+	# apron in front of the blue stack is open. This is the one
+	# deliberate rotational-symmetry exception (low cover only;
+	# test_arena_neon names it). 1.1 m walk gap behind the row,
+	# open ends — cover, not a wall.
+	{"name": "BarrierJerseyS1", "pos": Vector3(4.97, 0.5, 4.88), "size": Vector3(3.6, 1.0, 0.55), "rot": 18.0, "kind": "solid", "visual": "barrier", "tint": 4},
+	{"name": "BarrierJerseyS2", "pos": Vector3(8.59, 0.5, 3.7), "size": Vector3(3.6, 1.0, 0.55), "rot": 18.0, "kind": "solid", "visual": "barrier", "tint": 4},
 	{"name": "BarrierConnNW", "pos": Vector3(-13.0, 1.3, -11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "BarrierConnSE", "pos": Vector3(13.0, 1.3, 11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
-	{"name": "BarrierConnNE", "pos": Vector3(13.0, 1.3, -11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
-	{"name": "BarrierConnSW", "pos": Vector3(-13.0, 1.3, 11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "BarrierConnNE", "pos": Vector3(16.0, 1.3, -11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
+	{"name": "BarrierConnSW", "pos": Vector3(-16.0, 1.3, 11.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "CrateStackNW", "pos": Vector3(-7.0, 0.55, -9.8), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
 	{"name": "CrateStackSE", "pos": Vector3(7.0, 0.55, 9.8), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
 	{"name": "CrateCentreN", "pos": Vector3(4.6, 0.55, -11.5), "size": Vector3(1.6, 1.1, 1.6), "rot": 0.0, "kind": "solid", "visual": "crate", "tint": 3},
@@ -173,8 +178,14 @@ const LAYOUT: Array = [
 	{"name": "ShoulderConnEN", "pos": Vector3(16.5, 1.3, -3.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "ShoulderConnWN", "pos": Vector3(-16.5, 1.3, -3.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
 	{"name": "ShoulderConnES", "pos": Vector3(16.5, 1.3, 3.5), "size": Vector3(3.05, 2.6, 2.44), "rot": 90.0, "kind": "solid", "visual": "container", "tint": 5},
-	{"name": "ShoulderCentreS", "pos": Vector3(-1.2, 1.3, 4.6), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 5},
-	{"name": "ShoulderCentreN", "pos": Vector3(1.2, 1.3, -4.6), "size": Vector3(3.05, 2.6, 2.44), "rot": 0.0, "kind": "solid", "visual": "container", "tint": 1},
+	# layout-exact-dec23: ShoulderCentreS/N halves deleted. They
+	# were the dark-blue centre-left / silver centre-right blocks
+	# walling the apron into a corridor in centre_lane; the
+	# reference centre is open wet concrete. The z=+/-4.5 shoulder
+	# sightlines stay capped by ShoulderConn* at the connectors.
+	# The x=0 connector is the open apron crossing now (reference):
+	# flank blocks cap its mouths, CentreBlockE/W cap the lane
+	# axis, spawns stay hidden (test_bo6_map_dec21).
 	{"name": "BarrelsNW", "pos": Vector3(-19.5, 0.45, -15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
 	{"name": "BarrelsSE", "pos": Vector3(19.5, 0.45, 15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 0},
 	{"name": "BarrelsNE", "pos": Vector3(19.5, 0.45, -15.5), "size": Vector3(1.3, 0.9, 1.3), "rot": 0.0, "kind": "solid", "visual": "barrel", "tint": 1},
@@ -1929,25 +1940,27 @@ func _add_yard_structures(root: Node3D) -> void:
 			Vector3(-19, 7.2, -bz - 19.0), Vector3(23.1, 14.4, 6.1),
 			90.0, true):
 		_bd_crane(root, Vector3(-19, 0, -bz - 17.0), 1.0, 1.0, true)
-	# layout-twin-dec23: map 1 floodlights NE/SW so one stands in
-	# the left background from centre_lane (reference); Dry Dock
-	# keeps NW/SE.
-	var flood_specs := [[1.0, -1.0, 135.0], [-1.0, 1.0, 315.0]] if map1 \
+	# layout-exact-dec23: map 1 floodlight NE at (20,-28), 15 m,
+	# so its head/pole stand upper-left behind the blue stack in
+	# centre_lane (reference), twin SW; Dry Dock keeps NW/SE
+	# corners at 12.1 m.
+	var flood_specs := [[20.0, -28.0, 135.0], [-20.0, 28.0, 315.0]] if map1 \
 		else [[-1.0, -1.0, 45.0], [1.0, 1.0, 225.0]]
 	for spec in flood_specs:
-		var foff := 4.0 if map1 else 7.0
-		var at := Vector3(spec[0] * (bx + foff), 6.05,
-			spec[1] * (bz + foff))
+		var at := Vector3(spec[0], 7.5, spec[1]) if map1 else Vector3(
+			spec[0] * (bx + 7.0), 6.05, spec[1] * (bz + 7.0))
+		var flood_size := Vector3(3.0, 15.0, 1.5) if map1 \
+			else Vector3(2.6, 12.1, 1.35)
 		_bd_shadow(root, Vector3(at.x, 0.015, at.z), Vector2(3.2, 3.2))
 		if not _yard_prop(root, "YardFloodlight", YARD_FLOODLIGHT,
-				at, Vector3(2.6, 12.1, 1.35), spec[2], true):
+				at, flood_size, spec[2], true):
 			_bd_mast(root, Vector3(at.x, 0, at.z))
 	# layout-twin-dec23: map 1 staging towers SE/NW, taller
 	# (10.5 m scaffold tower right-centre background, reference);
 	# Dry Dock keeps NE/SW at 7 m.
 	var staging_specs := [[1.0, 1.0, 200.0], [-1.0, -1.0, 20.0]] if map1 \
 		else [[1.0, -1.0, 20.0], [-1.0, 1.0, 200.0]]
-	var staging_h := 13.0 if map1 else 7.0
+	var staging_h := 11.0 if map1 else 7.0 # layout-exact-dec23: 13 m scaffold towered over the orange stack
 	for spec in staging_specs:
 		var soff := 1.0 if map1 else 6.0
 		var at := Vector3(spec[0] * (bx + soff), staging_h / 2.0,
@@ -1963,10 +1976,14 @@ func _add_yard_structures(root: Node3D) -> void:
 			_yard_prop(root, "YardScaffold", YARD_SCAFFOLD, at,
 				Vector3(4.0, 3.16, 0.95), spec[2], true)
 	if map1:
-		# layout-twin-dec23: watchtower centre background on the
-		# centre-lane axis (reference), twin behind west spawn.
-		_bd_watchtower(root, Vector3(bx + 10.5, 0, -2.0), -90.0, 1.6)
-		_bd_watchtower(root, Vector3(-bx - 10.5, 0, 2.0), 90.0, 1.6)
+		# layout-exact-dec23: watchtower prominent centre-left
+		# background from centre_lane (reference) — just outside
+		# the east wall at z=-11 in an opened backdrop bay (rows
+		# A/B skip that bay in _add_backdrop), legs+cabin visible
+		# instead of a cabin poking over stack rows on the axis.
+		# Rotational twin outside the west wall.
+		_bd_watchtower(root, Vector3(bx + 8.0, 0, -11.0), -90.0, 1.35)
+		_bd_watchtower(root, Vector3(-bx - 8.0, 0, 11.0), 90.0, 1.35)
 	else:
 		_bd_watchtower(root, Vector3(6.0, 0, -bz - 13.5), 0.0)
 		_bd_watchtower(root, Vector3(-6.0, 0, bz + 13.5), 180.0)
@@ -2938,10 +2955,10 @@ func _add_reverb_zones(root: Node3D) -> void:
 ## face / cream-orange stack north face, rotational pair.
 func _add_ladders(root: Node3D) -> void:
 	var ladders: Array = map_def.get("ladders", [
-		[Vector3(9.5, 2.6, 5.25), Vector3(1.0, 5.2, 0.9),
-			Vector3(0.0, 0.0, 1.0), Vector3(9.5, 0.0, 5.62), 5.2, 0.0],
-		[Vector3(-9.5, 2.6, -5.25), Vector3(1.0, 5.2, 0.9),
-			Vector3(0.0, 0.0, -1.0), Vector3(-9.5, 0.0, -5.62), 5.2, 0.0]])
+		[Vector3(9.62, 2.6, 3.98), Vector3(1.0, 5.2, 0.9),
+			Vector3(0.309, 0.0, 0.951), Vector3(9.74, 0.0, 4.33), 5.2, 18.0],
+		[Vector3(-9.62, 2.6, -3.98), Vector3(1.0, 5.2, 0.9),
+			Vector3(-0.309, 0.0, -0.951), Vector3(-9.74, 0.0, -4.33), 5.2, 18.0]])
 	var rail_mat := _steel_mat(Color(0.40, 0.45, 0.52))
 	for spec in ladders:
 		var ladder := LadderVolume.create(spec[0], spec[1], spec[2])
@@ -3441,7 +3458,7 @@ func _bd_shadow(root: Node3D, pos: Vector3, size: Vector2,
 ## green/rust/blue, teal/orange rare — never the saturated scatter
 ## of the old skyline. Index is a pure function of position+level.
 func _bd_tint_index(pos: Vector3, level: int) -> int:
-	var pattern := [4, 4, 0, 4, 1, 4, 2, 4, 0, 4, 1, 4, 4, 2, 4, 0]
+	var pattern := [4, 5, 4, 1, 4, 5, 4, 0, 4, 5, 1, 4, 5, 4, 4, 5] # layout-exact-dec23: muted grey/blue backdrop, no orange row (reference background)
 	var idx := absi(int(pos.x * 3.0 + pos.z * 7.0) + level * 5) % pattern.size()
 	return pattern[idx]
 
@@ -3509,40 +3526,46 @@ func _add_backdrop(root: Node3D) -> void:
 	# 6.3 m grid (6.1 container + 0.2 gap), no random scatter.
 	var heights_a := [2, 2, 3, 2, 2, 3, 2, 2, 2]
 	var heights_b := [3, 2, 3, 2, 3, 2, 3, 2]
+	# layout-exact-dec23: map 1 backdrop rows sit 2.3 m further
+	# out — tight rows filled the centre_lane skyline as a
+	# container wall; the reference background stacks are distant
+	# and low with sky over them. Dry Dock ring unchanged.
+	var boff := 2.3 if int(map_def.get("id", 0)) == 0 else 0.0
 	for side in [-1.0, 1.0]:
 		for i in 9:
 			var x := -25.2 + float(i) * 6.3
-			_bd_stack(root, Vector3(x, 0, side * (bz + 2.7)), 0.0,
+			_bd_stack(root, Vector3(x, 0, side * (bz + 2.7 + boff)), 0.0,
 				heights_a[i] if side < 0.0 else heights_a[8 - i], true)
 		for i in 8:
 			var x := -22.05 + float(i) * 6.3
-			_bd_stack(root, Vector3(x, 0, side * (bz + 5.9)), 0.0,
+			_bd_stack(root, Vector3(x, 0, side * (bz + 5.9 + boff)), 0.0,
 				heights_b[i] if side < 0.0 else heights_b[7 - i], false)
 		# Row C segments leave the centre open for warehouse/crane.
 		for x in [-25.2, -18.9, 18.9, 25.2]:
-			_bd_stack(root, Vector3(x, 0, side * (bz + 10.6)), 0.0, 3, false)
+			_bd_stack(root, Vector3(x, 0, side * (bz + 10.6 + boff)), 0.0, 3, false)
 		for i in 6:
 			var z := -15.75 + float(i) * 6.3
-			if int(map_def.get("id", 0)) == 0 and side > 0.0 and z == -3.15:
-				continue # watchtower bay (layout-twin-dec23)
-			_bd_stack(root, Vector3(side * (bx + 2.7), 0, z), 90.0,
+			if int(map_def.get("id", 0)) == 0 and ((side > 0.0 and z == -9.45) \
+					or (side < 0.0 and z == 9.45)):
+				continue # watchtower bay (layout-exact-dec23)
+			_bd_stack(root, Vector3(side * (bx + 2.7 + boff), 0, z), 90.0,
 				heights_a[i + 1] if side < 0.0 else heights_a[7 - i], false)
 		for i in 5:
 			var z := -12.6 + float(i) * 6.3
-			if int(map_def.get("id", 0)) == 0 and side > 0.0 and z == 0.0:
-				continue # watchtower bay (layout-twin-dec23)
-			_bd_stack(root, Vector3(side * (bx + 5.9), 0, z), 90.0,
+			if int(map_def.get("id", 0)) == 0 and ((side > 0.0 and z == -12.6) \
+					or (side < 0.0 and z == 12.6)):
+				continue # watchtower bay (layout-exact-dec23)
+			_bd_stack(root, Vector3(side * (bx + 5.9 + boff), 0, z), 90.0,
 				heights_b[i + 1] if side < 0.0 else heights_b[6 - i], false)
 		for z in [-12.6, 0.0, 12.6]:
-			# layout-twin-dec23: map 1 east centre bay stays open
-			# so the watchtower reads centre background.
-			if int(map_def.get("id", 0)) == 0 and side > 0.0 and z == 0.0:
-				continue
-			_bd_stack(root, Vector3(side * (bx + 9.4), 0, z), 90.0, 3, false)
+			# layout-exact-dec23: centre bays restored — grey/dark
+			# backdrop stacks centre background (reference); the
+			# watchtower bay is at z=-11 now, not on the axis.
+			_bd_stack(root, Vector3(side * (bx + 9.4 + boff), 0, z), 90.0, 3, false)
 	# Corner stacks close the ring where the rows meet.
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			_bd_stack(root, Vector3(sx * (bx + 3.6), 0, sz * (bz + 2.7)), 0.0, 3, false)
+			_bd_stack(root, Vector3(sx * (bx + 3.6 + boff), 0, sz * (bz + 2.7 + boff)), 0.0, 3, false)
 	# depth-dec22 intermediate ring (layer 2): staggered bays
 	# between row C and the warehouses, offset half a bay from
 	# the rows inside them so the skyline parallaxes instead of
@@ -3551,21 +3574,27 @@ func _add_backdrop(root: Node3D) -> void:
 	# the overview showed between row C and the side sheds.
 	for side in [-1.0, 1.0]:
 		for spec in [[-22.0, 3], [-15.7, 2], [15.7, 2], [22.0, 3]]:
-			_bd_stack(root, Vector3(spec[0], 0, side * (bz + 14.4)), 0.0,
+			_bd_stack(root, Vector3(spec[0], 0, side * (bz + 14.4 + boff)), 0.0,
 				int(spec[1]), false)
 		for spec in [[-9.5, 3], [9.5, 2]]:
-			_bd_stack(root, Vector3(side * (bx + 13.4), 0, spec[0]), 90.0,
+			_bd_stack(root, Vector3(side * (bx + 13.4 + boff), 0, spec[0]), 90.0,
 				int(spec[1]), false)
 	# --- Warehouses + distant port blocks.
 	_bd_warehouse(root, Vector3(12, 0, -bz - 22.0), 0.0, Vector3(44, 9, 13))
 	_bd_warehouse(root, Vector3(-12, 0, bz + 23.0), 180.0, Vector3(40, 8, 12))
-	# layout-twin-dec23: map 1 east warehouse shifted south so it
-	# fills the right skyline and leaves centre open for the
-	# watchtower (reference); west twin already sits north.
-	_bd_warehouse(root, Vector3(bx + 19.0, 0,
-		20.0 if int(map_def.get("id", 0)) == 0 else 6.0),
-		-90.0, Vector3(34, 8.5, 12))
-	_bd_warehouse(root, Vector3(-bx - 20.0, 0, -14), 90.0, Vector3(28, 7, 11))
+	# layout-exact-dec23: map 1 east warehouse closer/taller and
+	# further south so it reads behind the right edge over the
+	# cream/orange stack (reference top-right); rotational twin
+	# west. Dry Dock keeps the old east/west sheds.
+	if int(map_def.get("id", 0)) == 0:
+		_bd_warehouse(root, Vector3(bx + 14.0, 0, 24.0),
+			-90.0, Vector3(36, 11, 12))
+		_bd_warehouse(root, Vector3(-bx - 14.0, 0, -24.0),
+			90.0, Vector3(36, 11, 12))
+	else:
+		_bd_warehouse(root, Vector3(bx + 19.0, 0, 6.0),
+			-90.0, Vector3(34, 8.5, 12))
+		_bd_warehouse(root, Vector3(-bx - 20.0, 0, -14), 90.0, Vector3(28, 7, 11))
 	var far_mat := _concrete_mat(Color(0.30, 0.36, 0.48)) # depth-dec22 cooler/darker: aerial step behind warehouses
 	for spec in [
 			[Vector3(-34, 7, -62), Vector3(26, 14, 12)],
@@ -3585,11 +3614,13 @@ func _add_backdrop(root: Node3D) -> void:
 			_steel_mat(Color(0.42, 0.46, 0.52), true))
 	_add_far_layer(root)
 	# --- Cranes: procedural crane + NW sourced gantry
-	# (_add_yard_structures). layout-twin-dec23: map 1 procedural
-	# crane moves SE -> NE so cranes sit centre-left background
-	# from centre_lane (reference), not dominating the right sky.
+	# (_add_yard_structures). layout-exact-dec23: map 1 procedural
+	# crane was a huge foreground truss over the left skyline in
+	# centre_lane (24,-36, s=0.88, boom toward the yard); moved
+	# far NE and shrunk to a small distant silhouette left-centre
+	# (reference cranes are tiny background shapes).
 	if int(map_def.get("id", 0)) == 0:
-		_bd_crane(root, Vector3(24, 0, -bz - 18.0), 1.0, 0.88, false)
+		_bd_crane(root, Vector3(52, 0, -54.0), 1.0, 0.5, false)
 	else:
 		_bd_crane(root, Vector3(21, 0, bz + 18.0), -1.0, 0.88, false)
 	# --- Corners: NW/SE sourced floodlight masts, NE/SW staging
@@ -3665,24 +3696,30 @@ func _add_far_layer(root: Node3D) -> void:
 	_bd_box(root, "ShipFunnel", Vector3(-27.5, 21.5, -80), Vector3(3.4, 7, 4.5),
 		_tint_mat(0), 0.0, true, true)
 	# Far crane silhouettes: portal + boom + tie, dark steel.
+	# layout-exact-dec23: scaled down and pushed out — the east
+	# crane (72,-8) framed the watchtower as a huge centre
+	# A-frame and the SE crane filled the right sky in
+	# centre_lane; reference cranes are small left-centre shapes.
 	var crane_mat := _steel_mat(Color(0.34, 0.38, 0.46), true)
-	for spec in [[Vector3(-46, 0, -66), 1.0], [Vector3(48, 0, 64), -1.0],
-			[Vector3(72, 0, -8), 1.0]]:
+	for spec in [[Vector3(-46, 0, -66), 1.0, 0.7],
+			[Vector3(70, 0, 78), -1.0, 0.5],
+			[Vector3(58, 0, -38), 1.0, 0.55]]:
 		var c: Vector3 = spec[0]
 		var toward: float = spec[1]
+		var cs: float = spec[2]
 		var rot := 90.0 if absf(c.x) > 65.0 else 0.0
 		var by := Basis(Vector3.UP, deg_to_rad(rot))
 		var lp := func(lx: float, ly: float, lz: float) -> Vector3:
-			return c + by * Vector3(lx, ly, toward * lz)
+			return c + by * Vector3(lx * cs, ly * cs, toward * lz * cs)
 		for sx in [-1.0, 1.0]:
-			_bd_beam(root, lp.call(sx * 8.0, 0, -3.5), lp.call(sx * 8.0, 21, -3.5), 0.7, crane_mat)
-			_bd_beam(root, lp.call(sx * 8.0, 0, 3.5), lp.call(sx * 8.0, 21, 3.5), 0.7, crane_mat)
-			_bd_beam(root, lp.call(sx * 8.0, 1, -3.5), lp.call(sx * 8.0, 20, 3.5), 0.35, crane_mat)
-		_bd_beam(root, lp.call(-8.5, 21, 0), lp.call(8.5, 21, 0), 0.9, crane_mat)
-		_bd_beam(root, lp.call(0, 22.2, -6), lp.call(0, 22.2, 11), 0.65, crane_mat)
-		_bd_beam(root, lp.call(0, 28, -3), lp.call(0, 22.6, 10.5), 0.22, crane_mat)
-		_bd_beam(root, lp.call(-6, 21, -3), lp.call(0, 28, -3), 0.45, crane_mat)
-		_bd_beam(root, lp.call(6, 21, -3), lp.call(0, 28, -3), 0.45, crane_mat)
+			_bd_beam(root, lp.call(sx * 8.0, 0, -3.5), lp.call(sx * 8.0, 21, -3.5), 0.7 * cs, crane_mat)
+			_bd_beam(root, lp.call(sx * 8.0, 0, 3.5), lp.call(sx * 8.0, 21, 3.5), 0.7 * cs, crane_mat)
+			_bd_beam(root, lp.call(sx * 8.0, 1, -3.5), lp.call(sx * 8.0, 20, 3.5), 0.35 * cs, crane_mat)
+		_bd_beam(root, lp.call(-8.5, 21, 0), lp.call(8.5, 21, 0), 0.9 * cs, crane_mat)
+		_bd_beam(root, lp.call(0, 22.2, -6), lp.call(0, 22.2, 11), 0.65 * cs, crane_mat)
+		_bd_beam(root, lp.call(0, 28, -3), lp.call(0, 22.6, 10.5), 0.22 * cs, crane_mat)
+		_bd_beam(root, lp.call(-6, 21, -3), lp.call(0, 28, -3), 0.45 * cs, crane_mat)
+		_bd_beam(root, lp.call(6, 21, -3), lp.call(0, 28, -3), 0.45 * cs, crane_mat)
 
 ## Warehouse block: concrete walls, shallow pitched steel roof,
 ## roller doors + window strip on the yard face, parapet. Local +Z

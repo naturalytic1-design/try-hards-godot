@@ -1,10 +1,17 @@
 extends Node3D
 ## Map visual pass capture: fixed eye-height views of ArenaNeon so
 ## before/after frames compare 1:1. Args: -- <tag> (default "shot").
-## Renders res://out/map-visual/<tag>-<view>.png at 1600x900.
+## Renders res://out/map-visual/<tag>-<view>.jpg at 1600x900,
+## except views carrying [fov, size] overrides (centre_lane).
+## layout-exact-dec23: centre_lane is the reference-composition
+## frame — camera in the open apron west of centre, offset south,
+## yawed 10 deg north, pitched 14 deg down at the wet concrete,
+## 20:9 phone aspect + 70 deg vertical FOV like Patrick's
+## reference screenshot (the old centred corridor frame at
+## FOV 82 read as a symmetric lane, not the reference apron).
 const VIEWS := [
 	["spawn_east", Vector3(25.5, 1.7, 0.0), Vector3(0.0, 1.4, 0.0)],
-	["centre_lane", Vector3(-9.0, 1.7, 0.0), Vector3(6.0, 1.3, 0.0)],
+	["centre_lane", Vector3(-9.8, 1.7, 2.2), Vector3(9.31, -3.14, -1.17), 70.0, Vector2i(1920, 864)],
 	["flank_north", Vector3(-20.0, 1.7, -14.0), Vector3(10.0, 1.2, -13.0)],
 	["connector", Vector3(-13.0, 1.7, 16.5), Vector3(-12.5, 1.2, -8.0)],
 	["wall_north", Vector3(-4.0, 1.7, -9.0), Vector3(2.0, 1.8, -18.0)],
@@ -44,6 +51,9 @@ func _ready() -> void:
 	for view in VIEWS:
 		if not only.is_empty() and not only.has(view[0]):
 			continue
+		cam.fov = float(view[3]) if view.size() > 3 else 82.0
+		get_window().size = view[4] if view.size() > 4 \
+			else Vector2i(1600, 900)
 		cam.position = view[1]
 		cam.look_at(view[2], Vector3.UP)
 		for i in 8:

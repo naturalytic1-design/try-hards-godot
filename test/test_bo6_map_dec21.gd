@@ -37,7 +37,11 @@ func test_lane_axis_sightlines_capped() -> void:
 			"west lane z=%.1f blocked before centre" % z)
 		assert_true(_blocked(Vector3(26, 0, z), Vector3(0, 0, z)),
 			"east lane z=%.1f blocked before centre" % z)
-	for x in [-13.0, 0.0, 13.0]:
+	# layout-exact-dec23: x=0 connector is the open reference
+	# apron crossing (shoulder halves deleted) — flank blocks cap
+	# its mouths and spawns stay hidden (next test), but the
+	# crossing itself is exposed centre control, by design.
+	for x in [-13.0, 13.0]:
 		assert_true(_blocked(Vector3(x, 0, -16), Vector3(x, 0, 0)),
 			"connector x=%.0f north half blocked" % x)
 		assert_true(_blocked(Vector3(x, 0, 16), Vector3(x, 0, 0)),
