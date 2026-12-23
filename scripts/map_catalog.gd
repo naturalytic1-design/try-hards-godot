@@ -23,7 +23,7 @@ enum MapId { CONTAINER_YARD, DRY_DOCK }
 
 const MAP_NAMES: Array[String] = ["CONTAINER YARD", "DRY DOCK"]
 const MAP_SUBS: Array[String] = [
-	"Open yard · 3 lanes · tunnel mid",
+	"Open yard · 3 lanes · open centre lane",
 	"Warehouse · crane apron · alley",
 ]
 
