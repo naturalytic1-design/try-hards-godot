@@ -536,13 +536,13 @@ static func _shadow_mat() -> StandardMaterial3D:
 		# edge under every stack/prop (the old 0.32 plane).
 		_shadow = StandardMaterial3D.new()
 		_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_shadow.albedo_color = Color(0.06, 0.055, 0.05, 0.50) # lighting-ref-dec23 warm-dark contact pool
+		_shadow.albedo_color = Color(0.050, 0.060, 0.070, 0.56) # shadow-ref-dec23 cool-dark contact pool
 		_shadow.roughness = 0.62 # glare-dec22 mirrors paint family exactly: whichever mat wins the tint-bake merge, response is the anti-glare one (was 0.32)
 		_shadow.metallic_specular = 0.16 # glare-dec22 was 0.52 (mirror-gloss contact shadows)
 		_shadow.set_meta("tint_bake_group", "paint")
 	return _shadow
 
-## Unit contact-shadow quad: inner rect (78%) at alpha 0.88,
+## Unit contact-shadow quad: inner rect (86%) at alpha 0.92,
 ## outer rim at 0, centre 1.0 — a rectangular footprint with a
 ## soft edge band, 12 tris. Callers size it so the INNER rect
 ## matches the footprint; the band is the penumbra.
@@ -558,7 +558,7 @@ static func _contact_quad_mesh() -> ArrayMesh:
 	var index := PackedInt32Array()
 	# 0-3 outer, 4-7 inner, 8 centre. Corner order matches the
 	# ground grid winding (Godot clockwise front face).
-	for ring in [[0.5, 0.0], [0.39, 0.88]]:
+	for ring in [[0.5, 0.0], [0.43, 0.92]]: # shadow-ref-dec23 narrower penumbra band, tighter contact
 		var h: float = ring[0]
 		for c in [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)]:
 			verts.append(Vector3(c.x, 0.0, c.y))
@@ -666,7 +666,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		_ground.metallic_texture = null
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.17 # vibrancy-balance-dec23 wet sheen, cap-guarded
+		_ground.metallic_specular = 0.12 # shadow-ref-dec23 wet sheen, no hotspot
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
 		_ground.uv1_scale = Vector3.ONE * (1.0 / 3.5) # ground-twin-dec22 3.5 m slab tile; baked joint grid, geometry joints on every 2nd line
@@ -1675,9 +1675,9 @@ func _add_ground(root: Node3D) -> void:
 	var puddle := StandardMaterial3D.new()
 	puddle.albedo_color = Color(0.40, 0.47, 0.55, 0.30) # vibrancy-balance-dec23 sky-mirror wet patch
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	puddle.roughness = 0.40 # vibrancy-balance-dec23 wet reflection
+	puddle.roughness = 0.48 # shadow-ref-dec23 diffuse wet reflection
 	puddle.metallic = 0.0
-	puddle.metallic_specular = 0.28 # vibrancy-balance-dec23
+	puddle.metallic_specular = 0.18 # shadow-ref-dec23 no torch glint
 	puddle.set_meta("tint_bake_group", "paint")
 	var puddle_spots := [
 		[Vector3(-6.5, 0.014, -1.8), Vector2(2.6, 1.5), 12.0],
