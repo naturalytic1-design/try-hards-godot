@@ -124,16 +124,36 @@ Audio credits are also listed in `audio/README.md`.
   original artwork generated in-repo by
   `tools/make_signage_atlas.py` with Barlow Condensed (OFL, see
   `fonts/BarlowCondensed-OFL.txt`). No external signage art.
-- **Sky HDRI**: "Kloofendal Overcast (Pure Sky)" by Greg Zaal
-  (Poly Haven), CC0 1.0 —
-  https://polyhaven.com/a/kloofendal_overcast_puresky
-  (`assets/sky/kloofendal_overcast_puresky_1k.exr`; replaced the
-  partly-cloudy Kloofendal sky 2026-12-22).
+- **Sky HDRI**: "Overcast Soil (Pure Sky)" by Jarod Guest and
+  Sergej Majboroda (Poly Haven), CC0 1.0 —
+  https://polyhaven.com/a/overcast_soil_puresky
+  (`assets/sky/overcast_soil_puresky_1k.exr`, 1K derivative of
+  the 8K master; cc0-4k-dec23 replaced Kloofendal Overcast by
+  Greg Zaal after a centre_lane comparison — real cloud deck
+  vs flat pale blue; Kloofendal files banked, export-excluded).
+- **CC0 4K texture derivatives** (`assets/textures/cc0_*`,
+  cc0-4k-dec23, baked by `tools/make_cc0_4k_derivatives.py` from
+  4K Poly Haven masters kept outside the repo/APK; shipped tiers
+  512/1K/2K via TextureTiers, 2K export-excluded): Corrugated
+  Iron 02 by Jenelle van Heerden and Sergej Majboroda, Box
+  Profile Metal Sheet by Amal Kumar, Factory Wall and Green
+  Metal Rust (banked atlas swatch) by Rob Tuytel, Painted Metal
+  Shutter by Dario Barresi, Rico Cilliers and Charlotte
+  Baglioni, Asphalt 02 by Rob Tuytel, Hangar Concrete Floor by
+  Dimitrios Savva (blended with the Road Damaged weathered
+  derivative above), Weathered Brown Planks by Dimitrios Savva
+  and Rico Cilliers — all Poly Haven, CC0 1.0
+  (https://polyhaven.com/license).
 - **Yard props** (`assets/props/yard-dec22/`, decimated derivatives
-  built by `tools/build_yard_assets.py`, diffuse atlas
-  `assets/textures/yard_props_atlas_1k.jpg`): Barrel 03 by Serhii
+  built by `tools/build_yard_assets.py` and, cc0-4k-dec23,
+  `tools/build_cc0_4k_props.py` from 4K masters, diffuse atlas
+  `assets/textures/yard_props_atlas_*` 4x4 tiered 2K/1K/512):
+  Barrel 03 by Serhii
   Khromov, Barrel_01 by Jorge Camacho, Cement Bag by PierreB3D,
-  Old Tyre by MP and Trashbag by Benny Weimer (Poly Haven, CC0 1.0 —
+  Old Tyre by MP, Trashbag by Benny Weimer, Portable Generator
+  by James Ray Cock, Metal Jerrycan by Sean Buckley, Wooden
+  Military Crate by Prabhjinder Singh, Concrete Road Barrier 02
+  by Amal Kumar and Propane Tank by Slinc (Poly Haven, CC0 1.0 —
   https://polyhaven.com/license); slat crate from "Cc0 crates" by
   Lucian Pavel (OpenGameArt, CC0 —
   https://opengameart.org/content/cc0-crates-wooden-pallet);
