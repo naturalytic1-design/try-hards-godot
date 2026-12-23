@@ -148,9 +148,16 @@ func test_no_spawn_sees_another_spawn() -> void:
 					"spawn %d->%d blocked before the target" % [i, j])
 
 ## Fairness: every solid layout entry has a 180-degree rotational
-## twin, so neither base/lane has a cover advantage.
+## twin, so neither base/lane has a cover advantage. One named
+## exception (layout-exact-dec23, Patrick's reference frame):
+## the jersey row in front of the cream/orange stack has no twin
+## in front of the blue stack — that twin walled the left
+## foreground into a symmetric corridor; the reference apron
+## there is open. Low cover only, everything else twins.
 func test_layout_rotationally_symmetric() -> void:
 	for b in ArenaNeon.LAYOUT:
+		if String(b["name"]).begins_with("BarrierJersey"):
+			continue
 		var pos: Vector3 = b["pos"]
 		var twin := Vector3(-pos.x, pos.y, -pos.z)
 		var found := false
