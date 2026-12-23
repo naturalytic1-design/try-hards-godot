@@ -211,9 +211,9 @@ static func make_world_environment() -> WorldEnvironment:
 	# most of the reference's late-afternoon feel.
 	# Matched to the sky shader's horizon haze so distant
 	# geometry fades into the same colour the sky melts to.
-	e.fog_light_color = Color(0.72, 0.76, 0.80) # yard-dec22 pale grey-blue overcast haze, matches sky horizon melt
-	e.fog_light_energy = 1.05
-	e.fog_sun_scatter = 0.35 # yard-dec22 overcast: sun patch is diffuse, scatter glow pulled back
+	e.fog_light_color = Color(0.60, 0.66, 0.72) # pale blue-grey haze matching sky horizon
+	e.fog_light_energy = 0.95
+	e.fog_sun_scatter = 0.28 # ground-sky-matte-dec23 diffuse overcast, no white sun wash
 	e.fog_density = 0.009 # vibrancy-dec22 less distance wash on mid stacks
 	e.fog_depth_begin = 16.0 # vibrancy-dec22: haze starts past centre stacks, liveries stay rich
 	e.fog_depth_end = 72.0
@@ -366,7 +366,7 @@ static func _pbr(set_name: String, tint: Color, roughness: float,
 	apply_orm(mat, set_name)
 	mat.roughness = roughness
 	mat.metallic = metallic
-	mat.metallic_specular = 0.42
+	mat.metallic_specular = 0.28 # ground-sky-matte-dec23 matte cover/ground fallback
 	# Triplanar world-space UV: constant texel density on any mesh,
 	# no stretched casual look, one material for the whole map.
 	mat.uv1_triplanar = true
@@ -382,14 +382,14 @@ static var _strip_mat: StandardMaterial3D
 
 static func ground_material() -> StandardMaterial3D:
 	if _ground_mat == null:
-		_ground_mat = _pbr("asphalt", Color(0.62, 0.60, 0.58), 0.94, 0.0, 0.16)
+		_ground_mat = _pbr("asphalt", Color(0.78, 0.79, 0.80), 0.80, 0.0, 0.16) # light wet grey fallback
 	return _ground_mat
 
 static func cover_material() -> StandardMaterial3D:
 	if _cover_mat == null:
 		# Weathered painted steel/concrete, desaturated blue-grey —
 		# replaces glossy neon blue (metallic .367/rough .057).
-		_cover_mat = _pbr("container", Color(0.85, 0.90, 0.95), 0.68, 0.08, 0.22)
+		_cover_mat = _pbr("container", Color(0.85, 0.90, 0.95), 0.78, 0.0, 0.22) # matte painted steel fallback
 	return _cover_mat
 
 static func strip_material() -> StandardMaterial3D:
@@ -871,7 +871,7 @@ static func _add_detail_decals(root: Node3D, blocks: Array) -> void:
 				var p2: Vector2 = centre2 + off
 				corners.append(Vector3(p2.x, 0.024, p2.y))
 			_decal_quad(st, corners, Vector3.UP, _UV_STAIN,
-				Color(1, 1, 1, rng.randf_range(0.26, 0.44))) # shadow-grade-dec22 ground stains stacked with seam+hull
+				Color(1, 1, 1, rng.randf_range(0.12, 0.22))) # ground-sky-matte-dec23 subtle ground stains
 		if size.y < 1.0:
 			continue
 		# Wall-base grime on every face (ends lighter than longs).
@@ -889,7 +889,7 @@ static func _add_detail_decals(root: Node3D, blocks: Array) -> void:
 			var base2 := Vector2(pos.x, pos.z) + n2 * (half + 0.025)
 			var e0 := base2 - along * span * 0.48
 			var e1 := base2 + along * span * 0.48
-			var alpha := 0.50 if span >= size.x else 0.36 # shadow-grade-dec22 wall-base grime softer
+			var alpha := 0.32 if span >= size.x else 0.24 # ground-sky-matte-dec23 wall-base grime faint, matte panels stay clean
 			_decal_quad(st, [
 				Vector3(e0.x, 0.02, e0.y), Vector3(e1.x, 0.02, e1.y),
 				Vector3(e1.x, 0.02 + h, e1.y), Vector3(e0.x, 0.02 + h, e0.y)],

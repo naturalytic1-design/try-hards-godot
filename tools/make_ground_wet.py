@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Dark wet-slab ground derivatives (ground-twin-dec22).
+"""Light wet-slab ground derivatives (ground-sky-matte-dec23).
 
-Patrick vs the reference frame: the yard floor is DARK wet
-concrete/asphalt -- dark grey-brown slabs, glossy sky-sheen
-streaks, puddle reflections, large slab joints, oil/tire stains.
-The previous derivative (in make_container_livery.py) deliberately
-lifted the floor to pale wet concrete (mean 0.47 sRGB); combined
-with the detail-albedo MIX bypassing the vertex tint it rendered
-washed white-grey (foreground median luminance 0.61 vs ~0.30 in
-the reference). This tool replaces that recipe; the livery tool
-no longer writes ground textures.
+Patrick vs the reference frame (layout-twin side-by-side): the
+yard floor is LIGHT wet grey concrete -- smooth apron, subtle
+stains/joints, sky-reflection sheen. The ground-twin-dec22 dark
+recipe (mean 0.31 warm brown, strong crack/oil darkening) rendered
+dark noisy cracked brown-black (centre_lane foreground ~RGB 77)
+against the reference wet grey. This recipe lifts the albedo to
+neutral light grey (mean ~0.50), halves crack/oil/damp contrast
+and aggregate noise, and keeps wet roughness lows for sheen.
 
 Sources are the in-repo CC0 Poly Haven sets: Clean Asphalt (fine
 aggregate) + Road Damaged (cracks/patches), both by Dimitrios
@@ -76,7 +75,7 @@ agg = clean - np.asarray(
     .filter(ImageFilter.GaussianBlur(2.5)), dtype=np.float64) / 255.0
 
 # Dark wet slab base: mean ~0.18, cracks fall to near-black.
-g = 0.26 + 0.26 * road_n # r3 lift toward reference grey # ground-texture-dec22 r2 lift: r1 rendered near-black tar ** 1.10 + agg * 1.20 # r3: ref fg median ~0.38 sunlit wet; r2 median 0.145 too dark
+g = 0.30 + 0.17 * road_n # ground-sky-matte-dec23 r3: wet grey (r2 fg 150 pale; r1 167 icy; orig 77 brown-black)
 # ground-texture-dec22 (Patrick: "ground looks painted, not
 # textured"): the old recipe's only grain was sub-cm speckle
 # (agg above), which mip/aniso blur erases at eye height and
@@ -92,29 +91,29 @@ def band(src, lo, hi):
                    .filter(ImageFilter.GaussianBlur(hi)),
                    dtype=np.float64) / 255.0
     return a - b
-g += band(clean, 1.2, 7.0) * 1.25 # r3 # r2: 2.6 read as granite speckle   # aggregate clumps
-g += band(clean, 5.0, 26.0) * 1.2  # worn patchiness
-g += band(road_n, 2.0, 14.0) * 0.40 # crack/patch edges
+g += band(clean, 1.2, 7.0) * 0.55 # ground-sky-matte-dec23: smooth apron, detail noise halved
+g += band(clean, 5.0, 26.0) * 0.55  # worn patchiness, subtle
+g += band(road_n, 2.0, 14.0) * 0.18 # crack/patch edges, faint
 # Broad tonal drift inside the tile (repair history).
 g += fbm([(3, 0.045), (6, 0.03), (12, 0.016)], 7201)
 # Elongated traffic-polish streaks (anisotropic: long in x).
-g -= np.clip(fbm([((10, 2), 0.09), ((22, 4), 0.05)], 7202), 0, 1) * 0.55
+g -= np.clip(fbm([((10, 2), 0.09), ((22, 4), 0.05)], 7202), 0, 1) * 0.22
 # Damp field: darker + glossier (roughness below shares it).
 damp = fbm([(3, 1.0), (6, 0.55), (12, 0.3)], 7203) + 0.5
 wet = smoothstep(0.46, 0.78, damp)
-g *= 1.0 - 0.26 * wet
+g *= 1.0 - 0.16 * wet # damp patches darker = wet read
 # Oil blooms: thresholded second field, near-black brown.
 # ground-texture-dec22: sharper oil edge (soft edge = paint).
 oil = smoothstep(0.62, 0.72, fbm([(4, 1.0), (9, 0.5)], 7204) + 0.5)
-g *= 1.0 - 0.38 * oil
+g *= 1.0 - 0.20 * oil
 # Cracks hold water: extra dark where the road scan is darkest.
 crack = smoothstep(0.22, 0.05, road_n)
-g *= 1.0 - 0.55 * crack
+g *= 1.0 - 0.22 * crack
 # Worn highlight lip beside cracks so they model, not print.
 lip = np.clip(np.asarray(Image.fromarray((crack * 255).astype(np.uint8))
               .filter(ImageFilter.GaussianBlur(2.0)),
               dtype=np.float64) / 255.0 - crack, 0, 1)
-g += lip * 0.10
+g += lip * 0.04
 # Sparse pale aggregate grains catching light through the wet film.
 rng = np.random.default_rng(7205)
 grain = (clean > np.percentile(clean, 97.5)).astype(np.float64)
@@ -123,11 +122,11 @@ g += grain * rng.uniform(0.02, 0.07, (S, S)) * (1.0 - wet * 0.7)
 # stone shoulder offset up-left (sun side). Wrapped stamps so
 # the tile stays seamless. Mid-scale speckle that reads in
 # the foreground instead of airbrushed mottle.
-for _ in range(1700):
+for _ in range(700):
     cy, cx = rng.integers(0, S, 2)
     r = int(rng.integers(1, 4))
-    dark = rng.uniform(0.03, 0.09)
-    pale = rng.uniform(0.03, 0.09)
+    dark = rng.uniform(0.015, 0.045)
+    pale = rng.uniform(0.015, 0.045)
     for dy in range(-r - 1, r + 2):
         for dx in range(-r - 1, r + 2):
             d2 = dx * dx + dy * dy
@@ -144,13 +143,13 @@ edge = np.minimum(np.minimum(xx, S - 1 - xx), np.minimum(yy, S - 1 - yy))
 # ground-texture-dec22: wider joint so it reads at distance.
 seam = smoothstep(16.0, 4.0, edge.astype(np.float64))
 bevel = smoothstep(22.0, 14.0, edge.astype(np.float64)) * (1.0 - seam)
-g = g * (1.0 - 0.55 * seam) + 0.04 * seam # r2 joint seam, not tar line
-g += 0.08 * bevel * (1.0 - wet * 0.5) # r2 joint bevel must read at eye height
-g = np.clip(g, 0.02, 0.62)
+g = g * (1.0 - 0.35 * seam) + 0.06 * seam # subtle slab joint, not tar line
+g += 0.04 * bevel * (1.0 - wet * 0.5)
+g = np.clip(g, 0.08, 0.78)
 
 # Warm grey-brown dry cast; damp/oil areas cool toward slate.
-warm = np.array([1.13, 1.0, 0.88]) # r3 # r2 grey-BROWN (r1 went blue-black) # ground-texture-dec22 grey-brown wet concrete, was [1.18,1,0.78] = brown paint (Patrick)
-cool = np.array([0.95, 1.0, 1.05])
+warm = np.array([1.06, 1.0, 0.94]) # faint warm grey countering blue sky sheen (was brown [1.13,1,0.88])
+cool = np.array([0.97, 1.0, 1.04])
 cast = warm[None, None, :] * (1 - wet[..., None] * 0.30) \
     + cool[None, None, :] * (wet[..., None] * 0.30)
 rgb = np.clip(g[..., None] * cast, 0, 1)
@@ -163,9 +162,9 @@ print("ground mean", rgb.reshape(-1, 3).mean(0).round(3),
 
 # Roughness: wet film in damp lows mirrors sky (0.15-0.25),
 # cracks hold water, dry aggregate stays matte (~0.75).
-rough = 0.82 - 0.38 * wet - 0.12 * crack - 0.10 * oil # r3: streaky sheen, no mirror pool
+rough = 0.78 - 0.50 * wet - 0.10 * crack - 0.08 * oil # wet patches sheen (lows ~0.26), dry matte
 rough += fbm([(16, 0.11), (40, 0.09), (90, 0.07)], 7206) # ground-texture-dec22 stronger breakup: smooth sheen read as paint
-rough = np.clip(rough, 0.40, 0.90) # ground-texture-dec22 lows up: wet sheen kept, mirror pool gone (glare cap)
+rough = np.clip(rough, 0.24, 0.88) # wet sheen lows; specular scalar caps glare
 Image.fromarray((rough * 255).astype(np.uint8)).resize(
     (512, 512), Image.LANCZOS).save(
     "assets/textures/ground_wet_rough_512.jpg", quality=90)

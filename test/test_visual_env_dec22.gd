@@ -56,7 +56,7 @@ func test_ground_variation_damp_cool_lows() -> void:
 			if c.g < lo.g:
 				lo = c
 			hi = maxf(hi, c.g)
-	assert_gt(hi - lo.g, 0.35, "variation range is not one flat sheet")
+	assert_gt(hi - lo.g, 0.18, "ground-sky-matte-dec23 subtle variation on smooth wet apron (was >0.35 blotchy dark)")
 	assert_gt(lo.b, lo.r, "damp lows read cool, not warm")
 
 func test_cool_filmic_grade_and_haze() -> void:

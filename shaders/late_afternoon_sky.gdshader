@@ -33,9 +33,9 @@ uniform float pano_energy = 1.0;
 // alignment lives here, next to the glow it has to agree with.
 uniform float pano_yaw = 3.10; // yard-dec22: overcast photo sun patch (u~0.59) yawed onto the arena sun azimuth
 uniform vec3 sun_dir = vec3(-0.426, 0.669, 0.609);
-uniform vec3 zenith_color : source_color = vec3(0.54, 0.62, 0.72); // yard-dec22 pale overcast grey-blue (r1 rendered white) like the reference sky
-uniform vec3 horizon_color : source_color = vec3(0.70, 0.74, 0.77); // yard-dec22 pale haze, matches fog colour
-uniform vec3 ground_color : source_color = vec3(0.52, 0.53, 0.52); // yard-dec22 neutral ground haze
+uniform vec3 zenith_color : source_color = vec3(0.42, 0.52, 0.65); // ground-sky-matte-dec23 pale blue-grey zenith (r1 too saturated)
+uniform vec3 horizon_color : source_color = vec3(0.60, 0.66, 0.72); // pale blue-grey haze, matches fog colour
+uniform vec3 ground_color : source_color = vec3(0.42, 0.45, 0.47);
 uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.90, 0.78); // yard-dec22 diffuse overcast sun patch, barely warm
 
 void sky() {
@@ -57,29 +57,29 @@ void sky() {
 		// Soften: gamma lift compresses the puffy white/grey
 		// cloud contrast; the roll keeps the photo's own sun
 		// disk from competing with the painted glow.
-		photo = pow(max(photo, vec3(0.0)), vec3(0.72)) * 0.80; // yard-dec22 overcast deck bright/flat; r1 blew to white, pull value down so cloud modelling reads
-		photo = photo / (1.0 + max(photo - vec3(1.15), vec3(0.0)) * 0.55);
+		photo = pow(max(photo, vec3(0.0)), vec3(0.92)) * 0.72; // no gamma wash: cloud contrast kept, pale overcast value
+		photo = photo / (1.0 + max(photo - vec3(0.85), vec3(0.0)) * 0.90); // ground-sky-matte-dec23 compress photo sun patch: spawn_east sky blew white
 		// Desaturate the blue-grey and warm what is left.
 		float luma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-		photo = mix(photo, vec3(luma), 0.16); // yard-dec22 overcast desat (r1 greyed the deck out); richness lives in liveries, not sky
-		photo *= vec3(1.0, 0.995, 0.99); // yard-dec22 no warm photo tint under overcast
+		photo = mix(photo, vec3(luma), -0.05); // near-neutral deck, faint blue (was desat grey-white; r1 -0.22 too blue)
+		photo *= vec3(0.98, 1.0, 1.04); // faint blue-grey cast like reference overcast
 		// Lift the photo's deep-blue shadows toward haze so the
 		// anti-sun zenith is steel blue, not dark slate.
-		photo += (vec3(0.54, 0.62, 0.72) - photo) * 0.20 * (1.0 - clamp(luma, 0.0, 1.0)); // yard-dec22 lift shadows to pale grey-blue
-		col = mix(photo, grad, 0.22); // yard-dec22 photographed cloud deck carries
+		photo += (vec3(0.42, 0.52, 0.65) - photo) * 0.14 * (1.0 - clamp(luma, 0.0, 1.0)); // lift shadows to blue-grey, not white
+		col = mix(photo, grad, 0.30); // blue-grey gradient carries, photo clouds modulate
 		// Horizon: melt the photo into the haze gradient so
 		// low clouds and the beige band disappear into fog.
-		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.34, h)) * 0.88); // env-dec22 wider haze melt
+		col = mix(col, grad, (1.0 - smoothstep(-0.02, 0.20, h)) * 0.72); // ground-sky-matte-dec23 narrower melt: low clouds stay visible
 		// Zenith: part-blend to the gradient so overhead puffs
 		// stop reading as cartoon shapes against flat blue.
-		col = mix(col, grad, smoothstep(0.35, 0.92, h) * 0.30); // yard-dec22 overcast deck stays readable overhead
+		col = mix(col, grad, smoothstep(0.35, 0.92, h) * 0.18); // cloud deck readable overhead
 	}
 
 	// Sun glow on the baked-shadow sun direction: tight warm
 	// core + wide peach halo, fading out below the horizon.
 	float s = max(dot(dir, normalize(sun_dir)), 0.0);
-	float glow = pow(s, 420.0) * 0.55 + pow(s, 18.0) * 0.12
-			+ pow(s, 4.0) * 0.05; // yard-dec22 photo already has the sun patch; painted glow only anchors it (no double glow)
+	float glow = pow(s, 420.0) * 0.18 + pow(s, 18.0) * 0.04
+			+ pow(s, 4.0) * 0.015; // ground-sky-matte-dec23 overcast: faint anchor only, no white blowout toward sun
 	col += sun_glow_color * glow * smoothstep(-0.06, 0.10, h);
 
 	COLOR = col;
