@@ -206,11 +206,11 @@ const TINTS: Array[Color] = [
 	# grade sat 1.08 only finishes it (no cartoon: values stay
 	# weathered, blue channel never zero on warm hues).
 	Color(0.48, 0.21, 0.15), # rust red (west identity)
-	Color(0.13, 0.24, 0.38), # deep navy (east identity; r1 cobalt pulled back)
-	Color(0.68, 0.35, 0.16), # vivid shipping orange (ref Maersk)
-	Color(0.82, 0.78, 0.68), # warm cream / off-white (ref tex)
-	Color(0.24, 0.37, 0.48), # steel blue
-	Color(0.28, 0.34, 0.35), # slate grey-green (layout-twin-dec23: old teal rendered mint, none in reference)
+	Color(0.11, 0.20, 0.32), # deep navy matte (ground-sky-matte-dec23: was bright cobalt-shiny in frame)
+	Color(0.64, 0.34, 0.17), # shipping orange matte (ref Maersk)
+	Color(0.84, 0.78, 0.64), # warm cream matte (ref tex; reads cream, not silver-grey)
+	Color(0.20, 0.30, 0.40), # steel blue matte, darker
+	Color(0.25, 0.30, 0.31), # dark slate matte, readable (ground-sky-matte-dec23: right box read metallic silver)
 ]
 
 var _built := false
@@ -316,7 +316,7 @@ func build() -> void:
 	# sky ambient gave shade val 0.32/sat 0.23. Ambient colour
 	# blend is real now (graphics_aaa), so fill steps down to
 	# 1.75 — directional bounce + flat warm ambient together.
-	fill.light_color = Color(0.84, 0.89, 0.95) # vibrancy-dec22 blue sky bounce keeps navy identity in shade (r1 electric)
+	fill.light_color = Color(0.88, 0.91, 0.95) # ground-sky-matte-dec23 near-neutral bounce: navy shade not royal blue
 	fill.light_energy = 1.65 # vibrancy-dec22: less grey wash on shade faces, sun/ambient carry warmth
 	fill.shadow_enabled = false
 	root.add_child(fill)
@@ -419,7 +419,7 @@ static func _pbr_mat(set_name: String, tint: Color, uv_scale: float, rough: floa
 	GraphicsAAA.apply_orm(mat, set_name)
 	mat.roughness = rough
 	mat.metallic = metallic
-	mat.metallic_specular = 0.55
+	mat.metallic_specular = 0.28 # ground-sky-matte-dec23: painted/concrete matte (was 0.55 glossy barriers)
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * uv_scale
@@ -457,12 +457,12 @@ static func _steel_mat(tint: Color, desat: bool = false) -> StandardMaterial3D:
 		mat.normal_enabled = true
 		mat.normal_texture = _tex(
 			"res://assets/textures/polyhaven/container_side_nor_gl_512.jpg")
-		mat.normal_scale = 0.38 # twin-dec22: soft ribs on backdrop too
+		mat.normal_scale = 0.18 # ground-sky-matte-dec23 public-study matte ribs (was 0.38 curtain)
 		mat.roughness_texture = _tex(
 			"res://assets/textures/polyhaven/container_side_rough_512.jpg")
-		mat.roughness = 0.85 # x rough map (~0.66) = painted steel
-		mat.metallic = 0.05 # twin-dec22: painted steel, not metal
-		mat.metallic_specular = 0.28 # public-study-dec22 backdrop painted steel matte (4e07660, applied lod-sharpen-dec23)
+		mat.roughness = 1.0 # x rough map (~0.66) = matte painted steel (was 0.85 -> 0.57 shiny)
+		mat.metallic = 0.0 # painted steel dielectric, not metal
+		mat.metallic_specular = 0.22 # ground-sky-matte-dec23 public-study matte (was 0.28)
 		mat.uv1_triplanar = true
 		mat.uv1_world_triplanar = true
 		mat.uv1_scale = Vector3.ONE * 0.53
@@ -593,7 +593,7 @@ static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 		minf(lerpf(tint.r, avg, 0.65) * 1.45, 0.92),
 		minf(lerpf(tint.g, avg, 0.65) * 1.45, 0.92),
 		minf(lerpf(tint.b, avg, 0.65) * 1.45, 0.92))
-	var mat := _pbr_mat("concrete", remapped, 0.35, 0.92, 0.0, 0.75)
+	var mat := _pbr_mat("concrete", remapped, 0.35, 0.92, 0.0, 0.45) # ground-sky-matte-dec23 smooth matte concrete
 	# texprops: the Concrete Wall 008 diff/normal are flat sheets
 	# (measured luminance std 0.008 / normal std 0.002) — barriers
 	# and walls rendered as untextured slabs no tint could save.
@@ -632,13 +632,13 @@ static func _ground_mat() -> StandardMaterial3D:
 		#   + base self-mix to break tile repetition.
 		# Large-scale variation stays vertex colour on the grid.
 		_ground = StandardMaterial3D.new()
-		_ground.albedo_color = Color(1.03, 0.98, 0.90) # vibrancy-dec22 warm wet concrete like ref apron, not grey-washed (r1 tan pulled back)
+		_ground.albedo_color = Color(1.04, 1.0, 0.95) # ground-sky-matte-dec23 faint warm grey vs blue sheen
 		_ground.albedo_texture = _tex(
 			"res://assets/textures/ground_wet_diff_1k.jpg") # ground-twin-dec22 dark wet slabs, baked 3.5 m joints (tools/make_ground_wet.py)
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
 			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
-		_ground.normal_scale = 1.05 # ground-texture-dec22: crack/aggregate relief must shade at grazing angle (was 0.9)
+		_ground.normal_scale = 0.42 # ground-sky-matte-dec23 smooth apron; 1.05 made cracked relief read noisy black
 		_ground.roughness = 1.0 # env-dec22 wet sheen variation via ORM green (0.60/0.72 blew out sun glint; was 0.86 matte)
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
 		# from one fetch; detail_mask below still reads the rough
@@ -652,7 +652,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 		_ground.metallic_texture = null
 		_ground.metallic = 0.0
-		_ground.metallic_specular = 0.10 # glare-dec22: sun-glint pool still washed foreground at grazing angles; damp rough lows keep the sheen (was 0.17)
+		_ground.metallic_specular = 0.15 # wet sky sheen streaks, no blue wash / foreground blowout (cap 0.18)
 		_ground.uv1_triplanar = true
 		_ground.uv1_world_triplanar = true
 		_ground.uv1_scale = Vector3.ONE * (1.0 / 3.5) # ground-twin-dec22 3.5 m slab tile; baked joint grid, geometry joints on every 2nd line
@@ -677,7 +677,7 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
 		_ground.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 		# Grid UVs are world/56, so 52 repeats = ~1.1 m detail tile.
-		_ground.uv2_scale = Vector3(52.0, 52.0, 52.0) # env-dec22 ~1.1 m aggregate detail, reads at eye height
+		_ground.uv2_scale = Vector3(26.0, 26.0, 26.0) # ground-sky-matte-dec23 coarser detail grain, less foreground noise
 		_ground.texture_filter = \
 			BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		GraphicsAAA.register_pbr_material(_ground)
@@ -704,16 +704,16 @@ static func _ground_variation(p: Vector2) -> Color:
 	# up across the board; the grade was crushing the old field
 	# to one flat tan sheet at eye height (depth-before frames).
 	var n := 0.0
-	for oct in [[18.0, 0.28], [9.0, 0.19], [4.5, 0.13], [2.2, 0.07]]: # ground-texture-dec22: range was 0.32 (<0.35 test), slabs read one value
+	for oct in [[18.0, 0.16], [9.0, 0.11], [4.5, 0.07], [2.2, 0.04]]: # ground-sky-matte-dec23 subtle drift, smooth apron (was blotchy dark)
 		var q: Vector2 = p / float(oct[0])
 		n += ((_vnoise(q) + _vnoise(-q)) * 0.5 - 0.5) * 2.0 * float(oct[1])
 	# Traffic polish: lane centres darker/cooler, connectors too
 	# (the north-south routes read as worn paths, not fresh tar).
 	for lane_z in [0.0, -10.0, 10.0]:
-		n -= 0.10 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # env-dec22 traffic-polished damp lanes
+		n -= 0.045 * exp(-pow((p.y - lane_z) / 2.6, 2.0)) # faint traffic polish only
 	for lane_x in [-13.0, 0.0, 13.0]:
-		n -= 0.06 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
-	var v := clampf(1.04 + n * 1.35, 0.68, 1.18) # ground-texture-dec22: unscaled field sampled 0.68..1.00 (range 0.32, test >0.35); highs still capped vs pale wash
+		n -= 0.03 * exp(-pow((p.x - lane_x) / 2.2, 2.0))
+	var v := clampf(1.03 + n * 0.85, 0.80, 1.14) # ground-sky-matte-dec23 lows lifted: no dark blotch field on light apron
 	# Hue drift with the same field: bright = warm dust,
 	# dark = cool damp. Keeps variation from reading as
 	# a grey checkerboard.
@@ -1134,7 +1134,7 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	# (blows first vs tex reference).
 	var lift := 1.45
 	if tint_idx == 1:
-		lift = 1.50
+		lift = 1.32 # ground-sky-matte-dec23 navy shade was royal blue at 1.50
 	elif tint_idx == 3:
 		lift = 1.30
 	mat.albedo_color = Color(
@@ -1149,7 +1149,7 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 	mat.roughness_texture = _tex(
 		"res://assets/textures/meshy_container_rough_512.jpg")
 	mat.roughness = 1.0 # meshy roughness map carries the response
-	mat.metallic = 0.04 # twin-dec22: painted steel, not tinted metal
+	mat.metallic = 0.0 # ground-sky-matte-dec23 painted dielectric; rough map lifted to ~0.74 matte (tools/make_container_matte_rough.py)
 	mat.metallic_specular = 0.22 # public-study-dec22: low F0 painted steel like reference matte panels (was 0.34, 4e07660)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -1164,7 +1164,7 @@ static func _hardware_material() -> StandardMaterial3D:
 		# white so merge bakes the model's own vertex colours.
 		_hardware_mat = _container_mat(0).duplicate() as StandardMaterial3D
 		# twin-dec22: galvanised grey rods/handles, not white plastic.
-		_hardware_mat.albedo_color = Color(0.52, 0.53, 0.54)
+		_hardware_mat.albedo_color = Color(0.45, 0.46, 0.47) # matte galvanised, not silver
 		_hardware_mat.set_meta("tint_bake_group", "container_meshy")
 	return _hardware_mat
 
@@ -1553,17 +1553,17 @@ func _add_ground(root: Node3D) -> void:
 	var paint_faint := paint.duplicate() as StandardMaterial3D
 	paint_faint.albedo_color = Color(0.70, 0.71, 0.67, 0.20) # ground-twin-dec22 worn-through
 	var tar := paint.duplicate() as StandardMaterial3D
-	tar.albedo_color = Color(0.07, 0.07, 0.075, 0.34) # shadow-grade-dec22 tar pools stacked with shadows into detached slabs # ground-twin r3 overlays were blacking the floor # env-dec22 tar = dark wet patch, sheens via paint roughness
+	tar.albedo_color = Color(0.16, 0.16, 0.165, 0.16) # ground-sky-matte-dec23 subtle damp patch on light apron (was blacking the floor)
 	var dirt := paint.duplicate() as StandardMaterial3D
-	dirt.albedo_color = Color(0.12, 0.11, 0.10, 0.45) # env-dec22 cooler damp dirt
+	dirt.albedo_color = Color(0.20, 0.19, 0.18, 0.22) # subtle damp dirt
 	# visual3 soft stains (replace atlas oil speckle everywhere):
 	# near-black oil with a long falloff, and a weaker dirt wash
 	# for under-box grounding. Peak alphas are higher than the
 	# old flat values because vertex alpha now does the fading.
 	_stain_mat = paint.duplicate() as StandardMaterial3D
-	_stain_mat.albedo_color = Color(0.07, 0.065, 0.06, 0.44) # shadow-grade-dec22
+	_stain_mat.albedo_color = Color(0.14, 0.135, 0.13, 0.22) # ground-sky-matte-dec23 faint stain
 	_wash_mat = paint.duplicate() as StandardMaterial3D
-	_wash_mat.albedo_color = Color(0.13, 0.12, 0.11, 0.30) # shadow-grade-dec22
+	_wash_mat.albedo_color = Color(0.22, 0.21, 0.20, 0.16) # faint wash
 	# Legacy colour keys from map defs (Dry Dock): cyan/rust/blue
 	# must never reach the screen again — remap/drop them here so
 	# no map-catalog edit is needed for the visual rule.
@@ -1644,7 +1644,7 @@ func _add_ground(root: Node3D) -> void:
 	# lanes break up at eye height, same paint merged draw.
 	var grime_rng := RandomNumberGenerator.new()
 	grime_rng.seed = 20261222
-	for i in 20: # depth-dec22 diet: 36->20 pairs, variation field carries the breakup
+	for i in 12: # ground-sky-matte-dec23 fewer grime blooms on smooth apron
 		var gx := grime_rng.randf_range(-_bounds.x + 2.0, _bounds.x - 2.0)
 		var gz := grime_rng.randf_range(-_bounds.y + 2.0, _bounds.y - 2.0)
 		var gs := grime_rng.randf_range(0.9, 2.8)
@@ -1659,7 +1659,7 @@ func _add_ground(root: Node3D) -> void:
 	# 14-draw budget; dark slate tint bakes into vertex colour and
 	# the ground roughness map carries the damp sheen.
 	var puddle := StandardMaterial3D.new()
-	puddle.albedo_color = Color(0.24, 0.29, 0.35, 0.34) # r4 no pale pool # ground-twin-dec22 sky-mirror slate, lighter than dark slabs but not pale blobs
+	puddle.albedo_color = Color(0.42, 0.48, 0.55, 0.30) # sky-mirror slate on light apron, not dark blob
 	puddle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	puddle.roughness = 0.38 # glare-dec22 was 0.07 mirror; baked into paint draw today, latent-safe if unmerged
 	puddle.metallic = 0.0
@@ -1686,7 +1686,7 @@ func _add_ground(root: Node3D) -> void:
 	# a 7 m yard grid, broken/worn, same paint draw. Gives the
 	# asphalt a slab structure instead of one endless sheet.
 	var joint := paint.duplicate() as StandardMaterial3D
-	joint.albedo_color = Color(0.13, 0.13, 0.135, 0.20) # shadow-grade-dec22: 0.90-alpha near-black 0.34 m joints read as detached shadow stripes across lanes (Patrick) — a joint is a faint seam
+	joint.albedo_color = Color(0.20, 0.20, 0.205, 0.14) # faint seam on light slabs
 	var jrng := RandomNumberGenerator.new()
 	jrng.seed = 20261223
 	for gx in range(-21, 22, 7):

@@ -46,8 +46,8 @@ func test_ground_variation_has_depth_range() -> void:
 			var c := ArenaNeon._ground_variation(Vector2(x, z))
 			lo = minf(lo, c.g)
 			hi = maxf(hi, c.g)
-	assert_gt(hi - lo, 0.35,
-		"ground albedo range %.2f..%.2f is not one flat sheet" % [lo, hi])
+	assert_gt(hi - lo, 0.18,
+		"ground-sky-matte-dec23 smooth apron range %.2f..%.2f, subtle not flat" % [lo, hi])
 
 func test_depth_pass_within_budget() -> void:
 	var arena := ArenaNeon.new()
