@@ -615,10 +615,10 @@ static func _concrete_mat(tint: Color) -> StandardMaterial3D:
 	# (tools/make_concrete_weathered.py): cracks/patches/stains
 	# lifted to pale concrete, std 0.073, same mean so every
 	# existing concrete tint keeps its value.
-	var alb := _tex("res://assets/textures/concrete_weathered_512.jpg")
+	var alb := _tex(TextureTiers.path("res://assets/textures/concrete_weathered")) # barriers: texture-tiers-dec23
 	if alb != null:
 		mat.albedo_texture = alb
-	var nor := _tex("res://assets/textures/concrete_weathered_nor_512.jpg")
+	var nor := _tex(TextureTiers.path("res://assets/textures/concrete_weathered_nor"))
 	if nor != null:
 		mat.normal_texture = nor
 	mat.set_meta("tint_bake_group", "concrete")
@@ -648,10 +648,10 @@ static func _ground_mat() -> StandardMaterial3D:
 		_ground = StandardMaterial3D.new()
 		_ground.albedo_color = Color(0.90, 0.91, 0.92) # layout-exact2-dec23 slightly less pale/icy, wet grey, still light
 		_ground.albedo_texture = _tex(
-			"res://assets/textures/ground_wet_diff_1k.jpg") # ground-twin-dec22 dark wet slabs, baked 3.5 m joints (tools/make_ground_wet.py)
+			TextureTiers.path("res://assets/textures/ground_wet_diff")) # texture-tiers-dec23: 2K/1K/512 by graphics level
 		_ground.normal_enabled = true
 		_ground.normal_texture = _tex(
-			"res://assets/textures/polyhaven/road_damaged_nor_gl_1k.jpg")
+			TextureTiers.path("res://assets/textures/polyhaven/road_damaged_nor_gl"))
 		_ground.normal_scale = 0.42 # ground-sky-matte-dec23 smooth apron; 1.05 made cracked relief read noisy black
 		_ground.roughness = 0.9 # layout-exact2-dec23 wet sheen up (scalar x damp map); was 1.0
 		# Packed ORM (aaa-orm-trim): road_damaged AO/rough/metal
@@ -675,13 +675,13 @@ static func _ground_mat() -> StandardMaterial3D:
 		# white. Self-mix at the ~1.1 m UV2 tile breaks base
 		# repetition; detail normal adds aggregate relief.
 		_ground.detail_albedo = _tex(
-			"res://assets/textures/meshy_ground_detail_diff_512.jpg") # meshy-dec22 aggregate grain
+			TextureTiers.path("res://assets/textures/meshy_ground_detail_diff")) # texture-tiers-dec23 1K/512/256
 		# Mask = rough map scaled: detail mixes in with the
 		# base's own wear variation.
 		_ground.detail_mask = _tex(
 			"res://assets/textures/ground_wet_rough_512.jpg") # ground-twin-dec22 mask mean 0.47 (was flat 0.67: detail MIX bypassed vertex tint -> pale wash)
 		_ground.detail_normal = _tex(
-			"res://assets/textures/meshy_ground_detail_nor_512.jpg") # meshy-dec22
+			TextureTiers.path("res://assets/textures/meshy_ground_detail_nor"))
 		# ground-texture-dec22: MUL, not MIX. MIX replaced ~half
 		# the base albedo with the dark detail map (mask mean
 		# ~0.5), flattening slab/crack contrast into paint; the
@@ -1155,10 +1155,10 @@ static func _container_mat(tint_idx: int) -> StandardMaterial3D:
 		lerpf(t.r, avg, 0.20) * lift, lerpf(t.g, avg, 0.20) * lift,
 		lerpf(t.b, avg, 0.20) * lift)
 	mat.albedo_texture = _tex(
-		"res://assets/textures/meshy_container_diff_1k.jpg")
+		TextureTiers.path("res://assets/textures/meshy_container_diff")) # texture-tiers-dec23 Meshy 2K master degraded per tier
 	mat.normal_enabled = true
 	mat.normal_texture = _tex(
-		"res://assets/textures/meshy_container_nor_1k.jpg")
+		TextureTiers.path("res://assets/textures/meshy_container_nor"))
 	mat.normal_scale = 0.18 # public-study-dec22: painted dielectric, cavity shading not curtain shine (4e07660)
 	mat.roughness_texture = _tex(
 		"res://assets/textures/meshy_container_rough_512.jpg")
