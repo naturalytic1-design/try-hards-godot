@@ -47,7 +47,7 @@ pointing/emulate_mouse_from_touch=false
 
 [physics]
 
-common/max_physics_steps_per_frame=3
+common/max_physics_steps_per_frame=2
 
 3d/default_gravity=29.0
 

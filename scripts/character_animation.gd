@@ -797,6 +797,28 @@ class DrawDriver extends SkeletonModifier3D:
 var draw_driver: DrawDriver = null
 ## WorldModel LOD tier (0 close .. 2 far): modifier pump gating.
 var perf_lod_tier := 0
+## perf-cpu-dec23 caches: crouch/prone point tables were rebuilt
+## (array + string ops + has_animation searches) on EVERY
+## _apply_locomotion tick of every character, standing or not.
+## The tables only depend on which libraries are attached, so
+## cache keyed by (anim_player, library count); setup/_ready
+## library attaches change the count and rebuild once.
+var _crouch_points_cache: Array = []
+var _prone_points_cache: Array = []
+var _crouch_points_key := ""
+var _prone_points_key := ""
+static var perf_points_builds := 0 # probe: table rebuilds
+## _set_guarded last-value cache: anim_tree.get(param) is a
+## string-path property traversal, paid ~15x/character/tick to
+## AVOID a set. Cache the last value we set per param instead.
+var _guarded_cache: Dictionary = {}
+static var perf_guarded_sets := 0 # probe: actual tree sets
+
+func _points_key() -> String:
+	if anim_player == null:
+		return "none"
+	return "%d:%d" % [anim_player.get_instance_id(),
+		anim_player.get_animation_library_list().size()]
 var _drawing := false
 var _draw_procedural := false
 var _draw_t := 0.0
@@ -978,6 +1000,10 @@ const BS8_CROUCH_BY_RIGFIX := {
 }
 
 func _crouch_points() -> Array:
+	var key := _points_key()
+	if key == _crouch_points_key and not _crouch_points_cache.is_empty():
+		return _crouch_points_cache
+	perf_points_builds += 1
 	var pts: Array = []
 	for point in CROUCH_POINTS_2D:
 		if String(point[0]) == "rigfix/crouch_fwd" and anim_library_has("fresh/Crouch_Fresh"):
@@ -987,6 +1013,8 @@ func _crouch_points() -> Array:
 			pts.append([_bs8_source(String(BS8_CROUCH_BY_RIGFIX[String(point[0])])), point[1]])
 		else:
 			pts.append(point)
+	_crouch_points_cache = pts
+	_crouch_points_key = key
 	return pts
 
 const CROUCH_POINTS_2D := [
@@ -1015,16 +1043,25 @@ const PRONE_POINTS_2D := [
 # Direction is read from the blend position + timescale sign +
 # additive roll, never from a per-direction clip.
 func _prone_points() -> Array:
+	var key := _points_key()
+	if key == _prone_points_key and not _prone_points_cache.is_empty():
+		return _prone_points_cache
+	perf_points_builds += 1
+	var pts: Array
 	if anim_library_has("fresh/Prone_Idle_Fresh") \
 			and anim_library_has("fresh/Prone_Crawl_Fresh"):
-		return [
+		pts = [
 			["fresh/Prone_Idle_Fresh", Vector2(0.0, 0.0)],
 			["fresh/Prone_Crawl_Fresh", Vector2(0.0, FRESH_PRONE_NATIVE)],
 			["fresh/Prone_Crawl_Fresh", Vector2(0.0, -0.40)],
 			["fresh/Prone_Crawl_Fresh", Vector2(-0.35, 0.0)],
 			["fresh/Prone_Crawl_Fresh", Vector2(0.35, 0.0)],
 		]
-	return PRONE_POINTS_2D
+	else:
+		pts = PRONE_POINTS_2D
+	_prone_points_cache = pts
+	_prone_points_key = key
+	return pts
 const PRONE_RATE_MAX := 2.6 # 2.0 m/s prone / 0.50 native = 4.0 would
 	# scramble the crawl; 2.6 keeps the stroke readable (foot/hand
 	# slide ~0.7 m/s at full prone speed, measured in the rig test).
@@ -5011,7 +5048,7 @@ func drive(movement: PlayerMovement) -> void:
 	var yaw: float = movement.camera_yaw()
 	var turn_rate := 0.0
 	if _has_prev_yaw:
-		turn_rate = wrapf(yaw - _prev_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
+		turn_rate = wrapf(yaw - _prev_yaw, -PI, PI) / maxf(_phase_dt(), 0.001)
 	_prev_yaw = yaw
 	_has_prev_yaw = true
 	var lateral: float = Vector3(movement.velocity.x, 0.0, movement.velocity.z).dot(cam_basis.x)
@@ -5097,7 +5134,7 @@ func drive(movement: PlayerMovement) -> void:
 		_airborne = false
 		_air_time = 0.0
 	else:
-		_air_time += get_physics_process_delta_time()
+		_air_time += _phase_dt()
 		if not _airborne and movement.velocity.y > 0.5:
 			play_jump(Vector2(movement.velocity.x, movement.velocity.z).length(), absf(vel_local.x), absf(vel_local.z))
 		_airborne = true
@@ -5121,7 +5158,7 @@ func drive(movement: PlayerMovement) -> void:
 	# Bank spring (anim-stack tune): velocity-carrying damp so turn
 	# entry/exit roll eases instead of stepping roll velocity.
 	var bk: Array = BlendEngine.smooth_damp(_bank, _bank_vel, target,
-		2.0 / WZAnimationProfile.BANK_RESPONSE, get_physics_process_delta_time())
+		2.0 / WZAnimationProfile.BANK_RESPONSE, _phase_dt())
 	_bank = bk[0]; _bank_vel = bk[1]
 	# Body facing (feel pass): normally the camera heading, but an
 	# omni slide/dive faces its TRAVEL direction (sideways/backward
@@ -5152,8 +5189,8 @@ func drive(movement: PlayerMovement) -> void:
 	else:
 		var dyaw: float = wrapf(facing_yaw - _mesh_yaw, -PI, PI)
 		_mesh_yaw = wrapf(_mesh_yaw + clampf(dyaw,
-			-facing_rate * get_physics_process_delta_time(),
-			facing_rate * get_physics_process_delta_time()), -PI, PI)
+			-facing_rate * _phase_dt(),
+			facing_rate * _phase_dt()), -PI, PI)
 	rotation = Vector3(0.0, _mesh_yaw, _bank)
 
 ## Remote-player drive — THE Net contract. Call once per frame with the
@@ -5300,23 +5337,30 @@ func drive_bot(bot: BotController) -> void:
 	var bot_yaw: float = bot.global_rotation.y
 	var bot_turn_rate := 0.0
 	if _has_prev_bot_yaw:
-		bot_turn_rate = wrapf(bot_yaw - _prev_bot_yaw, -PI, PI) / maxf(get_physics_process_delta_time(), 0.001)
+		bot_turn_rate = wrapf(bot_yaw - _prev_bot_yaw, -PI, PI) / maxf(_phase_dt(), 0.001)
 	_prev_bot_yaw = bot_yaw
 	_has_prev_bot_yaw = true
 	drive_remote(speed, state, false, Vector2(vel_local.x, -vel_local.z), 0.0, 0.0, 0, bot_turn_rate)
 
 func _set_guarded(param: String, value: Variant) -> void:
-	var current: Variant = anim_tree.get(param)
-	if current == null:
-		anim_tree.set(param, value)
-	elif current is Vector2 and value is Vector2:
-		if (current as Vector2).distance_to(value) > 0.001:
-			anim_tree.set(param, value)
-	elif current is float or current is int:
-		if absf(float(current) - float(value)) > 0.001:
-			anim_tree.set(param, value)
-	else:
-		anim_tree.set(param, value)
+	# Last-set cache (perf-cpu-dec23): same 0.001 epsilon contract,
+	# no anim_tree.get() string-path traversal per call. First set
+	# per param always writes (cache miss), so tree defaults and
+	# packed-bot rebinds still get driven to the computed value.
+	if _guarded_cache.has(param):
+		var current: Variant = _guarded_cache[param]
+		if current is Vector2 and value is Vector2:
+			if (current as Vector2).distance_squared_to(value) <= 0.000001:
+				return
+		elif (current is float or current is int) \
+				and (value is float or value is int):
+			if absf(float(current) - float(value)) <= 0.001:
+				return
+		elif current == value:
+			return
+	_guarded_cache[param] = value
+	perf_guarded_sets += 1
+	anim_tree.set(param, value)
 
 # --- One-shot triggers (OneShot request = FIRE; BoomerShooter pattern) ---
 func play_fire() -> void:

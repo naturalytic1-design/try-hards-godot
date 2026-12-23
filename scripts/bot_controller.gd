@@ -159,10 +159,14 @@ var _has_heard := false
 
 var _rng := RandomNumberGenerator.new()
 var _frame_tick := 0
-var _think_phase := 0
+var _think_phase := 0 # spawner slot: brain phase within the interval
 var _think_cache: InputFrame = null
-var _think_left := 0
-var _think_interval := 1
+var _think_tick := 0 # own physics-tick counter (manual stepping safe)
+var _think_cache_age := 0 # ticks since the cached frame was thought
+var _think_interval := 2
+var _last_stance := -1 # stance/hitbox writes only on change (perf)
+var _last_hitbox_active := true
+var _medic_claim_key := 0 # patient id we claimed (no keys() scan)
 var _prev_buttons := 0
 var _perception_timer := 0.0
 var _perception_phase_ticks := -1 # pinned tick phase (-1 = random)
@@ -275,7 +279,7 @@ func set_seed(seed_value: int) -> void:
 ## the phase forever (_perceive adds the interval, never resets).
 func set_perception_phase(tick_phase: int) -> void:
 	_perception_phase_ticks = tick_phase
-	_think_left = tick_phase % 3 # brain stagger phase
+	_think_phase = tick_phase # brain stagger phase (see _physics_process)
 	# Nav repaths stagger on the same phase (0.4 s cycle): 4 bots
 	# never ask the nav server for a path on the same tick either.
 	_repath_timer = float(posmod(tick_phase, 4)) * 0.1
@@ -794,6 +798,18 @@ static func is_visible_from(cam_pos: Vector3, cam_fwd: Vector3,
 
 # --- Brain tick ------------------------------------------------------
 
+## Brain rate by lobby size (perf-cpu-dec23): 30 Hz ALWAYS (was
+## 60 Hz at <=6 bots — the default 4-bot match paid full brain
+## rate per bot per physics tick, x3 catch-up steps at low FPS),
+## 20 Hz above 12 bots. Movement/combat still tick 60 Hz; only
+## decisions (perception/nav/aim/fire gating) run at brain rate,
+## look delta split across the interval, edges fire once.
+static func think_interval_for(bot_count: int) -> int:
+	return 3 if bot_count > 12 else 2
+
+func think_interval() -> int:
+	return _think_interval
+
 func _physics_process(delta: float) -> void:
 	if combat == null:
 		super._physics_process(delta)
@@ -801,25 +817,27 @@ func _physics_process(delta: float) -> void:
 	if combat.is_dead:
 		velocity = Vector3.ZERO
 		return
-	# Brain stagger (many bots = lag): think at 30 Hz above 6
-	# bots, 20 Hz above 12, phased per bot. Movement/combat
-	# still tick every frame; the cached frame's look delta is
-	# split across the interval and pressed edges fire once.
-	_think_interval = 3 if WorldModel.bot_count > 12 else (2 if WorldModel.bot_count > 6 else 1)
+	_think_interval = think_interval_for(WorldModel.bot_count)
+	_think_tick += 1
+	# Phase-locked to the spawner slot: bots spawned 0.2 s (12
+	# ticks) apart used to land on the SAME think tick (the old
+	# _think_left reset on first think erased the phase), so the
+	# whole lobby thought in one spike. Slot phase spreads them.
+	var due := _think_cache == null \
+		or (_think_tick + _think_phase) % _think_interval == 0
 	var frame: InputFrame
-	if _think_interval == 1 or _think_cache == null or _think_left <= 0:
+	if due:
 		frame = _think(delta * float(_think_interval))
 		_think_cache = frame
-		_think_left = _think_interval
-		if _think_interval > 1:
-			frame = InputFrame.new(frame.tick, frame.move,
-				frame.look_delta / float(_think_interval),
-				frame.buttons, frame.pressed, frame.released)
+		_think_cache_age = 0
+		frame = InputFrame.new(frame.tick, frame.move,
+			frame.look_delta / float(_think_interval),
+			frame.buttons, frame.pressed, frame.released)
 	else:
-		frame = InputFrame.new(_think_cache.tick + (_think_interval - _think_left),
+		_think_cache_age += 1
+		frame = InputFrame.new(_think_cache.tick + _think_cache_age,
 			_think_cache.move, _think_cache.look_delta / float(_think_interval),
 			_think_cache.buttons, 0, 0)
-	_think_left -= 1
 	enqueue_input(frame)
 	super._physics_process(delta)
 	# Fold rig yaw into body yaw (see header): model/hitboxes/
@@ -834,9 +852,14 @@ func _physics_process(delta: float) -> void:
 	# WorldModel stance/hitboxes follow the sim state. (Anim is
 	# driven by the movement sim itself — drive(), not snapshot.)
 	if world_model != null:
-		world_model.set_stance(_stance_for_state())
-		if world_model.hitboxes != null:
-			world_model.hitboxes.set_active(not combat.is_dead)
+		var stance := _stance_for_state()
+		if stance != _last_stance:
+			_last_stance = stance
+			world_model.set_stance(stance)
+		var hitbox_active := not combat.is_dead
+		if world_model.hitboxes != null and hitbox_active != _last_hitbox_active:
+			_last_hitbox_active = hitbox_active
+			world_model.hitboxes.set_active(hitbox_active)
 
 func _process(delta: float) -> void:
 	if _hide_frames > 0:
@@ -890,16 +913,19 @@ func _health_think(delta: float) -> InputFrame:
 		var claim: String = String(_medic_claim.get(key, ""))
 		if claim == "" or claim == roster_id:
 			_medic_claim[key] = roster_id
+			_medic_claim_key = key
 			if patient_d <= 2.2:
 				return _frame_toward(patient.global_position, 0.0,
 					InputFrame.Btn.USE, delta)
 			return _frame_toward(patient.global_position, 1.0,
 				InputFrame.Btn.SPRINT if patient_d > 12.0 else 0, delta)
 	else:
-		# Release stale claims we hold (keys() allocates: skip when empty).
-		for key in (_medic_claim.keys() if not _medic_claim.is_empty() else []):
-			if String(_medic_claim[key]) == roster_id:
-				_medic_claim.erase(key)
+		# Release the claim we hold (tracked key: keys() allocated
+		# + scanned the shared table on every think of every bot).
+		if _medic_claim_key != 0:
+			if String(_medic_claim.get(_medic_claim_key, "")) == roster_id:
+				_medic_claim.erase(_medic_claim_key)
+			_medic_claim_key = 0
 	# Plate up when armour is broken and nobody is shooting at us.
 	if combat.plates_enabled() and combat.armor < PlayerCombat.PLATE_ARMOR \
 			and combat.plates_carried > 0 and not _los_cached:
