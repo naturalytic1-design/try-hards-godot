@@ -75,15 +75,20 @@ const RENDER_SCALES := [0.50, 0.70, 1.0] # world 3D only; HUD/VM native
 # so no FSR knob is exposed anywhere. Pinned in apply_level.
 const SCALING_3D_MODES := [Viewport.SCALING_3D_MODE_BILINEAR,
 	Viewport.SCALING_3D_MODE_BILINEAR, Viewport.SCALING_3D_MODE_BILINEAR]
-# Texture tier (world viewport only): positive mipmap bias samples
-# one mip coarser on Low, half a mip on Medium — texture bandwidth
-# is a real tile-GPU cost and the world already renders at
-# 0.50/0.70 scale there, so the softening is invisible. High is
-# unbiased. The VM viewport stays 0.0 at every tier (gun textures
-# are the FPV read; do not blur them to save world bandwidth).
-# PBR map/anisotropy tiering for registered materials lives in
-# GraphicsAAA.apply_level; this bias covers every other texture.
-const TEXTURE_MIPMAP_BIAS := [1.0, 0.5, 0.0]
+# Texture tier (world viewport only), lod-sharpen-dec23: Patrick's
+# CODM read is far-soft / close-sharp — that is natural mip
+# selection + anisotropy, NOT a global bias. The old [1.0, 0.5, 0]
+# bias sampled a coarser mip at EVERY distance, so even close
+# containers/ground were soft on Low/Medium. Now Low keeps half a
+# mip (bandwidth floor, 0.50 render scale hides it), Medium is
+# unbiased (close sharp, far mips down naturally), High is -0.25
+# (quarter-mip sharper far read; anisotropy 4x contains the
+# shimmer, High has the bandwidth). The VM viewport stays 0.0 at
+# every tier (gun textures are the FPV read). PBR map/anisotropy
+# tiering for registered materials lives in GraphicsAAA.apply_level
+# (anisotropic Medium+ since lod-sharpen-dec23); this bias covers
+# every other texture.
+const TEXTURE_MIPMAP_BIAS := [0.5, 0.0, -0.25]
 # SUN BAKED (Patrick 2026-12-20: "Bake the sun cuz the game is
 # not smooth"): dynamic directional shadows OFF on every tier.
 # Static sun-shadow footprints + contact AO are baked into one

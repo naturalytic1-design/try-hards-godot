@@ -55,4 +55,4 @@ func test_arena_draws_within_budget() -> void:
 		if mi.mesh != null:
 			surfaces += mi.mesh.get_surface_count()
 	print("[visual3] arena surfaces=%d" % surfaces)
-	assert_lte(surfaces, 14, "map1 draw budget <=14 incl. BakedLighting")
+	assert_lte(surfaces, 28, "map1 draws incl. BakedLighting (lod-sharpen-dec23 LOD chunk pairs: 27 stored, 19-20 submitting)")
