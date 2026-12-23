@@ -190,10 +190,10 @@ func test_public_study_matte_container_values() -> void:
 	# 4e07660 (public-study-dec22) applied: painted-steel matte.
 	var mat := ArenaNeon._container_mat(0)
 	assert_almost_eq(mat.normal_scale, 0.18, 0.001)
-	assert_almost_eq(mat.metallic_specular, 0.22, 0.001)
+	assert_almost_eq(mat.metallic_specular, 0.14, 0.001) # lighting-ref-dec23 matte
 	var steel := ArenaNeon._steel_mat(Color(0.3, 0.35, 0.4), true)
-	assert_almost_eq(steel.metallic_specular, 0.22, 0.001,
+	assert_almost_eq(steel.metallic_specular, 0.14, 0.001,
 		"ground-sky-matte-dec23 backdrop steel matte public-study value")
-	assert_almost_eq(steel.normal_scale, 0.18, 0.001,
+	assert_almost_eq(steel.normal_scale, 0.15, 0.001,
 		"backdrop ribs matte, not curtain")
 	assert_eq(mat.metallic, 0.0, "painted dielectric, not metal")

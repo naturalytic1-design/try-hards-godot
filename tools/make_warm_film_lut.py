@@ -33,13 +33,13 @@ def film(rgb):
     # Gentle S-curve around 0.45 (contrast the sliders already set
     # is not doubled: slope at mid ~1.06).
     x = np.clip(rgb, 0.0, 1.0)
-    curved = x + 0.070 * x * (1.0 - x) * (x - 0.45) * 2.0  # vibrancy-dec22: gentle S back (0.035 read dull, pre-soften harsh was higher)
+    curved = x + 0.050 * x * (1.0 - x) * (x - 0.45) * 2.0  # lighting-ref-dec23 gentler S, contrast slider carries it
     out = np.clip(curved, 0.0, 1.0)
     # Split tone: teal shadows, warm highlights, neutral mids.
     shadow_w = np.clip(1.0 - lum * 2.2, 0.0, 1.0)[..., None]
     high_w = np.clip((lum - 0.55) * 2.2, 0.0, 1.0)[..., None]
-    out *= 1.0 + shadow_w * np.array([-0.045, 0.005, 0.055])  # vibrancy-dec22 teal shadows, less grey-blue wash
-    out *= 1.0 + high_w * np.array([0.040, 0.010, -0.035])  # vibrancy-dec22 warm highlights like ref sun
+    out *= 1.0 + shadow_w * np.array([-0.010, 0.0, 0.012])  # lighting-ref-dec23 near-neutral shadows, teal was bluing ground
+    out *= 1.0 + high_w * np.array([0.015, 0.005, -0.012])  # lighting-ref-dec23 whisper warm highlight only
     # Slight desaturation of the most saturated texels only
     # (filmic highlight desat), mids untouched.
     lum2 = (out @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
