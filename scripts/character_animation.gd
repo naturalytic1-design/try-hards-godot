@@ -624,6 +624,7 @@ var _has_fresh_dive := false
 var _has_fresh_prone := false
 var _prone_rate := 1.0 # last ProneTimeScale (negative = reverse crawl; tests)
 var _sustain_blend := 0.0 # sustain loop gate (slide extended)
+var _sustain_fading := false # slide->prone: ramp sustain+skid out, no snap
 var _slide_elapsed := 0.0 # s since fresh slide entry (lean/sustain)
 var _slide_exit_t := -1.0 # s since slide exit began (-1 sliding)
 var _slide_lean_w := 0.0 # current procedural lean weight (tests)
@@ -1573,6 +1574,19 @@ func _bs8_source(clip_name: String) -> String:
 	if anim_library_has("bs8/" + clip_name):
 		return "bs8/" + clip_name
 	return ""
+
+## Apply a bone filter to a Blend2/OneShot/Add2 node. An EMPTY
+## list must not be enabled (grip/mask audit 2026-12-24 D6): an
+## enabled-but-empty filter is not the coded full-body fallback
+## the build warning promises — disable filtering explicitly so
+## the node really is full-body.
+static func _apply_bone_filter(node: AnimationNode, filters: PackedStringArray) -> void:
+	if filters.is_empty():
+		node.filter_enabled = false
+		node.filters = PackedStringArray()
+	else:
+		node.filter_enabled = true
+		node.filters = filters
 
 ## Per-bone filters for the additive lean Add2: ONLY the spine
 ## chain (spine_01/02/03, neck_01, Head) — legs, pelvis and arms
@@ -3497,25 +3511,6 @@ func _build_tree() -> void:
 		alive.connect_node("TacBlend", 1, "TacTimeScale")
 		last_layer = "TacBlend"
 
-	# Weapon-hold layer (Kevin Iglesias rifle aim, upper-body filtered):
-	# locomotion clips swing the arms free, so idle/tac/strafe read as
-	# gun dangling one-handed. Blending the authored two-handed aim
-	# hold over the legs at a per-state amount (driven in
-	# _apply_locomotion) keeps both hands on the rifle; crouch/prone
-	# branches after it still override full-body, ADS sets it to 0
-	# (the ADS branch already aims), fire/reload OneShots override it.
-	if _has_kevin or _has_shooter:
-		var hold_clip := "shooter/bs_aim_idle" if _has_shooter else "kevin/kevin_rifle_aim"
-		_loop_clip(hold_clip)
-		alive.add_node("HoldAim", _anim_node(hold_clip))
-		var hold_blend := AnimationNodeBlend2.new()
-		hold_blend.filter_enabled = true
-		hold_blend.filters = upper_filters
-		alive.add_node("HoldBlend", hold_blend)
-		alive.connect_node("HoldBlend", 0, last_layer)
-		alive.connect_node("HoldBlend", 1, "HoldAim")
-		last_layer = "HoldBlend"
-
 	# Crouch branch: a Blend2 that swaps the hip/ADS locomotion for the
 	# crouch locomotion (Crouch_Idle 0, Crouch_Fwd at its native 0.50).
 	# It sits AFTER AdsBlend so crouch overrides ADS too (there is no
@@ -3600,30 +3595,26 @@ func _build_tree() -> void:
 		alive.connect_node("ProneBlend", 1, prone_feed)
 		last_layer = "ProneBlend"
 
-	# Additive lean (Add2): LeanSpace BlendSpace1D (lean_left -1 /
-	# lean_neutral 0 / lean_right +1, rest-based spine roll deltas
-	# totalling 12 deg) added over the locomotion/crouch/prone
-	# result with PER-BONE filters (spine chain only — legs/pelvis/
-	# arms untouched). Sits below the transient/action OneShots so
-	# a slide/jump/fire pose still wins; when built, it owns the
-	# lean and AdditiveDriver lean is fed 0 (no double-lean).
-	if anim_library_has("bs8/lean_left") and anim_library_has("bs8/lean_right"):
-		var lean_space := AnimationNodeBlendSpace1D.new()
-		lean_space.sync = true
-		for lpoint in [["bs8/lean_left", -1.0], ["bs8/lean_neutral", 0.0],
-				["bs8/lean_right", 1.0]]:
-			_loop_clip(String(lpoint[0]))
-			lean_space.add_blend_point(_anim_node(String(lpoint[0])),
-				float(lpoint[1]), -1, String(lpoint[0]))
-		alive.add_node("LeanSpace", lean_space)
-		var lean_add := AnimationNodeAdd2.new()
-		lean_add.filter_enabled = true
-		lean_add.filters = _lean_bone_filters()
-		alive.add_node("LeanAdd", lean_add)
-		alive.connect_node("LeanAdd", 0, last_layer)
-		alive.connect_node("LeanAdd", 1, "LeanSpace")
-		last_layer = "LeanAdd"
-		_has_lean_add = true
+	# Weapon-hold layer (Kevin Iglesias rifle aim, upper-body filtered):
+	# locomotion clips swing the arms free, so idle/tac/strafe read as
+	# gun dangling one-handed. Blending the authored two-handed aim
+	# hold over the legs at a per-state amount (driven in
+	# _apply_locomotion) keeps both hands on the rifle. It sits
+	# ABOVE Crouch/ProneBlend (grip/mask audit 2026-12-24: below
+	# them the unfiltered blends erased it, so the crouch 0.45
+	# amount was dead and crouch carry was the raw clip arms) and
+	# BELOW the transient/action OneShots, which still override
+	# it; ADS/prone/draw set the amount to 0 in the drive table.
+	if _has_kevin or _has_shooter:
+		var hold_clip := "shooter/bs_aim_idle" if _has_shooter else "kevin/kevin_rifle_aim"
+		_loop_clip(hold_clip)
+		alive.add_node("HoldAim", _anim_node(hold_clip))
+		var hold_blend := AnimationNodeBlend2.new()
+		_apply_bone_filter(hold_blend, upper_filters)
+		alive.add_node("HoldBlend", hold_blend)
+		alive.connect_node("HoldBlend", 0, last_layer)
+		alive.connect_node("HoldBlend", 1, "HoldAim")
+		last_layer = "HoldBlend"
 
 	# Rig-overhaul transient OneShots (FULL body): sprint enter,
 	# sprint stop (+left/right braking variants), crouch enter/exit.
@@ -3705,8 +3696,7 @@ func _build_tree() -> void:
 		var fire_shot := AnimationNodeOneShot.new()
 		fire_shot.fadein_time = BlendEngine.FADE_IN_FIRE # §3: 0.04 s fire fade
 		fire_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
-		fire_shot.filter_enabled = true
-		fire_shot.filters = upper_filters
+		_apply_bone_filter(fire_shot, upper_filters)
 		alive.add_node("FireShot", fire_shot)
 		alive.connect_node("FireShot", 0, last_layer)
 		alive.connect_node("FireShot", 1, "Fire")
@@ -3721,8 +3711,7 @@ func _build_tree() -> void:
 		var reload_shot := AnimationNodeOneShot.new()
 		reload_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
 		reload_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
-		reload_shot.filter_enabled = true
-		reload_shot.filters = upper_filters
+		_apply_bone_filter(reload_shot, upper_filters)
 		alive.add_node("ReloadShot", reload_shot)
 		alive.connect_node("ReloadShot", 0, last_layer)
 		alive.connect_node("ReloadShot", 1, "Reload")
@@ -3745,8 +3734,7 @@ func _build_tree() -> void:
 		var reload_rifle_shot := AnimationNodeOneShot.new()
 		reload_rifle_shot.fadein_time = BlendEngine.FADE_IN_RELOAD
 		reload_rifle_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
-		reload_rifle_shot.filter_enabled = true
-		reload_rifle_shot.filters = upper_filters
+		_apply_bone_filter(reload_rifle_shot, upper_filters)
 		alive.add_node("ReloadRifleShot", reload_rifle_shot)
 		alive.connect_node("ReloadRifleShot", 0, last_layer)
 		alive.connect_node("ReloadRifleShot", 1, "ReloadRifle")
@@ -3774,8 +3762,7 @@ func _build_tree() -> void:
 		var action_shot := AnimationNodeOneShot.new()
 		action_shot.fadein_time = BlendEngine.FADE_IN_ACTION
 		action_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
-		action_shot.filter_enabled = true
-		action_shot.filters = upper_filters
+		_apply_bone_filter(action_shot, upper_filters)
 		var shot_name: String = str(action_name) + "Shot"
 		alive.add_node(shot_name, action_shot)
 		alive.connect_node(shot_name, 0, last_layer)
@@ -3789,13 +3776,40 @@ func _build_tree() -> void:
 		var hit_shot := AnimationNodeOneShot.new()
 		hit_shot.fadein_time = BlendEngine.FADE_IN_ACTION
 		hit_shot.fadeout_time = BlendEngine.FADE_OUT_ACTION
-		hit_shot.filter_enabled = true
-		hit_shot.filters = upper_filters
+		_apply_bone_filter(hit_shot, upper_filters)
 		alive.add_node("HitShot", hit_shot)
 		alive.connect_node("HitShot", 0, last_layer)
 		alive.connect_node("HitShot", 1, "Hit")
 		last_layer = "HitShot"
 		_has_hit = true
+
+	# Additive lean (Add2): LeanSpace BlendSpace1D (lean_left -1 /
+	# lean_neutral 0 / lean_right +1, rest-based spine roll deltas
+	# totalling 12 deg) added over the locomotion/crouch/prone
+	# result with PER-BONE filters (spine chain only — legs/pelvis/
+	# arms untouched). Sits ABOVE the transient/action OneShots
+	# (grip/mask audit 2026-12-24: below them a filtered action
+	# replaced spine_01..Head wholesale and erased the lean for
+	# its duration — fire/reload while leaning snapped upright)
+	# and below the full-body mantle/jump/slide chain, which
+	# still wins outright. When built, it owns the lean and
+	# AdditiveDriver lean is fed 0 (no double-lean).
+	if anim_library_has("bs8/lean_left") and anim_library_has("bs8/lean_right"):
+		var lean_space := AnimationNodeBlendSpace1D.new()
+		lean_space.sync = true
+		for lpoint in [["bs8/lean_left", -1.0], ["bs8/lean_neutral", 0.0],
+				["bs8/lean_right", 1.0]]:
+			_loop_clip(String(lpoint[0]))
+			lean_space.add_blend_point(_anim_node(String(lpoint[0])),
+				float(lpoint[1]), -1, String(lpoint[0]))
+		alive.add_node("LeanSpace", lean_space)
+		var lean_add := AnimationNodeAdd2.new()
+		_apply_bone_filter(lean_add, _lean_bone_filters())
+		alive.add_node("LeanAdd", lean_add)
+		alive.connect_node("LeanAdd", 0, last_layer)
+		alive.connect_node("LeanAdd", 1, "LeanSpace")
+		last_layer = "LeanAdd"
+		_has_lean_add = true
 
 	# Turn-in-place is procedural (Patrick 2026-12-20): no OneShot
 	# nodes — BlendEngine.turn_step residual + root correction +
@@ -4471,20 +4485,30 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	# tac/sprint so the run still reads, 0 in ADS/prone/dead.
 	if _has_kevin or _has_shooter:
 		var hold_target := 0.8
-		if _slide_phase != SlidePhase.NONE:
-			# Gun-layer slide pose: hold stays on so arms/gun follow
-			# the reclined torso, but below standing amounts — the
-			# upper-body filter owns spine descendants, so a full
-			# hold would dilute the baked recline (rig conflict,
-			# flagged in NOTES.md). Additive lean delta is the
-			# guaranteed recline channel on top.
+		if _drawing:
+			# Draw owns the arms (procedural reach + left ready
+			# override); the aim hold blending through it fought
+			# the reach (mask audit D4). Amount ramps via the
+			# same smooth-damp, so no pop on draw start/end.
+			hold_target = 0.0
+		elif _slide_phase != SlidePhase.NONE:
+			# NOTE: the slide OneShots are full-body and outermost,
+			# so this amount only shapes their fade in/out — the
+			# baked slide pose owns the arms during the slide
+			# proper (mask audit D1). Kept at 0.45 so the fades
+			# land on a two-handed carry, not the raw clip arms.
 			hold_target = 0.45
-		elif ads or prone or _dead_latch:
+		elif prone or _dead_latch or (ads and not crouched):
 			hold_target = 0.0
 		elif crouched:
-			# Before strafe: the standing hold at 0.85 twisted the
-			# diagonal crouch gaits (gun vertical, hands off grip).
-			hold_target = 0.45
+			# Before strafe. Now that HoldBlend sits above
+			# CrouchBlend this amount is live (it was erased
+			# before): 0.65 pulls the raw crouch-clip arms
+			# (handR low/back, foregrip 0.14-0.30 m beyond the
+			# left arm) into a two-handed carry. Crouch ADS
+			# included — there is no crouch-ADS clip, the hold
+			# IS the aim upper body there.
+			hold_target = 0.65
 		elif absf(dir.x) > 0.5 and speed > 0.5:
 			hold_target = 0.85
 		elif tac:
@@ -4496,7 +4520,12 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		if _has_shooter and speed > 0.5 and not crouched:
 			# BS locomotion already holds the rifle two-handed; a
 			# strong hold layer fighting it was a glitch source.
-			hold_target = minf(hold_target, 0.2)
+			# Strafe excepted (grip audit 2026-12-24): the sprint
+			# strafe/diag clips push handR to z~0.57 and leave
+			# the foregrip 0.25 m beyond the left arm at the
+			# 0.2 cap; the crossed-arms fix needs its amount.
+			var cap := 0.65 if absf(dir.x) > 0.5 else 0.2
+			hold_target = minf(hold_target, cap)
 		var hb: Array = BlendEngine.smooth_damp(_hold_blend, _hold_vel, hold_target, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
 		_hold_blend = hb[0]
 		_hold_vel = hb[1]
@@ -4640,9 +4669,17 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	# grenade; reload duration comes from combat via play_reload).
 	_tick_action_holds(dt)
 	# Hand IK policy (§3): both hands on the gun while alive and in a
-	# gun-carry pose; left hand released during reload/inspect (the
-	# clip drives it), both released for prone/dive/mantle/ladder/
-	# draw/death. Slide exception (Patrick 2026-12-20): the support
+	# gun-carry pose; left hand released during reload/
+	# knife/grenade (the clip drives it — grip audit 2026-12-24:
+	# knife/grenade never released, IK fought the throw/melee clip
+	# at up to 0.51 m correction), both released for prone/dive/
+	# mantle/ladder/draw/death. Sprint-enter/crouch-transient no
+	# longer gate the left hand (grip audit defect 3: the gate
+	# left it off the gun 0.5-0.6 s, up to 0.53 m out, then the
+	# 0.1 s weight ramp snapped it back at 0.14-0.38 m/frame;
+	# keeping IK on lets it track the foregrip through the
+	# transient clip instead). Slide exception (Patrick
+	# 2026-12-20): the support
 	# hand leaves the foregrip to skid the ground in core/sustain —
 	# left IK stays allowed with a ground override target (set in
 	# _update_weapon_grip_offset), weight scaled by the skid curve
@@ -4653,13 +4690,32 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 			and not _prone and not _diving and not _mantling and not _ladder \
 			and not _drawing
 		var skid: bool = _slide_skid_w > 0.001 and not _dead_latch
+		# Prone idle (not crawl): support hand on the foregrip
+		# like a prone aim; crawl/dive keep hands on the ground.
+		# Inspect: IK stays on with a near-gun override target
+		# (set in _update_weapon_grip_offset) instead of the
+		# hand floating 0.17 m off the handguard on the clip.
+		var prone_idle: bool = prone and speed < 0.1 and not _diving \
+			and not _dead_latch and _slide_phase == SlidePhase.NONE
 		hand_ik_driver.set_allowed(
-			((carry or _drawing) and _reload_hold_t <= 0.0 and not _inspecting
-				and not _dead_latch and _dive_recover_t <= 0.0
-				and _sprint_enter_t <= 0.0 and _crouch_trans_t <= 0.0) or skid,
+			(((carry or _drawing) and _reload_hold_t <= 0.0
+				and _knife_hold_t <= 0.0 and _grenade_hold_t <= 0.0
+				and not _dead_latch and _dive_recover_t <= 0.0)
+				or prone_idle) or skid
+				or (_slide_phase != SlidePhase.NONE and not _dead_latch),
 			carry and _dive_recover_t <= 0.0)
+		# Skid weight is the scale whenever it is nonzero, even
+		# after the phase hits NONE (slide->prone fade): scale
+		# snapping to 1.0 pinned the hand to the ground target
+		# then released it in one frame (0.64 m pop, measured).
+		# Full weight through the slide phases too: the blended
+		# ground<->foregrip target + driver glide carry the hand;
+		# scaling by skid left it on the clip, which jumps
+		# 0.4-0.5 m at slide entry/exit clip boundaries.
 		hand_ik_driver.set_weight_scale(
-			_slide_skid_w if _slide_phase != SlidePhase.NONE else 1.0, 1.0)
+			1.0 if (carry or prone_idle or _drawing
+				or _slide_phase != SlidePhase.NONE) else _slide_skid_w
+				if _slide_skid_w > 0.001 else 1.0, 1.0)
 		hand_ik_driver.tick(dt)
 	# Foot IK policy: plant at idle/crouch/walk, partial at sprint
 	# (flight phase), off whenever a full-body transient owns the
@@ -5610,6 +5666,14 @@ var _last_pump_physics_frame := -1
 ## correction strength. ADS clip already aims, so weak; locomotion
 ## clips swing the hand, so strong; slide/prone/death authored, off.
 func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir: Vector2, prone: bool, aim_pitch: float, tac: bool) -> void:
+	if prone and speed < 0.1 and not _dead_latch and not _diving \
+			and _slide_phase == SlidePhase.NONE and not _drawing:
+		# Prone idle aim: gun level forward, support hand on
+		# the foregrip (IK policy above). Crawl keeps strength
+		# 0 — hands belong to the ground there.
+		_grip_desired_dir = Vector3(0.0, sin(aim_pitch), cos(aim_pitch)).normalized()
+		_grip_strength = 0.8
+		return
 	if _dead_latch or prone or _slide_phase != SlidePhase.NONE or _diving or _mantling or _ladder or _drawing:
 		_grip_strength = 0.0
 		return
@@ -5625,12 +5689,18 @@ func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir
 	elif tac:
 		_grip_desired_dir = Vector3(0.15, 0.55, 1.0).normalized() # raised tac carry
 		_grip_strength = 0.85
-	elif absf(move_dir.x) > 0.5 and speed > 0.5:
-		_grip_desired_dir = Vector3(0.0, -0.05, 1.0).normalized() # strafe: level forward
-		_grip_strength = 0.92
 	elif crouched:
-		_grip_desired_dir = Vector3(0.0, -0.10, 1.0).normalized()
-		_grip_strength = 0.85
+		# Angled across the body like idle (grip audit
+		# 2026-12-24): level-forward put the foregrip beyond
+		# the left arm in crouch idle/strafe (reach 1.24-1.47,
+		# palmL 0.14-0.30). Crouch ADS keeps the aim dir above.
+		_grip_desired_dir = Vector3(0.40, -0.25, 1.0).normalized()
+		_grip_strength = 0.9
+	elif absf(move_dir.x) > 0.5 and speed > 0.5:
+		# Strafe/diag: same across-body angle — level-forward
+		# left the support hand 0.25 m short (reach 1.42).
+		_grip_desired_dir = Vector3(0.45, -0.20, 1.0).normalized()
+		_grip_strength = 0.92
 	elif speed > 5.0:
 		_grip_desired_dir = Vector3(0.10, -0.35, 1.0).normalized() # sprint diagonal down
 		_grip_strength = 0.85
@@ -5649,11 +5719,17 @@ func _update_grip_carry_target(speed: float, crouched: bool, ads: bool, move_dir
 	var pistol := TPS_HOLD.is_pistol(TPS_HOLD.profile_id_for(_tps_weapon_id))
 	var push_target := 1.0 if (pistol and ads and _reload_hold_t <= 0.0) else 0.0
 	_pistol_push = move_toward(_pistol_push, push_target, _finger_dt * 4.0)
-	# Idle low-ready: support hand slides back along the handguard
-	# (still on the gun) instead of floating short of the fore
-	# contact beyond the left arm's comfortable reach.
-	var fore_target := 0.74 if (speed < 0.5 and not ads and not pistol
-		and _reload_hold_t <= 0.0) else 1.0
+	# Support hand slides back along the handguard (still on
+	# the gun) instead of floating short of the fore contact
+	# beyond the left arm's comfortable reach: idle low-ready,
+	# strafe/diag and crouch (grip audit 2026-12-24 reach
+	# failures). Standing ADS keeps the full fore contact.
+	var fore_target := 1.0
+	if not pistol and _reload_hold_t <= 0.0:
+		if crouched or (absf(move_dir.x) > 0.5 and speed > 0.5):
+			fore_target = 0.70
+		elif speed < 0.5 and not ads:
+			fore_target = 0.74
 	_fore_scale = move_toward(_fore_scale, fore_target, _finger_dt * 3.0)
 
 ## Arc-rotate WeaponGripOffset so the muzzle (+Z in grip space)
@@ -5709,6 +5785,13 @@ func _update_weapon_grip_offset() -> void:
 			+ Vector3(0, 0.10 * _pistol_push, 0)
 		var left_on := _drawing
 		var left_pos := chest + Vector3(0.16, -0.12, 0.30)
+		if _inspecting and not _drawing and _slide_skid_w <= 0.001:
+			# Inspect: palm open just under/left of the
+			# handguard, controlled by IK — not floating on
+			# the clip 0.17 m away (grip audit defect 7).
+			var fore_world: Vector3 = skeleton.get_bone_global_pose(hand_idx) * (_grip_corr_q * fore)
+			left_on = true
+			left_pos = fore_world + Vector3(0.03, -0.06, 0.01)
 		# Slide skid: support hand target on the ground beside/
 		# behind the left hip (skeleton space: +X left, +Z fwd,
 		# ground y=0; matches the baked clip wrist at core).
@@ -5718,7 +5801,13 @@ func _update_weapon_grip_offset() -> void:
 			if pelvis_idx >= 0:
 				pelvis = skeleton.get_bone_global_pose(pelvis_idx).origin
 			left_on = true
-			left_pos = Vector3(pelvis.x + 0.32, 0.13, pelvis.z - 0.14)
+			# Blend ground<->foregrip by the skid weight instead
+			# of a boolean switch (grip audit defect 4): entry
+			# glides fore->ground, slide->prone/exit glides
+			# ground->fore over the skid fade, no target jump.
+			var fore_world2: Vector3 = skeleton.get_bone_global_pose(hand_idx) * (_grip_corr_q * fore)
+			var ground_pos := Vector3(pelvis.x + 0.32, 0.13, pelvis.z - 0.14)
+			left_pos = fore_world2.lerp(ground_pos, clampf(_slide_skid_w, 0.0, 1.0))
 		hand_ik_driver.set_override(left_on, left_pos, right_on, right_pos)
 
 ## Finger curl overlay: BS/Kevin retargets leave fingers open/splayed
@@ -6211,6 +6300,14 @@ func _phase_dt() -> float:
 	return maxf(get_physics_process_delta_time(), 1.0 / 60.0)
 
 func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0), dest_prone: bool = false) -> void:
+	if _sustain_fading and not sliding_now:
+		var fade_step := _phase_dt() / 0.25
+		_sustain_blend = move_toward(_sustain_blend, 0.0, fade_step)
+		_slide_skid_w = move_toward(_slide_skid_w, 0.0, fade_step)
+		if _has_fresh_sustain and anim_tree != null:
+			anim_tree.set(P_SUSTAIN_BLEND, _sustain_blend)
+		if _sustain_blend <= 0.0 and _slide_skid_w <= 0.0:
+			_sustain_fading = false
 	# Slide -> prone: no push-up exit clip (it rises toward stand
 	# over a body that is staying down); fade the slide shots out
 	# onto the prone hold the caller snapped in.
@@ -6220,10 +6317,11 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: 
 		_fadeout_slide()
 		if _has_fresh_slide:
 			anim_tree.set(P_FRESH_SLIDE_REQ, BlendEngine.exit_request())
-		_cancel_slide_exit()
+		_cancel_slide_exit(true) # sustain var + tree param ramp to 0
 		_slide_lean_w = 0.0
-		_slide_skid_w = 0.0
-		_sustain_blend = 0.0
+		# _slide_skid_w ramps out with the sustain fade (below)
+		# so the skid hand eases onto the prone pose instead of
+		# snapping off its ground target.
 		return
 	# SlideLocomotion direction: travel direction while sliding
 	# (latched at entry, tracked through the slide so a curving
@@ -6245,6 +6343,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: 
 	match _slide_phase:
 		SlidePhase.NONE:
 			if sliding_now:
+				_reset_sustain() # a new slide never inherits a fading sustain
 				if _has_fresh_slide:
 					_cancel_transients()
 					anim_tree.set(P_FRESH_SLIDE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
@@ -6316,7 +6415,7 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: 
 				_slide_phase_time = 0.0
 				_slide_lean_w = 0.0
 				_slide_skid_w = 0.0
-				_sustain_blend = 0.0
+				_reset_sustain()
 				_slide_to_crouch = false
 				if _crouch_owner == "slide_to_crouch":
 					_crouch_owner = ""
@@ -6372,7 +6471,25 @@ func _begin_slide_exit(speed: float = 0.0, dest_crouched: bool = false) -> void:
 	_slide_phase = SlidePhase.EXIT
 	_slide_phase_time = 0.0
 
-func _cancel_slide_exit() -> void:
+## Reset the slide-sustain loop gate BOTH as var and tree param.
+## Var-only resets froze the body in the sustain pose forever
+## after slide->prone (grip audit 2026-12-24 defect 1: param
+## stayed 1.00 through prone/idle/sprint, pelvis stuck at
+## 0.23 m). Every path that ends a slide goes through here.
+func _reset_sustain(fade: bool = false) -> void:
+	if fade and _sustain_blend > 0.001:
+		# Slide->prone: an instant 1->0 sustain reset snaps the
+		# whole body (measured hand pop 0.63 m/frame); ramp it
+		# (and the skid weight) out in _update_slide_phases.
+		# The var/param still reach exactly 0 — no freeze.
+		_sustain_fading = true
+		return
+	_sustain_fading = false
+	_sustain_blend = 0.0
+	if _has_fresh_sustain and anim_tree != null:
+		anim_tree.set(P_SUSTAIN_BLEND, 0.0)
+
+func _cancel_slide_exit(fade_sustain: bool = false) -> void:
 	if _has_slide_exit:
 		anim_tree.set(P_SLIDE_EXIT_REQ, BlendEngine.exit_request())
 	if _has_slide_cancel:
@@ -6384,6 +6501,7 @@ func _cancel_slide_exit() -> void:
 		_crouch_owner = ""
 	_slide_phase = SlidePhase.NONE
 	_slide_phase_time = 0.0
+	_reset_sustain(fade_sustain)
 
 func _reset_slide_phase() -> void:
 	_fadeout_slide_start()

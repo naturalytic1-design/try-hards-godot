@@ -47,6 +47,19 @@ var _override_r_on := false
 var _override_l := Vector3.ZERO
 var _override_r := Vector3.ZERO
 var _quality := 2 # 0 off / 1 reduced / 2 full (see header)
+# Left-target rate limit (grip audit 2026-12-24 defect 3/4):
+# transient/action clips jump handR (and with it the foregrip
+# target) 0.11-0.35 m in one frame at fade boundaries; with IK
+# weight 1 the support hand teleported with it. The solved
+# target now glides at most TARGET_MAX_SPEED toward the desired
+# target — steady gait target motion is well under the cap, so
+# contact is unchanged; only single-frame jumps are spread
+# over a few frames. On re-enable the glide starts from the
+# hand's current position, so the weight ramp cannot snap it.
+const TARGET_MAX_SPEED := 4.0 # m/s = 0.067 m/frame at 60 Hz
+var _smooth_l := Vector3.ZERO
+var _smooth_l_init := false
+var _tick_dt := 1.0 / 60.0
 ## Perf probes: hand solves run + CCD iterations spent.
 static var perf_ik_solves := 0
 static var perf_ik_iterations := 0
@@ -143,6 +156,7 @@ func set_weight_scale(left: float, right: float) -> void:
 ## CharacterAnimation's drive core (deterministic, testable — the
 ## AdditiveDriver.tick pattern).
 func tick(delta: float) -> void:
+	_tick_dt = maxf(delta, 0.0001)
 	# Exponential ease (anim-stack tune): same ~0.1 s arrival as the
 	# old linear ramp, but hand-plant velocity ramps in/out instead
 	# of stepping on reload/swap re-enable.
@@ -205,9 +219,17 @@ func _process_modification() -> void:
 			_override_r if _override_r_on else _marker_local(skeleton, _grip_offset),
 			_weight_r)
 	if _weight_l > 0.001 and not _chain_l.is_empty():
-		_solve(skeleton, _chain_l,
-			_override_l if _override_l_on else _marker_local(skeleton, _foregrip_offset),
-			_weight_l)
+		var desired_l := _override_l if _override_l_on \
+			else _marker_local(skeleton, _foregrip_offset)
+		if not _smooth_l_init:
+			_smooth_l = skeleton.get_bone_global_pose(
+				_chain_l[_chain_l.size() - 1]).origin
+			_smooth_l_init = true
+		_smooth_l = _smooth_l.move_toward(desired_l,
+			TARGET_MAX_SPEED * _tick_dt)
+		_solve(skeleton, _chain_l, _smooth_l, _weight_l)
+	elif _weight_l <= 0.001:
+		_smooth_l_init = false # next enable glides from the hand
 
 func _solve(skeleton: Skeleton3D, chain: Array[int], target: Vector3, weight: float) -> void:
 	# Target already in skeleton-local space (bone global poses).
