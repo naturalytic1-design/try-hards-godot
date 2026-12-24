@@ -499,6 +499,23 @@ const FRESH_JUMP_RUN_SPEED := 2.5 # m/s horizontal: running vs in-place
 # 0.97 m step / 0.533 s, crouch 0.58 m step / 0.8 s.
 const FRESH_SPRINT_NATIVE := 2.96
 const FRESH_TAC_NATIVE := 3.42
+# Contact natives (TPV audit 2026-12-24): ankle stance velocity at
+# rate 1.0, same correction as BlendEngine.RUN_CONTACT_NATIVE.
+# Stride natives above stay the BlendSpace ring radius (gait
+# selection); the TimeScale divisor is the contact native, so
+# sprint plays at 5.5/4.63 = 1.19x (0.48 s cycle) instead of
+# 1.86x (0.31 s cycle, stance <3 frames, feet skating/blurred)
+# and tac at 7.0/5.26 = 1.33x instead of 2.05x.
+const FRESH_SPRINT_CONTACT := 4.63
+const FRESH_TAC_CONTACT := 5.26
+# Fresh jump airtime match: clip lengths 0.792/0.667/0.458 s vs
+# ~0.68 s ballistic airtime (JUMP_HEIGHT 1.8, GRAVITY 29, fall
+# mult 1.3). BunnyHop ended 0.22 s before touchdown and held its
+# final pose; TimeScale stretches/compresses each clip to airtime.
+const FRESH_JUMP_AIRTIME := 0.68
+const FRESH_JUMP_INPLACE_SCALE := 0.792 / FRESH_JUMP_AIRTIME
+const FRESH_JUMP_RUNNING_SCALE := 0.667 / FRESH_JUMP_AIRTIME
+const FRESH_BUNNY_SCALE := 0.458 / FRESH_JUMP_AIRTIME
 const FRESH_CROUCH_NATIVE := 1.39
 # Fresh prone (2026-12-20): ONE Blender crawl cycle + idle, no
 # direction variants — backward is the same cycle time-reversed,
@@ -613,6 +630,11 @@ var _slide_lean_w := 0.0 # current procedural lean weight (tests)
 var _slide_skid_w := 0.0 # support-hand skid weight (tests)
 var _sprint_blend := 0.0 # SprintBlend amount (fresh sprint gait gate)
 var _sprint_vel := 0.0
+var _sprint_rate := 1.0 # smoothed SprintTimeScale (phase velocity)
+var _sprint_rate_vel := 0.0
+var _tac_rate := 1.0 # smoothed TacTimeScale
+var _tac_rate_vel := 0.0
+var _sprint_angle := PI / 2.0 # damped SprintLocomotion ring angle
 var _last_fresh_jump := "" # "inplace"/"running" (tests)
 var _crouch_2d := false # CrouchLocomotion is the 8-way BlendSpace2D
 var _prone_2d := false # ProneLocomotion is the 4-dir crawl BlendSpace2D
@@ -1181,6 +1203,9 @@ func _ready() -> void:
 			"CrouchExitTS": CROUCH_EXIT_SCALE,
 			"JumpStartTS": JUMP_START_SCALE,
 			"JumpLandTS": JUMP_LAND_SCALE,
+			"FreshJumpInPlaceTS": FRESH_JUMP_INPLACE_SCALE,
+			"FreshJumpRunningTS": FRESH_JUMP_RUNNING_SCALE,
+			"FreshBunnyHopTS": FRESH_BUNNY_SCALE,
 		}
 	_apply_pending_timescales()
 	_travel("Alive")
@@ -3873,18 +3898,22 @@ func _build_tree() -> void:
 	# above the old UAL jump chain; play_jump fires exactly one
 	# by horizontal speed and skips the old chain. Slide/dive
 	# remain outside so they still mask a jump.
-	for spec in [["FreshJumpInPlace", "fresh/Jump_InPlace"],
-			["FreshJumpRunning", "fresh/Jump_Running"],
-			["FreshBunnyHop", "fresh/BunnyHop_Sideways"]]:
+	for spec in [["FreshJumpInPlace", "fresh/Jump_InPlace", FRESH_JUMP_INPLACE_SCALE],
+			["FreshJumpRunning", "fresh/Jump_Running", FRESH_JUMP_RUNNING_SCALE],
+			["FreshBunnyHop", "fresh/BunnyHop_Sideways", FRESH_BUNNY_SCALE]]:
 		if not anim_library_has(String(spec[1])):
 			continue
 		alive.add_node(String(spec[0]), _anim_node(String(spec[1])))
+		var fts := AnimationNodeTimeScale.new()
+		_pending_timescales[String(spec[0]) + "TS"] = float(spec[2])
+		alive.add_node(String(spec[0]) + "TS", fts)
+		alive.connect_node(String(spec[0]) + "TS", 0, String(spec[0]))
 		var fshot := AnimationNodeOneShot.new()
 		fshot.fadein_time = BlendEngine.FADE_IN_TRANSIENT
 		fshot.fadeout_time = BlendEngine.FADE_OUT_TRANSIENT
 		alive.add_node(String(spec[0]) + "Shot", fshot)
 		alive.connect_node(String(spec[0]) + "Shot", 0, last_layer)
-		alive.connect_node(String(spec[0]) + "Shot", 1, String(spec[0]))
+		alive.connect_node(String(spec[0]) + "Shot", 1, String(spec[0]) + "TS")
 		last_layer = String(spec[0]) + "Shot"
 	_has_fresh_jump_inplace = alive.has_node("FreshJumpInPlaceShot")
 	_has_fresh_jump_running = alive.has_node("FreshJumpRunningShot")
@@ -4333,7 +4362,7 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	# the TARGET speed over the DAMPED native, so the planted foot never
 	# slides even while the blend is still easing toward a step;
 	# STEP_RATE_MAX bounds the transient.
-	var native: float = BlendEngine.blended_native_2d(_blend_vec)
+	var native: float = BlendEngine.step_match_native_2d(_blend_vec) # contact native beyond hull (foot plant)
 	# Stride warp: cadence anticipates predicted speed (bounded).
 	var predicted_speed: float = BlendEngine.predict_trajectory(target_vec, _target_accel).length()
 	# Strafe-dominant movement caps cadence (BlendEngine.STRAFE_RATE_MAX,
@@ -4380,14 +4409,27 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 	if _has_fresh_sprint:
 		var sprint_on := sprinting and not tac and not ads and not crouched \
 			and not prone and dir.y > -0.35
-		_sprint_pos_vec = dir.normalized() * FRESH_SPRINT_NATIVE
+		# Ring-angle damping: the blend pos used to snap to the new
+		# direction in one frame (fwd->strafe pop 0.38 m/frame on the
+		# foot, TPV audit 2026-12-24). Damp the ANGLE so the pos
+		# travels around the ring at constant radius, never through
+		# the empty centre of the sprint space.
+		var target_angle := atan2(dir.y, dir.x)
+		_sprint_angle = lerp_angle(_sprint_angle, target_angle,
+			1.0 - exp(-dt / 0.07))
+		_sprint_pos_vec = Vector2(cos(_sprint_angle), sin(_sprint_angle)) \
+			* FRESH_SPRINT_NATIVE
 		_set_guarded(P_SPRINT_POS, _sprint_pos_vec)
 		var sb: Array = BlendEngine.smooth_damp(_sprint_blend, _sprint_vel,
 			1.0 if sprint_on else 0.0, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
 		_sprint_blend = sb[0]
 		_sprint_vel = sb[1]
 		_set_guarded(P_SPRINT_BLEND, _sprint_blend)
-		_set_guarded(P_SPRINT_TIMESCALE, clampf(speed / FRESH_SPRINT_NATIVE, 0.5, 2.9))
+		var spr: Array = BlendEngine.smooth_damp(_sprint_rate, _sprint_rate_vel,
+			clampf(speed / FRESH_SPRINT_CONTACT, 0.5, 2.9),
+			BlendEngine.RATE_SMOOTH_TIME, dt)
+		_sprint_rate = spr[0]; _sprint_rate_vel = spr[1]
+		_set_guarded(P_SPRINT_TIMESCALE, _sprint_rate)
 
 	# Tac branch: ramp to the tac gait; clip rate = speed / tac speed
 	# (authored at tac pace, so rate ~1.0 at 7.0 m/s).
@@ -4396,7 +4438,11 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_tac_blend = tb[0]
 		_tac_vel = tb[1]
 		_set_guarded(P_TAC_BLEND, _tac_blend)
-		_set_guarded(P_TAC_TIMESCALE, clampf(speed / (FRESH_TAC_NATIVE if _has_fresh_tac else BlendEngine.RUN_NATIVE), 0.5, 2.9)) # step-match to the gait native
+		var tcr: Array = BlendEngine.smooth_damp(_tac_rate, _tac_rate_vel,
+			clampf(speed / (FRESH_TAC_CONTACT if _has_fresh_tac else BlendEngine.RUN_CONTACT_NATIVE), 0.5, 2.9),
+			BlendEngine.RATE_SMOOTH_TIME, dt)
+		_tac_rate = tcr[0]; _tac_rate_vel = tcr[1]
+		_set_guarded(P_TAC_TIMESCALE, _tac_rate)
 
 	# HoldBlend amount by state (see tree build): strongest in strafe
 	# (crossed-arms fix) and idle (low-ready two hands), partial in
@@ -6092,7 +6138,15 @@ func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: 
 	if sliding_now and move_dir.length() > 0.01:
 		_slide_dir_vec = move_dir.normalized()
 		if anim_tree != null:
-			_set_guarded(P_SLIDE_POS, _slide_dir_vec)
+			# Forward sample only (TPV audit 2026-12-24): the mesh
+			# already yaws to slide travel (drive/drive_remote), and
+			# the harvested directional samples sink the pelvis to
+			# 0.046 m (fresh forward: 0.235 m, feet above pelvis),
+			# then the forward sustain loop morphs it back up at
+			# 0.4 s — a 19 cm sink-and-rise pop on every non-forward
+			# slide. Fresh forward + mesh facing travel is the same
+			# read the sustain/recover segments already assume.
+			_set_guarded(P_SLIDE_POS, Vector2(0.0, 1.0))
 	if anim_tree == null:
 		return
 	match _slide_phase:

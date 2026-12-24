@@ -22,6 +22,14 @@ func test_native_caps_at_direction_top() -> void:
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, -4.8)), 2.17, 0.01, "back native caps at bs_run_back 2.17")
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(3.0, 0)), 2.75, 0.01, "strafe native caps at mirrored fast-strafe native")
 	assert_almost_eq(BlendEngine.blended_native_2d(Vector2(0, 0.87)), 0.87, 0.01, "inside hull native = blend magnitude")
+	# Step-match native (TPV audit 2026-12-24): beyond the hull the
+	# rate divisor is the CONTACT native (ankle stance velocity),
+	# not the stride average — stride-rate skated 22 cm/step at
+	# walk 4.8. Inside the hull it matches blended_native_2d.
+	assert_almost_eq(BlendEngine.step_match_native_2d(Vector2(0, 4.8)), 3.00, 0.01, "forward step-match = run contact native")
+	assert_almost_eq(BlendEngine.step_match_native_2d(Vector2(0, -4.8)), 2.53, 0.01, "back step-match = run-back contact native")
+	assert_almost_eq(BlendEngine.step_match_native_2d(Vector2(0, 0.87)), 0.87, 0.01, "inside hull step-match = blend magnitude")
+	assert_almost_eq(4.8 / BlendEngine.step_match_native_2d(Vector2(0, 4.8)), 1.60, 0.01, "walk rate plants foot, not 1.91 blur")
 
 func test_turn_in_place_is_procedural() -> void:
 	# Patrick 2026-12-20: discrete bs_turn OneShots retired (root
@@ -65,5 +73,6 @@ func test_step_rate_plants_feet_at_game_speeds() -> void:
 	for i in range(50):
 		anim.drive_remote(4.8, CharacterAnimation.RemoteState.MOVE)
 		await get_tree().physics_frame
-	# clip ground speed = native 2.51 x rate ~= body 4.8 (no slide)
-	assert_almost_eq(2.51 * anim.current_step_rate(), 4.8, 0.4, "stance foot planted at walk speed")
+	# clip stance speed = contact native 3.00 x rate ~= body 4.8
+	# (TPV audit 2026-12-24; stride native 2.51 over-sped the clip)
+	assert_almost_eq(BlendEngine.RUN_CONTACT_NATIVE * anim.current_step_rate(), 4.8, 0.4, "stance foot planted at walk speed")

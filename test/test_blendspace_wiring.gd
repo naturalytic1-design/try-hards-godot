@@ -142,15 +142,19 @@ func test_drive_blend_positions() -> void:
 		"crouch blend pos left-diagonal")
 	assert_gt(anim.current_crouch_pos().y, 0.1,
 		"crouch blend pos forward-diagonal")
-	# Sideways slide: direction ring position latched left.
+	# Sideways slide (TPV audit 2026-12-24): travel dir latched
+	# left, but the blend pos stays on the fresh FORWARD sample —
+	# the mesh yaws to travel and the harvested directional
+	# samples sink the pelvis to 0.046 m (fresh: 0.235 m) before
+	# the forward sustain morphs it back up.
 	await _drive(anim, 40, 6.6, CharacterAnimation.RemoteState.SLIDE,
 		Vector2(-1, 0))
 	assert_almost_eq(anim.current_slide_dir().x, -1.0, 0.01,
-		"slide blend pos = left sample")
+		"slide travel dir latched left")
 	var pelvis := anim.skeleton.get_bone_global_pose(
 		anim.skeleton.find_bone("pelvis")).origin
-	assert_lt(pelvis.y, 0.55, "sideways slide stays low (pelvis %.2f)"
-		% pelvis.y)
+	assert_between(pelvis.y, 0.12, 0.55,
+		"sideways slide low but not sunk (pelvis %.2f)" % pelvis.y)
 	await _drive(anim, 30, 0.0, CharacterAnimation.RemoteState.IDLE)
 
 func test_additive_lean_moves_head_not_feet() -> void:
