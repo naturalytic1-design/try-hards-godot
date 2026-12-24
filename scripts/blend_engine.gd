@@ -82,6 +82,21 @@ const FAST_STRAFE_LEFT_NATIVE := 2.75 # bs_strafe_run_left (mirrored from right 
 const FAST_STRAFE_RIGHT_NATIVE := 2.75 # bs_strafe_run_right
 const RUN_BACK_NATIVE := 2.17 # bs_run_back (banked, now wired)
 const RUN_NATIVE := 2.51 # bs_rifle_run (also the tac gait clip)
+# Contact natives (TPV audit 2026-12-24, tools/tpv_anim_audit_dec24):
+# ankle stance velocity at rate 1.0. The stride/cycle natives above
+# are AVERAGE body speed; a running gait's stance foot moves faster
+# than average (flight phase), so step-matching rate = speed/stride
+# native over-speeds the clip and the stance foot skates backward
+# (measured 22 cm/step at walk 4.8, test_foot_slide failing on main).
+# Rate = speed/contact native plants the ankle and drops cadence to
+# a readable band. Strafe contact == stride native (no flight), so
+# only forward/back tops differ.
+const RUN_CONTACT_NATIVE := 3.00 # bs_rifle_run: ankle stance vel
+# 3.33, ball-plant sweep optimum ~3.0 (rate 1.60 at walk 4.8:
+# signed ball slide -0.47 m/s, 15 cm/step vs 22 at stride rate;
+# tools/tpv_anim_audit_dec24 rate sweep 2026-12-24)
+const RUN_BACK_CONTACT_NATIVE := 2.53 # bs_run_back ankle stance vel
+const FAST_STRAFE_CONTACT_NATIVE := 2.78 # bs_strafe_run ankle stance vel
 
 ## --- Transition table (seconds unless noted) ---
 ## Responsive band (Blood Strike reference): 0.1-0.2 s feels responsive;
@@ -439,6 +454,24 @@ static func blended_native_2d(v: Vector2) -> float:
 		/ maxf(absf(dir.x) + absf(dir.y), 0.001)
 	return clampf(v.length(), FIRST_MOVING_NATIVE, maxf(top, FIRST_MOVING_NATIVE))
 
+
+## Step-match native for the hip locomotion rate: inside the hull
+## the blend magnitude (gait mix, rate ~1); beyond the hull the
+## CONTACT native of the direction's top clip (see above), so the
+## stance ankle plants at game speed instead of skating. The rate
+## target step at the hull edge is smoothed by the caller's
+## RATE_SMOOTH_TIME spring, same as every other rate change.
+static func step_match_native_2d(v: Vector2) -> float:
+	if v.length() < 0.01:
+		return FIRST_MOVING_NATIVE
+	var dir: Vector2 = v.normalized()
+	var top_stride: float = (absf(dir.x) * FAST_STRAFE_RIGHT_NATIVE + maxf(dir.y, 0.0) * RUN_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_NATIVE) \
+		/ maxf(absf(dir.x) + absf(dir.y), 0.001)
+	if v.length() <= top_stride:
+		return clampf(v.length(), FIRST_MOVING_NATIVE, top_stride)
+	var top_contact: float = (absf(dir.x) * FAST_STRAFE_CONTACT_NATIVE + maxf(dir.y, 0.0) * RUN_CONTACT_NATIVE + maxf(-dir.y, 0.0) * RUN_BACK_CONTACT_NATIVE) \
+		/ maxf(absf(dir.x) + absf(dir.y), 0.001)
+	return maxf(top_contact, FIRST_MOVING_NATIVE)
 
 ## Signed direction change between two body-local move directions
 ## (x = strafe/right, y = forward), radians in [-PI, PI]; 0 when
