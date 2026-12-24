@@ -1778,6 +1778,11 @@ func _build_bot_template() -> PackedScene:
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.4
 	capsule.height = 1.8
+	# Per-instance copy: _update_pose_height mutates height/radius
+	# every tick, and a packed subresource is SHARED across every
+	# instantiated bot — one prone bot shrank every bot's capsule
+	# (audit B, probed 2026-12-24). Local-to-scene duplicates it.
+	capsule.resource_local_to_scene = true
 	shape.shape = capsule
 	shape.position = Vector3(0.0, 0.9, 0.0)
 	bot.add_child(shape)

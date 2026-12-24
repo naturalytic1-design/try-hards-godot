@@ -300,7 +300,36 @@ static func stance_for_state(movement_state: int) -> int:
 ## is back in Alive on respawn (the node is hidden while dead —
 ## apply_remote_health — so the fall itself is not seen, but the
 ## state machine stays correct across death/respawn).
+## Movement-capsule height for a replicated stance — mirrors
+## PlayerMovement._update_pose_height so a remote crouch/prone/
+## slide/dive body does not keep a standing 1.8 m capsule (audit B:
+## the remote capsule never shrank at all).
+static func capsule_height_for_stance(stance: int) -> float:
+	match stance:
+		PlayerSnapshot.Stance.CROUCH:
+			return 1.34
+		PlayerSnapshot.Stance.SLIDE:
+			return GameConfig.SLIDE_CAPSULE_HEIGHT
+		PlayerSnapshot.Stance.PRONE:
+			return GameConfig.PRONE_CAPSULE_HEIGHT
+		_:
+			return 1.8
+
+func _update_capsule(delta: float, stance: int) -> void:
+	if _shape == null or not (_shape.shape is CapsuleShape3D):
+		return
+	var capsule := _shape.shape as CapsuleShape3D
+	capsule.height = move_toward(capsule.height,
+		capsule_height_for_stance(stance), delta * 4.0)
+	# Radius rewrite: height/2 clamp would otherwise stick at 0.34
+	# after prone (see PlayerMovement._update_pose_height).
+	capsule.radius = minf(0.4, capsule.height / 2.0)
+	_shape.position.y = capsule.height / 2.0
+
 func _drive_from_snapshot(sample: PlayerSnapshot, prev_pos: Vector3, delta: float) -> void:
+	_update_capsule(delta, PlayerSnapshot.Stance.PRONE if is_downed
+		or health <= 0.0 else stance_for_state(sample.movement_state)
+		if sample.movement_state >= 0 else sample.stance)
 	if character_anim == null:
 		return
 	if health <= 0.0 and not is_downed:

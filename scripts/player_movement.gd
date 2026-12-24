@@ -1902,7 +1902,7 @@ func _try_mantle(dir: Vector3 = Vector3.ZERO) -> bool:
 			velocity = Vector3.ZERO
 			_vertical_speed = 0.0
 			if character_anim != null and character_anim.has_method("play_mantle"):
-				character_anim.play_mantle(tall, _mantle_warp_active)
+				character_anim.play_mantle(tall, _mantle_warp_active, _mantle_duration)
 			return true
 	return false
 
@@ -2208,7 +2208,12 @@ func _update_pose_height(delta: float) -> void:
 	match state:
 		State.PRONE, State.DOWNED, State.DEAD:
 			collider_height = GameConfig.PRONE_CAPSULE_HEIGHT
-		State.CROUCH_IDLE, State.CROUCH_WALK:
+		State.CROUCH_IDLE, State.CROUCH_WALK, State.MANTLE:
+			# Mantle: the body is folded over the ledge and the
+			# path-clear probe validated a crouch capsule
+			# (_mantle_path_clear); keeping the 1.8 m stand capsule
+			# through the climb exceeded that envelope and could
+			# depenetration-pop off the ledge lip on landing.
 			collider_height = 1.34
 		State.SLIDE:
 			collider_height = GameConfig.SLIDE_CAPSULE_HEIGHT
@@ -2228,6 +2233,13 @@ func _update_pose_height(delta: float) -> void:
 	if shape != null and shape.shape is CapsuleShape3D:
 		var capsule: CapsuleShape3D = shape.shape as CapsuleShape3D
 		capsule.height = move_toward(capsule.height, collider_height, delta * 4.0)
+		# CapsuleShape3D clamps radius to height/2: the 0.68 m prone
+		# height silently shrank the 0.4 m radius to 0.34, and
+		# nothing ever wrote it back — after the first prone/dive/
+		# death the capsule stayed 0.68 m wide standing (audit B,
+		# probed 2026-12-24). Rewrite radius from height every tick:
+		# continuous (r = h/2 below 0.8 m, full 0.4 above it).
+		capsule.radius = minf(0.4, capsule.height / 2.0)
 		shape.position.y = capsule.height / 2.0
 	_apply_rig_position()
 

@@ -668,6 +668,9 @@ var _prev_move_dir := Vector2.ZERO # for BlendEngine.direction_change
 var _pivot_dir_history: Array = [] # [time, dir] samples ~0.3 s window
 var _pivot_clock := 0.0
 var _prone_shot_fired := false # entry OneShot fired for this prone stint
+var _prev_drive_pose := -1 # last Pose fed to drive() (prone-transition source)
+var _suppress_crouch_trans := false # prone->crouch: no stand-height crouch clip
+var _mantle_clip_len := 0.667 # ClimbUp_1m / Mantle_Fresh length (probed)
 var _pending_timescales := {} # node name -> scale (tree parameter, applied post-build)
 var _has_hit := false
 # Procedural turn-in-place (Patrick 2026-12-20): yaw residual
@@ -928,6 +931,8 @@ const P_GRENADE_REQ := "parameters/Alive/GrenadeShot/request"
 const P_HIT_REQ := "parameters/Alive/HitShot/request"
 const P_MANTLE_REQ := "parameters/Alive/MantleShot/request"
 const P_FRESH_MANTLE_REQ := "parameters/Alive/FreshMantleShot/request"
+const P_MANTLE_TIMESCALE := "parameters/Alive/MantleTimeScale/scale"
+const P_FRESH_MANTLE_TIMESCALE := "parameters/Alive/FreshMantleTimeScale/scale"
 const P_JUMP_REQ := "parameters/Alive/JumpShot/request"
 const P_FRESH_JUMP_INPLACE_REQ := "parameters/Alive/FreshJumpInPlaceShot/request"
 const P_FRESH_JUMP_RUNNING_REQ := "parameters/Alive/FreshJumpRunningShot/request"
@@ -3775,17 +3780,24 @@ func _build_tree() -> void:
 
 	# Mantle OneShot — FULL body (the whole body climbs), no filter.
 	# UAL (BUILD 11): the climb clip is UAL2 "ClimbUp_1m" in the merged
-	# library ("extra/ClimbUp_1m", 0.67 s — matches the 0.5-0.65 s
-	# scripted climb). The old Cinevva "extra/mantle" is retired.
+	# library ("extra/ClimbUp_1m", 0.667 s). The scripted climb is
+	# 0.5 / 0.65 / 0.9 s by ledge height, so play_mantle time-scales
+	# the clip to the climb duration (audit B: at rate 1 the 0.9 s
+	# container climb showed standing idle for its last ~0.23 s and
+	# the 0.5 s low climb cut the clip at 75%). The old Cinevva
+	# "extra/mantle" is retired.
 	if anim_library_has("extra/ClimbUp_1m"):
 		_has_mantle = true
+		_mantle_clip_len = anim_player.get_animation("extra/ClimbUp_1m").length
 		alive.add_node("Mantle", _anim_node("extra/ClimbUp_1m"))
+		alive.add_node("MantleTimeScale", AnimationNodeTimeScale.new())
+		alive.connect_node("MantleTimeScale", 0, "Mantle")
 		var mantle_shot := AnimationNodeOneShot.new()
 		mantle_shot.fadein_time = BlendEngine.FADE_IN_MANTLE
 		mantle_shot.fadeout_time = BlendEngine.FADE_OUT_MANTLE
 		alive.add_node("MantleShot", mantle_shot)
 		alive.connect_node("MantleShot", 0, last_layer)
-		alive.connect_node("MantleShot", 1, "Mantle")
+		alive.connect_node("MantleShot", 1, "MantleTimeScale")
 		last_layer = "MantleShot"
 	else:
 		push_warning("[TryHards] CharacterAnimation: no mantle clip on the rig — Mantle OneShot skipped")
@@ -3796,12 +3808,14 @@ func _build_tree() -> void:
 	if anim_library_has("fresh/Mantle_Fresh"):
 		_has_fresh_mantle = true
 		alive.add_node("FreshMantle", _anim_node("fresh/Mantle_Fresh"))
+		alive.add_node("FreshMantleTimeScale", AnimationNodeTimeScale.new())
+		alive.connect_node("FreshMantleTimeScale", 0, "FreshMantle")
 		var fresh_mantle_shot := AnimationNodeOneShot.new()
 		fresh_mantle_shot.fadein_time = BlendEngine.FADE_IN_MANTLE
 		fresh_mantle_shot.fadeout_time = BlendEngine.FADE_OUT_MANTLE
 		alive.add_node("FreshMantleShot", fresh_mantle_shot)
 		alive.connect_node("FreshMantleShot", 0, last_layer)
-		alive.connect_node("FreshMantleShot", 1, "FreshMantle")
+		alive.connect_node("FreshMantleShot", 1, "FreshMantleTimeScale")
 		last_layer = "FreshMantleShot"
 
 	# Jump / Slide / Dive OneShots — FULL body, OUTERMOST in the chain
@@ -4390,9 +4404,17 @@ func _apply_locomotion(speed: float, crouched: bool, ads: bool, move_dir: Vector
 		_set_guarded(P_SPRINT_TIMESCALE, clampf(speed / FRESH_SPRINT_NATIVE, 0.5, 2.9))
 
 	# Tac branch: ramp to the tac gait; clip rate = speed / tac speed
-	# (authored at tac pace, so rate ~1.0 at 7.0 m/s).
+	# (authored at tac pace, so rate ~1.0 at 7.0 m/s). Forward
+	# hemisphere only (audit B): the tac clip is a single forward
+	# gait, so omni tac strafe/back played it while travelling
+	# sideways/backward — a forward glide. Like the sprint branch
+	# gate above, strafe/back tac stays on the directional
+	# locomotion BlendSpace (strafe-run / run-back samples). The
+	# gate is stricter than sprint's: sprint has L/R ring points,
+	# tac has none, so pure strafe (dir.y = 0) is already a glide.
 	if _has_tac:
-		var tb: Array = BlendEngine.smooth_damp(_tac_blend, _tac_vel, 1.0 if tac else 0.0, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
+		var tac_on := tac and dir.y > 0.35
+		var tb: Array = BlendEngine.smooth_damp(_tac_blend, _tac_vel, 1.0 if tac_on else 0.0, BlendEngine.AMOUNT_SMOOTH_TIME, dt)
 		_tac_blend = tb[0]
 		_tac_vel = tb[1]
 		_set_guarded(P_TAC_BLEND, _tac_blend)
@@ -4736,7 +4758,9 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 				_sprint_dir = dir
 			if not _was_sprinting and speed > 3.5:
 				_was_sprinting = true
-				if _has_sprint_enter and _jump_land_t <= 0.0:
+				# Omni back-sprint: no forward drive-step enter clip
+				# while travelling backward (sprint branch gate).
+				if _has_sprint_enter and _jump_land_t <= 0.0 and dir.y > -0.35:
 					_fadeout_sprint_stop()
 					# WZ: accelerating from walk/run plays
 					# walk_to_sprint; from near-standstill the
@@ -4794,7 +4818,7 @@ func _update_transients(speed: float, dir: Vector2, crouched: bool,
 	# firing it also arms the blend hold/ramp gate in
 	# _apply_locomotion, so height is never double-driven.
 	if grounded and not busy and _has_crouch_trans and speed < 2.0:
-		if crouched and not _was_crouched:
+		if crouched and not _was_crouched and not _suppress_crouch_trans:
 			anim_tree.set(P_CROUCH_ENTER_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 			_crouch_trans_t = float(BlendEngine.WZ_CROUCH_ENTER["duration"])
 			_crouch_owner = "enter"
@@ -5029,6 +5053,18 @@ func drive(movement: PlayerMovement) -> void:
 	# branches do not stack (see _apply_locomotion).
 	var crouched: bool = pose == PlayerMovement.Pose.CROUCH
 	var prone: bool = pose == PlayerMovement.Pose.PRONE
+	# Prone-transition source (audit B): the entry/exit clips start/
+	# end at STAND height, so firing them from crouch/dive/slide
+	# popped the body upright first (dive->prone pelvis +0.235 m in
+	# one 20 fps frame, rendered). Those sources morph on the
+	# blends instead; dive/slide landings snap the prone hold under
+	# the dive/slide fade-out. Prone->crouch likewise skips both
+	# stand-height clips (exit + crouch-enter) and cross-morphs.
+	_suppress_crouch_trans = _prev_drive_pose == PlayerMovement.Pose.PRONE \
+		and pose == PlayerMovement.Pose.CROUCH
+	if pose == PlayerMovement.Pose.PRONE and _prev_drive_pose in [
+			PlayerMovement.Pose.DIVE, PlayerMovement.Pose.SLIDE]:
+		_prone_blend = 1.0
 	# CAMERA-relative move direction for the 2D blend space
 	# (x = strafe, y = forward): the real horizontal velocity in
 	# camera-yaw space, so the blend follows where the body
@@ -5102,17 +5138,29 @@ func drive(movement: PlayerMovement) -> void:
 	# Exit) instead of a bare fire/fadeout: the exit clip is the
 	# cancel read, and the drop-in is the entry read.
 	_update_slide_phases(pose == PlayerMovement.Pose.SLIDE, speed,
-		pose == PlayerMovement.Pose.CROUCH, move_dir)
+		pose == PlayerMovement.Pose.CROUCH, move_dir,
+		pose == PlayerMovement.Pose.PRONE)
 	# Prone fires its entry/exit OneShots once per transition (the
 	# hold itself is the ProneBlend, driven by _apply_locomotion).
+	# Entry only from an upright source: crouch/dive/slide entries
+	# morph on the blends (see _prev_drive_pose note above), and
+	# DEAD (Pose.PRONE) must not fire it under the Dead state.
+	# Exit only to an upright grounded destination: prone->crouch
+	# cross-morphs, prone->mantle/dive/slide/air is owned by that
+	# state's shot, not a stand-up clip masking it.
 	if pose == PlayerMovement.Pose.PRONE:
-		if not _prone_shot_fired:
+		if not _prone_shot_fired and _prev_drive_pose not in [
+				PlayerMovement.Pose.CROUCH, PlayerMovement.Pose.DIVE,
+				PlayerMovement.Pose.SLIDE] \
+				and movement.state != PlayerMovement.State.DEAD:
 			play_prone_entry()
 		_prone_shot_fired = true
 	else:
-		if _prone_shot_fired:
+		if _prone_shot_fired and pose == PlayerMovement.Pose.STAND \
+				and movement.is_on_floor():
 			play_prone_exit()
 		_prone_shot_fired = false
+	_prev_drive_pose = pose
 	if pose == PlayerMovement.Pose.DIVE:
 		if not _diving:
 			play_dive()
@@ -5250,6 +5298,12 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 		_remote_air_t += _manual_step if _manual_step >= 0.0 else maxf(get_physics_process_delta_time(), 1.0 / 60.0)
 	var crouched: bool = state == RemoteState.CROUCH
 	var prone: bool = state == RemoteState.PRONE
+	# Same prone-transition source rules as drive() (audit B).
+	_suppress_crouch_trans = _remote_state == RemoteState.PRONE \
+		and state == RemoteState.CROUCH
+	if state == RemoteState.PRONE and _remote_state in [
+			RemoteState.DIVE, RemoteState.SLIDE]:
+		_prone_blend = 1.0
 	# Replicated pitch/lean feed Layer C so enemies see aim + lean
 	# (Step 4 wires the snapshot fields; defaults keep old callers).
 	_diving = state == RemoteState.DIVE
@@ -5267,7 +5321,8 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 		_fadeout_ladder()
 		_ladder = false
 	_update_slide_phases(state == RemoteState.SLIDE, speed,
-		state == RemoteState.CROUCH, move_dir)
+		state == RemoteState.CROUCH, move_dir,
+		state == RemoteState.PRONE)
 	# One-shot fires on state entry only.
 	if state == RemoteState.MANTLE and _remote_state != RemoteState.MANTLE:
 		play_mantle(false)
@@ -5276,10 +5331,13 @@ func drive_remote(speed: float, state: int, ads: bool = false, move_dir: Vector2
 	elif state == RemoteState.DIVE and _remote_state != RemoteState.DIVE:
 		play_dive()
 	if state == RemoteState.PRONE and _remote_state != RemoteState.PRONE:
-		play_prone_entry()
+		if _remote_state not in [RemoteState.CROUCH, RemoteState.DIVE,
+				RemoteState.SLIDE]:
+			play_prone_entry()
 		_prone_shot_fired = true
 	elif _remote_state == RemoteState.PRONE and state != RemoteState.PRONE:
-		play_prone_exit()
+		if state in [RemoteState.IDLE, RemoteState.MOVE]:
+			play_prone_exit()
 		_prone_shot_fired = false
 	# Remote facing/banking (feel pass): slide/dive/prone bodies face
 	# their travel direction (move_dir), turns bank the body — the
@@ -5321,17 +5379,28 @@ func drive_bot(bot: BotController) -> void:
 	# body-local velocity feeds the 2D space, so it plays the strafe
 	# clip instead of a forward run while moving sideways.
 	# §7: bots run the movement sim, so pose comes from the real
-	# state (crouch/slide/prone/dead), not the spawn pattern.
+	# state, not the spawn pattern. Every sim state maps (audit B:
+	# mantle/dive/air/ladder/downed fell through to MOVE, so a
+	# mantling or diving bot showed a plain run).
 	var state: int = RemoteState.MOVE
-	if bot.health <= 0.0:
+	if bot.health <= 0.0 or bot.state == PlayerMovement.State.DEAD:
 		state = RemoteState.DEAD
 	elif bot.state == PlayerMovement.State.CROUCH_IDLE \
 			or bot.state == PlayerMovement.State.CROUCH_WALK:
 		state = RemoteState.CROUCH
 	elif bot.state == PlayerMovement.State.SLIDE:
 		state = RemoteState.SLIDE
-	elif bot.state == PlayerMovement.State.PRONE:
+	elif bot.state == PlayerMovement.State.PRONE \
+			or bot.state == PlayerMovement.State.DOWNED:
 		state = RemoteState.PRONE
+	elif bot.state == PlayerMovement.State.MANTLE:
+		state = RemoteState.MANTLE
+	elif bot.state == PlayerMovement.State.LADDER:
+		state = RemoteState.LADDER
+	elif bot.state == PlayerMovement.State.AIR:
+		state = RemoteState.DIVE if bot.is_diving else RemoteState.JUMP
+	elif bot.state == PlayerMovement.State.IDLE:
+		state = RemoteState.IDLE
 	var speed: float = bot.speed if bot.health > 0.0 else 0.0
 	var vel_local: Vector3 = bot.global_transform.basis.inverse() * Vector3(bot.velocity.x, 0.0, bot.velocity.z)
 	var bot_yaw: float = bot.global_rotation.y
@@ -5857,6 +5926,8 @@ func play_respawn() -> void:
 	# latch, or the next prone entry would never fire its OneShot.
 	_prone = false
 	_prone_shot_fired = false
+	_prone_blend = 0.0 # Alive is inactive under Respawn; start clean
+	_prev_drive_pose = -1
 	_cancel_transients()
 	_was_sprinting = false
 	_jump_phase = JumpPhase.GROUNDED
@@ -5867,18 +5938,26 @@ func play_respawn() -> void:
 	# to Alive on rigs without the get-up clip.
 	_travel("Respawn" if _has_respawn else "Alive")
 
-func play_mantle(tall: bool, warped: bool = false) -> void:
+func play_mantle(tall: bool, warped: bool = false, duration_secs: float = 0.0) -> void:
 	_cancel_transients()
 	# MantleShot sits below SlideExitShot in the chain: a mantle
 	# started during the slide exit would be masked for 0.5 s.
 	# Fade the exit out first so the climb reads at once.
 	if _slide_phase == SlidePhase.EXIT:
 		_cancel_slide_exit()
+	# Time-scale the 0.667 s clip onto the scripted climb duration
+	# (0.5 low / 0.65 med / 0.9 container; remote default med) so
+	# the climb pose lasts exactly as long as the body interpolates.
+	var dur := duration_secs if duration_secs > 0.05 \
+		else GameConfig.MANTLE_CLIMB_SECS_TALL
+	var scale := clampf(_mantle_clip_len / dur, 0.5, 2.0)
 	if warped and _has_fresh_mantle:
 		_last_mantle_clip = "fresh"
+		anim_tree.set(P_FRESH_MANTLE_TIMESCALE, scale)
 		anim_tree.set(P_FRESH_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 	elif _has_mantle:
 		_last_mantle_clip = "climbup"
+		anim_tree.set(P_MANTLE_TIMESCALE, scale)
 		anim_tree.set(P_MANTLE_REQ, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 func play_jump(horizontal_speed: float = 0.0, lateral_speed: float = 0.0, forward_speed: float = 0.0) -> void:
@@ -6085,7 +6164,21 @@ func _phase_dt() -> float:
 		return _manual_step
 	return maxf(get_physics_process_delta_time(), 1.0 / 60.0)
 
-func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0)) -> void:
+func _update_slide_phases(sliding_now: bool, speed: float = 0.0, dest_crouched: bool = false, move_dir: Vector2 = Vector2(0.0, 1.0), dest_prone: bool = false) -> void:
+	# Slide -> prone: no push-up exit clip (it rises toward stand
+	# over a body that is staying down); fade the slide shots out
+	# onto the prone hold the caller snapped in.
+	if dest_prone and not sliding_now and _slide_phase != SlidePhase.NONE \
+			and anim_tree != null:
+		_fadeout_slide_start()
+		_fadeout_slide()
+		if _has_fresh_slide:
+			anim_tree.set(P_FRESH_SLIDE_REQ, BlendEngine.exit_request())
+		_cancel_slide_exit()
+		_slide_lean_w = 0.0
+		_slide_skid_w = 0.0
+		_sustain_blend = 0.0
+		return
 	# SlideLocomotion direction: travel direction while sliding
 	# (latched at entry, tracked through the slide so a curving
 	# slide blends across the 8-dir ring).
