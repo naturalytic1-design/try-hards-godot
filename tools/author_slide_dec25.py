@@ -1,7 +1,7 @@
 import bpy, math, os, sys
 from mathutils import Vector, Matrix, Quaternion
 
-SRC='/home/hatch/workspace/try-hards-slide-dec25/assets/characters/character-ual-standard.glb'
+SRC='/home/hatch/workspace/try-hards-slide-dec25b/assets/characters/character-ual-standard.glb'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
 arm=[o for o in bpy.data.objects if o.type=='ARMATURE'][0]
@@ -63,40 +63,40 @@ POSES={
 'anticipation': dict(pelvis=((0,0.02,0.86),-10,6,0), spine=(-4,8),
   legL=((0.14,-0.38,0.52),(0.16,-0.62,0.10),(0.16,-0.78,0.03)),
   legR=((-0.12,0.34,0.55),(-0.14,0.62,0.28),(-0.14,0.72,0.10)),
-  armL=((0.36,-0.10,1.02),(0.30,-0.34,0.92),(0,-0.12,-0.02)),
-  armR=((-0.36,0.16,1.04),(-0.24,-0.16,1.02),(0,-0.12,0.02))),
-'drop': dict(pelvis=((0,0.03,0.48),8,-4,4), spine=(4,10),
-  legL=((0.15,-0.44,0.30),(0.17,-0.78,0.10),(0.17,-0.90,0.16)),
-  legR=((-0.20,-0.10,0.14),(-0.26,0.26,0.10),(-0.26,0.42,0.06)),
-  armL=((0.40,0.06,0.52),(0.44,0.30,0.16),(0.02,0.10,-0.06)),
-  armR=((-0.36,-0.14,0.72),(-0.18,-0.40,0.78),(0,-0.12,0.02))),
-'core': dict(pelvis=((0,0.06,0.21),21,-6,5), spine=(7,20),
-  legL=((0.14,-0.40,0.17),(0.16,-0.79,0.07),(0.16,-0.88,0.20)),
-  legR=((-0.27,-0.22,0.06),(-0.35,0.20,0.06),(-0.37,0.42,0.04)),
-  armL=((0.40,0.02,0.34),(0.45,0.34,0.04),(0.03,0.12,-0.01)),
-  armR=((-0.37,-0.02,0.44),(-0.18,-0.40,0.64),(0,-0.12,0.03))),
-'sustain2': dict(pelvis=((0,0.07,0.20),22,-7,6), spine=(7,21),
-  legL=((0.15,-0.41,0.16),(0.17,-0.80,0.06),(0.17,-0.89,0.19)),
-  legR=((-0.28,-0.21,0.05),(-0.36,0.21,0.05),(-0.38,0.43,0.03)),
-  armL=((0.41,0.04,0.32),(0.46,0.38,0.03),(0.03,0.12,-0.01)),
-  armR=((-0.37,-0.01,0.43),(-0.18,-0.41,0.63),(0,-0.12,0.03))),
-'recover1': dict(pelvis=((0,0.04,0.42),6,-4,3), spine=(3,10),
-  legL=((0.16,-0.42,0.34),(0.17,-0.52,0.06),(0.17,-0.68,0.02)),
-  legR=((-0.20,-0.12,0.10),(-0.27,0.22,0.09),(-0.28,0.40,0.05)),
-  armL=((0.40,0.02,0.58),(0.42,0.26,0.30),(0.02,0.08,-0.06)),
-  armR=((-0.36,-0.14,0.78),(-0.18,-0.40,0.86),(0,-0.12,0.02))),
+  armL=((0.36,-0.12,1.00),(0.14,-0.44,1.02),(0,-0.12,0.0)),
+  armR=((-0.36,0.10,1.02),(-0.16,-0.24,1.04),(0,-0.12,0.02))),
+'drop': dict(pelvis=((0,0.04,0.52),6,-5,3), spine=(3,10),
+  legL=((0.14,-0.42,0.34),(0.16,-0.76,0.12),(0.16,-0.88,0.22)),
+  legR=((-0.20,-0.16,0.18),(-0.22,0.16,0.22),(-0.22,0.30,0.08)),
+  armL=((0.37,-0.14,0.66),(0.13,-0.48,0.74),(0,-0.12,0.0)),
+  armR=((-0.37,-0.04,0.70),(-0.15,-0.30,0.78),(0,-0.12,0.02))),
+'core': dict(pelvis=((0,0.06,0.30),22,-8,4), spine=(7,20),
+  legL=((0.13,-0.42,0.20),(0.15,-0.82,0.09),(0.15,-0.93,0.21)),
+  legR=((-0.22,-0.36,0.44),(-0.10,-0.70,0.11),(-0.08,-0.83,0.17)),
+  armL=((0.38,-0.06,0.44),(0.10,-0.44,0.76),(0,-0.12,0.0)),
+  armR=((-0.38,0.04,0.48),(-0.14,-0.25,0.77),(0,-0.12,0.02))),
+'sustain2': dict(pelvis=((0,0.07,0.28),23,-9,5), spine=(7,21),
+  legL=((0.14,-0.43,0.19),(0.16,-0.83,0.08),(0.16,-0.94,0.20)),
+  legR=((-0.23,-0.37,0.43),(-0.11,-0.71,0.10),(-0.09,-0.84,0.16)),
+  armL=((0.39,-0.07,0.42),(0.11,-0.45,0.74),(0,-0.12,0.0)),
+  armR=((-0.39,0.03,0.46),(-0.15,-0.26,0.75),(0,-0.12,0.02))),
+'recover1': dict(pelvis=((0,0.04,0.46),5,-5,3), spine=(2,10),
+  legL=((0.15,-0.40,0.34),(0.16,-0.52,0.07),(0.16,-0.68,0.02)),
+  legR=((-0.20,-0.32,0.40),(-0.13,-0.60,0.20),(-0.11,-0.74,0.14)),
+  armL=((0.37,-0.13,0.62),(0.12,-0.50,0.72),(0,-0.12,0.0)),
+  armR=((-0.37,-0.04,0.66),(-0.15,-0.32,0.76),(0,-0.12,0.02))),
 'recover2': dict(pelvis=((0,0.02,0.68),-6,4,0), spine=(-2,7),
   legL=((0.15,-0.34,0.44),(0.16,-0.44,0.07),(0.16,-0.60,0.02)),
   legR=((-0.14,0.26,0.42),(-0.16,0.52,0.20),(-0.16,0.64,0.06)),
-  armL=((0.37,-0.06,0.92),(0.30,-0.30,0.86),(0,-0.12,-0.02)),
-  armR=((-0.36,-0.10,0.98),(-0.20,-0.38,1.00),(0,-0.12,0.02))),
+  armL=((0.36,-0.12,0.90),(0.14,-0.44,0.94),(0,-0.12,0.0)),
+  armR=((-0.36,-0.02,0.94),(-0.16,-0.28,0.98),(0,-0.12,0.02))),
 }
 def apply_pose(p):
     reset()
     set_pelvis(*p['pelvis']); spine(*p['spine'])
     leg('l',*p['legL']); leg('r',*p['legR'])
     armchain('l',*p['armL']); armchain('r',*p['armR'])
-    fingers('r',55); fingers('l',22)
+    fingers('r',55); fingers('l',50)
     upd()
 def key_all(frame):
     for b in arm.pose.bones:
@@ -120,6 +120,19 @@ for name,keys in CLIPS.items():
     for fc in act.fcurves if hasattr(act,'fcurves') else []:
         for kp in fc.keyframe_points: kp.interpolation='BEZIER'; kp.handle_left_type='AUTO_CLAMPED'; kp.handle_right_type='AUTO_CLAMPED'
 
+
+# export one glb per clip (drop-in, same names)
+EXPORTS={'Slide_Fresh':'fresh-slide.glb','Slide_Sustain_Fresh':'fresh-slide-sustain.glb','Slide_Recover_Fresh':'fresh-slide-recover.glb'}
+only=sys.argv[sys.argv.index('--')+1] if '--' in sys.argv else None
+for name,fn in EXPORTS.items():
+    if only and name!=only: continue
+    for other in list(bpy.data.actions):
+        if other.name!=name: bpy.data.actions.remove(other)
+    arm.animation_data.action=bpy.data.actions[name]
+    fr=[k for k,_ in CLIPS[name]]; scene.frame_start=min(fr); scene.frame_end=max(fr)
+    bpy.ops.export_scene.gltf(filepath='/home/hatch/workspace/try-hards-slide-dec25b/assets/characters/'+fn, export_format='GLB', export_animations=True, export_animation_mode='ACTIONS', export_apply=False)
+    print('EXPORTED',fn)
+
 # render contact sheet: side + 3/4 for core timeline frames
 scene.render.engine='CYCLES'; scene.cycles.samples=12; scene.cycles.device='CPU'; scene.cycles.use_denoising=False
 scene.render.resolution_x=480; scene.render.resolution_y=480; scene.render.resolution_percentage=100
@@ -134,18 +147,19 @@ so=bpy.data.objects.new('s',sun); scene.collection.objects.link(so); so.rotation
 cam=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',cam); scene.collection.objects.link(co); scene.camera=co
 def look(co,loc,target):
     co.location=loc; d=Vector(target)-Vector(loc); co.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
-os.makedirs('/tmp/slide/renders',exist_ok=True)
+os.makedirs('/tmp/slide2b/renders',exist_ok=True)
+if only: print('DONE'); sys.exit(0)
 arm.animation_data.action=actions['Slide_Fresh']
 for fr in [1,3,6,12,19]:
     scene.frame_set(fr)
     for view,loc in [('side',(3.2,0,0.7)),('tq',(2.4,-2.4,1.2)),('front',(0,-3.4,0.8))]:
-        look(co,loc,(0,0,0.55)); scene.render.filepath=f'/tmp/slide/renders/f{fr}_{view}.png'
+        look(co,loc,(0,0,0.55)); scene.render.filepath=f'/tmp/slide2b/renders/f{fr}_{view}.png'
         bpy.ops.render.render(write_still=True)
 # recover frames
 arm.animation_data.action=actions['Slide_Recover_Fresh']
 for fr in [15,20,25,29]:
-    scene.frame_set(fr); look(co,(3.2,0,0.7),(0,0,0.5)); scene.render.filepath=f'/tmp/slide/renders/rec{fr}_side.png'
+    scene.frame_set(fr); look(co,(3.2,0,0.7),(0,0,0.5)); scene.render.filepath=f'/tmp/slide2b/renders/rec{fr}_side.png'
     bpy.ops.render.render(write_still=True)
-bpy.ops.wm.save_as_mainfile(filepath='/tmp/slide/slide.blend')
+bpy.ops.wm.save_as_mainfile(filepath='/tmp/slide2b/slide.blend')
 print('DONE')
 
