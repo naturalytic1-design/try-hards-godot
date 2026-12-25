@@ -65,22 +65,22 @@ POSES={
   legR=((-0.12,0.34,0.55),(-0.14,0.62,0.28),(-0.14,0.72,0.10)),
   armL=((0.36,-0.12,1.00),(0.14,-0.44,1.02),(0,-0.12,0.0)),
   armR=((-0.36,0.10,1.02),(-0.16,-0.24,1.04),(0,-0.12,0.02))),
-'drop': dict(pelvis=((0,0.04,0.52),6,-5,3), spine=(3,10),
+'drop': dict(pelvis=((0,0.04,0.40),6,-5,1), spine=(3,10),
   legL=((0.14,-0.42,0.34),(0.16,-0.76,0.12),(0.16,-0.88,0.22)),
   legR=((-0.20,-0.16,0.18),(-0.22,0.16,0.22),(-0.22,0.30,0.08)),
   armL=((0.37,-0.14,0.66),(0.13,-0.48,0.74),(0,-0.12,0.0)),
   armR=((-0.37,-0.04,0.70),(-0.15,-0.30,0.78),(0,-0.12,0.02))),
-'core': dict(pelvis=((0,0.06,0.30),22,-8,4), spine=(7,20),
+'core': dict(pelvis=((0,0.06,0.185),22,-8,0), spine=(7,20),
   legL=((0.13,-0.42,0.20),(0.15,-0.82,0.09),(0.15,-0.93,0.21)),
   legR=((-0.22,-0.36,0.44),(-0.10,-0.70,0.11),(-0.08,-0.83,0.17)),
   armL=((0.38,-0.06,0.44),(0.10,-0.44,0.76),(0,-0.12,0.0)),
   armR=((-0.38,0.04,0.48),(-0.14,-0.25,0.77),(0,-0.12,0.02))),
-'sustain2': dict(pelvis=((0,0.07,0.28),23,-9,5), spine=(7,21),
+'sustain2': dict(pelvis=((0,0.07,0.175),23,-9,0), spine=(7,21),
   legL=((0.14,-0.43,0.19),(0.16,-0.83,0.08),(0.16,-0.94,0.20)),
   legR=((-0.23,-0.37,0.43),(-0.11,-0.71,0.10),(-0.09,-0.84,0.16)),
   armL=((0.39,-0.07,0.42),(0.11,-0.45,0.74),(0,-0.12,0.0)),
   armR=((-0.39,0.03,0.46),(-0.15,-0.26,0.75),(0,-0.12,0.02))),
-'recover1': dict(pelvis=((0,0.04,0.46),5,-5,3), spine=(2,10),
+'recover1': dict(pelvis=((0,0.04,0.38),5,-5,1), spine=(2,10),
   legL=((0.15,-0.40,0.34),(0.16,-0.52,0.07),(0.16,-0.68,0.02)),
   legR=((-0.20,-0.32,0.40),(-0.13,-0.60,0.20),(-0.11,-0.74,0.14)),
   armL=((0.37,-0.13,0.62),(0.12,-0.50,0.72),(0,-0.12,0.0)),
@@ -126,6 +126,7 @@ EXPORTS={'Slide_Fresh':'fresh-slide.glb','Slide_Sustain_Fresh':'fresh-slide-sust
 only=sys.argv[sys.argv.index('--')+1] if '--' in sys.argv else None
 for name,fn in EXPORTS.items():
     if only and name!=only: continue
+    if only=='render': break
     for other in list(bpy.data.actions):
         if other.name!=name: bpy.data.actions.remove(other)
     arm.animation_data.action=bpy.data.actions[name]
@@ -148,7 +149,7 @@ cam=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',cam); scene.collectio
 def look(co,loc,target):
     co.location=loc; d=Vector(target)-Vector(loc); co.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
 os.makedirs('/tmp/slide2b/renders',exist_ok=True)
-if only: print('DONE'); sys.exit(0)
+if only and only!='render': print('DONE'); sys.exit(0)
 arm.animation_data.action=actions['Slide_Fresh']
 for fr in [1,3,6,12,19]:
     scene.frame_set(fr)
