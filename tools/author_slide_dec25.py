@@ -1,7 +1,7 @@
 import bpy, math, os, sys
 from mathutils import Vector, Matrix, Quaternion
 
-SRC='/home/hatch/workspace/try-hards-slide-butt-drop-dec26/assets/characters/character-ual-standard.glb'
+SRC='/home/hatch/workspace/try-hards-slide-scrub-dec26/assets/characters/character-ual-standard.glb'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
 arm=[o for o in bpy.data.objects if o.type=='ARMATURE'][0]
@@ -65,17 +65,17 @@ POSES={
   legR=((-0.12,0.34,0.55),(-0.14,0.62,0.28),(-0.14,0.72,0.10)),
   armL=((0.36,-0.12,1.00),(0.14,-0.44,1.02),(0,-0.12,0.0)),
   armR=((-0.36,0.10,1.02),(-0.16,-0.24,1.04),(0,-0.12,0.02))),
-'drop': dict(pelvis=((0,0.05,0.20),8,-10,0), spine=(1,9),
+'drop': dict(pelvis=((0,0.05,0.060),8,-10,0), spine=(1,9),
   legL=((0.15,-0.47,0.15),(0.16,-0.84,0.08),(0.16,-0.95,0.19)),
   legR=((-0.27,-0.25,0.36),(-0.08,-0.45,0.10),(-0.04,-0.58,0.04)),
   armL=((0.29,-0.08,0.46),(0.05,-0.52,0.78),(0,-0.12,0.0)),
   armR=((-0.29,0.04,0.45),(-0.12,-0.28,0.80),(0,-0.12,0.02))),
-'core': dict(pelvis=((0,0.06,0.19),10,-12,0), spine=(1,9),
+'core': dict(pelvis=((0,0.06,0.058),10,-12,0), spine=(1,9),
   legL=((0.16,-0.48,0.13),(0.17,-0.88,0.07),(0.17,-0.99,0.19)),
   legR=((-0.29,-0.29,0.43),(-0.01,-0.63,0.08),(0.03,-0.75,0.05)),
   armL=((0.28,-0.03,0.46),(0.04,-0.50,0.78),(0,-0.12,0.0)),
   armR=((-0.28,0.07,0.45),(-0.11,-0.26,0.80),(0,-0.12,0.02))),
-'sustain2': dict(pelvis=((0,0.07,0.185),11,-13,0), spine=(1,10),
+'sustain2': dict(pelvis=((0,0.07,0.055),11,-13,0), spine=(1,10),
   legL=((0.17,-0.49,0.12),(0.18,-0.89,0.06),(0.18,-1.00,0.18)),
   legR=((-0.30,-0.30,0.42),(0.00,-0.64,0.07),(0.04,-0.76,0.04)),
   armL=((0.29,-0.04,0.44),(0.05,-0.51,0.76),(0,-0.12,0.0)),
@@ -98,6 +98,17 @@ def apply_pose(p):
     armchain('l',*p['armL']); armchain('r',*p['armR'])
     fingers('r',55); fingers('l',50)
     upd()
+def measure_butt(label):
+    upd(); dg=bpy.context.evaluated_depsgraph_get(); best=9; bp=None
+    for o in bpy.data.objects:
+        if o.type!='MESH': continue
+        eo=o.evaluated_get(dg); me=eo.to_mesh()
+        for v in me.vertices:
+            w=eo.matrix_world @ v.co
+            if 0.35>w.y>-0.02 and abs(w.x)<0.28 and 0.45>w.z>-0.2 and w.z<best:
+                best=w.z; bp=tuple(round(c,3) for c in w)
+        eo.to_mesh_clear()
+    print('BUTT_MIN',label,round(best,4),bp)
 def key_all(frame):
     for b in arm.pose.bones:
         b.keyframe_insert('rotation_quaternion',frame=frame)
@@ -115,7 +126,7 @@ for name,keys in CLIPS.items():
     act=bpy.data.actions.new(name); act.use_fake_user=True; actions[name]=act
     arm.animation_data_create(); arm.animation_data.action=act
     for fr,pn in keys:
-        apply_pose(POSES[pn]); key_all(fr)
+        apply_pose(POSES[pn]); measure_butt(name+'/'+pn); key_all(fr)
     # bezier auto clamped
     for fc in act.fcurves if hasattr(act,'fcurves') else []:
         for kp in fc.keyframe_points: kp.interpolation='BEZIER'; kp.handle_left_type='AUTO_CLAMPED'; kp.handle_right_type='AUTO_CLAMPED'
@@ -131,7 +142,7 @@ for name,fn in EXPORTS.items():
         if other.name!=name: bpy.data.actions.remove(other)
     arm.animation_data.action=bpy.data.actions[name]
     fr=[k for k,_ in CLIPS[name]]; scene.frame_start=min(fr); scene.frame_end=max(fr)
-    bpy.ops.export_scene.gltf(filepath='/home/hatch/workspace/try-hards-slide-butt-drop-dec26/assets/characters/'+fn, export_format='GLB', export_animations=True, export_animation_mode='ACTIONS', export_apply=False)
+    bpy.ops.export_scene.gltf(filepath='/home/hatch/workspace/try-hards-slide-scrub-dec26/assets/characters/'+fn, export_format='GLB', export_animations=True, export_animation_mode='ACTIONS', export_apply=False)
     print('EXPORTED',fn)
 
 # render contact sheet: side + 3/4 for core timeline frames
@@ -148,19 +159,19 @@ so=bpy.data.objects.new('s',sun); scene.collection.objects.link(so); so.rotation
 cam=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',cam); scene.collection.objects.link(co); scene.camera=co
 def look(co,loc,target):
     co.location=loc; d=Vector(target)-Vector(loc); co.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
-os.makedirs('/tmp/slide-butt-drop/renders',exist_ok=True)
+os.makedirs('/tmp/slide-scrub/renders',exist_ok=True)
 if only and only!='render': print('DONE'); sys.exit(0)
 arm.animation_data.action=actions['Slide_Fresh']
 for fr in [1,3,6,12,19]:
     scene.frame_set(fr)
     for view,loc in [('side',(3.2,0,0.7)),('tq',(2.4,-2.4,1.2)),('front',(0,-3.4,0.8))]:
-        look(co,loc,(0,0,0.55)); scene.render.filepath=f'/tmp/slide-butt-drop/renders/f{fr}_{view}.png'
+        look(co,loc,(0,0,0.55)); scene.render.filepath=f'/tmp/slide-scrub/renders/f{fr}_{view}.png'
         bpy.ops.render.render(write_still=True)
 # recover frames
 arm.animation_data.action=actions['Slide_Recover_Fresh']
 for fr in [15,20,25,29]:
-    scene.frame_set(fr); look(co,(3.2,0,0.7),(0,0,0.5)); scene.render.filepath=f'/tmp/slide-butt-drop/renders/rec{fr}_side.png'
+    scene.frame_set(fr); look(co,(3.2,0,0.7),(0,0,0.5)); scene.render.filepath=f'/tmp/slide-scrub/renders/rec{fr}_side.png'
     bpy.ops.render.render(write_still=True)
-bpy.ops.wm.save_as_mainfile(filepath='/tmp/slide-butt-drop/slide.blend')
+bpy.ops.wm.save_as_mainfile(filepath='/tmp/slide-scrub/slide.blend')
 print('DONE')
 
