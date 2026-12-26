@@ -1,7 +1,7 @@
 import bpy, math, os, sys
 from mathutils import Vector, Matrix, Quaternion
 
-SRC='/home/hatch/workspace/try-hards-slide-dec25b/assets/characters/character-ual-standard.glb'
+SRC='/home/hatch/workspace/try-hards-slide-butt-drop-dec26/assets/characters/character-ual-standard.glb'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
 arm=[o for o in bpy.data.objects if o.type=='ARMATURE'][0]
@@ -65,11 +65,11 @@ POSES={
   legR=((-0.12,0.34,0.55),(-0.14,0.62,0.28),(-0.14,0.72,0.10)),
   armL=((0.36,-0.12,1.00),(0.14,-0.44,1.02),(0,-0.12,0.0)),
   armR=((-0.36,0.10,1.02),(-0.16,-0.24,1.04),(0,-0.12,0.02))),
-'drop': dict(pelvis=((0,0.04,0.38),4,-8,0), spine=(2,8),
-  legL=((0.15,-0.46,0.24),(0.16,-0.82,0.09),(0.16,-0.93,0.20)),
-  legR=((-0.24,-0.20,0.30),(-0.20,0.10,0.12),(-0.20,0.24,0.03)),
-  armL=((0.31,-0.10,0.58),(0.06,-0.54,0.84),(0,-0.12,0.0)),
-  armR=((-0.31,0.02,0.57),(-0.12,-0.30,0.86),(0,-0.12,0.02))),
+'drop': dict(pelvis=((0,0.05,0.20),8,-10,0), spine=(1,9),
+  legL=((0.15,-0.47,0.15),(0.16,-0.84,0.08),(0.16,-0.95,0.19)),
+  legR=((-0.27,-0.25,0.36),(-0.08,-0.45,0.10),(-0.04,-0.58,0.04)),
+  armL=((0.29,-0.08,0.46),(0.05,-0.52,0.78),(0,-0.12,0.0)),
+  armR=((-0.29,0.04,0.45),(-0.12,-0.28,0.80),(0,-0.12,0.02))),
 'core': dict(pelvis=((0,0.06,0.19),10,-12,0), spine=(1,9),
   legL=((0.16,-0.48,0.13),(0.17,-0.88,0.07),(0.17,-0.99,0.19)),
   legR=((-0.29,-0.29,0.43),(-0.01,-0.63,0.08),(0.03,-0.75,0.05)),
@@ -131,7 +131,7 @@ for name,fn in EXPORTS.items():
         if other.name!=name: bpy.data.actions.remove(other)
     arm.animation_data.action=bpy.data.actions[name]
     fr=[k for k,_ in CLIPS[name]]; scene.frame_start=min(fr); scene.frame_end=max(fr)
-    bpy.ops.export_scene.gltf(filepath='/home/hatch/workspace/try-hards-slide-dec25b/assets/characters/'+fn, export_format='GLB', export_animations=True, export_animation_mode='ACTIONS', export_apply=False)
+    bpy.ops.export_scene.gltf(filepath='/home/hatch/workspace/try-hards-slide-butt-drop-dec26/assets/characters/'+fn, export_format='GLB', export_animations=True, export_animation_mode='ACTIONS', export_apply=False)
     print('EXPORTED',fn)
 
 # render contact sheet: side + 3/4 for core timeline frames
@@ -148,19 +148,19 @@ so=bpy.data.objects.new('s',sun); scene.collection.objects.link(so); so.rotation
 cam=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',cam); scene.collection.objects.link(co); scene.camera=co
 def look(co,loc,target):
     co.location=loc; d=Vector(target)-Vector(loc); co.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
-os.makedirs('/tmp/slide2b/renders',exist_ok=True)
+os.makedirs('/tmp/slide-butt-drop/renders',exist_ok=True)
 if only and only!='render': print('DONE'); sys.exit(0)
 arm.animation_data.action=actions['Slide_Fresh']
 for fr in [1,3,6,12,19]:
     scene.frame_set(fr)
     for view,loc in [('side',(3.2,0,0.7)),('tq',(2.4,-2.4,1.2)),('front',(0,-3.4,0.8))]:
-        look(co,loc,(0,0,0.55)); scene.render.filepath=f'/tmp/slide2b/renders/f{fr}_{view}.png'
+        look(co,loc,(0,0,0.55)); scene.render.filepath=f'/tmp/slide-butt-drop/renders/f{fr}_{view}.png'
         bpy.ops.render.render(write_still=True)
 # recover frames
 arm.animation_data.action=actions['Slide_Recover_Fresh']
 for fr in [15,20,25,29]:
-    scene.frame_set(fr); look(co,(3.2,0,0.7),(0,0,0.5)); scene.render.filepath=f'/tmp/slide2b/renders/rec{fr}_side.png'
+    scene.frame_set(fr); look(co,(3.2,0,0.7),(0,0,0.5)); scene.render.filepath=f'/tmp/slide-butt-drop/renders/rec{fr}_side.png'
     bpy.ops.render.render(write_still=True)
-bpy.ops.wm.save_as_mainfile(filepath='/tmp/slide2b/slide.blend')
+bpy.ops.wm.save_as_mainfile(filepath='/tmp/slide-butt-drop/slide.blend')
 print('DONE')
 
